@@ -40,6 +40,7 @@ class FakeCache:
 
     def __init__(self) -> None:
         self.values: dict[str, object] = {}
+        self.inconsistent_reads: list[str] = []
 
     async def set_nx(self, key, value, ttl=0):
         if key in self.values:
@@ -47,7 +48,9 @@ class FakeCache:
         self.values[key] = value
         return True
 
-    async def get(self, key):
+    async def get(self, key, consistent=False):
+        if not consistent:
+            self.inconsistent_reads.append(key)
         return self.values.get(key)
 
     async def set(self, key, value, ttl=0):
@@ -260,9 +263,9 @@ class SlowCache(FakeCache):
         await asyncio.sleep(0)
         return await super().incr_by(key, amount, ttl)
 
-    async def get(self, key):
+    async def get(self, key, consistent=False):
         await asyncio.sleep(0)
-        return await super().get(key)
+        return await super().get(key, consistent)
 
 
 def test_parallel_wrong_passwords_cannot_all_be_checked_past_the_cap(auth, monkeypatch):
@@ -447,3 +450,58 @@ def test_a_non_ascii_code_is_a_wrong_code_not_a_server_error():
     ver._MEM_STORE.clear()
     _run(ver.store_otp("m@x.io", "123456"))
     assert _run(ver.verify_otp("m@x.io", "１２３４５６")) is False
+
+
+def test_shared_window_and_code_reads_are_strongly_consistent():
+    """DynamoDB reads are eventual by default; a missed window must not push hits into memory (Codex P2 on #902)."""
+    from shared.auth import verification as ver
+
+    cache = FakeCache()
+    counter = at.AttemptCounter("t", 60, clock=Clock())
+    _run(counter.hit("k", cache))
+    _run(counter.hit("k", cache))
+    _run(counter.refund("k", cache))
+    _run(counter.clear("k", cache))
+    _run(ver.store_otp("c@x.io", "123456", cache))
+    _run(ver.verify_otp("c@x.io", "123456", cache))
+    assert cache.inconsistent_reads == []
+
+
+def test_a_resend_during_verification_is_not_removed():
+    """Verifying the old code must not delete a newly issued one (Codex P2 on #902)."""
+    from shared.auth import verification as ver
+
+    cache = FakeCache()
+    _run(ver.store_otp("r@x.io", "111111", cache))
+    first_record = cache.values["auth:otp:r@x.io"]
+    # The resend lands after the verify read the old record but before it finished.
+    original_set_nx = cache.set_nx
+
+    async def resend_then_claim(key, value, ttl=0):
+        await ver.store_otp("r@x.io", "222222", cache)
+        return await original_set_nx(key, value, ttl)
+
+    cache.set_nx = resend_then_claim
+    assert _run(ver.verify_otp("r@x.io", "111111", cache)) is True
+    cache.set_nx = original_set_nx
+    assert cache.values["auth:otp:r@x.io"] != first_record
+    assert _run(ver.verify_otp("r@x.io", "222222", cache)) is True
+    assert _run(ver.verify_otp("r@x.io", "222222", cache)) is False
+
+
+def test_dynamodb_reads_pass_consistent_read():
+    from shared.cache.cache import _DynamoDBBackend
+
+    seen = {}
+
+    class Table:
+        def get_item(self, **kwargs):
+            seen.update(kwargs)
+            return {"Item": {"cache_key": kwargs["Key"]["cache_key"], "val": "v"}}
+
+    backend = _DynamoDBBackend("t")
+    backend._table = Table()
+    assert _run(backend.get("k", consistent=True)) == "v"
+    assert seen["ConsistentRead"] is True
+    _run(backend.get("k"))
+    assert seen["ConsistentRead"] is False

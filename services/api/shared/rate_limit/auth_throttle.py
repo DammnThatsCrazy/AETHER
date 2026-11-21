@@ -103,12 +103,15 @@ class AttemptCounter:
         it stored. The id is unique per window, so a new window starts a new count.
         """
         wkey = self._window_key(key)
+        # The window is read with a strongly consistent read: on DynamoDB an
+        # eventually consistent read can miss a window another process just
+        # opened, which would push this hit into process memory.
         for _ in range(3):
             closes = now + self._window
             window_id = f"{closes:.6f}-{secrets.token_hex(4)}"
             if await cache.set_nx(wkey, window_id, self._window):
                 return window_id, closes
-            current = await cache.get(wkey)
+            current = await cache.get(wkey, consistent=True)
             if current:
                 return str(current), float(str(current).split("-", 1)[0])
         raise RuntimeError("auth throttle window kept expiring")
@@ -140,7 +143,7 @@ class AttemptCounter:
         """Give back one counted event, for a request refused by a different limit."""
         if cache is not None:
             try:
-                window_id = await cache.get(self._window_key(key))
+                window_id = await cache.get(self._window_key(key), consistent=True)
                 if window_id:
                     ckey = self._count_key(key, str(window_id))
                     # Never leave a count below zero (a refund racing a clear, or a
@@ -159,7 +162,7 @@ class AttemptCounter:
         if cache is not None:
             try:
                 wkey = self._window_key(key)
-                window_id = await cache.get(wkey)
+                window_id = await cache.get(wkey, consistent=True)
                 await cache.delete(wkey)
                 if window_id:
                     await cache.delete(self._count_key(key, str(window_id)))

@@ -164,7 +164,9 @@ async def _put(cache: Any, key: str, value: dict, ttl: int) -> None:
 
 
 async def _get(cache: Any, key: str) -> Optional[dict]:
-    raw = await cache.get(key) if cache is not None else _mem_get(key)
+    # Strongly consistent: a challenge or enrolment written by another process
+    # moments ago must be visible here (DynamoDB reads are eventual by default).
+    raw = await cache.get(key, consistent=True) if cache is not None else _mem_get(key)
     return json.loads(raw) if raw else None
 
 

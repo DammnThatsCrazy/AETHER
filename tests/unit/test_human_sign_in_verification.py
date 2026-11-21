@@ -223,7 +223,7 @@ class _SharedCache:
     def __init__(self):
         self.store: dict[str, str] = {}
 
-    async def get(self, key):
+    async def get(self, key, consistent=False):
         return self.store.get(key)
 
     async def set(self, key, value, ttl=0):
