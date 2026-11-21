@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:56e9f0609ba7e2b2df5134f5261a7eb131f9aa04e06fa6db4e89211d6a7d1a2c"
+  "CHANGELOG.md": "sha256:74227a96960a43c099d292704e8db4318a8aade550594d12408e9af90fcd1977"
 ---
 # Changelog
 
@@ -59,7 +59,7 @@ source_hashes:
 
 ### Fixed
 
-- Sign-in rate limits and emailed codes now use the platform's shared cache (`CacheClient`, Redis or DynamoDB) instead of reading a `_redis` attribute the client never had, which left them in per-process memory. Every API process now counts against the same budget; each throttle window gets its own counter key, so concurrent hits never reset each other; and an emailed code is compared in constant time and accepted only once, even for overlapping requests. A non-ASCII code (for example fullwidth digits) is now a wrong code instead of a server error, for emailed codes and authenticator codes alike. Shared throttle windows, emailed codes and two-step challenges are read with strongly consistent reads (`CacheClient.get(..., consistent=True)`; DynamoDB `ConsistentRead`), and each emailed code has its own issuance id, so a resend during verification is never removed.
+- Sign-in rate limits and emailed codes now use the platform's shared cache (`CacheClient`, Redis or DynamoDB) instead of reading a `_redis` attribute the client never had, which left them in per-process memory. Every API process now counts against the same budget; each throttle window gets its own counter key, so concurrent hits never reset each other; and an emailed code is compared in constant time and accepted only once, even for overlapping requests. A non-ASCII code (for example fullwidth digits) is now a wrong code instead of a server error, for emailed codes and authenticator codes alike. Shared throttle windows, emailed codes and two-step challenges are read with strongly consistent reads (`CacheClient.get(..., consistent=True)`; DynamoDB `ConsistentRead`), and each emailed code has its own issuance id, so a resend during verification is never removed. A login refused by the address-wide limit gives its attempt back to the throttle window that counted it, never to a newer one, so a delayed refund cannot leave a window below its real count.
 - Feed ingestion: revoking or expiring a source's data-rights grant now stops `/v1/ingest/feed` (and Dune ingestion) for that source. The tenant-only legacy fallback applies only to sources that have never had a grant and only counts feed rows written before grants were required; a lake-denying grant or an unreadable rights authority denies.
 - Selecting a provider account creates its `organization_system` grant under a per-source claim in the shared cache, so overlapping selections no longer create two grants that leave the source ambiguous and refuse its syncs.
 - Two-step verification: sign-in now refuses (`503`) instead of skipping the second factor when the user record cannot be read; challenges and pending enrolments use the shared cache instead of process memory, so any API process can finish them; and overlapping verifies are serialized per user, so a challenge, recovery code or authenticator time step can be used only once.

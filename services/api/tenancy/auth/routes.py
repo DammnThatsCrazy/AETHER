@@ -942,7 +942,7 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     # Each attempt is counted before the password is checked, in one atomic
     # increment, so parallel guesses cannot all pass a check-then-record gap. A
     # successful login clears both counts, so only a run of failures reaches a limit.
-    await throttle.enforce_rate(
+    pair_receipt = await throttle.enforce_rate(
         throttle.login_failures_by_ip, pair_key, throttle.LOGIN_FAILURES_PER_EMAIL_AND_IP, cache,
     )
     try:
@@ -950,7 +950,7 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     except RateLimitedError:
         # Refused by the address-wide ceiling: do not also spend this client's own
         # budget, or retrying during the lockout would extend it for that client.
-        await throttle.login_failures_by_ip.refund(pair_key, cache)
+        await throttle.login_failures_by_ip.refund(pair_key, pair_receipt, cache)
         raise
 
     user_rec: dict = {}

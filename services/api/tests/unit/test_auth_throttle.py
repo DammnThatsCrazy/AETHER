@@ -176,30 +176,45 @@ def test_a_refunded_event_no_longer_counts():
     counter = at.AttemptCounter("t", 60, clock=Clock())
     cache = FakeCache()
     _run(counter.hit("k"))
-    _run(counter.hit("k"))
-    _run(counter.refund("k"))
+    _, _, receipt = _run(counter.count("k"))
+    _run(counter.refund("k", receipt))
     assert _run(counter.hit("k"))[0] == 2
     _run(counter.hit("r", cache))
-    _run(counter.hit("r", cache))
-    _run(counter.refund("r", cache))
+    _, _, receipt = _run(counter.count("r", cache))
+    _run(counter.refund("r", receipt, cache))
     assert _run(counter.hit("r", cache))[0] == 2
-    # A refund can only undo a counted event: never below zero, in memory or in the shared
-    # cache (a decrement racing a clear would otherwise create -1 and admit an extra attempt).
-    _run(counter.refund("never-hit", cache))
-    _run(counter.refund("never-hit"))
-    assert all(int(v) >= 0 for v in cache.counts().values())
-    assert _run(counter.hit("never-hit"))[0] == 1
-    assert _run(counter.hit("never-hit", cache))[0] == 1
 
 
-def test_a_refund_racing_a_clear_never_leaves_a_negative_count():
+def test_a_delayed_refund_never_touches_a_newer_window():
+    """A refund that meets a window opened after its hit must not decrement it (Codex P2 on #902).
+
+    Decrementing the current window could take it to -1 before its first increment
+    landed, and concurrent hits would read that as spare budget.
+    """
+    clock = Clock()
+    counter = at.AttemptCounter("t", 60, clock=clock)
+    cache = FakeCache()
+    _, _, receipt = _run(counter.count("k", cache))
+    # The first window ends and another request opens the next one before the refund runs.
+    cache.values["auththrottle:t:k:window"] = "9999999999.000000-feedface"
+    _run(counter.refund("k", receipt, cache))
+    assert "auththrottle:t:k:9999999999.000000-feedface" not in cache.values
+    assert _run(counter.hit("k", cache))[0] == 1
+    # The same holds for the in-process fallback.
+    _, _, receipt = _run(counter.count("m"))
+    clock.now += 61
+    assert _run(counter.hit("m"))[0] == 1
+    _run(counter.refund("m", receipt))
+    assert _run(counter.hit("m"))[0] == 2
+
+
+def test_a_refund_after_a_clear_does_not_reach_the_next_window():
     counter = at.AttemptCounter("t", 60, clock=Clock())
     cache = FakeCache()
-    _run(counter.hit("k", cache))
-    window = cache.values["auththrottle:t:k:window"]
-    cache.values[f"auththrottle:t:k:{window}"] = 0  # a concurrent success zeroed it
-    _run(counter.refund("k", cache))
-    assert cache.values[f"auththrottle:t:k:{window}"] == 0
+    _, _, receipt = _run(counter.count("k", cache))
+    _run(counter.clear("k", cache))  # a concurrent success cleared the count
+    _run(counter.refund("k", receipt, cache))
+    assert _run(counter.hit("k", cache))[0] == 1
 
 
 def test_the_client_ip_is_the_address_the_load_balancer_appended():
@@ -459,8 +474,8 @@ def test_shared_window_and_code_reads_are_strongly_consistent():
     cache = FakeCache()
     counter = at.AttemptCounter("t", 60, clock=Clock())
     _run(counter.hit("k", cache))
-    _run(counter.hit("k", cache))
-    _run(counter.refund("k", cache))
+    _, _, receipt = _run(counter.count("k", cache))
+    _run(counter.refund("k", receipt, cache))
     _run(counter.clear("k", cache))
     _run(ver.store_otp("c@x.io", "123456", cache))
     _run(ver.verify_otp("c@x.io", "123456", cache))

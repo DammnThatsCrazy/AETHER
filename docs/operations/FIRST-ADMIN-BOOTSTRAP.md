@@ -40,7 +40,7 @@ source_hashes:
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
-  "services/api/tenancy/auth/routes.py": "sha256:9edffbf69607727f970f184747e219676c27797b1c4dc45082b51e950a9fe0f4"
+  "services/api/tenancy/auth/routes.py": "sha256:e8f5424fefbeaf021f5b0271a903f29a4a8f9219c8924321e9b9cb4bb6f34060"
 ---
 
 # AETHER first-admin bootstrap

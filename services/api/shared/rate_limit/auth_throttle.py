@@ -118,12 +118,21 @@ class AttemptCounter:
 
     async def hit(self, key: str, cache: Any = None) -> tuple[int, int]:
         """Count one event; return ``(events in the window, seconds until it closes)``."""
+        count, retry_after, _ = await self.count(key, cache)
+        return count, retry_after
+
+    async def count(self, key: str, cache: Any = None) -> tuple[int, int, str]:
+        """Count one event; return ``(events, seconds until the window closes, receipt)``.
+
+        The receipt names the window the event was counted in, so :meth:`refund`
+        gives the event back to that window and no other.
+        """
         now = self._clock()
         if cache is not None:
             try:
                 window_id, closes = await self._open_window(cache, key, now)
                 count = int(await cache.incr_by(self._count_key(key, window_id), 1, self._window))
-                return count, max(1, int(closes - now))
+                return count, max(1, int(closes - now)), f"cache:{window_id}"
             except Exception:  # noqa: BLE001 - fall back to the local window
                 pass
         entry = self._live(key, now)
@@ -137,25 +146,28 @@ class AttemptCounter:
                     del self._memory[min(self._memory, key=lambda k: self._memory[k][1])]
             entry = self._memory[key] = [0.0, now + self._window]
         entry[0] += 1
-        return int(entry[0]), max(1, int(entry[1] - now))
+        return int(entry[0]), max(1, int(entry[1] - now)), f"memory:{entry[1]!r}"
 
-    async def refund(self, key: str, cache: Any = None) -> None:
-        """Give back one counted event, for a request refused by a different limit."""
-        if cache is not None:
-            try:
-                window_id = await cache.get(self._window_key(key), consistent=True)
-                if window_id:
-                    ckey = self._count_key(key, str(window_id))
-                    # Never leave a count below zero (a refund racing a clear, or a
-                    # window with no hits yet), so a refund cannot admit an extra
-                    # attempt. Counters are only read through incr_by: DynamoDB keeps
-                    # them in a separate attribute from get/set values.
-                    if int(await cache.incr_by(ckey, -1, self._window)) < 0:
-                        await cache.incr_by(ckey, 1, self._window)
-            except Exception:  # noqa: BLE001
-                pass
+    async def refund(self, key: str, receipt: str, cache: Any = None) -> None:
+        """Give back one event counted under ``receipt``, for a request refused by a different limit.
+
+        The decrement goes to the window that counted the event, never to the
+        current one: a delayed refund that finds a newer window leaves it alone, so
+        no window's count can drop below the events actually in it. The counter
+        already holds this event, so one atomic decrement cannot take it below
+        zero; the only way it could is a ``clear``, which first removes the window
+        key, leaving that counter unreachable by any later hit.
+        """
+        where, _, window = receipt.partition(":")
+        if where == "cache":
+            if cache is not None:
+                try:
+                    await cache.incr_by(self._count_key(key, window), -1, self._window)
+                except Exception:  # noqa: BLE001 - a lost refund only over-counts
+                    pass
+            return
         entry = self._memory.get(key)
-        if entry is not None and entry[0] > 0:
+        if entry is not None and repr(entry[1]) == window and entry[0] > 0:
             entry[0] -= 1
 
     async def clear(self, key: str, cache: Any = None) -> None:
@@ -175,11 +187,15 @@ class AttemptCounter:
         self._memory.clear()
 
 
-async def enforce_rate(counter: AttemptCounter, key: str, limit: int, cache: Any = None) -> None:
-    """Count one request and refuse it once ``key`` is over ``limit`` in the window."""
-    count, retry_after = await counter.hit(key, cache)
+async def enforce_rate(counter: AttemptCounter, key: str, limit: int, cache: Any = None) -> str:
+    """Count one request and refuse it once ``key`` is over ``limit`` in the window.
+
+    Returns the receipt for :meth:`AttemptCounter.refund`.
+    """
+    count, retry_after, receipt = await counter.count(key, cache)
     if count > limit:
         raise RateLimitedError(retry_after=retry_after, limiter=counter.name)
+    return receipt
 
 
 login_ip = AttemptCounter("login-ip", MINUTE_SECONDS)
