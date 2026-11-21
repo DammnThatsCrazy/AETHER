@@ -56,10 +56,11 @@ jobs:
           # A push that creates a branch has an all-zero "before"; fall back to the parent.
           case "$BASE" in 0000000000000000000000000000000000000000) BASE="$HEAD^";; esac
           # A force-push leaves "before" pointing at a commit that is no longer in the
-          # history; diff from the merge-base with main instead, which over-selects
-          # rather than missing the rewritten commits.
+          # history, and a merge-base is not a safe stand-in (on a rewritten main it is
+          # the head itself, an empty diff). Diff from the root commit instead: every
+          # file counts as changed, so the selection is the full one.
           if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            BASE="$(git merge-base "$HEAD" origin/main 2>/dev/null || echo "$HEAD^")"
+            BASE="$(git rev-list --max-parents=0 "$HEAD" | tail -n 1)"
           fi
           python scripts/ci_select.py --base "$BASE" --head "$HEAD" \
             --output selection.json --github-output

@@ -70,9 +70,10 @@ jobs:
           # cannot be diffed; fall back to the parent like the default above.
           if [[ "$BASE_SHA" =~ ^0+$ ]]; then BASE_SHA='HEAD^'; fi
           # A force-push leaves "before" pointing at a commit that is no longer in the
-          # history; diff from the merge-base with main instead (over-selects, never misses).
+          # history; diff from the root commit so every path counts as changed and the
+          # full real stack runs (a merge-base can be the head itself on a rewritten main).
           if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            BASE_SHA="$(git merge-base HEAD origin/main 2>/dev/null || echo 'HEAD^')"
+            BASE_SHA="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
           fi
           .venv/bin/python scripts/impact_graph.py --base "$BASE_SHA" > release-evidence/impact-graph.json
           .venv/bin/python - <<'PY' >> "$GITHUB_OUTPUT"
