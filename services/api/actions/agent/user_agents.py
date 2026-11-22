@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 from shared.common.common import APIResponse, ConflictError, NotFoundError
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType
 from shared.graph.mutation_gateway import GraphMutationGateway
+from shared.graph.edge_properties import make_edge_idempotency_key
 from shared.graph.mutation_intents import edge_intent, vertex_intent
 from shared.logger.logger import get_logger, metrics
 from dependencies.providers import get_graph
@@ -120,6 +121,12 @@ async def register(
                 "tenant_id": tenant.tenant_id,
                 "kind": "agent",
                 "consent_purpose": "agent",
+                # Agent360 cites this key as the ownership evidence id. The
+                # gateway derives the same key in shadow/enforce but leaves
+                # edges untouched in off mode, so stamp it here for every mode.
+                "idempotency_key": make_edge_idempotency_key(
+                    tenant.tenant_id, EdgeType.OWNS, body.owner_entity_id, agent_id, ""
+                ),
             },
         ),
         operation="edge_created", tenant_id=tenant.tenant_id,

@@ -81,7 +81,7 @@ source_hashes:
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:725745643fdb12456c17d8d52bc166fb9aec5de1b3fef206cc61c5d751899fd5"
-  "services/api/actions/agent/user_agents.py": "sha256:6e8c6935786206280889003297253f1401cd67573ff490a78349840555b1af20"
+  "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -785,6 +785,9 @@ Entity to the resolved canonical Agent only through an exact tenant-scoped
 scope uncertainty, and claims retain graph-edge, configuration, and identity
 evidence. A stored edge does not prove legal or effective ownership, historical
 validity, freshness, or action authorization.
+`POST /v1/agents` stamps the edge's `idempotency_key` (the claim's evidence
+id) itself, so the join works in every mutation-gateway mode, including the
+default `off`.
 Risk360 reads versioned poisoning-detector records for exact tenant subjects
 with lifecycle and evidence references; it does not independently verify
 poisoning, detector coverage, source reputation, or freshness.

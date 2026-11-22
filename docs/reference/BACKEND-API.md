@@ -33,7 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:d1cf7b1487cb20463f07f8d2b7c029eb2e2d250da256b5a3391e0a22f768c28b"
+  "services/api/actions/": "sha256:79371c62f90001dd61696ff629fe7387de88688f9c92a0ce398220c6df173093"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:b83212032d068eef35ad56769baf27cecb74e5437d5c68c23addd40785ff2ee7"
@@ -2230,6 +2230,9 @@ exact `OWNS` or `OWNS_AGENT` edge. The 2,000-edge scan reports truncation and
 scope uncertainty. Claims cite graph-edge, configuration, and identity
 evidence; a stored edge does not establish legal or effective ownership,
 historical validity, freshness, or action authorization.
+`POST /v1/agents` stamps the edge's `idempotency_key` (the claim's evidence
+id) itself, so the join works in every mutation-gateway mode, including the
+default `off`.
 Account360's required `communications` slot now consumes Communication360
 evidence, interactions, and timeline for exact tenant-owned entity subjects
 whose communication endpoints have matching tenant identity bindings. It does
