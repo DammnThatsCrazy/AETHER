@@ -2565,6 +2565,28 @@ _RUN_TERMINAL_EVENTS = frozenset(
     {"agent_execution_succeeded", "agent_execution_failed", "agent_execution_aborted"}
 )
 _RUN_FAILURE_EVENTS = frozenset({"agent_execution_failed", "agent_execution_aborted"})
+_RUN_APPROVAL_EVENTS = frozenset(
+    {
+        "agent_authorization_requested",
+        "agent_authorization_granted",
+        "agent_authorization_denied",
+        "agent_escalated_to_human",
+        "agent_human_override_observed",
+    }
+)
+_RUN_STEP_EVENTS = frozenset(
+    {
+        "agent_task_created",
+        "agent_task_started",
+        "agent_task_completed",
+        "agent_task_failed",
+        "agent_task_decomposed",
+        "agent_task_returned",
+        "agent_step_observed",
+        "agent_delegated_task",
+    }
+)
+_DEFINITIVE_SCOPE_VERDICTS = frozenset({"within_scope", "out_of_scope"})
 _RUN_NOT_VERIFIED = (
     "it is source-reported and not verified by an independent execution receipt."
 )
@@ -2653,8 +2675,52 @@ def _source_reported_run_claims(
                         domainSlotIds=[SLOT_TOOL_CALLS, SLOT_EVIDENCE],
                     )
                 )
+            event_name = row.get("eventName")
+            if event_name in _RUN_APPROVAL_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-approval:{row['sourceEventId']}",
+                        kind="source_reported_run_approval_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported approval event {event_name} in event {row['sourceEventId']}; the approver and decision are as reported by the source, and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_APPROVAL_CHAIN, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_STEP_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-step:{row['sourceEventId']}",
+                        kind="source_reported_run_step",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported plan step event {event_name} at {row.get('occurredAt')}; the full plan is not known and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_TEMPORAL_EPISODE, SLOT_EVIDENCE],
+                    )
+                )
+            verdict = row.get("authorizationStatus")
+            if verdict in _DEFINITIVE_SCOPE_VERDICTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-scope:{row['sourceEventId']}",
+                        kind="delegation_scope_evaluated_run_action",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Evaluated against the tenant's canonical delegation record, the source-reported action in event {row['sourceEventId']} of run {run_id} is {verdict}; this is not standing authority and does not verify that the action occurred."
+                        ],
+                        claimState=EpistemicStatus.RESOLVED,
+                        domainSlotIds=[SLOT_AUTHORITY_CHECK, SLOT_AGENT_AUTHORITY_ENVELOPE, SLOT_EVIDENCE],
+                    )
+                )
             if (
-                row.get("eventName") in _RUN_FAILURE_EVENTS
+                event_name in _RUN_FAILURE_EVENTS
                 or row.get("reportedStatus") in _SOURCE_REPORTED_FAILURE_STATUSES
             ):
                 claims.append(

@@ -31,7 +31,7 @@ CATALOG_DEFECTS = {
 
 MUST_BE_AVAILABLE = {
     "agent360": {"tool_usage"},
-    "execution360": {"actor_attribution"},
+    "execution360": {"actor_attribution", "plan_steps"},
 }
 MUST_PRESENT = {
     "agent360": {
@@ -48,9 +48,11 @@ MUST_PRESENT = {
     },
     "execution360": {
         "actor_attribution",
+        "approval_chain",
         "evidence_trace",
         "execution_summary",
         "latency_cost",
+        "plan_steps",
         "tool_calls",
     },
 }
@@ -82,7 +84,7 @@ def _states(journey: dict, surface: str) -> dict[str, dict]:
 
 def test_every_journey_step_succeeds_and_the_run_is_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["batch_accepted"] == 3
+    assert journey["batch_accepted"] == 6
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))

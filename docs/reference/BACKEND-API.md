@@ -33,7 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:9cb78c1af4b5be453a72d84d29f7a328db7b15e2a2d4bd255cfa0a602a89653c"
+  "services/api/actions/": "sha256:af91018e5bdab14ce8a3868e6e4139372bdf0c4ffe599cad5041cc2bf658892f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:b83212032d068eef35ad56769baf27cecb74e5437d5c68c23addd40785ff2ee7"
@@ -2359,7 +2359,12 @@ delegation to the canonical agent are grouped by run. The claims
 say they are source-reported and not verified by an independent receipt, and
 never merge with `server_recorded_*` claims. The span is source-reported
 start-to-terminal time, not provider or tool latency.
-The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+Approval events (authorization requested, granted or denied, escalations and
+human overrides) claim `approval_chain` and task or step events claim
+`plan_steps`, both as source-reported. A definitive delegation-scope verdict
+(`within_scope` or `out_of_scope`) from the tenant's canonical delegation
+record claims `authority_check` as `resolved`; indeterminate verdicts are not
+claimed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.

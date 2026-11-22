@@ -103,6 +103,9 @@ def _journey() -> dict:
         }
         events = [
             ("agent_execution_started", "2026-11-21T10:00:00.000Z"),
+            ("agent_task_started", "2026-11-21T10:00:00.500Z"),
+            ("agent_authorization_requested", "2026-11-21T10:00:00.700Z"),
+            ("agent_authorization_granted", "2026-11-21T10:00:00.900Z"),
             ("agent_tool_invocation_observed", "2026-11-21T10:00:01.000Z"),
             ("agent_execution_succeeded", "2026-11-21T10:00:05.000Z"),
         ]
@@ -135,7 +138,7 @@ def _journey() -> dict:
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]
             ]
-    return {"steps": steps, "batch_accepted": batch.get("accepted"), "frames": frames}
+    return {"steps": steps, "batch_accepted": batch.get("accepted"), "batch_events": batch.get("events"), "frames": frames}
 
 
 if __name__ == "__main__":

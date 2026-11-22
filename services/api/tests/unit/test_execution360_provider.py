@@ -5007,3 +5007,43 @@ async def test_source_reported_run_claims_need_a_run_and_a_resolved_actor() -> N
     request = _request()
     result = await Execution360Provider(source).project(request, await _context(request))
     assert not [c for c in result.claims if c.kind.startswith("source_reported_run_")]
+
+
+async def test_source_reported_runs_claim_approvals_steps_and_scope_verdicts() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate"}
+    rows = [
+        {**base, "sourceEventId": "run-approval-req", "eventName": "agent_authorization_requested",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-approval-ok", "eventName": "agent_authorization_granted",
+         "occurredAt": "2026-10-16T10:00:01+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-step", "eventName": "agent_task_started",
+         "occurredAt": "2026-10-16T10:00:02+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-in-scope", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:03+00:00", "authorizationStatus": "within_scope"},
+        {**base, "sourceEventId": "run-indeterminate", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:04+00:00", "authorizationStatus": "indeterminate"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    def ids(kind: str) -> set[str]:
+        return {c.id for c in result.claims if c.kind == kind}
+
+    approvals = [c for c in result.claims if c.kind == "source_reported_run_approval_event"]
+    assert {c.id for c in approvals} == {
+        "execution360:run-approval:run-approval-req", "execution360:run-approval:run-approval-ok",
+    }
+    assert all("approval_chain" in c.domainSlotIds for c in approvals)
+    steps = [c for c in result.claims if c.kind == "source_reported_run_step"]
+    assert [c.id for c in steps] == ["execution360:run-step:run-step"]
+    assert steps[0].domainSlotIds[0] == "plan_steps"
+    verdicts = [c for c in result.claims if c.kind == "delegation_scope_evaluated_run_action"]
+    # Only definitive verdicts are claimed; indeterminate stays unclaimed.
+    assert [c.id for c in verdicts] == ["execution360:run-scope:run-in-scope"]
+    assert verdicts[0].claimState == EpistemicStatus.RESOLVED
+    assert "authority_check" in verdicts[0].domainSlotIds
+    assert "within_scope" in verdicts[0].claims[0]
+    assert "source-reported" in verdicts[0].claims[0]

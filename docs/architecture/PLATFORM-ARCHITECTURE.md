@@ -80,7 +80,7 @@ source_hashes:
   "scripts/generate_feature_surface_manifest.py": "sha256:998d181fea2e26e34e07fb110d19e8503e4b9b2d391f6d778efc2366b616c382"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:29d68a5f88ddda6513a65ec186cc891328156b739fa79b30cfa928d2c918f9a9"
+  "services/api/actions/agent/execution360_provider.py": "sha256:86688cd0d0e924e396abcdfae04c5c16ab7c3138711e044dcc8a7da1b7d8ec26"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -1052,7 +1052,12 @@ delegation to the canonical agent are grouped by run. The claims
 say they are source-reported and not verified by an independent receipt, and
 never merge with `server_recorded_*` claims. The span is source-reported
 start-to-terminal time, not provider or tool latency.
-The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+Approval events (authorization requested, granted or denied, escalations and
+human overrides) claim `approval_chain` and task or step events claim
+`plan_steps`, both as source-reported. A definitive delegation-scope verdict
+(`within_scope` or `out_of_scope`) from the tenant's canonical delegation
+record claims `authority_check` as `resolved`; indeterminate verdicts are not
+claimed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.
