@@ -8,7 +8,7 @@ status: experimental
 since_version: "0.1.0"
 source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:8bd731a7dec34f3afdb91ce62e5addf565999a6759e65fc91cbce573fbef63b5"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:ad1a3107cf2c5d87529e3245e3a48d37be53a521f31f1215db40f735cd007488"
 ---
 
 # 360 System Blueprint
@@ -27,6 +27,16 @@ limits, and explicit unknown or degraded states. It does not create a parallel
 truth store or mutate graph state. Agent and execution views must distinguish
 observed activity from event-time authority to act, and attributed value from
 independently verified outcomes.
+
+## Accepted subject kinds
+
+A surface accepts only subject kinds that at least one slot binding or direct
+provider serves; the validator rejects any other kind. A kind no slot serves
+used to pass the frames route and return a frame where every slot was unknown.
+Kinds such as Profile 360 `profile`/`cluster`, Location 360 `region`/`place`,
+Account 360 `account`/`workspace` and Episode 360 `session` were removed on that
+basis and return when a provider serves them. Profile 360's `entity` subject is
+the profile id.
 
 ## Slot freshness from source watermarks
 

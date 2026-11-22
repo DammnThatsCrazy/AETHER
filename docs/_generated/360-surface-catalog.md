@@ -29,30 +29,30 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 
 | Product surface | Contract status | Subject kinds | Required slots | Declared required bindings | Explicit partial required slots | Unbound required slots | Optional slots | Projection providers | Direct surface providers |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| [Account 360](#account-360) | source_aligned | `account`, `entity`, `workspace` | 11 | 11/11 | 6 | 0 | 4 | `communication360`, `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
+| [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 6 | 0 | 4 | `communication360`, `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
 | [Agent 360](#agent-360) | source_aligned | `agent`, `entity` | 11 | 11/11 | 6 | 0 | 5 | `agent360`, `communication360`, `economic360`, `execution360`, `outcome360`, `relationship360`, `risk360` | — |
 | [Campaign 360](#campaign-360) | source_aligned | `campaign` | 11 | 11/11 | 6 | 0 | 0 | `campaign360`, `communication360`, `economic360`, `outcome360` | — |
-| [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `commerce`, `product`, `offer`, `sku`, `checkout` | 11 | 11/11 | 7 | 0 | 0 | `commerce360` | — |
+| [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `product`, `offer` | 11 | 11/11 | 7 | 0 | 0 | `commerce360` | — |
 | [Communications 360](#communications-360) | source_aligned | `message`, `thread`, `profile`, `campaign`, `episode`, `agent`, `journey`, `source` | 11 | 11/11 | 8 | 0 | 0 | `communication360` | — |
-| [Episode 360](#episode-360) | source_aligned | `episode`, `session`, `conversation`, `activity_window`, `entity`, `campaign` | 11 | 11/11 | 7 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
+| [Episode 360](#episode-360) | source_aligned | `episode`, `entity`, `campaign` | 11 | 11/11 | 7 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
 | [Execution 360](#execution-360) | source_aligned | `agent`, `entity`, `episode`, `execution`, `workflow_run` | 11 | 11/11 | 7 | 0 | 0 | `execution360` | — |
 | [Identity 360](#identity-360) | source_aligned | `entity`, `agent`, `source` | 10 | 10/10 | 2 | 0 | 3 | `agent360`, `execution360`, `profile360`, `relationship360` | `Identity360Provider` (runtime_wired) |
-| [Journey 360](#journey-360) | source_aligned | `journey`, `profile`, `account`, `campaign`, `episode`, `entity` | 11 | 11/11 | 9 | 0 | 2 | `episode360`, `profile360`, `communication360` | — |
-| [Location 360](#location-360) | source_aligned | `location`, `place`, `geohash`, `timezone`, `region`, `entity`, `population`, `source` | 11 | 11/11 | 8 | 0 | 4 | `geographic360`, `population360`, `profile360` | — |
-| [Memory 360](#memory-360) | source_aligned | `entity`, `semantic_entity`, `memory`, `card`, `topic` | 10 | 10/10 | 4 | 0 | 0 | `memory360` | — |
-| [Profile 360](#profile-360) | source_aligned | `profile`, `entity`, `agent`, `anonymous_subject`, `account_member`, `cluster` | 13 | 13/13 | 9 | 0 | 6 | `economic360`, `outcome360`, `profile360`, `geographic360`, `risk360` | — |
-| [Risk 360](#risk-360) | source_aligned | `risk`, `entity`, `profile`, `agent`, `account`, `source`, `campaign`, `contagion_path`, `relationship`, `cluster` | 12 | 12/12 | 8 | 0 | 6 | `economic360`, `execution360`, `fraud360`, `relationship360`, `risk360`, `social360` | — |
+| [Journey 360](#journey-360) | source_aligned | `journey`, `episode`, `entity` | 11 | 11/11 | 9 | 0 | 2 | `episode360`, `profile360`, `communication360` | — |
+| [Location 360](#location-360) | source_aligned | `entity`, `population`, `source` | 11 | 11/11 | 8 | 0 | 4 | `geographic360`, `population360`, `profile360` | — |
+| [Memory 360](#memory-360) | source_aligned | `entity`, `semantic_entity` | 10 | 10/10 | 4 | 0 | 0 | `memory360` | — |
+| [Profile 360](#profile-360) | source_aligned | `entity`, `agent` | 13 | 13/13 | 9 | 0 | 6 | `economic360`, `outcome360`, `profile360`, `geographic360`, `risk360` | — |
+| [Risk 360](#risk-360) | source_aligned | `entity`, `agent`, `source`, `contagion_path`, `relationship`, `cluster` | 12 | 12/12 | 8 | 0 | 6 | `economic360`, `execution360`, `fraud360`, `relationship360`, `risk360`, `social360` | — |
 | [Signals 360](#signals-360) | source_aligned | `entity`, `signal`, `source`, `event`, `observation`, `stream` | 10 | 10/10 | 7 | 0 | 0 | `signals360` | — |
-| [Social 360](#social-360) | source_aligned | `entity`, `profile`, `relationship`, `community`, `syndicate`, `source`, `population` | 10 | 10/10 | 7 | 0 | 5 | `geographic360`, `population360`, `relationship360`, `social360`, `source360` | — |
+| [Social 360](#social-360) | source_aligned | `entity`, `relationship`, `source`, `population` | 10 | 10/10 | 7 | 0 | 5 | `geographic360`, `population360`, `relationship360`, `social360`, `source360` | — |
 | [Support 360](#support-360) | source_aligned | `support_case`, `callback`, `conversation`, `ticket`, `entity`, `agent`, `episode`, `source` | 10 | 10/10 | 10 | 0 | 6 | `agent360`, `episode360`, `outcome360`, `profile360`, `risk360`, `source360`, `support360` | — |
-| [Value 360](#value-360) | source_aligned | `value`, `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source` | 11 | 11/11 | 9 | 0 | 5 | `campaign360`, `economic360`, `outcome360`, `temporal360`, `risk360` | — |
-| [Workflow 360](#workflow-360) | source_aligned | `workflow`, `automation`, `trigger`, `run`, `workflow_run` | 11 | 11/11 | 8 | 0 | 0 | `workflow360` | — |
+| [Value 360](#value-360) | source_aligned | `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source` | 11 | 11/11 | 9 | 0 | 5 | `campaign360`, `economic360`, `outcome360`, `temporal360`, `risk360` | — |
+| [Workflow 360](#workflow-360) | source_aligned | `workflow`, `automation`, `run`, `workflow_run` | 11 | 11/11 | 8 | 0 | 0 | `workflow360` | — |
 
 ## Account 360
 
 Product surface id: `account360`
 Contract status: `source_aligned`
-Subject kinds: `account`, `entity`, `workspace`
+Subject kinds: `entity`
 
 Governed account-level view composed from canonical entity, relationship, economic, and evidence authorities.
 
@@ -229,7 +229,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `campaign`, `sig
 
 Product surface id: `commerce360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `campaign`, `journey`, `commerce`, `product`, `offer`, `sku`, `checkout`
+Subject kinds: `entity`, `campaign`, `journey`, `product`, `offer`
 
 Governed view of commerce and payment facts, economic value, attributed outcomes, and supporting evidence.
 
@@ -333,7 +333,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `communications`
 
 Product surface id: `episode360`
 Contract status: `source_aligned`
-Subject kinds: `episode`, `session`, `conversation`, `activity_window`, `entity`, `campaign`
+Subject kinds: `episode`, `entity`, `campaign`
 
 Governed time-bounded view of related events and journey activity, with entity context, evidence, and optional outcomes.
 
@@ -499,7 +499,7 @@ Lens alignment: `source_aligned`; expected count `5`; lens ids: `identity`, `pro
 
 Product surface id: `journey360`
 Contract status: `source_aligned`
-Subject kinds: `journey`, `profile`, `account`, `campaign`, `episode`, `entity`
+Subject kinds: `journey`, `episode`, `entity`
 
 Governed temporal view of journey state, stages, events, handoffs, and measured outcomes.
 
@@ -555,7 +555,7 @@ Lens alignment: `source_aligned`; expected count `9`; lens ids: `journey`, `acti
 
 Product surface id: `location360`
 Contract status: `source_aligned`
-Subject kinds: `location`, `place`, `geohash`, `timezone`, `region`, `entity`, `population`, `source`
+Subject kinds: `entity`, `population`, `source`
 
 Governed view of locations and geographic observations linked to entities, populations, and temporal context.
 
@@ -613,7 +613,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `location`, `ide
 
 Product surface id: `memory360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `semantic_entity`, `memory`, `card`, `topic`
+Subject kinds: `entity`, `semantic_entity`
 
 Governed temporal and evidentiary view of entity and agent history, episodes, and observed state; it does not own memory truth.
 
@@ -664,7 +664,7 @@ Lens alignment: `source_aligned`; expected count `6`; lens ids: `semantic-memory
 
 Product surface id: `profile360`
 Contract status: `source_aligned`
-Subject kinds: `profile`, `entity`, `agent`, `anonymous_subject`, `account_member`, `cluster`
+Subject kinds: `entity`, `agent`
 
 Governed entity-level contextual frame combining identity, observations, relationships, evidence, and optional risk and value context.
 
@@ -728,7 +728,7 @@ Lens alignment: `source_aligned`; expected count `10`; lens ids: `identity`, `jo
 
 Product surface id: `risk360`
 Contract status: `source_aligned`
-Subject kinds: `risk`, `entity`, `profile`, `agent`, `account`, `source`, `campaign`, `contagion_path`, `relationship`, `cluster`
+Subject kinds: `entity`, `agent`, `source`, `contagion_path`, `relationship`, `cluster`
 
 Governed view of risk findings, evidence, relationship and economic exposure, with explicit coverage and uncertainty.
 
@@ -843,7 +843,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `event-signal`, 
 
 Product surface id: `social360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `profile`, `relationship`, `community`, `syndicate`, `source`, `population`
+Subject kinds: `entity`, `relationship`, `source`, `population`
 
 Governed view of social observations, source-backed relationships, evidence, and optional population or geographic context.
 
@@ -966,7 +966,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `support`, `comm
 
 Product surface id: `value360`
 Contract status: `source_aligned`
-Subject kinds: `value`, `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source`
+Subject kinds: `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source`
 
 Governed view of economic facts, payment and commerce evidence, attribution, and measured outcomes; missing values remain explicit.
 
@@ -1027,7 +1027,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `value`, `attrib
 
 Product surface id: `workflow360`
 Contract status: `source_aligned`
-Subject kinds: `workflow`, `automation`, `trigger`, `run`, `workflow_run`
+Subject kinds: `workflow`, `automation`, `run`, `workflow_run`
 
 Governed operational view of agent executions, actions and tools, integration lifecycle, evidence, and optional outcomes.
 

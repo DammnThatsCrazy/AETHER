@@ -4305,9 +4305,6 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "episode",
-        "session",
-        "conversation",
-        "activity_window",
         "entity",
         "campaign"
       ],
@@ -4816,12 +4813,8 @@
       "description": "Governed entity-level contextual frame combining identity, observations, relationships, evidence, and optional risk and value context.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "profile",
         "entity",
-        "agent",
-        "anonymous_subject",
-        "account_member",
-        "cluster"
+        "agent"
       ],
       "domainSlots": [
         {
@@ -6008,9 +6001,6 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "journey",
-        "profile",
-        "account",
-        "campaign",
         "episode",
         "entity"
       ],
@@ -7012,13 +7002,9 @@
       "description": "Governed view of risk findings, evidence, relationship and economic exposure, with explicit coverage and uncertainty.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "risk",
         "entity",
-        "profile",
         "agent",
-        "account",
         "source",
-        "campaign",
         "contagion_path",
         "relationship",
         "cluster"
@@ -7966,7 +7952,6 @@
       "description": "Governed view of economic facts, payment and commerce evidence, attribution, and measured outcomes; missing values remain explicit.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "value",
         "profile",
         "account",
         "conversion",
@@ -8702,10 +8687,7 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "entity",
-        "profile",
         "relationship",
-        "community",
-        "syndicate",
         "source",
         "population"
       ],
@@ -10181,9 +10163,7 @@
       "description": "Governed account-level view composed from canonical entity, relationship, economic, and evidence authorities.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "account",
-        "entity",
-        "workspace"
+        "entity"
       ],
       "domainSlots": [
         {
@@ -10670,11 +10650,6 @@
       "description": "Governed view of locations and geographic observations linked to entities, populations, and temporal context.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "location",
-        "place",
-        "geohash",
-        "timezone",
-        "region",
         "entity",
         "population",
         "source"
@@ -11255,7 +11230,6 @@
       "subjectKinds": [
         "workflow",
         "automation",
-        "trigger",
         "run",
         "workflow_run"
       ],
@@ -11688,10 +11662,7 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "entity",
-        "semantic_entity",
-        "memory",
-        "card",
-        "topic"
+        "semantic_entity"
       ],
       "domainSlots": [
         {
@@ -12033,11 +12004,8 @@
         "entity",
         "campaign",
         "journey",
-        "commerce",
         "product",
-        "offer",
-        "sku",
-        "checkout"
+        "offer"
       ],
       "domainSlots": [
         {

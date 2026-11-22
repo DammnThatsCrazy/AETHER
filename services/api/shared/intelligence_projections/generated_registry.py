@@ -1981,7 +1981,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "entity", "workspace")
+        "subjectKinds": ("entity",)
     },
     "agent360": {
         "backendCapabilities": {
@@ -2891,7 +2891,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("campaign", "checkout", "commerce", "entity", "journey", "offer", "product", "sku")
+        "subjectKinds": ("campaign", "entity", "journey", "offer", "product")
     },
     "communications360": {
         "backendCapabilities": {
@@ -3449,7 +3449,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("activity_window", "campaign", "conversation", "entity", "episode", "session")
+        "subjectKinds": ("campaign", "entity", "episode")
     },
     "execution360": {
         "backendCapabilities": {
@@ -4231,7 +4231,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "campaign", "entity", "episode", "journey", "profile")
+        "subjectKinds": ("entity", "episode", "journey")
     },
     "location360": {
         "backendCapabilities": {
@@ -4550,7 +4550,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("entity", "geohash", "location", "place", "population", "region", "source", "timezone")
+        "subjectKinds": ("entity", "population", "source")
     },
     "memory360": {
         "backendCapabilities": {
@@ -4751,7 +4751,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("card", "entity", "memory", "semantic_entity", "topic")
+        "subjectKinds": ("entity", "semantic_entity")
     },
     "profile360": {
         "backendCapabilities": {
@@ -5169,7 +5169,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account_member", "agent", "anonymous_subject", "cluster", "entity", "profile")
+        "subjectKinds": ("agent", "entity")
     },
     "risk360": {
         "backendCapabilities": {
@@ -5599,7 +5599,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "agent", "campaign", "cluster", "contagion_path", "entity", "profile", "relationship", "risk", "source")
+        "subjectKinds": ("agent", "cluster", "contagion_path", "entity", "relationship", "source")
     },
     "signals360": {
         "backendCapabilities": {
@@ -6151,7 +6151,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("community", "entity", "population", "profile", "relationship", "source", "syndicate")
+        "subjectKinds": ("entity", "population", "relationship", "source")
     },
     "support360": {
         "backendCapabilities": {
@@ -6891,7 +6891,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source", "value")
+        "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source")
     },
     "workflow360": {
         "backendCapabilities": {
@@ -7140,7 +7140,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("automation", "run", "trigger", "workflow", "workflow_run")
+        "subjectKinds": ("automation", "run", "workflow", "workflow_run")
     },
 }
 

@@ -3006,22 +3006,23 @@ async def test_profile_relationships_do_not_infer_entity_from_profile_alias():
         async def execute_projection(self, projection_request, **_kwargs):
             raise AssertionError("profile alias must not be projected as an entity")
 
-    frame = await build_experience360_frame(
-        Experience360FrameRequest(
-            surfaceId="profile360",
-            tenantId=TENANT,
-            subject=profile_subject,
-            requestedSlotIds=["relationships"],
-        ),
-        policy_evaluator=AllowPolicy(),
-        projection_runtime=Runtime(),
-        generated_at="2026-10-18T12:01:00Z",
-    )
+    # Profile 360 no longer accepts "profile" (no slot serves it), so the
+    # alias is refused before any projection read; Runtime would raise if
+    # the alias were ever projected as an entity.
+    from shared.intelligence_projections.errors import ProjectionError
 
-    slot = frame.slots[0]
-    assert slot.state == "unknown"
-    assert slot.content is None
-    assert "projection_binding_subject_kind_unsupported" in slot.reasonCodes
+    with pytest.raises(ProjectionError, match="does not support the requested subject kind"):
+        await build_experience360_frame(
+            Experience360FrameRequest(
+                surfaceId="profile360",
+                tenantId=TENANT,
+                subject=profile_subject,
+                requestedSlotIds=["relationships"],
+            ),
+            policy_evaluator=AllowPolicy(),
+            projection_runtime=Runtime(),
+            generated_at="2026-10-18T12:01:00Z",
+        )
 
 
 @pytest.mark.asyncio
