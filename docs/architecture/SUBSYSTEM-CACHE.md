@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 4
 toc_depth: 3
 source_hashes:
-  "services/api/shared/cache/cache.py": "sha256:956924e1fc708893553d5b086d731c9bb108c94365baca97c63665612420e387"
+  "services/api/shared/cache/cache.py": "sha256:3d9871710c8c82d881d1f05f01508cd9e29c083ea872f28f00a3259c06180cf6"
 ---
 
 # Cache / Redis Subsystem
@@ -61,6 +61,8 @@ claimed = await cache.set_nx("aether:idempotency:key", "1", ttl=TTL.DAY)
 ```
 
 `set_nx` is used for idempotency claims on ingestion events — it atomically marks an event as seen without a separate get+set round-trip, eliminating the race condition where two concurrent requests both observe a miss and both proceed. Every backend implements it: Redis uses `SET NX EX`, and the DynamoDB backend (lean staging/production) uses a conditional `PutItem` that succeeds only when the key is absent or its `ttl` has passed, since DynamoDB deletes expired items lazily. Ingestion treats a cache error as a successful claim, so a backend missing `set_nx` silently disables duplicate detection; a unit test pins the DynamoDB backend to the Redis backend's full operation set.
+
+`get(key, consistent=True)` asks for a strongly consistent read. It matters only on DynamoDB, whose reads are eventually consistent by default (`ConsistentRead`); Redis and the in-memory backend are always consistent and ignore it. Callers that must see another process's just-completed write use it: the sign-in throttle windows opened with `set_nx`, emailed sign-in codes and two-step challenges.
 
 ## Failure Modes
 
