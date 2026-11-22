@@ -656,23 +656,28 @@ async def test_connection(connection_id: str, request: Request):
 # ── Accounts (discovery + selection) ────────────────────────────────────────
 
 
+async def _stored_credential(orchestrator: Any, connection: Any) -> Any:
+    """Reveal the connection's stored credential for adapter calls (never returned)."""
+    if connection.credential_ref and getattr(orchestrator, "broker", None):
+        return await _await_or_error(
+            orchestrator.broker.reveal(connection.tenant_id, connection.credential_ref)
+        )
+    return None
+
+
 @router.get("/{connection_id}/accounts")
 async def list_accounts(connection_id: str, request: Request):
     tenant_id = _tenant_id(request)
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     plugin = _get_registry().get(connection.provider_identity)
-    credential = None
+    # Discovery resolves accounts from the stored credential whenever there is
+    # one (e.g. TikTok Shop's shop_id, Shopify's live shop identity).
+    credential = await _stored_credential(orchestrator, connection)
     if connection.provider_identity == "shopify.admin.orders_read":
-        # Selection needs live shop identity in every mode, so discovery uses
-        # the stored credential whenever there is one; GraphQL requires it.
         from connectors.provider_runtime.errors import CredentialMissing
 
         graphql = str((connection.config or {}).get("orders_api") or "rest").lower() == "graphql"
-        if connection.credential_ref and getattr(orchestrator, "broker", None):
-            credential = await _await_or_error(
-                orchestrator.broker.reveal(connection.tenant_id, connection.credential_ref)
-            )
         if graphql and credential is None:
             _raise_runtime_error(
                 CredentialMissing("Shopify GraphQL account discovery requires a stored credential")
@@ -695,8 +700,11 @@ async def select_account(connection_id: str, body: AccountSelectBody, request: R
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     plugin = _get_registry().get(connection.provider_identity)
+    credential = await _stored_credential(orchestrator, connection)
     connection = await _await_or_error(
-        _get_coordinator().select_account(connection, account_id=body.account_id, plugin=plugin)
+        _get_coordinator().select_account(
+            connection, account_id=body.account_id, plugin=plugin, credential=credential
+        )
     )
     await _await_or_error(orchestrator.connections.upsert(connection))
     data = _as_dict(connection)

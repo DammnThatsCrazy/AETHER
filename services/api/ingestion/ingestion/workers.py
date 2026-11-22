@@ -592,6 +592,36 @@ async def _record_outcome_truth(
         logger.warning("outcome-truth record skipped: %s", exc)
 
 
+async def _project_provider_commerce_order(event: Event) -> bool:
+    """Governed Silver path for provider ``commerce.order.*`` deliveries.
+
+    Writes the authoritative order row to ``silver_revenue_facts`` with the
+    provider's ``commerce_order_ref``; no canonical activity is emitted (the
+    SDK order event owns it, ADR-C4). Returns False when the write raised so
+    the outbox ledger keeps the delivery in flight.
+    """
+    from ingestion.silver.projectors.provider_commerce_order_projector import (
+        ProviderCommerceOrderProjector,
+    )
+    from ingestion.silver.writer import SilverFactWriter
+
+    try:
+        result = ProviderCommerceOrderProjector().project(event.payload)
+        if result is not None and result.rows:
+            written = await SilverFactWriter().persist([result])
+            metrics.increment(
+                "silver_facts_written_total", written,
+                labels={"tenant_id": event.tenant_id or "", "event_type": event.payload.get("event_type", "")},
+            )
+    except Exception as exc:
+        logger.error(
+            "provider commerce order projection failed for event %s: %s",
+            event.payload.get("event_id"), exc, exc_info=True,
+        )
+        return False
+    return True
+
+
 async def silver_fact_projector(event: Event) -> None:
     """Run the Silver fact projection, then stamp the outbox ledger.
 
@@ -616,6 +646,28 @@ async def _silver_fact_projector(event: Event) -> bool:
     Projection failures never raise: Bronze is already durable, and replaying
     the Bronze range recovers any missed facts.
     """
+    if is_provider_delivery(event.payload, event.source_service):
+        from ingestion.silver.projectors.provider_commerce_order_projector import (
+            is_provider_commerce_order,
+        )
+
+        if is_provider_commerce_order(event.payload):
+            return await _project_provider_commerce_order(event)
+        from value.commerce.catalog_sources import (
+            is_provider_product_event,
+            record_provider_product_event,
+        )
+
+        if is_provider_product_event(event.payload):
+            try:
+                await record_provider_product_event(event.payload)
+            except Exception as exc:
+                logger.error(
+                    "provider catalog product write failed for event %s: %s",
+                    event.payload.get("event_id"), exc, exc_info=True,
+                )
+                return False
+            return True
     if _defer_provider_canonical(event, "silver_fact_projector"):
         return True
     payload = event.payload
@@ -639,6 +691,15 @@ async def _silver_fact_projector(event: Event) -> bool:
     envelope = _apply_silver_temporal(payload, envelope)
     try:
         outcome = await dispatcher.project_with_outcome(envelope)
+        if event_type == "product_viewed":
+            # SDK product views fill catalog gaps only; providers stay
+            # authoritative (value/commerce/catalog_sources.py).
+            from value.commerce.catalog_sources import fill_catalog_gap_from_sdk
+
+            try:
+                await fill_catalog_gap_from_sdk(envelope)
+            except Exception as exc:  # noqa: BLE001 - catalog gap fill never fails projection
+                logger.warning("sdk catalog gap fill failed: %s", type(exc).__name__)
         if outcome.results:
             from ingestion.silver.writer import SilverFactWriter
             written = await SilverFactWriter().persist(outcome.results)

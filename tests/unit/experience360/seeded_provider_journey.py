@@ -1,35 +1,28 @@
-"""Seeded provider-connector journey, driven only through public routes.
+"""Seeded provider-connected commerce journey, driven through public routes.
 
-Run as a script (``python seeded_provider_journey.py``). It boots ``main.app``
-with the staging release flag set plus the provider flags staging lists as
-``credential_gated`` (on once a tenant's provider credentials exist), on local
-in-memory storage, then walks a commerce tenant's journey:
+Run as a script. It boots ``main.app`` with the staging release flag set plus
+staging's credential-gated provider flags on local in-memory storage, then:
 
-1. sign in (loopback development session) on a plan that includes the runtime;
-2. declare the shop owner's organization entity;
-3. connect Shopify (``POST /v1/provider-connections``), store its REST and
-   webhook credentials, discover and select the shop account (which provisions
-   the shop's organization_system source grant);
-4. deliver a Shopify-signed ``orders/create`` webhook from a recorded order
-   (``services/api/tests/fixtures/provider_payloads/shopify_orders.json``) to
+1. signs in (loopback development session) on a plan that includes providers;
+2. declares the merchant organization entity;
+3. connects TikTok Shop (``POST /v1/provider-connections``; a commerce provider
+   marked available in the local environment, as connection creation enforces
+   per-environment availability), stores its credentials, discovers and
+   selects the shop from the stored credential, which provisions the shop's
+   organization_system source grant;
+4. delivers a TikTok-signed order webhook to
    ``POST /v1/provider-webhooks/{identity_key}``;
-5. read Account 360 and Commerce 360 frames over HTTP.
+5. records storefront consent and sends the SDK ``product_viewed`` and
+   ``order_completed`` (with the same ``commerceOrderRef``) through
+   ``POST /v1/batch``;
+6. reads Account 360 and Commerce 360 (organization entity and product).
 
-Provider-side replay: Shopify's authenticated ``/shop.json`` lookup (required
-before a shop can be selected) is answered from a recorded response installed
-at the account adapter's ``_http_client`` seam. Any other outbound request is
-refused, so the journey never reaches the network. Everything on Aether's side
-(routing, route policy, credentials, rights admission, webhook verification,
-normalization, Bronze, outbox, ledgers, frames) runs unchanged.
-
-It prints one JSON document; ``test_seeded_provider_journey.py`` asserts on it.
-The plan assignment is the only write that bypasses a route: plan tiers are
-set by billing or an operator, not by the tenant.
+No outbound network request is made: TikTok discovery resolves the shop from
+the stored ``shop_id`` and the webhook is delivered locally.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -41,12 +34,33 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 TENANT = "local-development"
-SHOP = "seed-shop.myshopify.com"
-SHOP_ID = 71000000001
+SHOP_ID = "seed-shop-7710"
+ACCOUNT_ID = f"shop:{SHOP_ID}"
 WEBHOOK_SECRET = "seed-webhook-secret"
-DELIVERY_ID = "seed-delivery-0001"
 ORGANIZATION = "seed-org-1"
-IDENTITY_KEY = "shopify.admin.orders_read"
+# TikTok Shop is a commerce provider marked available in the local environment
+# (readiness level 3); connection creation enforces per-environment availability.
+IDENTITY_KEY = "tiktok.shop.orders_read"
+ORDER_ID = "5770001"
+COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
+PRODUCT_ID = "seed-product-1"
+USER = "seed-buyer-1"
+ANONYMOUS = "seed-buyer-anon-1"
+ORDER = {
+    "order_id": ORDER_ID,
+    "order_status": "AWAITING_SHIPMENT",
+    "create_time": 1763805600,
+    "update_time": 1763805600,
+    "currency": "USD",
+    "payment": {
+        "sub_total": {"amount": "50.00", "currency": "USD"},
+        "shipping_fee": {"amount": "5.00", "currency": "USD"},
+        "tax_amount": {"amount": "3.00", "currency": "USD"},
+        "total_amount": {"amount": "58.00", "currency": "USD"},
+    },
+    "line_items": [{"id": "li-1", "product_name": "Seed Mug", "seller_sku": "MUG-1",
+                    "quantity": "1", "sale_price": {"amount": "50.00", "currency": "USD"}}],
+}
 # Flags staging lists under credential_gated: switched on once provider
 # credentials are configured. The journey proves that switch is safe.
 # AETHER_CONNECTORS_ENABLED is also credential_gated but mounts routes under
@@ -76,34 +90,14 @@ def _apply_flags() -> None:
     sys.path.insert(0, str(ROOT / "services" / "api"))
 
 
-def _install_recorded_shopify() -> None:
-    import httpx
-
-    from connectors.providers.shopify import account as shopify_account
-
-    def recorded(request: httpx.Request) -> httpx.Response:
-        if request.url.host == SHOP and request.url.path.endswith("/shop.json"):
-            return httpx.Response(
-                200, json={"shop": {"id": SHOP_ID, "name": "Seed Shop", "currency": "USD"}}
-            )
-        raise RuntimeError(f"no recorded provider response for {request.url}")
-
-    shopify_account._http_client = lambda: httpx.AsyncClient(
-        transport=httpx.MockTransport(recorded)
-    )
-
-
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
     import main
     import repositories.repos as repos
     from repositories.repos import AdminRepository
-    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
-
-    order = json.loads(
-        (ROOT / "services/api/tests/fixtures/provider_payloads/shopify_orders.json").read_text()
-    )["orders"][0]
+    from ingestion.silver import writer as silver
+    from seeded_profile_journey import CONSENT_PURPOSES, _context
     steps: list[dict] = []
     frames: dict[str, list[dict]] = {}
     with TestClient(main.app, base_url="https://testserver") as client:
@@ -123,39 +117,60 @@ def _journey() -> dict:
         call("POST", "/v1/entities", {"entity_id": ORGANIZATION, "entity_type": "organization",
                                       "display_name": "Seed Shop Inc"})
         connection = call("POST", "/v1/provider-connections", {
-            "provider_identity": IDENTITY_KEY, "display_name": "Seed shop",
-            "config": {"shop_domain": SHOP, "orders_api": "rest_webhook",
-                       "source_account_realm": "test"},
+            "provider_identity": IDENTITY_KEY, "display_name": "Seed TikTok shop",
+            "config": {"source_account_realm": "test"},
         })["data"]
         connection_id = connection["connection_id"]
         call("POST", f"/v1/provider-connections/{connection_id}/credentials", {
             "type": "multi", "credentials": {
-                "api_key": {"type": "api_key", "api_key": "seed-key"},
-                "password": {"type": "api_key", "api_key": "seed-pass"},
+                "app_key": {"type": "api_key", "api_key": "seed-app-key"},
+                "app_secret": {"type": "api_key", "api_key": "seed-app-secret"},
+                "shop_id": {"type": "api_key", "api_key": SHOP_ID},
                 "webhook_secret": {"type": "api_key", "api_key": WEBHOOK_SECRET},
             },
         })
         accounts = call("GET", f"/v1/provider-connections/{connection_id}/accounts")["data"]["items"]
         selected = call("POST", f"/v1/provider-connections/{connection_id}/accounts/select",
-                        {"account_id": f"shop:{SHOP}"})["data"]
+                        {"account_id": ACCOUNT_ID})["data"]
 
-        body = json.dumps(order).encode()
-        signature = base64.b64encode(
-            hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).digest()
-        ).decode()
+        body = json.dumps({"type": 1, "shop_id": SHOP_ID, "data": ORDER}).encode()
+        signature = hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
         delivery = client.post(
             f"/v1/provider-webhooks/{IDENTITY_KEY}", content=body,
-            headers={
-                "X-Aether-Tenant-ID": TENANT, "X-Shopify-Hmac-SHA256": signature,
-                "X-Shopify-Shop-Domain": SHOP, "X-Shopify-Topic": "orders/create",
-                "X-Shopify-Webhook-Id": DELIVERY_ID, "Content-Type": "application/json",
-            },
+            headers={"X-Aether-Tenant-ID": TENANT, "X-Tiktok-Shop-Sign": signature,
+                     "Content-Type": "application/json"},
         )
         steps.append({"step": f"POST /v1/provider-webhooks/{IDENTITY_KEY}",
                       "status": delivery.status_code})
         if delivery.status_code >= 300:
             raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
                                          "body": delivery.text[:500], "steps": steps}))
+
+        # The storefront's SDK reports the same order (owning the activity) and
+        # a product view that fills the catalog gap for a product no provider owns.
+        purposes = sorted({*CONSENT_PURPOSES, "commerce"})
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": purposes,
+            "granted": True, "source": "seeded_provider_journey", "mode": "opt_in",
+            "idempotency_key": "seed-consent-provider",
+        })
+        sdk_events = [
+            ("product_viewed", "2026-11-22T10:00:00.000Z",
+             {"productId": PRODUCT_ID, "name": "Seed Mug", "price": 50, "currency": "USD"}),
+            ("order_completed", "2026-11-22T10:01:00.000Z",
+             {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
+              "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),
+        ]
+        sdk_batch = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-22T10:01:30.000Z",
+            "batch": [
+                {"id": f"seed-provider-sdk-{index}", "type": kind, "timestamp": at,
+                 "sessionId": "seed-provider-session", "anonymousId": ANONYMOUS, "userId": USER,
+                 "properties": properties,
+                 "context": {**_context(index), "consent": {"purposes": purposes}}}
+                for index, (kind, at, properties) in enumerate(sdk_events)
+            ],
+        })
 
         # The outbox relay publishes asynchronously.
         deadline = time.monotonic() + 20
@@ -166,16 +181,28 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
 
-        ledger = client.portal.call(lambda: CommerceOrderPaymentLedger().list_for_tenant(TENANT))
+        time.sleep(1.0)
+        revenue = [
+            {"commerce_order_ref": row.get("commerce_order_ref"),
+             "revenue_type": row.get("revenue_type"),
+             "surface": row.get("surface")}
+            for row in silver._local_tables.get("silver_revenue_facts", {}).values()
+        ]
+        from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+        catalog_product = client.portal.call(
+            lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, PRODUCT_ID)
+        )
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
                          "event_outbox", "provider_accounts")
         }
         for surface, kind, subject_id in (("account360", "entity", ORGANIZATION),
-                                          ("commerce360", "entity", ORGANIZATION)):
+                                          ("commerce360", "entity", ORGANIZATION),
+                                          ("commerce360_product", "product", PRODUCT_ID)):
             frame = call("POST", "/v1/experience360/frames",
-                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+                         {"surfaceId": surface.split("_")[0], "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", []),
@@ -190,7 +217,13 @@ def _journey() -> dict:
         "outbox": [{"status": row.get("status"),
                     "event_type": (row.get("payload") or {}).get("event_type")} for row in outbox],
         "stores": stores,
-        "ledger_refs": sorted(str(row.get("commerceOrderRef")) for row in ledger),
+        "sdk_accepted": sdk_batch.get("accepted"),
+        "sdk_rejected": [e for e in sdk_batch.get("events", []) if e.get("status") != "accepted"],
+        "revenue": revenue,
+        "catalog_product": (
+            {"source_provider": catalog_product.source_provider, "title": catalog_product.title}
+            if catalog_product else None
+        ),
         "frames": frames,
     }
 
@@ -198,5 +231,4 @@ def _journey() -> dict:
 if __name__ == "__main__":
     _apply_flags()
     logging.disable(logging.WARNING)
-    _install_recorded_shopify()
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

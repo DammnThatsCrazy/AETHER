@@ -803,7 +803,7 @@ NO_PROJECTION_FAMILIES: dict[str, str] = {
 }
 
 # Dispatcher stages outside the fact-projector list.
-OUT_OF_BAND_PROJECTORS: tuple[str, ...] = ("SilverGraphProjector",)
+OUT_OF_BAND_PROJECTORS: tuple[str, ...] = ("SilverGraphProjector", "ProviderCommerceOrderProjector")
 
 __all__ = [
     "PROJECTOR_OWNERSHIP_CONTRACT_VERSION",

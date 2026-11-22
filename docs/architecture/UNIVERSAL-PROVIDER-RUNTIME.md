@@ -23,8 +23,8 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
-  "services/api/connectors/provider_runtime/": "sha256:5c22e0840f0ba8ddde165f4cd01e5fc9c3d60c30a4f36ab66b50ab6a55bfa374"
-  "services/api/connectors/providers/": "sha256:9f3b77f51f15de12bdcd9141260a8ffc8315bd8572a2beebad921a76356df608"
+  "services/api/connectors/provider_runtime/": "sha256:d71e183f21811624d6b7c16b4bcf5f3a071380b48062fe98c83cc60973390e79"
+  "services/api/connectors/providers/": "sha256:10eb90c76bbf919bacc96aa38421f24ce73f7b513be4a676dce3043d22900610"
   "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
@@ -348,8 +348,20 @@ payloads — and are operator-gated.
   stays unclassified because it is the payments domain's gated prefix, so
   `AETHER_CONNECTORS_ENABLED` cannot yet be switched on under enforcement.
   `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
-  with staging's flags and drives a Shopify connection and signed order webhook
-  through these routes.
+  with staging's flags and drives a TikTok Shop connection (a provider marked
+  available in the local environment; connection creation enforces availability)
+  and a signed order webhook through these routes.
+- Account discovery and selection give every plugin its stored credential
+  (revealed server-side, never returned), so providers that resolve the account
+  from credential fields, such as TikTok Shop's `shop_id`, can be connected.
+- Provider `commerce.order.*` deliveries are projected by the out-of-band
+  `ProviderCommerceOrderProjector` into `silver_revenue_facts` with the
+  provider's `commerce_order_ref` (created/updated/paid → `order_completed`,
+  idempotent per order; cancelled; refunded). They emit no canonical activity:
+  the storefront SDK order carrying the same `commerceOrderRef` owns it
+  (ADR-C4). Provider `commerce.product.updated` deliveries write immutable
+  Commerce 360 catalog revisions (one offer per variant). Other provider events
+  stay deferred from SDK-only projections.
 - **One sanctioned feature-gate change**: `/v1/provider-webhooks/` is added to
   `PUBLIC_PATH_PREFIXES` in `shared/rate_limit/feature_gate.py`. Like the
   existing `/v1/integrations/webhooks/` entry, the route is unauthenticated by

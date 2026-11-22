@@ -1107,3 +1107,53 @@ def test_system_sources_show_olympus_in_full_and_tenants_in_aggregate(client, or
     assert sum(tenant_view["connections"].values()) == 1
     assert data["tenants"]["tenant_count"] == 1
     assert "tenant_abc" not in response.text and "secret-ref" not in response.text and "t-ref" not in response.text
+
+
+def test_non_shopify_account_routes_use_the_stored_credential(client, orchestrator, registry, monkeypatch):
+    """Discovery and selection give every plugin its stored credential.
+
+    TikTok Shop resolves its shop from the credential's shop_id; without the
+    credential discovery returned nothing and selection silently failed.
+    """
+    import asyncio
+    from pydantic import SecretStr
+
+    from repositories.repos import reset_in_memory_stores
+    from connectors.provider_runtime.acquisition import AcquisitionCoordinator, ProviderAccountRepository
+    from connectors.providers.tiktok.plugin import TikTokOrdersPlugin
+    from shared.credentials.types import ApiKeyCredential, MultiCredential
+
+    reset_in_memory_stores()
+    connection = ProviderConnection(
+        connection_id="conn_test", tenant_id="tenant_abc",
+        provider_identity="tiktok.shop.orders_read", config={},
+        credential_ref="provider:tenant_abc:tiktok.shop.orders_read",
+    )
+    asyncio.run(orchestrator.connections.upsert(connection))
+    credential = MultiCredential(credentials={
+        "app_key": ApiKeyCredential(api_key=SecretStr("k")),
+        "app_secret": ApiKeyCredential(api_key=SecretStr("tiktok-secret")),
+        "shop_id": ApiKeyCredential(api_key=SecretStr("shop-9")),
+    })
+
+    class Broker:
+        calls = []
+
+        async def reveal(self, tenant_id, ref):
+            self.calls.append((tenant_id, ref))
+            return credential
+
+    orchestrator.broker = Broker()
+    registry._plugins["tiktok.shop.orders_read"] = TikTokOrdersPlugin()
+    monkeypatch.setattr(routes_mod, "_COORDINATOR", AcquisitionCoordinator(accounts=ProviderAccountRepository()))
+
+    listed = client.get("/v1/provider-connections/conn_test/accounts")
+    assert listed.status_code == 200
+    assert [a["account_id"] for a in listed.json()["data"]["items"]] == ["shop:shop-9"]
+    selected = client.post(
+        "/v1/provider-connections/conn_test/accounts/select", json={"account_id": "shop:shop-9"},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["data"]["selected_accounts"] == ["shop:shop-9"]
+    assert "tiktok-secret" not in listed.text + selected.text
+    assert len(orchestrator.broker.calls) == 2

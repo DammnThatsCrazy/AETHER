@@ -35,7 +35,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
-  "services/api/value/commerce/": "sha256:89948ae5de30f45ce9d375cc2878e8b9f00923aff5a3894863fd8bd97a56f6df"
+  "services/api/value/commerce/": "sha256:cf19261dddace63b3a6153c5f47d911a8e6b9113c61c5a6dfb3b4ddee0f483e8"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
   "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:075dd15490f0ead55d8eaaae0c88580d7ea496b1173da190e28c3459ff74cb29"
@@ -79,7 +79,10 @@ other provider correction feeds and live provider certification remain open.
 The 360 build adds a separate, read-only Commerce360 product/offer path over
 immutable tenant-scoped catalog revisions. Exact product and offer references
 carry source evidence; conversion line items do not create or infer catalog
-records. This projection does not add checkout, payment, price/availability,
+records. Catalog revisions come from provider `commerce.product.updated`
+deliveries (authoritative) and from SDK `product_viewed` events, which write a
+`source_provider=sdk` revision only when the product is not yet catalogued;
+readers rank any provider revision above SDK revisions. This projection does not add checkout, payment, price/availability,
 or execution authority to the agentic commerce control plane. The
 `availability_price` slot now exposes exact catalog lifecycle revisions and
 provenance as partial context; inventory availability, current offer price,

@@ -182,6 +182,11 @@ class TikTokOrderNormalizer:
             # Full raw payload — guarantees no silent loss of provider fields.
             "raw_provider_payload": raw.payload,
         }
+        if commerce.order_id:
+            # Stable cross-provider join key, scoped by the selected shop account
+            # (same shape as Shopify's): Commerce/Value 360 and payment
+            # reconciliation join on it. No PII and no fuzzy matching.
+            context["commerce_order_ref"] = f"tiktok:{account_id}:{commerce.order_id}"
 
         event = AetherEvent(
             event_id=f"{raw.record_id}:{event_type}",

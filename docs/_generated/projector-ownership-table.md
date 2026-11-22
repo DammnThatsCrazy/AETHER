@@ -75,3 +75,4 @@ These projectors also emit canonical activity for the listed event types but con
 ## Out-of-band stages
 
 - `SilverGraphProjector` (graph_emission): Fire-and-forget Silver->graph mutation emission invoked by the dispatcher after each successful fact projection; evidence-backed (provenance_class=silver, source_event_id required) and never a canonical-activity owner.
+- `ProviderCommerceOrderProjector` (provider_fact_projection): Governed Silver path for provider commerce.order.* deliveries (AetherEvent dumps marked source_type=provider), invoked by the Silver fact worker before the provider deferral. Writes the authoritative order row with the provider's explicit commerce_order_ref; never a canonical-activity owner (the SDK order event owns the activity, ADR-C4).

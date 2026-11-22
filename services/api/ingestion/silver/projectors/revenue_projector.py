@@ -87,10 +87,28 @@ class RevenueProjector(BaseProjector):
             "mrr_delta": mrr_delta,
             "arr_delta": mrr_delta * 12 if mrr_delta is not None else None,
             "payment_method": p.get("paymentMethod"),
+            # Explicit shared order reference (SDK ``commerceOrderRef``). Commerce
+            # 360 and Value 360 join provider orders and payments on it; it is
+            # a navigation key, never an identity or value join.
+            "commerce_order_ref": commerce_order_reference(p.get("commerceOrderRef")),
         })
         if exact:
             row.update(exact)  # amount_exact / currency_exact
         return ProjectionResult(table="silver_revenue_facts", rows=[row])
+
+
+def commerce_order_reference(value: Any) -> str | None:
+    """A bounded, printable explicit order reference, else ``None``."""
+    if not isinstance(value, str):
+        return None
+    reference = value.strip()
+    if (
+        not reference
+        or len(reference) > 512
+        or any(ord(char) < 32 or ord(char) == 127 for char in reference)
+    ):
+        return None
+    return reference
 
 
 def _first_present(props: dict[str, Any], keys: tuple[str, ...]) -> Any:
