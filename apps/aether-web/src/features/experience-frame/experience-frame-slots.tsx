@@ -123,3 +123,27 @@ export function ExperienceFramePanel({ request }: ExperienceFramePanelProps) {
   if (!data) return null;
   return <ExperienceFrameSlots frame={data} />;
 }
+
+export interface ExperienceFrameGroupProps {
+  /** Catalog surface ids, each read for the same subject. */
+  readonly surfaceIds: readonly string[];
+  readonly subject: { readonly kind: string; readonly id: string };
+  readonly title?: string;
+}
+
+/**
+ * Every governed 360 frame a page shows for one subject, side by side. Each
+ * surface loads and fails on its own, so one unavailable surface never hides
+ * the others. Pages keep their own visuals; this is the shared, server-owned
+ * account of which slots are present, partial, or missing.
+ */
+export function ExperienceFrameGroup({ surfaceIds, subject, title = 'Governed 360 frames' }: ExperienceFrameGroupProps) {
+  if (!subject.id) return null;
+  return (
+    <section aria-label={title} className="grid gap-4 lg:grid-cols-2">
+      {surfaceIds.map(surfaceId => (
+        <ExperienceFramePanel key={surfaceId} request={{ surfaceId, subject }} />
+      ))}
+    </section>
+  );
+}

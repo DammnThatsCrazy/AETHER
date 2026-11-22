@@ -17,6 +17,7 @@ import {
   useClusterExploration,
   type ClusterExplorationRow,
 } from '@aether-app/features/cluster360/use-cluster-exploration';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -537,6 +538,7 @@ export function Cluster360Page() {
           </Tabs>
         </CardContent>
       </Card>
+      <ExperienceFrameGroup surfaceIds={['profile360', 'risk360', 'value360']} subject={{ kind: 'cluster', id: cluster.cluster_id }} />
     </div>
   );
 }

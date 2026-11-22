@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:8b16d6f6e712d52aca467397c31be800e8bd41f0c090a80b8e84898c00160e6e"
+  "apps/aether-web/": "sha256:c842f305f48a505a9647637496215f2576b35665723a48507fbe23f897e912a5"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:697cefb739f7cf48d5002b5f6468f18f43e20948f2f400a492e02cfa334cde10"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -77,6 +77,12 @@ is withheld when the evidence source is unavailable.
 The Agent 360 behavior panel reads the backend-owned behavior read model and
 renders its per-section `available` / `partial` / `unavailable` state; it does
 not derive rates, preferences or decisions in the client.
+
+Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
+Episode, Relationships and Cluster 360 show each slot's state, reasons and
+evidence count exactly as `POST /v1/experience360/frames` returns them; a
+surface that fails shows its own error without hiding the others, and slot
+content is never formatted in the client.
 
 The pages rebuilt from the Claude Design handoff (Home, onboarding, Profiles,
 Profile 360, Graph, Campaigns, Campaign 360, Geography, Value, Agents,

@@ -3,8 +3,8 @@
  * reports it. The client never recomputes a state or formats slot content.
  */
 
-export { ExperienceFramePanel, ExperienceFrameSlots, slotStateVariant } from './experience-frame-slots';
-export type { ExperienceFramePanelProps, ExperienceFrameSlotsProps } from './experience-frame-slots';
+export { ExperienceFrameGroup, ExperienceFramePanel, ExperienceFrameSlots, slotStateVariant } from './experience-frame-slots';
+export type { ExperienceFrameGroupProps, ExperienceFramePanelProps, ExperienceFrameSlotsProps } from './experience-frame-slots';
 export { useExperienceFrame } from './use-experience-frame';
 export { experienceFrameSchema } from './experience-frame-types';
 export type { ExperienceFrame, ExperienceFrameRequest, ExperienceFrameSlot } from './experience-frame-types';

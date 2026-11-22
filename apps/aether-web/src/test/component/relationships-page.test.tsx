@@ -11,6 +11,12 @@ const s = vi.hoisted(() => ({
   traverseCalls: [] as unknown[],
 }));
 
+vi.mock('@aether-app/features/experience-frame', () => ({
+  // Frames read through their own tested hook; record what this page asks for.
+  ExperienceFrameGroup: (props: { surfaceIds: readonly string[]; subject: { kind: string; id: string } }) => (
+    <div data-testid="experience-frame-group" data-surfaces={props.surfaceIds.join(',')} data-subject={`${props.subject.kind}:${props.subject.id}`} />
+  ),
+}));
 vi.mock('@aether-app/lib/api/endpoints', () => ({
   api: {
     me: { profile: () => Promise.resolve({ tenant_id: 't1' }) },
@@ -109,6 +115,8 @@ describe('Relationships', () => {
     const network = await screen.findByTestId('ego-network');
     expect(within(network).getAllByTestId('network-node')).toHaveLength(4);
     expect(within(network).getAllByTestId('network-edge')).toHaveLength(3);
+    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-surfaces', 'social360,risk360');
+    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-subject', 'entity:u1');
     expect(s.traverseCalls[0]).toMatchObject({ tenantId: 't1', start: { kind: 'user', id: 'u1' }, depth: 1 });
 
     fireEvent.click(screen.getByRole('tab', { name: /Human ↔ Agent · 1/ }));

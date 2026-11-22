@@ -1,0 +1,43 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@aether-app/features/experience-frame/use-experience-frame', () => ({
+  useExperienceFrame: (request: { surfaceId: string; subject: { kind: string; id: string } }) => {
+    if (request.surfaceId === 'risk360') {
+      return { data: undefined, isLoading: false, error: 'risk provider timed out' };
+    }
+    return {
+      data: {
+        surfaceId: request.surfaceId,
+        subject: request.subject,
+        state: 'partial',
+        generatedAt: '2026-11-22T10:00:00Z',
+        warnings: [],
+        slots: [{ id: 'summary', requirement: 'required', state: 'available', evidenceRefs: [], limitations: [], reasonCodes: [] }],
+      },
+      isLoading: false,
+      error: null,
+    };
+  },
+}));
+
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
+
+describe('ExperienceFrameGroup', () => {
+  it('shows one governed frame per surface for the same subject', () => {
+    render(<ExperienceFrameGroup surfaceIds={['agent360', 'execution360']} subject={{ kind: 'agent', id: 'agent-1' }} />);
+    expect(screen.getByRole('list', { name: 'agent360 slots' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'execution360 slots' })).toBeInTheDocument();
+  });
+
+  it('keeps other surfaces visible when one surface fails', () => {
+    render(<ExperienceFrameGroup surfaceIds={['profile360', 'risk360']} subject={{ kind: 'profile', id: 'p-1' }} />);
+    expect(screen.getByRole('list', { name: 'profile360 slots' })).toBeInTheDocument();
+    expect(screen.getByText('risk360 unavailable')).toBeInTheDocument();
+  });
+
+  it('renders nothing without a subject id', () => {
+    const { container } = render(<ExperienceFrameGroup surfaceIds={['profile360']} subject={{ kind: 'profile', id: '' }} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

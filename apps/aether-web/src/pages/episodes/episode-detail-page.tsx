@@ -15,6 +15,7 @@ import {
 import { useUserProfile } from '@aether-app/features/users/use-user-profile';
 import { profileIdentity } from '@aether-app/pages/user-profile/profile-model';
 import { OutLink, ParticipantsGrid, Quiet } from '@aether-app/pages/journeys/journey-detail-page';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 type Tab = 'overview' | 'timeline' | 'sessions' | 'participants' | 'evidence';
 
@@ -268,6 +269,9 @@ export function EpisodeDetailPage() {
           </span>
         </div>
         {body}
+        <div className="ae-legacy mt-6">
+          <ExperienceFrameGroup surfaceIds={['episode360', 'execution360']} subject={{ kind: 'episode', id: episodeId }} />
+        </div>
       </div>
     </GlassPage>
   );

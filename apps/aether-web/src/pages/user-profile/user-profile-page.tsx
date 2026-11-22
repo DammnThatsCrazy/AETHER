@@ -47,6 +47,7 @@ import {
   type ProfileIdentity,
 } from './profile-model';
 import { ProfileNetworkMap, neighbourHref } from './profile-network-map';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -335,7 +336,7 @@ export function SemanticSentimentSection({ userId }: { userId: string }) {
 export type ProfileTab =
   | 'overview' | 'timeline' | 'journeys' | 'agents' | 'network' | 'identity'
   | 'sessions' | 'communications' | 'social' | 'wallets' | 'financials' | 'behavioral'
-  | 'attribution' | 'outcomes' | 'defi' | 'funnel' | 'protocols' | 'insights';
+  | 'attribution' | 'outcomes' | 'defi' | 'funnel' | 'protocols' | 'insights' | 'frames';
 
 function scoreTone(score: number, invert: boolean): Tone {
   const good = invert ? score < 0.4 : score >= 0.7;
@@ -2050,6 +2051,7 @@ const MORE_TABS: ReadonlyArray<readonly [ProfileTab, string]> = [
   ['funnel', 'Funnel'],
   ['protocols', 'Protocols'],
   ['insights', 'Insights'],
+  ['frames', '360 frames'],
 ];
 
 /** Older links used the legacy tab values; they land on the v2 equivalent. */
@@ -2397,6 +2399,14 @@ export function UserProfilePage() {
           {tab === 'funnel' && <FunnelTab userId={userId} window={window} />}
           {tab === 'protocols' && <ProtocolsTab userId={userId} window={window} />}
           {tab === 'insights' && <InsightsTab userId={userId} window={window} />}
+          {tab === 'frames' && (
+            <div className="ae-legacy">
+              <ExperienceFrameGroup
+                surfaceIds={['profile360', 'journey360', 'communications360', 'risk360', 'value360', 'social360']}
+                subject={{ kind: 'profile', id: userId }}
+              />
+            </div>
+          )}
         </div>
       </div>
     </GlassPage>
