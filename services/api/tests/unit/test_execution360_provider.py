@@ -5047,3 +5047,25 @@ async def test_source_reported_runs_claim_approvals_steps_and_scope_verdicts() -
     assert "authority_check" in verdicts[0].domainSlotIds
     assert "within_scope" in verdicts[0].claims[0]
     assert "source-reported" in verdicts[0].claims[0]
+
+
+async def test_source_reported_runs_claim_input_output_events_without_content() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-ctx", "eventName": "agent_context_received",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "secretPrompt": "must-not-leak"},
+        {**base, "sourceEventId": "run-retrieve", "eventName": "agent_information_retrieved",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    io = [c for c in result.claims if c.kind == "source_reported_run_io_event"]
+    assert {c.id for c in io} == {
+        "execution360:run-io:run-ctx", "execution360:run-io:run-retrieve",
+    }
+    assert all("inputs_outputs" in c.domainSlotIds for c in io)
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in io)
+    assert "must-not-leak" not in result.model_dump_json()

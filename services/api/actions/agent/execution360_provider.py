@@ -2586,6 +2586,14 @@ _RUN_STEP_EVENTS = frozenset(
         "agent_delegated_task",
     }
 )
+_RUN_IO_EVENTS = frozenset(
+    {
+        "agent_context_received",
+        "agent_information_retrieved",
+        "agent_memory_retrieved",
+        "agent_grounding_observed",
+    }
+)
 _DEFINITIVE_SCOPE_VERDICTS = frozenset({"within_scope", "out_of_scope"})
 _RUN_NOT_VERIFIED = (
     "it is source-reported and not verified by an independent execution receipt."
@@ -2702,6 +2710,20 @@ def _source_reported_run_claims(
                         ],
                         claimState=EpistemicStatus.OBSERVED,
                         domainSlotIds=[SLOT_TEMPORAL_EPISODE, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_IO_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-io:{row['sourceEventId']}",
+                        kind="source_reported_run_io_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported input/output event {event_name} at {row.get('occurredAt')}; content is not exposed and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_INPUTS_OUTPUTS, SLOT_EVIDENCE],
                     )
                 )
             verdict = row.get("authorizationStatus")

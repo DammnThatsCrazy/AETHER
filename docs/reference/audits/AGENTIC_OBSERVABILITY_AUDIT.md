@@ -22,7 +22,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:ad1a3107cf2c5d87529e3245e3a48d37be53a521f31f1215db40f735cd007488"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:7b87a1f0a8e320337b56e49d33e8615c2b399aa5f2badd3344aec46d18594f86"
+  "services/api/actions/agent/": "sha256:8e873bf9b7dc9ee04c1c7a9f7f8fe51f91da32b25348656e0514cfc5f6733fd6"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -261,7 +261,9 @@ human overrides) claim `approval_chain` and task or step events claim
 `plan_steps`, both as source-reported. A definitive delegation-scope verdict
 (`within_scope` or `out_of_scope`) from the tenant's canonical delegation
 record claims `authority_check` as `resolved`; indeterminate verdicts are not
-claimed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+claimed. Context-received, information- and memory-retrieved and grounding
+events claim `inputs_outputs` as source-reported metadata only; their content
+is never exposed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.

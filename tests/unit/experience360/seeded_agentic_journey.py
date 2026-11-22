@@ -104,6 +104,7 @@ def _journey() -> dict:
         events = [
             ("agent_execution_started", "2026-11-21T10:00:00.000Z"),
             ("agent_task_started", "2026-11-21T10:00:00.500Z"),
+            ("agent_context_received", "2026-11-21T10:00:00.600Z"),
             ("agent_authorization_requested", "2026-11-21T10:00:00.700Z"),
             ("agent_authorization_granted", "2026-11-21T10:00:00.900Z"),
             ("agent_tool_invocation_observed", "2026-11-21T10:00:01.000Z"),
