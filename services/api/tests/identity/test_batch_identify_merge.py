@@ -380,3 +380,82 @@ def test_policy_binding_is_deterministic_but_plain_anonymous_match_is_not():
     ))
     assert weak.decision == MergeDecision.REJECT
     assert REASON_INSUFFICIENT_EVIDENCE in weak.reason_codes
+
+
+# -- Canonical entity registration ---------------------------------------------
+# Identity360 calls an identity joined only when the entity registry and the
+# identity subject both hold the canonical entity, and Profile360 reads the
+# registry by the same id. Resolution must therefore register identified
+# canonical entities (human/agent/organization), never anonymous visitors.
+
+
+async def _registry_row(entity_id: str):
+    from repositories.repos import EntityRepository
+
+    return await EntityRepository().find_by_id(entity_id)
+
+
+@pytest.mark.asyncio
+async def test_identified_canonical_entity_is_registered():
+    resolver = _resolver()
+    decision = await resolver.resolve_event(
+        _identify("reg-e1", "anon_R", "sess_R", "user_reg"), TENANT
+    )
+    row = await _registry_row(decision.canonical_entity_id)
+    assert row is not None
+    assert row["tenant_id"] == TENANT
+    assert row["entity_type"] == "human"
+    assert row["entity_id"] == decision.canonical_entity_id
+
+
+@pytest.mark.asyncio
+async def test_anonymous_canonical_entity_is_not_registered():
+    resolver = _resolver()
+    decision = await resolver.resolve_event(_page("reg-e2", "anon_S", "sess_S"), TENANT)
+    assert await _registry_row(decision.canonical_entity_id) is None
+
+
+@pytest.mark.asyncio
+async def test_anonymous_entity_is_registered_once_identified():
+    resolver = _resolver()
+    anon = await resolver.resolve_event(_page("reg-e3", "anon_T", "sess_T"), TENANT)
+    ident = await resolver.resolve_event(
+        _identify("reg-e4", "anon_T", "sess_T", "user_reg_t"), TENANT
+    )
+    assert ident.canonical_entity_id == anon.canonical_entity_id
+    row = await _registry_row(ident.canonical_entity_id)
+    assert row is not None and row["entity_type"] == "human"
+
+
+def _profiles():
+    from dependencies.providers import get_cache, get_graph
+    from repositories.repos import IdentityRepository
+
+    return IdentityRepository(get_graph(), get_cache())
+
+
+@pytest.mark.asyncio
+async def test_identified_human_gets_a_canonical_profile_record():
+    """Profile360 requires a profile whose user_id is the canonical entity id."""
+    resolver = _resolver()
+    decision = await resolver.resolve_event(
+        _identify("reg-e5", "anon_U", "sess_U", "user_reg_u"), TENANT
+    )
+    profile = await _profiles().get_profile(TENANT, decision.canonical_entity_id)
+    assert profile is not None
+    assert profile["user_id"] == decision.canonical_entity_id
+    assert profile["tenant_id"] == TENANT
+    # The SDK user id is an alias, never the profile id.
+    assert await _profiles().get_profile(TENANT, "user_reg_u") is None
+
+
+@pytest.mark.asyncio
+async def test_existing_profile_record_is_never_overwritten():
+    resolver = _resolver()
+    first = await resolver.resolve_event(
+        _identify("reg-e6", "anon_V", "sess_V", "user_reg_v"), TENANT
+    )
+    await _profiles().upsert_profile(TENANT, first.canonical_entity_id, {"display_name": "Kept"})
+    await resolver.resolve_event(_identify("reg-e7", "anon_V", "sess_V", "user_reg_v"), TENANT)
+    kept = await _profiles().get_profile(TENANT, first.canonical_entity_id)
+    assert kept["display_name"] == "Kept"

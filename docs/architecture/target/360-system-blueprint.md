@@ -8,7 +8,7 @@ status: experimental
 since_version: "0.1.0"
 source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:ad1a3107cf2c5d87529e3245e3a48d37be53a521f31f1215db40f735cd007488"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a75d05cbcf97756e512a812e3132756edfc4303ca621d464a1e77fbb3e534457"
 ---
 
 # 360 System Blueprint
@@ -36,7 +36,11 @@ used to pass the frames route and return a frame where every slot was unknown.
 Kinds such as Profile 360 `profile`/`cluster`, Location 360 `region`/`place`,
 Account 360 `account`/`workspace` and Episode 360 `session` were removed on that
 basis and return when a provider serves them. Profile 360's `entity` subject is
-the profile id.
+the profile id: the canonical entity id identity resolution assigns (found
+through `POST /v1/identity/resolve`), not the SDK user id. A seeded Web SDK
+journey (`tests/unit/experience360/test_seeded_profile_journey.py`) drives
+consent and identify/page/track events through `/v1/batch` with the Web SDK
+envelope and pins the Profile, Identity and Journey 360 slots that present.
 
 ## Slot freshness from source watermarks
 

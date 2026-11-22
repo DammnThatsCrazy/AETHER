@@ -1,0 +1,129 @@
+"""CI check: a seeded Web SDK visitor's data presents on Profile, Identity and Journey 360.
+
+``seeded_profile_journey.py`` drives the core tenant data flow through public
+routes with the staging release flag set: consent, identify/page/track through
+``/v1/batch`` with the Web SDK envelope, identity resolution, then the
+canonical profile (``POST /v1/identity/resolve``) and the compiled journey.
+It runs in a subprocess so the staging flags apply before settings import.
+
+The tables below are a ratchet. ``MUST_BE_AVAILABLE`` slots must reach
+``available``; ``MUST_PRESENT`` slots must at least present content. Add a
+slot when a change makes it present data; never remove one to get green.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+# Identity360's direct provider reports partially covered content as "partial".
+PRESENTING = {"available", "degraded", "partial"}
+CATALOG_DEFECTS = {
+    "projection_section_authority_refs_invalid",
+    "invalid_projection_section_binding",
+    "section_binding_unresolved",
+    "freshness_threshold_not_configured",
+}
+
+MUST_BE_AVAILABLE = {
+    "profile360": {"evidence_and_limitations", "evidence_trace"},
+    "identity360": {
+        "aliases",
+        "confidence",
+        "evidence_trace",
+        "identifier_inventory",
+        "match_evidence",
+    },
+    "journey360": set(),
+}
+MUST_PRESENT = {
+    "profile360": {
+        "entity_identity",
+        "evidence_and_limitations",
+        "evidence_trace",
+        "identity_spine",
+        "known_unknown_resolution",
+        "observed_state_and_activity",
+        "session_history",
+    },
+    "identity360": {
+        "aliases",
+        "confidence",
+        "devices_sessions",
+        "evidence_trace",
+        "identifier_inventory",
+        "match_evidence",
+        "namespace_map",
+        "resolved_subject_identity",
+    },
+    "journey360": {
+        "events_and_episode_context",
+        "evidence_trace",
+        "journey_summary",
+        "stages",
+        "touchpoints",
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def journey() -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-W", "ignore", str(HERE / "seeded_profile_journey.py")],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    marker = "SEEDED_JOURNEY_RESULT "
+    for line in completed.stdout.splitlines():
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    pytest.fail(
+        "seeded profile journey produced no result\n"
+        f"exit={completed.returncode}\nstdout tail:\n{completed.stdout[-3000:]}\n"
+        f"stderr tail:\n{completed.stderr[-3000:]}"
+    )
+
+
+def test_every_step_succeeds_and_the_events_are_accepted(journey):
+    assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
+    assert journey["batch_accepted"] == 4, journey["batch_events"]
+
+
+def test_the_public_identity_route_returns_the_resolved_canonical_profile(journey):
+    assert journey["profile_id"], journey["diagnostics"]
+    assert journey["diagnostics"]["resolution_matches_store"] is True
+    assert journey["journey_id"], journey["diagnostics"]
+
+
+@pytest.mark.parametrize("surface", sorted(MUST_PRESENT))
+def test_seeded_slots_present_data(journey, surface):
+    slots = {slot["id"]: slot for slot in journey["frames"][surface]}
+    not_presenting = {
+        slot_id: (slots[slot_id]["state"], slots[slot_id]["reasonCodes"])
+        for slot_id in MUST_PRESENT[surface]
+        if slots[slot_id]["state"] not in PRESENTING
+    }
+    assert not not_presenting, f"{surface} slots stopped presenting: {not_presenting}"
+    not_available = {
+        slot_id: slots[slot_id]["state"]
+        for slot_id in MUST_BE_AVAILABLE[surface]
+        if slots[slot_id]["state"] != "available"
+    }
+    assert not not_available, f"{surface} slots no longer available: {not_available}"
+
+
+@pytest.mark.parametrize("surface", sorted(MUST_PRESENT))
+def test_seeded_frames_have_no_catalog_defects(journey, surface):
+    defects = {
+        slot["id"]: sorted(set(slot["reasonCodes"]) & CATALOG_DEFECTS)
+        for slot in journey["frames"][surface]
+        if set(slot["reasonCodes"]) & CATALOG_DEFECTS
+    }
+    assert not defects, f"{surface} catalog defects: {defects}"

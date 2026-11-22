@@ -5139,7 +5139,7 @@ def _build_journey_sections(
             title=_SECTION_TITLES["evidence"],
             canonicalAuthorityRefs=[
                 "episode_journey_authority_records",
-                "journey_versions",
+                "journeys",
                 "journey_steps",
             ],
             content={

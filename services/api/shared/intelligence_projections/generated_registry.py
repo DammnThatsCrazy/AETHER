@@ -559,7 +559,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "implementationBlueprint": "docs/blueprints/episode360.md",
         "ownsCanonicalTruth": False,
         "subjectKinds": ("campaign", "entity", "episode", "journey"),
-        "canonicalAuthorities": ("actions", "agent_executions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "delegations", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "journeys", "outcome_facts", "risk_outputs", "risk_signals", "silver_semantic_observations", "temporal", "touchpoints"),
+        "canonicalAuthorities": ("actions", "agent_executions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "delegations", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "journey_steps", "journeys", "outcome_facts", "risk_outputs", "risk_signals", "silver_semantic_observations", "temporal", "touchpoints"),
         "hardDependencies": ("contract_spine", "journey_continuity", "temporal_kernel"),
         "projectionDependencies": ("profile360", "relationship360"),
         "optionalProjectionDependencies": [],
@@ -3979,7 +3979,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "displayName": "Journey 360",
         "domainSlots": [
             {
-                "canonicalAuthorityRefs": ("evidence", "journeys"),
+                "canonicalAuthorityRefs": ("episode_journey_authority_records", "evidence", "journey_steps", "journeys"),
                 "description": "Explicit current-journey references to agent-family JourneySteps, with exact step evidence; actor identity, authority, and intervention outcome remain unjoined.",
                 "id": "agent_interventions",
                 "partialImplementationReason": "Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown.",
@@ -4039,7 +4039,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("episode_journey_authority_records", "events", "evidence", "journeys"),
+                "canonicalAuthorityRefs": ("episode_journey_authority_records", "events", "evidence", "journey_steps", "journeys"),
                 "description": "Exact current-version journey abandonment records with evidence-backed journey-step events; missing history does not imply no dropoff.",
                 "id": "dropoffs",
                 "partialImplementationReason": "Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown.",
@@ -4086,7 +4086,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "events_and_episode_context",
                 "requirement": "optional",
                 "description": "Events and episode facts associated with the journey.",
-                "canonicalAuthorityRefs": ("episode_facts", "events"),
+                "canonicalAuthorityRefs": ("episode_facts", "episode_journey_authority_records", "events", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -4100,7 +4100,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "evidence_trace",
                 "requirement": "required",
                 "description": "Journey version, step, and exact touchpoint record refs.",
-                "canonicalAuthorityRefs": ("campaign_touchpoints", "evidence", "journeys"),
+                "canonicalAuthorityRefs": ("campaign_touchpoints", "episode_journey_authority_records", "evidence", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -4126,7 +4126,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("actions", "episode_journey_authority_records", "journeys"),
+                "canonicalAuthorityRefs": ("actions", "episode_journey_authority_records", "journey_steps", "journeys"),
                 "description": "Exact current-journey-version non-executable action intent records validated against canonical journey and step evidence.",
                 "id": "recommended_actions",
                 "partialImplementationReason": "Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown.",
@@ -4159,7 +4159,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "touchpoints",
                 "requirement": "required",
                 "description": "Exact tenant touchpoints named by current JourneyVersion references.",
-                "canonicalAuthorityRefs": ("campaign_touchpoints", "journeys"),
+                "canonicalAuthorityRefs": ("campaign_touchpoints", "episode_journey_authority_records", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -4227,7 +4227,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("actions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "communication_facts", "entity_registry", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "identity", "journeys", "observations", "temporal", "touchpoints"),
+            "canonicalAuthorities": ("actions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "communication_facts", "entity_registry", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "identity", "journey_steps", "journeys", "observations", "temporal", "touchpoints"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
