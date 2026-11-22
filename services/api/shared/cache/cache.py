@@ -226,7 +226,7 @@ class _InMemoryBackend:
             return True
         return False
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str, consistent: bool = False) -> Optional[str]:
         if self._is_expired(key):
             return None
         entry = self._store.get(key)
@@ -337,7 +337,7 @@ class _RedisBackend:
             )
         return self._client
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str, consistent: bool = False) -> Optional[str]:
         client = await self._ensure_connected()
         return await client.get(key)
 
@@ -445,10 +445,13 @@ class _DynamoDBBackend:
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(None, fn)
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str, consistent: bool = False) -> Optional[str]:
         now = int(time.time())
+        # ``consistent`` asks DynamoDB for a strongly consistent read, for callers
+        # that must see another process's just-completed write (a window or a
+        # claim opened with set_nx). Redis and memory are always consistent.
         response = await self._run(
-            lambda: self._get_table().get_item(Key={"cache_key": key})
+            lambda: self._get_table().get_item(Key={"cache_key": key}, ConsistentRead=consistent)
         )
         item = response.get("Item")
         if item is None:
@@ -655,10 +658,10 @@ class CacheClient:
         self._connected = False
         logger.info("Cache client closed")
 
-    async def get(self, key: str) -> Optional[str]:
+    async def get(self, key: str, consistent: bool = False) -> Optional[str]:
         if self._backend is None:
             await self.connect()
-        return await self._backend.get(key)  # type: ignore[union-attr]
+        return await self._backend.get(key, consistent=consistent)  # type: ignore[union-attr]
 
     async def get_json(self, key: str) -> Optional[Any]:
         raw = await self.get(key)
