@@ -202,33 +202,32 @@ async def _section_ref_mismatches(journey_id: str) -> list[dict]:
 
 
 def _resolve_profile_id(client, diagnostics: dict) -> str | None:
-    """Find the canonical entity for the SDK user through the public identity route.
+    """Find the canonical entity the ingestion worker resolved for the SDK user.
 
-    ``POST /v1/identity/resolve`` is idempotent per event id, so resolving with
-    the identify event returns the canonical entity resolution already chose.
-    ``POST /v1/profile/resolve`` must then answer that same canonical id.
+    Nothing calls ``POST /v1/identity/resolve``: the identify event sent through
+    ``/v1/batch`` is resolved by the identity ingestion worker. The profile
+    resolve route must answer that canonical id, and it must be the entity the
+    worker owns the user id alias with (no second person minted elsewhere).
     """
-    response = client.post("/v1/identity/resolve", json={
-        "event_id": "seed-web-evt-0", "user_id": USER,
-        "anonymous_id": ANONYMOUS, "session_id": SESSION,
-    })
-    diagnostics["identity_resolve_status"] = response.status_code
-    if response.status_code != 200:
-        diagnostics["identity_resolve_body"] = response.text[:300]
-        return None
-    body = response.json()
-    data = body.get("data", body) if isinstance(body, dict) else {}
-    diagnostics["identity_resolve_decision"] = data.get("decision")
-    canonical = data.get("canonical_entity_id")
-    # The canonical entity id is the one profile id: the profile resolve route
-    # must answer it for the SDK-identified person.
+    from repositories.repos import _IN_MEMORY_STORES
+
     profile_resolve = client.post("/v1/profile/resolve", json={"user_id": USER})
     diagnostics["profile_resolve_status"] = profile_resolve.status_code
-    if profile_resolve.status_code == 200:
-        resolved = (profile_resolve.json().get("data") or {})
-        diagnostics["profile_resolve_matches_canonical"] = (
-            resolved.get("canonical_entity_id") == canonical
-        )
+    if profile_resolve.status_code != 200:
+        diagnostics["profile_resolve_body"] = profile_resolve.text[:300]
+        return None
+    resolved = profile_resolve.json().get("data") or {}
+    canonical = resolved.get("canonical_entity_id")
+    alias_owners = {
+        row.get("canonical_entity_id")
+        for row in _IN_MEMORY_STORES.get("identity_aliases", {}).values()
+        if row.get("alias_type") == "user_id"
+    }
+    diagnostics["profile_resolve_matches_canonical"] = bool(canonical) and alias_owners == {canonical}
+    diagnostics["human_entities"] = sum(
+        1 for row in _IN_MEMORY_STORES.get("entities", {}).values()
+        if row.get("entity_type") == "human"
+    )
     return canonical if isinstance(canonical, str) and canonical else None
 
 

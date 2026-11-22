@@ -49,19 +49,67 @@ def _user_id_hash(tenant_id: str, user_id: str) -> str:
     return _hash_signal(IdentitySignalType.USER_ID, user_id, tenant_id)[0]
 
 
+def _scoped_user_id(namespace: str, user_id: str) -> str:
+    """The user id value the resolver hashes for one identity namespace.
+
+    Mirrors ``identity.identity.signals.extract_signals``: SDK user ids are
+    app-local, so events carrying a server-stamped ``identity_namespace``
+    (``site:<site>`` or ``tenant:<tenant>``) resolve ``<namespace>:<user_id>``.
+    An empty namespace is the bare id the explicit resolve route records.
+    """
+    return f"{namespace}:{user_id}" if namespace else user_id
+
+
+async def _namespaces_for_sdk_user(repo: Any, tenant_id: str, user_id: str) -> set[str]:
+    """Namespaces this tenant's SDK user id may be resolved under.
+
+    The tenant namespace and the bare id always; plus every namespace recorded
+    on the tenant's own source identities for this raw user id (site
+    namespaces), so a site-scoped person resolves without guessing sites.
+    """
+    namespaces = {f"tenant:{tenant_id}", ""}
+    try:
+        rows = await repo._source_identities.find_many(
+            filters={"tenant_id": tenant_id, "user_id": user_id}, limit=MAX_SDK_USER_IDS
+        )
+    except Exception:  # noqa: BLE001 - the default namespaces still apply
+        rows = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("tenant_id") == tenant_id:
+            namespace = row.get("source_namespace")
+            if isinstance(namespace, str) and namespace.strip():
+                namespaces.add(namespace.strip())
+    return namespaces
+
+
+async def _owners_under(
+    repo: Any, tenant_id: str, user_id: str, namespaces: set[str]
+) -> set[str]:
+    owners: set[str] = set()
+    for namespace in sorted(namespaces):
+        alias_hash = _user_id_hash(tenant_id, _scoped_user_id(namespace, user_id))
+        if not alias_hash:
+            continue
+        entities = await repo.find_entities_by_alias(tenant_id, "user_id", alias_hash)
+        owners.update(entity for entity in entities if isinstance(entity, str) and entity)
+    return owners
+
+
 async def canonical_entity_for_sdk_user(
     tenant_id: str, user_id: str, *, repository: Any = None
 ) -> Optional[str]:
-    """The one canonical entity that owns this tenant's SDK user id, if any."""
+    """The one canonical entity that owns this tenant's SDK user id, if any.
+
+    Checked under every namespace the id may be resolved in; the same raw id
+    owned by different entities in different apps is ambiguous (``None``).
+    """
     if not tenant_id or not isinstance(user_id, str) or not user_id.strip():
         return None
-    alias_hash = _user_id_hash(tenant_id, user_id.strip())
-    if not alias_hash:
-        return None
-    entities = await _repository(repository).find_entities_by_alias(
-        tenant_id, "user_id", alias_hash
+    repo = _repository(repository)
+    value = user_id.strip()
+    owners = await _owners_under(
+        repo, tenant_id, value, await _namespaces_for_sdk_user(repo, tenant_id, value)
     )
-    owners = {entity for entity in entities if isinstance(entity, str) and entity}
     return next(iter(owners)) if len(owners) == 1 else None
 
 
@@ -84,22 +132,30 @@ async def resolved_sdk_user_ids(
     except Exception as exc:  # noqa: BLE001 - typed degradation, never a guess
         return SdkUserIdsRead(available=False, reason=f"source_identities_{type(exc).__name__}")
     truncated = len(rows) > limit
-    candidates = sorted(
-        {
-            row["user_id"].strip()
-            for row in rows[:limit]
-            if isinstance(row, dict)
+    # Each candidate is re-verified under the namespace its own source identity
+    # was resolved in, so a site-scoped id is checked against that site's alias
+    # and a merge or split that moved the alias takes the id with it.
+    candidates: dict[str, set[str]] = {}
+    for row in rows[:limit]:
+        if not (
+            isinstance(row, dict)
             and row.get("tenant_id") == tenant_id
             and isinstance(row.get("user_id"), str)
             and row["user_id"].strip()
-        }
-    )
+        ):
+            continue
+        namespace = row.get("source_namespace")
+        scopes = candidates.setdefault(row["user_id"].strip(), set())
+        if isinstance(namespace, str) and namespace.strip():
+            scopes.add(namespace.strip())
+        else:
+            scopes.update({"", f"tenant:{tenant_id}"})
     verified: list[str] = []
-    for user_id in candidates:
+    for user_id in sorted(candidates):
         try:
-            owner = await canonical_entity_for_sdk_user(tenant_id, user_id, repository=repo)
+            owners = await _owners_under(repo, tenant_id, user_id, candidates[user_id])
         except Exception as exc:  # noqa: BLE001
             return SdkUserIdsRead(available=False, reason=f"user_alias_{type(exc).__name__}")
-        if owner == canonical_entity_id:
+        if owners == {canonical_entity_id}:
             verified.append(user_id)
     return SdkUserIdsRead(user_ids=tuple(verified), truncated=truncated)

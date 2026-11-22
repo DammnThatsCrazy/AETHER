@@ -2,8 +2,9 @@
 
 ``seeded_profile_journey.py`` drives the core tenant data flow through public
 routes with the staging release flag set: consent, identify/page/track through
-``/v1/batch`` with the Web SDK envelope, identity resolution, then the
-canonical profile (``POST /v1/identity/resolve``) and the compiled journey.
+``/v1/batch`` with the Web SDK envelope, identity resolved by the ingestion
+worker (no explicit resolve call), then the canonical profile through
+``POST /v1/profile/resolve`` and the compiled journey.
 It runs in a subprocess so the staging flags apply before settings import.
 
 The tables below are a ratchet. ``MUST_BE_AVAILABLE`` slots must reach
@@ -103,6 +104,8 @@ def test_the_public_identity_route_returns_the_resolved_canonical_profile(journe
     # One profile id: the profile resolve route answers the canonical entity id.
     assert journey["diagnostics"]["profile_resolve_status"] == 200
     assert journey["diagnostics"]["profile_resolve_matches_canonical"] is True
+    # Resolution happened once, from /v1/batch, not again through a public route.
+    assert journey["diagnostics"]["human_entities"] == 1
     assert journey["journey_id"], journey["diagnostics"]
 
 
