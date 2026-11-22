@@ -37,8 +37,9 @@ reviewed_source_commits:
   - {'commit': '36e2cf2b', 'reason': 'Access Kit scorecard text now records the passing hosted ci / verdict; staging planners read MCP inputs at the release commit; the W3 runbook seeds its tenants explicitly. Docs that name these were updated in the same change; others describe them generally and are unchanged.'}
   - {'commit': 'fb96b4e5', 'reason': 'Merge of development (owned domains and npm scope, reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
+  - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:efb07ba62aea8d697762be74e8d96f7b9e199964ecc93b6f022a7f8d15067240"
+  ".github/workflows/": "sha256:d011c194de73b28e98af52ab46dd5d23771d6d6a19a3c1d77b84ae138c084986"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
