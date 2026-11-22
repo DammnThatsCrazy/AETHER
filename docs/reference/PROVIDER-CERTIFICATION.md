@@ -15,7 +15,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:d71e183f21811624d6b7c16b4bcf5f3a071380b48062fe98c83cc60973390e79"
+  "services/api/connectors/provider_runtime/": "sha256:450b8f91eb78b5204cbda96dd34c199ec64b2b5ac86d95a4fe4b9d21d665ae17"
   "services/api/connectors/providers/routes.py": "sha256:49308bb682d1347fb244676eaf438349c42b961d87561900ba24f20549cee523"
   "services/api/shared/certification/readiness.py": "sha256:313478219b358e356847b4468b6e174620950dd12b90eeb68ab03856556bda6d"
   "services/api/shared/integration_contracts/certification.py": "sha256:2969b5f1176212f462882a7361fcdeebdaf13a390148eba0626c459451fdf101"
@@ -26,9 +26,11 @@ source_hashes:
 Certification is the honesty harness of the Universal Provider Runtime (UPR).
 A failed `CertificationReport` marks that report as not passed; it does not by
 itself disable a plugin or block runtime operations. Registration separately
-rejects identity, manifest, and capability-honesty violations, while
-environment availability and readiness remain manifest/evidence declarations
-and tenant data rights are a separate raw-data admission gate. This
+rejects identity, manifest, and capability-honesty violations. Environment
+availability is enforced when a tenant creates a connection (a provider not
+marked available in the current environment is refused); readiness remains a
+manifest/evidence declaration, and tenant data rights are a separate raw-data
+admission gate. This
 spec documents the harness, its checks, and how to read its output.
 
 Experience360's `Source360Provider` and `Connection360Provider` are separate,

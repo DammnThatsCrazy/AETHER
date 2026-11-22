@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
-  "services/api/connectors/provider_runtime/": "sha256:d71e183f21811624d6b7c16b4bcf5f3a071380b48062fe98c83cc60973390e79"
+  "services/api/connectors/provider_runtime/": "sha256:450b8f91eb78b5204cbda96dd34c199ec64b2b5ac86d95a4fe4b9d21d665ae17"
   "services/api/connectors/providers/": "sha256:10eb90c76bbf919bacc96aa38421f24ce73f7b513be4a676dce3043d22900610"
   "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
@@ -345,8 +345,16 @@ payloads — and are operator-gated.
   (`ROUTE_POLICY_UNCLASSIFIED`), so `config/route_registry.yaml` classifies
   `/v1/provider-connections` (sensitive, audited), `/v1/provider-webhooks`
   (public, signature-verified) and the catalog prefixes. `/v1/integrations`
-  stays unclassified because it is the payments domain's gated prefix, so
-  `AETHER_CONNECTORS_ENABLED` cannot yet be switched on under enforcement.
+  stays the payments domain's gated prefix; its connector, connector-webhook,
+  data-rights and Slack-notify surfaces classify through `known_sub_prefixes`
+  while payment-rails sub-paths stay gated, so `AETHER_CONNECTORS_ENABLED` can
+  boot under enforcement.
+- `POST /v1/provider-connections` refuses (403
+  `provider_not_available_in_environment`) a provider whose manifest does not
+  mark the current environment available; existing connections keep running.
+  The manifest validator only allows availability at readiness level 3 or
+  higher (staging needs level 4), so today no provider is connectable in
+  staging or production until it is sandbox-validated.
   `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
   with staging's flags and drives a TikTok Shop connection (a provider marked
   available in the local environment; connection creation enforces availability)
