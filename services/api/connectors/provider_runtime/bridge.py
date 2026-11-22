@@ -155,7 +155,7 @@ class EventBridge:
                     provider_order_id=str(order_id),
                     amount=str(amount),
                     currency=str(currency),
-                    revision_id=str(event.revision_id or event.event_id),
+                    revision_id=str(event.event_revision_id or event.event_id),
                     source_revision_at=(
                         str((event.data or {}).get("updated_at"))
                         if (event.data or {}).get("updated_at")

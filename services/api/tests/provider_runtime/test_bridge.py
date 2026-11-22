@@ -532,3 +532,29 @@ async def test_no_envelope_while_the_adoption_flag_is_off(monkeypatch: pytest.Mo
     event = _event()
     await _ingest([event], [_admitted_raw(event)])
     assert "observation_envelope" not in _rows("event_outbox")[0]["payload"]
+
+
+@pytest.mark.asyncio
+async def test_commerce_order_with_order_ref_reaches_the_payment_ledger():
+    """A Shopify order carrying commerce_order_ref is recorded in the order
+    payment ledger after the canonical write, keyed by its event revision."""
+    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+
+    event = _event(
+        "evt_order_ref",
+        data={"total": {"amount": "102.98", "currency": "USD"}, "currency": "USD"},
+        context={"commerce_order_ref": "order-ref-1"},
+    )
+    with mock.patch(
+        "ingestion.ingestion.validation.evaluate_ingress_decision", return_value=(True, None, [])
+    ):
+        accepted = await EventBridge().ingest_events("tenant-1", [event])
+
+    assert accepted == 1
+    record = await CommerceOrderPaymentLedger().get("tenant-1", "order-ref-1")
+    assert record is not None
+    revisions = record.get("orderRevisions") or [record.get("order")]
+    assert any(
+        (r or {}).get("revisionId") == (event.event_revision_id or event.event_id)
+        for r in revisions
+    )

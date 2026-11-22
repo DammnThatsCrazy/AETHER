@@ -51,6 +51,14 @@ sensitive_domains:
   # binding is the only thing confining it, so `sdk` is a credential domain
   # like `me`, not a configuration one.
   - sdk
+  # Tenant provider management stores provider credentials and selects the
+  # accounts a tenant's sources come from; decisions are audited. The signed
+  # webhook path stays public (feature_gate.PUBLIC_PATH_PREFIXES). /v1/integrations
+  # is deliberately NOT classified: it is the payments domain's gated prefix
+  # (shared/certification/capability_records.py), so classifying it would ungate
+  # payment rails along with the generic connector routes that share it.
+  - provider-connections
+  - tenant-integrations
   - tenant
   - tenants
   - traffic
@@ -189,6 +197,8 @@ known_prefixes:
   - /v1/imports
   - /v1/infrastructure
   - /v1/ingest
+  - /v1/integration-catalog
+  - /v1/integration-readiness
   - /v1/intelligence
   - /v1/investigations
   - /v1/jobs
@@ -216,6 +226,8 @@ known_prefixes:
   - /v1/product-catalog
   - /v1/profile
   - /v1/profile360
+  - /v1/provider-connections
+  - /v1/provider-webhooks
   - /v1/providers
   - /v1/r
   - /v1/ready
@@ -238,6 +250,7 @@ known_prefixes:
   - /v1/status
   - /v1/support
   - /v1/tenant
+  - /v1/tenant-integrations
   - /v1/tenants
   - /v1/track
   - /v1/traffic

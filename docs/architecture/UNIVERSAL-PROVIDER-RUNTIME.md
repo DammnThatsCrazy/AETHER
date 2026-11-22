@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:c736e4b21d24dd3221980002b0959ce7319f377d0166dd58e81a7ce7076fb2bc"
-  "services/api/connectors/provider_runtime/": "sha256:f3f6063e945f011d8c68b42dd1835ed6e41aeebe8ecb18d029ef794244d6a41e"
+  "services/api/connectors/provider_runtime/": "sha256:5c22e0840f0ba8ddde165f4cd01e5fc9c3d60c30a4f36ab66b50ab6a55bfa374"
   "services/api/connectors/providers/": "sha256:9f3b77f51f15de12bdcd9141260a8ffc8315bd8572a2beebad921a76356df608"
   "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
@@ -340,6 +340,16 @@ payloads — and are operator-gated.
   `KYBER_PROVIDER_RUNTIME_HEALTH_ENABLED` is also `True` (default **False**).
 - With the flag off, no UPR route is mounted and no plugin is registered —
   the legacy system is byte-for-byte unaffected.
+- Staging and production list the flag as `credential_gated`. Under route
+  enforcement every mounted route must classify or startup fails
+  (`ROUTE_POLICY_UNCLASSIFIED`), so `config/route_registry.yaml` classifies
+  `/v1/provider-connections` (sensitive, audited), `/v1/provider-webhooks`
+  (public, signature-verified) and the catalog prefixes. `/v1/integrations`
+  stays unclassified because it is the payments domain's gated prefix, so
+  `AETHER_CONNECTORS_ENABLED` cannot yet be switched on under enforcement.
+  `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
+  with staging's flags and drives a Shopify connection and signed order webhook
+  through these routes.
 - **One sanctioned feature-gate change**: `/v1/provider-webhooks/` is added to
   `PUBLIC_PATH_PREFIXES` in `shared/rate_limit/feature_gate.py`. Like the
   existing `/v1/integrations/webhooks/` entry, the route is unauthenticated by
