@@ -163,12 +163,18 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         first_seen_at: Optional[datetime] = None,
         last_seen_at: Optional[datetime] = None,
         properties: Optional[dict] = None,
+        campaign_id: Optional[UUID] = None,
     ) -> dict:
+        """Create a registry campaign.
+
+        ``campaign_id`` is normally generated; the legacy-store migration passes
+        an existing UUID so touchpoints and conversions keep resolving.
+        """
         pool = await self._acquire_pool()
         now = _now()
         if pool is None:
             record = {
-                "campaign_id": uuid.uuid4(),
+                "campaign_id": campaign_id or uuid.uuid4(),
                 "tenant_id": tenant_id, "name": name, "status": status,
                 "channel": channel, "origin": origin, "primary_platform": primary_platform,
                 "source_connector_id": source_connector_id,
@@ -183,10 +189,11 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         row = await pool.fetchrow(
             """
             INSERT INTO campaigns (
-                tenant_id, name, channel, origin, primary_platform, source_connector_id,
-                status, start_at, end_at, budget_usd, first_seen_at, last_seen_at,
-                sync_status, properties, created_at, updated_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
+                campaign_id, tenant_id, name, channel, origin, primary_platform,
+                source_connector_id, status, start_at, end_at, budget_usd,
+                first_seen_at, last_seen_at, sync_status, properties, created_at, updated_at
+            ) VALUES (COALESCE($16::uuid, gen_random_uuid()),
+                      $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
             RETURNING *
             """,
             tenant_id, name, channel, origin, primary_platform, source_connector_id,
@@ -195,6 +202,7 @@ class CampaignRegistryRepository(_PoolBackedRepository):
             "not_synced" if origin == "custom" else "pending",
             json.dumps(properties or {}),
             now,
+            campaign_id,
         )
         return _row_to_dict(row)
 

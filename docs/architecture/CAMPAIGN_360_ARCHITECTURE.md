@@ -13,9 +13,9 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:b905cd070771791affa433bf7dcff656553af64b18dfd50425303fdb56d9cd92"
+  "services/api/journeys/campaign/routes.py": "sha256:1fa4b5a11d2d08a5837ef97de9e8a5f5d75914639efd0a34923c4017afdb5c5a"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:56ebf7f346abbd3d9edd84908563baed5baf8967fd8ae4294c2fa0b32ce7c27c"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:7b3f6cdb71101a726f21444595ef22224b8cc57f7b02fa37313f478e546eebb8"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:e7f1fb63ffc5a9a4c99664c3ab6f03e1be1244905dd58011421eef8b161829cd"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:f52c8c47ebf42d339c0990182728a08d8332f0f4d18845c2d2d7d654672be8ce"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -147,6 +147,14 @@ The backend Campaign360 projection now checks an exact tenant, touchpoint, and
 classification ID against the immutable revision store before treating that
 revision as a source fact. It compares the current pointer's class, classifier
 version, and time, and keeps campaign registry source provenance unresolved.
+
+**Automatic attribution and generic conversions.** Writing a canonical
+conversion queues `attribution.conversion_run` on the durable jobs plane
+(idempotent per conversion deduplication key and source event; kill switch
+`ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`), so credits no longer wait for
+`POST /v1/attribution/runs`. The generic SDK `conversion` event projects into
+`canonical_conversions` at client-observed authority (50), below commerce
+webhooks such as `order_completed` (90).
 
 **Money in credit rollups.** `canonical_conversions` keeps the native amount
 and currency; `exchange_rate` is a real recorded rate (with

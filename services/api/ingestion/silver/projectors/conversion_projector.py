@@ -19,6 +19,7 @@ _AUTHORITY_RANK: dict[str, int] = {
     "reward_redeemed": 50,       # Rewards system
     "signup_completed": 50,      # Client-observed
     "checkout_completed": 80,    # Commerce webhook
+    "conversion": 50,            # Generic SDK conversion (client-observed)
 }
 
 _CONVERSION_TYPE_MAP: dict[str, str] = {
@@ -32,6 +33,7 @@ _CONVERSION_TYPE_MAP: dict[str, str] = {
     "reward_redeemed": "reward_redemption",
     "signup_completed": "signup",
     "checkout_completed": "purchase",
+    "conversion": "conversion",
 }
 
 
@@ -73,7 +75,8 @@ class ConversionProjector(BaseProjector):
         ).hexdigest()
 
         gross_value = _safe_num(
-            props.get("revenue") or props.get("gross_value") or props.get("total") or props.get("amount")
+            props.get("revenue") or props.get("gross_value") or props.get("total")
+            or props.get("amount") or props.get("value")
         )
         discount_value = _safe_num(props.get("discount") or props.get("discount_value"))
         tax_value = _safe_num(props.get("tax") or props.get("tax_value"))

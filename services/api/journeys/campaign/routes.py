@@ -118,14 +118,10 @@ async def _registry_campaign(campaign_id: str, tenant_id: str) -> Optional[dict[
 
 
 async def _find_campaign(campaign_id: str, tenant) -> Optional[dict[str, Any]]:
-    """Canonical registry first; legacy rows remain readable where they exist."""
+    """The tenant's canonical registry campaign. Legacy JSONB rows are no longer
+    read; ``journeys.campaign.legacy_migration`` moves them into the registry."""
     row = await _registry_campaign(campaign_id, tenant.tenant_id)
-    if row is not None:
-        return _registry_view(row)
-    legacy = await _repo.find_by_id(campaign_id)
-    if legacy is None or legacy.get("tenant_id") != tenant.tenant_id:
-        return None
-    return legacy
+    return _registry_view(row) if row is not None else None
 _connector_repo = MeasurementConnectorRepository()
 _explorer = CampaignPopulationExplorer(
     touchpoint_repo=TouchpointRepository(),
@@ -226,7 +222,7 @@ async def list_campaigns(
     # Keyset: if cursor provided, fetch only campaigns created after cursor timestamp
     # cursor is an ISO datetime string (created_at of last item on previous page)
     offset = 0  # always 0 — cursor replaces offset
-    # Canonical registry campaigns first, then any legacy rows not yet in it.
+    # Canonical registry campaigns only (legacy rows are migrated, not read).
     registry_rows = [
         _registry_view(row)
         for row in await _registry_repo.list_campaigns(
@@ -235,9 +231,7 @@ async def list_campaigns(
     ]
     if channel:
         registry_rows = [row for row in registry_rows if row.get("channel") == channel]
-    legacy_rows = await _repo.find_many(filters=filters, limit=limit + 500, offset=0)
-    seen = {row["campaign_id"] for row in registry_rows}
-    rows = registry_rows + [row for row in legacy_rows if row.get("campaign_id") not in seen]
+    rows = registry_rows
     if cursor:
         try:
             datetime.fromisoformat(cursor.replace("Z", "+00:00"))
@@ -371,10 +365,7 @@ async def update_campaign(
             raise NotFoundError("Campaign")
         campaign = _registry_view(updated)
     else:
-        existing = await _repo.find_by_id(campaign_id)
-        if existing is None or existing.get("tenant_id") != tenant.tenant_id:
-            raise NotFoundError("Campaign")
-        campaign = await _repo.update(campaign_id, body.model_dump(exclude_none=True))
+        raise NotFoundError("Campaign")
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_UPDATED,
         tenant_id=tenant.tenant_id,
@@ -404,10 +395,7 @@ async def delete_campaign(
             archived_at=datetime.now(timezone.utc),
         )
     else:
-        existing = await _repo.find_by_id(campaign_id)
-        if existing is None or existing.get("tenant_id") != tenant.tenant_id:
-            raise NotFoundError("Campaign")
-        await _repo.delete(campaign_id)
+        raise NotFoundError("Campaign")
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_DELETED,
         tenant_id=tenant.tenant_id,

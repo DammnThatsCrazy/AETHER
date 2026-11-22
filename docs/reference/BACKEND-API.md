@@ -40,13 +40,13 @@ source_hashes:
   "services/api/governance/": "sha256:55189b22d7b200794c82b3a3ed669b83d3d41a72419b78fc46541eef236e9593"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:4e2c81c62f41918e0f69416bd7f51e826ab1faf6c3ba755f0a6f9403a3713717"
-  "services/api/ingestion/": "sha256:7ecd077f9d433f1da4a5c108d7a80fe5ce0d64308f47d38dcbc0848ba9466b0a"
+  "services/api/ingestion/": "sha256:6125caf86e729607f4084db0231505c0284122354dbbd5abed6f10d7f21b6918"
   "services/api/intelligence/": "sha256:fd2330a78da6a9a17bb7a47113827f99829768ca886ec1512c1027c140f1eed1"
-  "services/api/journeys/": "sha256:9dc8e074f1def625ffacdbd23207023814538ebc9187993c719d5089b15c900d"
+  "services/api/journeys/": "sha256:d684572f774d377d3b059a39200c25de37bd3eccbe77cbb62f8deba5edf1e83e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2839e0b6d17efef288432d6956be9453d3f60a48a8595405396412096309b4c9"
   "services/api/value/": "sha256:000220c291567fc2fc4dfabb735f69947d1dd6f4c030be874e1a903ccb8bf44a"
-  "services/api/workers/": "sha256:946ad924210e7bbba8e77f94160e677a00c81eb356671583d7c4131edb332e89"
+  "services/api/workers/": "sha256:e2eae665fe821bc0d7b5a31ec551389975af58afb8f59d647eaf7c7725529243"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -3585,11 +3585,11 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/v1/campaigns` | List the tenant's canonical registry campaigns (plus any legacy rows not in the registry) |
+| GET | `/v1/campaigns` | List the tenant's canonical registry campaigns (legacy JSONB rows are no longer read; `python -m journeys.campaign.legacy_migration` moves them into the registry) |
 | POST | `/v1/campaigns` | Create a canonical Custom Campaign (`origin: custom`) in the campaign registry; UTM parameters are kept in its properties |
-| GET | `/v1/campaigns/{id}` | Get campaign details (registry first, then legacy rows) |
+| GET | `/v1/campaigns/{id}` | Get canonical registry campaign details |
 | PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
-| DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it); legacy rows are deleted |
+| DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it) |
 | GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution for a campaign |
 | POST | `/v1/campaigns/{id}/touchpoints` | Record a campaign touchpoint (publishes `aether.campaign.touchpoint.recorded`) |
 | GET | `/v1/campaigns/{id}/journeys` | List current journey versions that include steps from this campaign (keyset-paginated by `started_at`) |

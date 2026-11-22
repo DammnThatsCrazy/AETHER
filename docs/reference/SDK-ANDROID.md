@@ -17,7 +17,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:41a95d6b8aa593ddad2fea21b0316335affe7d7f0777ef95da6dc6c7d884771c"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
+  "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
 ---
 

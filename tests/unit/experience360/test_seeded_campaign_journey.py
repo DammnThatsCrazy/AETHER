@@ -2,8 +2,9 @@
 
 ``seeded_campaign_journey.py`` creates a campaign through ``POST /v1/campaigns``,
 sends a consented, campaign-attributed web session ending in ``order_completed``
-through ``POST /v1/batch`` (full Web SDK envelope), runs attribution for the
-resulting conversion, and reads Campaign 360 and Value 360 over HTTP with the
+and a generic ``conversion`` through ``POST /v1/batch`` (full Web SDK envelope),
+waits for attribution to run automatically for each canonical conversion
+(no ``POST /v1/attribution/runs``), and reads Campaign 360 and Value 360 over HTTP with the
 staging release flag set. It runs in a subprocess so the staging flags apply
 before settings import.
 
@@ -90,9 +91,11 @@ def _states(journey: dict, surface: str) -> dict[str, dict]:
 
 def test_every_step_succeeds_and_the_session_converts_and_attributes(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["batch_accepted"] == 4, journey["batch_events"]
-    assert journey["conversions"] == 1
-    assert journey["attribution_runs"] == ["complete"]
+    assert journey["batch_accepted"] == 5, journey["batch_events"]
+    # order_completed and the generic conversion are both canonical, and each
+    # was attributed automatically (no POST /v1/attribution/runs).
+    assert journey["conversions"] == 2
+    assert journey["attribution_runs"] == ["complete", "complete"]
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))

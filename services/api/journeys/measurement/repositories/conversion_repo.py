@@ -302,6 +302,27 @@ class ConversionRepository:
             )
         return row
 
+    async def get_by_dedup_key(
+        self, tenant_id: str, deduplication_key: str
+    ) -> Optional[dict[str, Any]]:
+        """The canonical conversion for one tenant's deduplication key."""
+        if not tenant_id or not deduplication_key:
+            return None
+        pool = await self._pool()
+        if pool is None:
+            return next(
+                (r for r in _local_store.values()
+                 if r.get("tenant_id") == tenant_id
+                 and r.get("deduplication_key") == deduplication_key),
+                None,
+            )
+        async with pool.acquire() as conn:
+            record = await conn.fetchrow(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND deduplication_key = $2",
+                tenant_id, deduplication_key,
+            )
+        return dict(record) if record else None
+
     async def get(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
         pool = await self._pool()
         if pool is None:

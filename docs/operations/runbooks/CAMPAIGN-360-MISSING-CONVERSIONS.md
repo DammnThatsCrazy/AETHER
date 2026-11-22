@@ -12,7 +12,7 @@ toc_depth: 2
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/conversion_repo.py]
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:7b3f6cdb71101a726f21444595ef22224b8cc57f7b02fa37313f478e546eebb8"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:e7f1fb63ffc5a9a4c99664c3ab6f03e1be1244905dd58011421eef8b161829cd"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -69,7 +69,7 @@ presence alone does not explain a missing Campaign360 conversion count.
 
 | Root cause | Fix |
 |------------|-----|
-| No attribution run completed | Trigger a run: `POST /v1/attribution/runs` with the campaign's conversion IDs |
+| No attribution run completed | Runs are queued automatically (`attribution.conversion_run` job) when a canonical conversion is written; check that job's status (failed jobs retry) and `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, or trigger one manually with `POST /v1/attribution/runs` |
 | Run failed | Check run logs; fix the failure; re-trigger |
 | Conversions use wrong tenant/campaign ID | Verify the SDK `campaign_id` field in the conversion events |
 | Attribution run completed but `is_active=false` | Re-activate: `PATCH /v1/attribution/runs/{id}` with `{"is_active": true}` |

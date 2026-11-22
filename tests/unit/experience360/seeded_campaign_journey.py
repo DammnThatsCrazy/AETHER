@@ -112,11 +112,14 @@ def _journey() -> dict:
             ("page", "2026-11-21T10:00:00.000Z", {"url": landing["url"]}, landing),
             ("identify", "2026-11-21T10:00:30.000Z", {"traits": {"name": "Seed buyer"}}, landing),
             ("checkout_started", "2026-11-21T10:02:00.000Z", {"value": 42.5, "currency": "USD"}, checkout),
-            # order_completed is the canonical purchase conversion; the generic
-            # `conversion` event is registered without a Silver projection.
+            # order_completed is the canonical purchase conversion.
             ("order_completed", "2026-11-21T10:03:00.000Z",
              {"orderId": "seed-order-1", "revenue": 42.5, "currency": "USD",
               "products": [{"product_id": "sku-1", "price": 42.5, "quantity": 1}]}, checkout),
+            # A generic conversion (e.g. a newsletter upgrade) is canonical too.
+            ("conversion", "2026-11-21T10:04:00.000Z",
+             {"conversion_name": "newsletter_upgrade", "value": 5, "currency": "USD",
+              "external_conversion_id": "seed-upgrade-1"}, checkout),
         ]
         batch = call("POST", "/v1/batch", {
             "sentAt": "2026-11-21T10:03:05.000Z",
@@ -138,15 +141,20 @@ def _journey() -> dict:
             time.sleep(0.25)
         time.sleep(1)
 
-        # Attribution is an explicit tenant/operator action per conversion,
-        # run by the measurement engine; it is not triggered by ingestion.
+        # Attribution runs automatically: writing a canonical conversion queues
+        # attribution.conversion_run, which the jobs worker executes. Wait for a
+        # run per conversion instead of triggering one.
         conversions = call("GET", "/v1/conversions?limit=50").get("data") or []
-        attribution_runs = []
-        for conversion in conversions:
-            conversion_id = conversion.get("conversion_id")
-            if conversion_id:
-                run = call("POST", "/v1/attribution/runs", {"conversion_id": str(conversion_id)})
-                attribution_runs.append((run.get("data") or {}).get("status"))
+        wanted = {str(c.get("conversion_id")) for c in conversions if c.get("conversion_id")}
+        attribution_runs: list = []
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            runs = call("GET", "/v1/attribution/runs?limit=200").get("data") or []
+            by_conversion = {str(r.get("conversion_id")): r.get("status") for r in runs}
+            if wanted and wanted <= set(by_conversion):
+                attribution_runs = sorted(by_conversion[c] for c in wanted)
+                break
+            time.sleep(0.5)
 
         for surface, kind in SURFACES:
             frame = call("POST", "/v1/experience360/frames",

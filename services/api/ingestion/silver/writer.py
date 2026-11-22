@@ -136,9 +136,12 @@ class SilverFactWriter:
             from journeys.measurement.repositories.conversion_repo import (
                 ConversionRepository,
             )
+            from journeys.measurement.attribution_jobs import queue_conversion_attribution
+
             repo = ConversionRepository()
             for row in result.rows:
-                await repo.upsert(dict(row))
+                stored = await repo.upsert(dict(row))
+                await queue_conversion_attribution(stored)
             return len(result.rows)
 
         if result.table in _SOCIAL_FACT_TABLES:
