@@ -81,6 +81,7 @@ def test_shopify_plugin_declares_mode_scoped_streams(_isolated_registry) -> None
         "orders_rest",
         "orders_rest_webhook",
         "orders",
+        "orders_app",
         "orders_webhook",
     }
 

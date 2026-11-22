@@ -32,15 +32,17 @@ says so.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from shared.certification.readiness import CredentialReadiness
-from shared.integration_contracts.acquisition import AcquisitionContext
+from shared.integration_contracts.acquisition import AcquisitionContext, ProviderAccount
 from shared.integration_contracts.certification import (
     CertificationCheck,
     CertificationReport,
 )
+from shared.integration_contracts.events import make_raw_record
 from shared.integration_contracts.identity import IdentityError, parse_identity
 from shared.integration_contracts.manifest import (
     ManifestValidationError,
@@ -53,9 +55,8 @@ from shared.integration_contracts.plugin import (
     plugin_identity_key,
 )
 from shared.integration_contracts.results import AdapterResult
-from shared.integration_contracts.events import make_raw_record
 
-__all__ = ["certify_provider"]
+__all__ = ["certify_provider", "run_live_certification"]
 
 
 # Highest productization level a given readiness token's evidence supports.
@@ -465,6 +466,35 @@ async def _readiness_not_overclaimed(plugin: Any) -> CertificationCheck:
     )
 
 
+async def _live_evidence_supports_claim(plugin: Any) -> CertificationCheck:
+    """A sandbox or live readiness claim needs committed live evidence.
+
+    The level ceiling above only bounds a level by its state token. This check
+    makes the token itself honest: ``sandbox_validated`` / ``partner_live``
+    require a passing, fresh, version-matching record from a real run of this
+    plugin's adapters (``shared.integration_contracts.live_evidence``).
+    """
+    from shared.integration_contracts.live_evidence import evidence_problem, required_realm
+
+    try:
+        state = plugin.manifest().readiness.state  # type: ignore[attr-defined]
+    except Exception as exc:
+        return _check_failed(
+            "live_evidence_supports_claim",
+            _safe_failure_detail(exc, fallback="readiness declaration unavailable"),
+        )
+    if required_realm(state) is None:
+        return _check_passed(
+            "live_evidence_supports_claim", f"state={state!r} needs no live evidence"
+        )
+    problem = evidence_problem(_resolve_identity(plugin), _plugin_version(plugin), state)
+    if problem:
+        return _check_failed("live_evidence_supports_claim", problem)
+    return _check_passed(
+        "live_evidence_supports_claim", f"state={state!r} is backed by a committed live record"
+    )
+
+
 # ── The harness ────────────────────────────────────────────────────────────
 
 
@@ -480,6 +510,7 @@ async def _run_checks(plugin: Any) -> list[CertificationCheck]:
         await _pull_contract(plugin),
         await _outputs_claimed(plugin),
         await _readiness_not_overclaimed(plugin),
+        await _live_evidence_supports_claim(plugin),
     ]
 
 
@@ -515,3 +546,134 @@ def certify_provider(plugin: Any, *, environment: str = "local") -> Certificatio
         checks=checks,
         passed=all(check.passed for check in checks),
     )
+
+
+# ── Live certification (supplied credential, real provider sandbox) ─────────
+#
+# Unlike certify_provider, this makes network calls: it runs a plugin's own
+# adapters with a supplied credential (validation, connection test, account
+# discovery and selection, one pull page, normalization) and summarizes the run
+# as a record for config/provider_live_certification.json. Only safe facts are
+# kept: check names, pass/fail, adapter error codes, counts, event types, drop
+# reason codes, the realm and the API host. Never the credential, a payload, an
+# account name or a customer field. scripts/certify_provider_live.py drives it.
+
+_LIVE_DROP_REASON = re.compile(r"^[^:]+:(.+)$")
+
+
+def _live_check(name: str, passed: bool, detail: str) -> dict[str, Any]:
+    return {"name": name, "passed": bool(passed), "detail": detail}
+
+
+def _drop_reason(dropped: str) -> str:
+    """``<record_id>:<reason>`` → ``<reason>`` (record ids are not evidence)."""
+    match = _LIVE_DROP_REASON.match(dropped)
+    return match.group(1) if match else "unspecified"
+
+
+async def run_live_certification(
+    plugin: Any,
+    *,
+    credential: Any,
+    config: dict[str, Any],
+    stream_id: Optional[str],
+    api_host: str,
+    pull_config: Callable[[ProviderAccount], dict[str, Any]] = lambda _account: {},
+    tenant_id: str = "live-certification",
+    connection_id: str = "live-certification",
+) -> dict[str, Any]:
+    identity = plugin.identity().key
+    checks: list[dict[str, Any]] = []
+    realm: Optional[str] = config.get("source_account_realm")
+    counts = {"records": 0, "events": 0, "dropped": 0}
+    event_types: set[str] = set()
+    drop_reasons: set[str] = set()
+
+    def ctx(**extra: Any) -> AcquisitionContext:
+        return AcquisitionContext(
+            tenant_id=tenant_id,
+            provider_identity=identity,
+            connection_id=connection_id,
+            credential=credential,
+            **extra,
+        )
+
+    validated = await plugin.auth().validate_credentials(ctx(config=dict(config)))
+    checks.append(_live_check("validate_credentials", validated.success, validated.error_code or "ok"))
+    tested = await plugin.auth().test(ctx(config=dict(config)))
+    checks.append(_live_check("connection_test", tested.success, tested.error_code or "ok"))
+    if tested.success and isinstance(tested.data, dict):
+        realm = tested.data.get("source_account_realm") or realm
+
+    account: Optional[ProviderAccount] = None
+    if tested.success:
+        discovered = await plugin.account().discover_accounts(ctx(config=dict(config)))
+        verified = [a for a in (discovered.data or []) if a.external_id] if discovered.success else []
+        account = verified[0] if verified else None
+        checks.append(
+            _live_check(
+                "account_discovery",
+                account is not None,
+                "verified account" if account is not None else (discovered.error_code or "no verified account"),
+            )
+        )
+        account_realm = (account.metadata or {}).get("source_account_realm") if account else None
+        realm = account_realm or realm
+    if account is not None:
+        selected = await plugin.account().select_account(
+            ctx(config=dict(config)), account_id=account.account_id
+        )
+        checks.append(_live_check("account_selection", selected.success, selected.error_code or "ok"))
+        page_config = {**config, **pull_config(account)}
+        fetched = await plugin.pull().fetch(
+            ctx(config=page_config, account_id=account.account_id, stream_id=stream_id),
+            cursor=None,
+        )
+        records = list(fetched.data.records) if fetched.success else []
+        counts["records"] = len(records)
+        checks.append(
+            _live_check(
+                "pull_page",
+                fetched.success and bool(records),
+                f"{len(records)} record(s)" if fetched.success else (fetched.error_code or "failed"),
+            )
+        )
+        normalizer = plugin.normalizer()
+        failures = 0
+        for record in records:
+            if record.source_account_realm not in (None, realm):
+                failures += 1
+                continue
+            try:
+                result = normalizer.normalize(record)
+            except Exception:  # noqa: BLE001 - a raising normalizer fails the check
+                failures += 1
+                continue
+            counts["events"] += len(result.events)
+            counts["dropped"] += len(result.dropped)
+            event_types.update(event.event_type for event in result.events)
+            drop_reasons.update(_drop_reason(item) for item in result.dropped)
+        checks.append(
+            _live_check(
+                "normalize",
+                bool(records) and failures == 0 and counts["events"] > 0,
+                f"{counts['events']} event(s), {counts['dropped']} drop(s), {failures} failure(s)",
+            )
+        )
+
+    return {
+        "identity": identity,
+        "plugin_version": str(getattr(plugin, "version", "")),
+        "recorded_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "source_account_realm": realm,
+        "api_host": api_host,
+        "stream_id": stream_id,
+        "checks": checks,
+        "counts": counts,
+        "event_types": sorted(event_types),
+        "drop_reasons": sorted(drop_reasons),
+        "passed": bool(checks) and all(check["passed"] for check in checks)
+        and {c["name"] for c in checks} >= {
+            "validate_credentials", "connection_test", "account_discovery", "pull_page", "normalize"
+        },
+    }

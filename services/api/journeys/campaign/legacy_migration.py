@@ -20,6 +20,10 @@ store, so run this before (or with) deploying that change:
 
     cd services/api && python -m journeys.campaign.legacy_migration [--tenant T]
 
+``entrypoint.sh`` runs it right after ``alembic upgrade head`` whenever
+``RUN_MIGRATIONS=1`` (the deploy-time migration task), and a run that is not
+``verified`` exits non-zero so that task fails.
+
 It never deletes legacy rows; retire the store once ``verified`` is true.
 """
 from __future__ import annotations
@@ -28,11 +32,12 @@ import argparse
 import asyncio
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger
+from shared.temporal.instant import assume_utc
 
 logger = get_logger("aether.campaign.legacy_migration")
 
@@ -58,7 +63,7 @@ def _day(value: Any) -> Optional[datetime]:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else assume_utc(parsed)
 
 
 def _decimal(value: Any) -> Optional[Decimal]:
@@ -172,7 +177,12 @@ def main() -> None:  # pragma: no cover - operator entry point
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tenant", default=None, help="limit the migration to one tenant")
     args = parser.parse_args()
-    print(json.dumps(asyncio.run(migrate_legacy_campaigns(args.tenant)), default=str, indent=2))
+    report = asyncio.run(migrate_legacy_campaigns(args.tenant))
+    print(json.dumps(report, default=str, indent=2))
+    # A deploy-time run must not boot routes that no longer read the legacy
+    # store while legacy rows are still missing from the registry.
+    if not report.get("verified"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":  # pragma: no cover

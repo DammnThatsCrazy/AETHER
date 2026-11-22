@@ -23,9 +23,9 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
-  "services/api/connectors/provider_runtime/": "sha256:450b8f91eb78b5204cbda96dd34c199ec64b2b5ac86d95a4fe4b9d21d665ae17"
-  "services/api/connectors/providers/": "sha256:10eb90c76bbf919bacc96aa38421f24ce73f7b513be4a676dce3043d22900610"
-  "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
+  "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
+  "services/api/connectors/providers/": "sha256:4e6320acc5053e2a0cf0b2dce23e1b1d6825223aa0339ca35cb7668f12b1a71f"
+  "services/api/connectors/providers/shopify/": "sha256:806505d6dc3c6d510afe806f4c853c502a69e608934a7acc02559ebbabaec46e"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:12e9434604d968e96658cb7e51ca267be6898281c5cd0a1315d492810db8dc3b"
@@ -170,9 +170,15 @@ services/api/
 │   │   │   ├── account.py              #   AccountAdapter (shop discovery/selection)
 │   │   │   ├── pull.py                 #   PullAdapter (page_info / since_id cursors)
 │   │   │   ├── graphql_pull.py         #   opt-in version-pinned GraphQL orders
+│   │   │   ├── app_token.py            #   graphql_app: Admin tokens from the client pair
 │   │   │   ├── webhook.py              #   WebhookAdapter (HMAC-SHA256 verify + parse)
 │   │   │   ├── normalizer.py           #   Shopify order → commerce.order.*
 │   │   │   └── payloads.py             #   strict Shopify REST payload models
+│   │   ├── stripe_payments/            # Stripe charges (stripe.api.charges_read)
+│   │   │   ├── client.py               #   pinned-version API access, account verification
+│   │   │   ├── auth.py / account.py    #   key checks, connection test, verified account
+│   │   │   ├── pull.py                 #   charges backfill, then charge.* events
+│   │   │   └── normalizer.py           #   charge → commerce.order.*
 │   │   └── ...                         #   future native plugins
 │   └── integrations/connectors/        # LEGACY — untouched, still working
 └── config/settings.py                  # AETHER_PROVIDER_RUNTIME_ENABLED=False
@@ -353,8 +359,18 @@ payloads — and are operator-gated.
   `provider_not_available_in_environment`) a provider whose manifest does not
   mark the current environment available; existing connections keep running.
   The manifest validator only allows availability at readiness level 3 or
-  higher (staging needs level 4), so today no provider is connectable in
-  staging or production until it is sandbox-validated.
+  higher (staging needs level 4). A level 4 or 5 claim (`sandbox_validated`,
+  `partner_live`) also needs a committed live record: `certify_provider`
+  fails the claim unless `config/provider_live_certification.json` holds a
+  passing, version-matching record no older than 90 days, in the realm the
+  claim names (`shared.integration_contracts.live_evidence`).
+  `scripts/certify_provider_live.py record` writes that record by running the
+  plugin's own adapters against the provider sandbox with a credential from the
+  environment (validation, connection test, account discovery and selection, one
+  pull page, normalization), keeping only check results, counts, event types and
+  the API host. Stripe charges (`stripe.api.charges_read`) is the first provider
+  recorded, so it is connectable in staging; production stays off until a
+  live-mode record exists.
   `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
   with staging's flags and drives a TikTok Shop connection (a provider marked
   available in the local environment; connection creation enforces availability)
@@ -426,7 +442,13 @@ not carry its IDs, and graph projection does not consume it. Tenant routes have
 audited transitions plus an opt-in graph writer fence. The graph writer holds
 a PostgreSQL route row lock through a bounded enforced gateway call and
 rejects absent PostgreSQL outside local mode.
-Shopify's GraphQL orders adapter is opt-in and remains credential-waiting.
+Shopify's GraphQL orders adapter is opt-in and remains credential-waiting. Its
+`graphql_app` profile takes the app's `client_id` and `client_secret` and mints
+short-lived Admin API tokens with Shopify's client-credentials grant, cached in
+memory until a minute before expiry and never stored. A live run against the
+development store passed the connection test and shop identity check, but the
+order read needs the app's protected customer data access, so no live record
+exists yet.
 These primitives do not make cutover or commerce graph projection live: both
 legacy and native writers must use the route fence, provider facts need
 authority/reconciliation and projection consumers, and provider replay and

@@ -53,6 +53,12 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     # Server-derived context enrichment (context_enricher.py hook in batch.py)
     "ingestion_context_enrichment_total",
     # Ingestion V2 — typed Bronze + transactional outbox (PR 5, bronze_bulk.py)
+    # Agent-detection evidence recorded on SDK intake (labelled by verdict).
+    "ingestion_forwarded_evidence_total",
+    "ingestion_agent_protocol_total",
+    "ingestion_device_integrity_total",
+    "ingestion_web_bot_auth_total",
+    "ingestion_agent_verification_total",
     "ingestion_v2_batch_received_total",
     "ingestion_v2_bronze_accepted_total",
     "ingestion_v2_bronze_duplicate_total",

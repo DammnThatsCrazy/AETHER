@@ -39,6 +39,10 @@ fi
 if [ "$RUN_MIGRATIONS" = "1" ]; then
   echo "RUN_MIGRATIONS=1 — applying alembic migrations to head..."
   alembic upgrade head
+  # Data migrations that must land with the schema. Idempotent; a run that
+  # cannot verify every row exits non-zero and aborts the task.
+  echo "RUN_MIGRATIONS=1 — moving legacy campaigns into the registry..."
+  python -m journeys.campaign.legacy_migration
 fi
 
 exec "$@"

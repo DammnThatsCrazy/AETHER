@@ -404,7 +404,7 @@ class PullScheduler:
         config = dict(getattr(connection, "config", None) or {})
         if (
             provider_identity == "shopify.admin.orders_read"
-            and str(config.get("orders_api") or "rest").lower() == "graphql"
+            and str(config.get("orders_api") or "rest").lower() in ("graphql", "graphql_app")
         ):
             selected_id = account_id
             selected = (

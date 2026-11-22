@@ -17,6 +17,8 @@ interface CachedBundle {
     code: string;
     timestamp: number;
     hash: string;
+    /** CDN base the bundle was fetched from; a cache entry is only ever used for that same base. */
+    origin: string;
 }
 interface SDKManifest {
     latestVersion: string;
@@ -75,7 +77,7 @@ declare const AetherLoader: {
     /**
      * Get cached bundle from localStorage
      */
-    _getCachedBundle(): CachedBundle | null;
+    _getCachedBundle(cdnBase?: string): CachedBundle | null;
     /**
      * Store bundle in localStorage
      */

@@ -837,11 +837,13 @@
       "table": "canonical_conversions",
       "activityRole": "fact_emitter",
       "eventFamilies": [
+        "commerce",
         "ecommerce",
         "identity_lc"
       ],
       "eventTypes": [
         "checkout_completed",
+        "conversion",
         "lead_created",
         "opportunity_closed_won",
         "order_completed",
@@ -854,6 +856,7 @@
       ],
       "ownedActivityEventTypes": [
         "checkout_completed",
+        "conversion",
         "lead_created",
         "opportunity_closed_won",
         "payment_confirmed",

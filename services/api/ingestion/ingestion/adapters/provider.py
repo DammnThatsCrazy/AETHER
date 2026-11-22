@@ -32,10 +32,11 @@ from shared.observation.envelope import (
     RightsReferenceBlock,
     SourceBlock,
     SubjectRef,
-    TenancyBlock,
     TemporalBlock,
+    TenancyBlock,
     UniversalObservationEnvelope,
 )
+from shared.temporal.instant import assume_utc
 
 from ingestion.ingestion.adapters.base import UniversalIngressAdapter
 
@@ -52,7 +53,7 @@ def _parse(value: Any) -> Optional[datetime]:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else assume_utc(parsed)
 
 
 def _admission(raw_record: Any) -> Mapping[str, Any]:

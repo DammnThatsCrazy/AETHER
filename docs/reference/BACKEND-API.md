@@ -36,13 +36,13 @@ source_hashes:
   "services/api/actions/": "sha256:74a67e60e345a405e8b9f84b78e6990ebedda1521b4e1a32102605b89eb896d5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:970f7cd2f3abfba3db0cfe3675def0ae97ecdd0f89e144a54091856733e4d3c8"
+  "services/api/connectors/": "sha256:f91e609792593c47f9ff297d5b09a921eb2323f57de057e031264b630a7c63e0"
   "services/api/governance/": "sha256:55189b22d7b200794c82b3a3ed669b83d3d41a72419b78fc46541eef236e9593"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:4e2c81c62f41918e0f69416bd7f51e826ab1faf6c3ba755f0a6f9403a3713717"
-  "services/api/ingestion/": "sha256:4f0b84f7a2a51788e81bb9036e97dcd3941d45c892cffed6e5e6911d2bb8b231"
+  "services/api/ingestion/": "sha256:14db4793191b09889252f2a087e66826de9833176d696e427a6ae24182dce6f6"
   "services/api/intelligence/": "sha256:fd2330a78da6a9a17bb7a47113827f99829768ca886ec1512c1027c140f1eed1"
-  "services/api/journeys/": "sha256:d684572f774d377d3b059a39200c25de37bd3eccbe77cbb62f8deba5edf1e83e"
+  "services/api/journeys/": "sha256:162eee05c7af69b2286b2b878b52cf8e13403fbd74e60bf76f5b542b14a253f1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2839e0b6d17efef288432d6956be9453d3f60a48a8595405396412096309b4c9"
   "services/api/value/": "sha256:597362be8ce0c0814dd91b4f68e130d219190626f7b829536c250ac0ad17a9c2"
@@ -3585,7 +3585,7 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/v1/campaigns` | List the tenant's canonical registry campaigns (legacy JSONB rows are no longer read; `python -m journeys.campaign.legacy_migration` moves them into the registry) |
+| GET | `/v1/campaigns` | List the tenant's canonical registry campaigns (legacy JSONB rows are no longer read; `python -m journeys.campaign.legacy_migration`, which the deploy-time migration task runs after `alembic upgrade head`, moves them into the registry and fails the task unless every row is verified) |
 | POST | `/v1/campaigns` | Create a canonical Custom Campaign (`origin: custom`) in the campaign registry; UTM parameters are kept in its properties |
 | GET | `/v1/campaigns/{id}` | Get canonical registry campaign details |
 | PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
@@ -4721,10 +4721,15 @@ Tenant connection lifecycle (`/v1/provider-connections/*`, API key + tenant requ
   reports `credential_deleted: true` for both a newly removed and already absent
   tenant-scoped ref. Secret material is never returned.
 - `POST /v1/provider-connections/{connection_id}/test` — live connectivity test
-  through the provider's auth adapter.
+  through the provider's auth adapter. For Stripe charges it reads balance and
+  the first charge page; a restricted key needs Balance, Charges and Events
+  read, and its account is verified at discovery (`stripe_account_id` when the
+  key cannot read the Account object).
 - `GET /v1/provider-connections/{connection_id}/accounts` — account discovery.
-  For Shopify GraphQL mode, the server reveals the connection's credential to
-  the adapter in memory, verifies the immutable Shop ID and live/test realm,
+  For Shopify GraphQL mode (`orders_api` `graphql` or `graphql_app`), the
+  server reveals the connection's credential to the adapter in memory (for
+  `graphql_app`, a short-lived token is minted from the stored client pair),
+  verifies the immutable Shop ID and live/test realm,
   and persists only non-secret account evidence. A domain-only account is not
   sufficient for v2 source-object mapping.
 - `POST /v1/provider-connections/{connection_id}/accounts/select` — select an

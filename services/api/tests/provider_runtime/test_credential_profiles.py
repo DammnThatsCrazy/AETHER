@@ -25,6 +25,7 @@ def test_shopify_pull_and_webhook_profiles_are_complete_and_certified() -> None:
         "rest": {"api_key", "password"},
         "rest_webhook": {"api_key", "password", "webhook_secret"},
         "graphql": {"shop_access_token"},
+        "graphql_app": {"client_id", "client_secret"},
     }
     assert manifest.readiness.state.value == "credential_waiting"
     assert manifest.readiness.level == 2

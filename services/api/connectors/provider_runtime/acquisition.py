@@ -48,7 +48,7 @@ def _shopify_graphql(connection: ProviderConnection) -> bool:
     """Only the opt-in Shopify v2 path requires immutable shop evidence."""
     return (
         connection.provider_identity == _SHOPIFY_ORDERS_IDENTITY
-        and str(connection.config.get("orders_api") or "rest").lower() == "graphql"
+        and str(connection.config.get("orders_api") or "rest").lower() in ("graphql", "graphql_app")
     )
 
 

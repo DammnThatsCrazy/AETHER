@@ -118,6 +118,14 @@ class ShopifyOrdersPlugin(_PluginBase):
                     CredentialFieldSpec(
                         name="shop_access_token", type="secret", required=False, secret=True
                     ),
+                    # graphql_app: the app's client pair mints short-lived
+                    # Admin API tokens (client-credentials grant).
+                    CredentialFieldSpec(
+                        name="client_id", type="string", required=False, secret=False
+                    ),
+                    CredentialFieldSpec(
+                        name="client_secret", type="secret", required=False, secret=True
+                    ),
                     # Poll-only profiles do not need a webhook secret. The
                     # rest_webhook profile requires it before that connection
                     # mode can pass credential validation.
@@ -144,6 +152,12 @@ class ShopifyOrdersPlugin(_PluginBase):
                         mode_value="graphql",
                         required_fields=["shop_access_token"],
                     ),
+                    CredentialProfileSpec(
+                        name="graphql_app_client_credentials",
+                        mode_field="orders_api",
+                        mode_value="graphql_app",
+                        required_fields=["client_id", "client_secret"],
+                    ),
                 ],
             ),
             configuration=Configuration(
@@ -158,7 +172,7 @@ class ShopifyOrdersPlugin(_PluginBase):
                         required=False,
                         # `rest` and `graphql` are pull-only; rest_webhook
                         # explicitly configures REST plus signed webhooks.
-                        allowed_values=["rest", "rest_webhook", "graphql"],
+                        allowed_values=["rest", "rest_webhook", "graphql", "graphql_app"],
                         default_value="rest",
                     ),
                     ConfigFieldSpec(name="updated_since", type="string", required=False),
@@ -241,6 +255,34 @@ class ShopifyOrdersPlugin(_PluginBase):
                     enabled_by_default=False,
                     activation_config_field="orders_api",
                     activation_config_value="graphql",
+                ),
+                # The same GraphQL snapshot stream for the client-credentials
+                # profile; tokens are minted per call from the client pair.
+                StreamDescriptor(
+                    stream_id="orders_app",
+                    object_kind="order",
+                    domain_pack="commerce",
+                    acquisition_modes=("pull",),
+                    output_contract="bronze.provider_events",
+                    source_authority_class="commerce.store_order",
+                    source_role="system_of_record",
+                    data_classification=DataClassification.SENSITIVE_PII,
+                    # StreamDescriptor.required_scopes is restricted to
+                    # OAuth2 manifests. GraphQL checks read_orders at
+                    # connection test, account discovery, and pull time; it
+                    # requires read_all_orders only for older history. The
+                    # REST Basic profile relies on Shopify's endpoint response
+                    # for its configured app permissions.
+                    required_scopes=(),
+                    cursor_scheme="shopify-gql-v1",
+                    initial_backfill=True,
+                    incremental=True,
+                    # Keep the GraphQL snapshot stream out of scheduled pulls
+                    # for existing REST and webhook connections. A connection
+                    # opts in explicitly with orders_api=graphql.
+                    enabled_by_default=False,
+                    activation_config_field="orders_api",
+                    activation_config_value="graphql_app",
                 ),
                 StreamDescriptor(
                     stream_id="orders_webhook",

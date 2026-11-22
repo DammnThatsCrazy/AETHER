@@ -176,7 +176,7 @@ def test_honest_plugin_passes_every_check(monkeypatch: pytest.MonkeyPatch):
     report = certification.certify_provider(plugin)
 
     assert report.passed is True
-    assert len(report.checks) == 10
+    assert len(report.checks) == 11
     assert all(check.passed for check in report.checks)
     assert report.identity == "shopify.products.read"
     # Readiness is the manifest's claim VERBATIM — never upgraded.

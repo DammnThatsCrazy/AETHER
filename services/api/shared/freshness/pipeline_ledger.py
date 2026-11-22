@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from shared.logger.logger import get_logger, metrics
+from shared.temporal.instant import assume_utc
 
 logger = get_logger("aether.freshness.pipeline_ledger")
 
@@ -39,14 +40,14 @@ _PG_OLDEST_SQL = (
 
 def _parse(value: object) -> Optional[datetime]:
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else assume_utc(value)
     if not isinstance(value, str) or not value:
         return None
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else assume_utc(parsed)
 
 
 async def mark_silver_projected(outbox_id: str) -> None:

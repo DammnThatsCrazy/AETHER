@@ -76,8 +76,8 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:fc69d9db308dbb5ff93c1a6c18d4d9e244eb60befe538b2d7b4ed3b71f407dca"
-  "scripts/generate_feature_surface_manifest.py": "sha256:998d181fea2e26e34e07fb110d19e8503e4b9b2d391f6d778efc2366b616c382"
+  "packages/shared/": "sha256:3de2a13513b339cafa1d7cb335ae0a05d7fe3138e12130bc550b1e8134b614b3"
+  "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:d81ef34f3396bd53d1ca4066942fa37c2d9c920c9849c6199c9480733121b1d1"
@@ -1284,6 +1284,11 @@ it combines a tenant profile, deployment-run evidence, and a public marketplace
 snapshot, while Kyber's agentic-observability surface is a separate operator
 contract and does not reproduce that customer view. It is not a byte-parity
 Tenant Mirror surface until an equivalent resolver and parity proof exist.
+The pre-authentication `/signin` entry and the `/derivatives/oauth/return`
+redirect landing (it completes the tenant's own venue link and renders no tenant
+data) are exempt, and so is `/derivatives/propagation`: its runs live in the
+saved propagation run store, not the tenant graph, and no tenant-mirror reader
+exists for that store (the same class as `/compare`).
 
 Twelve surfaces read relational stores or one entity's neighbourhood rather than a
 tenant-wide vertex scan: `/relationships`, `/syndicates`, `/journeys`, `/episodes`,

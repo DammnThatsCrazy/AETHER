@@ -1,0 +1,55 @@
+{
+  "records": {
+    "stripe.api.charges_read": {
+      "api_host": "api.stripe.com",
+      "checks": [
+        {
+          "detail": "ok",
+          "name": "validate_credentials",
+          "passed": true
+        },
+        {
+          "detail": "ok",
+          "name": "connection_test",
+          "passed": true
+        },
+        {
+          "detail": "verified account",
+          "name": "account_discovery",
+          "passed": true
+        },
+        {
+          "detail": "ok",
+          "name": "account_selection",
+          "passed": true
+        },
+        {
+          "detail": "1 record(s)",
+          "name": "pull_page",
+          "passed": true
+        },
+        {
+          "detail": "1 event(s), 0 drop(s), 0 failure(s)",
+          "name": "normalize",
+          "passed": true
+        }
+      ],
+      "counts": {
+        "dropped": 0,
+        "events": 1,
+        "records": 1
+      },
+      "drop_reasons": [],
+      "event_types": [
+        "commerce.order.paid"
+      ],
+      "identity": "stripe.api.charges_read",
+      "passed": true,
+      "plugin_version": "1.0.0",
+      "recorded_at": "2026-11-22T23:30:41+00:00",
+      "source_account_realm": "test",
+      "stream_id": "charges"
+    }
+  },
+  "schema_version": 1
+}

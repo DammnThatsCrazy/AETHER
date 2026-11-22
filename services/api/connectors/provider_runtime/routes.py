@@ -713,7 +713,10 @@ async def list_accounts(connection_id: str, request: Request):
     if connection.provider_identity == "shopify.admin.orders_read":
         from connectors.provider_runtime.errors import CredentialMissing
 
-        graphql = str((connection.config or {}).get("orders_api") or "rest").lower() == "graphql"
+        graphql = str((connection.config or {}).get("orders_api") or "rest").lower() in (
+            "graphql",
+            "graphql_app",
+        )
         if graphql and credential is None:
             _raise_runtime_error(
                 CredentialMissing("Shopify GraphQL account discovery requires a stored credential")

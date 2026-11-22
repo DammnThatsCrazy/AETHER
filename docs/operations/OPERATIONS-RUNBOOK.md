@@ -53,7 +53,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
-  "services/api/connectors/provider_runtime/": "sha256:450b8f91eb78b5204cbda96dd34c199ec64b2b5ac86d95a4fe4b9d21d665ae17"
+  "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
@@ -434,6 +434,9 @@ uses the module directly:
 ```bash
 # Before the rollout: the usual migration (RUN_MIGRATIONS=1 one-off task)
 alembic upgrade head
+# The same task then moves legacy JSONB campaigns into the registry
+# (idempotent; exits non-zero unless every row is verified):
+python -m journeys.campaign.legacy_migration
 
 # After the rollout, from a host that can reach the database:
 DATABASE_URL=postgresql://... make tenant-row-keys
@@ -834,6 +837,18 @@ SDK-only projections until source authority and graph admission are wired.
 See the [provider outbox rollout](../architecture/blueprints/universal-connector-runtime/provider-outbox-rollout.md)
 and
 `docs/architecture/UNIVERSAL-PROVIDER-RUNTIME.md` for the full runtime guide.
+
+A provider reaches staging only at readiness level 4, backed by a committed
+live record. Re-record before the 90-day expiry, or certification (and every
+CI run that certifies plugins) fails the claim:
+
+```bash
+python scripts/certify_provider_live.py check
+STRIPE_SANDBOX_SECRET_KEY=... STRIPE_SANDBOX_ACCOUNT_ID=acct_... \
+  python scripts/certify_provider_live.py record --provider stripe.api.charges_read
+```
+
+Credentials come only from the environment; the record holds no secrets.
 
 Experience360 `Source360Provider` and `Connection360Provider` read existing
 tenant-scoped UPR state through projection interfaces. They do not use the UPR

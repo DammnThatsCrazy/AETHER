@@ -159,7 +159,7 @@ def test_manifest_passes_validate_manifest(plugin: ShopifyOrdersPlugin) -> None:
     assert manifest.readiness.level == 2  # credential waiting, not replay certified
     assert manifest.availability.environments.any_enabled() is False
     assert manifest.category == "commerce"
-    assert len(manifest.streams) == 4
+    assert len(manifest.streams) == 5
     streams = {stream.stream_id: stream for stream in manifest.streams}
     config_fields = {field.name: field for field in manifest.configuration.fields}
     assert config_fields["orders_api"].default_value == "rest"
