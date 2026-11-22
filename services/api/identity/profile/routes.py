@@ -285,16 +285,41 @@ async def resolve_identifier(
     session: Optional[str] = Query(None),
     social: Optional[str] = Query(None),
     customer: Optional[str] = Query(None),
+    user_id: Optional[str] = Query(None),
 ):
     """
     Resolve any identifier to a canonical profile ID.
 
     Pass exactly one identifier type. Returns the resolved user_id
-    or 404 if not resolvable.
+    or 404 if not resolvable. The canonical entity id is the profile id: an
+    SDK ``user_id`` (or ``customer``, the tenant's id for its user) resolves
+    first through identity resolution's tenant-scoped user_id alias, and only
+    falls back to the legacy graph resolver when identity resolution has no
+    single owner for it.
     """
     request.state.tenant.require_permission("read")
 
     tenant = request.state.tenant
+    sdk_user = user_id or customer
+    if sdk_user:
+        from identity.identity import profile_identity
+
+        canonical = await profile_identity.canonical_entity_for_sdk_user(
+            tenant.tenant_id, sdk_user
+        )
+        if canonical:
+            await meter_family_usage(
+                "profile360", tenant.tenant_id, event_id=str(uuid.uuid4()),
+                enforce=False, raise_on_metering_error=False,
+            )
+            return APIResponse(data={
+                "resolved_user_id": canonical,
+                "canonical_entity_id": canonical,
+                "resolution_source": "identity_resolution",
+            }).to_dict()
+        if user_id:
+            raise NotFoundError("No profile found for the given identifier")
+
     resolved = await resolver.resolve(
         tenant_id=tenant.tenant_id,
         wallet_address=wallet,
@@ -328,6 +353,7 @@ class ResolveIdentifierBody(BaseModel):
     session: Optional[str] = Field(default=None, min_length=1, max_length=256)
     social: Optional[str] = Field(default=None, min_length=1, max_length=256)
     customer: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    user_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def _exactly_one(self) -> "ResolveIdentifierBody":
@@ -357,6 +383,7 @@ async def resolve_identifier_body(
         session=body.session,
         social=body.social,
         customer=body.customer,
+        user_id=body.user_id,
     )
 
 

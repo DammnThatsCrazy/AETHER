@@ -206,10 +206,8 @@ def _resolve_profile_id(client, diagnostics: dict) -> str | None:
 
     ``POST /v1/identity/resolve`` is idempotent per event id, so resolving with
     the identify event returns the canonical entity resolution already chose.
-    The legacy ``/v1/profile/resolve`` lookup is recorded for comparison.
+    ``POST /v1/profile/resolve`` must then answer that same canonical id.
     """
-    legacy = client.post("/v1/profile/resolve", json={"customer": USER})
-    diagnostics["legacy_profile_resolve_status"] = legacy.status_code
     response = client.post("/v1/identity/resolve", json={
         "event_id": "seed-web-evt-0", "user_id": USER,
         "anonymous_id": ANONYMOUS, "session_id": SESSION,
@@ -222,6 +220,15 @@ def _resolve_profile_id(client, diagnostics: dict) -> str | None:
     data = body.get("data", body) if isinstance(body, dict) else {}
     diagnostics["identity_resolve_decision"] = data.get("decision")
     canonical = data.get("canonical_entity_id")
+    # The canonical entity id is the one profile id: the profile resolve route
+    # must answer it for the SDK-identified person.
+    profile_resolve = client.post("/v1/profile/resolve", json={"user_id": USER})
+    diagnostics["profile_resolve_status"] = profile_resolve.status_code
+    if profile_resolve.status_code == 200:
+        resolved = (profile_resolve.json().get("data") or {})
+        diagnostics["profile_resolve_matches_canonical"] = (
+            resolved.get("canonical_entity_id") == canonical
+        )
     return canonical if isinstance(canonical, str) and canonical else None
 
 

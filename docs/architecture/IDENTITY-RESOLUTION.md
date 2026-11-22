@@ -38,7 +38,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:b1093fb537c147c99a3f60c5fa57f7b6544fb1ba6eec4974a2c6df6217543ca3"
+  "services/api/identity/identity/": "sha256:93a6eac0493ae8fd4800e542a2bc22155ca6733a0109f306545d49e61a645a43"
   "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:89290daa286da0c40588404b9ef3c665e6fe6a66f10da90f30558c59a08d1381"
@@ -103,11 +103,16 @@ row and the identity subject both exist, and Profile360 joins on the profile and
 registry rows, so without this step SDK-identified people could not present on
 either surface.
 
-Current gap: canonical activity, and the journeys compiled from it, carry the
-SDK user id as `profile_id`, while Profile360 keys profiles by canonical entity
-id and never equates the two. Profile360's journey participation therefore does
-not yet include journeys compiled from SDK activity; Journey360 reads them by
-journey id.
+The canonical entity id is the one profile id. Canonical activity, and the
+journeys compiled from it, still carry the SDK user id as `profile_id`; they are
+not re-keyed. `identity/identity/profile_identity.py` joins the two at read
+time: the SDK user ids on the entity's source identities are re-verified
+against the live tenant-scoped `user_id` alias, so after a merge or split an SDK
+id and its journeys follow the alias. Profile360 journey participation includes
+the journeys of those verified SDK ids (claims say they joined through the
+resolved alias), and `/v1/profile/resolve` answers the canonical entity id for
+an SDK `user_id` or `customer` before falling back to the legacy graph. An
+ambiguous or unresolved alias never resolves; anonymous ids are never profiles.
 
 ### Identity360 read boundary
 

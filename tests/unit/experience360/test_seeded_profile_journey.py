@@ -31,7 +31,7 @@ CATALOG_DEFECTS = {
 }
 
 MUST_BE_AVAILABLE = {
-    "profile360": {"evidence_and_limitations", "evidence_trace"},
+    "profile360": {"evidence_and_limitations", "evidence_trace", "journey_participation"},
     "identity360": {
         "aliases",
         "confidence",
@@ -47,6 +47,7 @@ MUST_PRESENT = {
         "evidence_and_limitations",
         "evidence_trace",
         "identity_spine",
+        "journey_participation",
         "known_unknown_resolution",
         "observed_state_and_activity",
         "session_history",
@@ -99,6 +100,9 @@ def test_every_step_succeeds_and_the_events_are_accepted(journey):
 def test_the_public_identity_route_returns_the_resolved_canonical_profile(journey):
     assert journey["profile_id"], journey["diagnostics"]
     assert journey["diagnostics"]["resolution_matches_store"] is True
+    # One profile id: the profile resolve route answers the canonical entity id.
+    assert journey["diagnostics"]["profile_resolve_status"] == 200
+    assert journey["diagnostics"]["profile_resolve_matches_canonical"] is True
     assert journey["journey_id"], journey["diagnostics"]
 
 

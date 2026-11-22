@@ -39,7 +39,7 @@ source_hashes:
   "services/api/connectors/": "sha256:44c5e5feda937e5d419aa36c1aff335f6cd583dd89d8de28eb9296b4a76cbfdf"
   "services/api/governance/": "sha256:55189b22d7b200794c82b3a3ed669b83d3d41a72419b78fc46541eef236e9593"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
-  "services/api/identity/": "sha256:4ee8e0322a49f1074a7c53a4e0dbc4e1269caf36af93bb2bdae574938a2628a3"
+  "services/api/identity/": "sha256:4e2c81c62f41918e0f69416bd7f51e826ab1faf6c3ba755f0a6f9403a3713717"
   "services/api/ingestion/": "sha256:7ecd077f9d433f1da4a5c108d7a80fe5ce0d64308f47d38dcbc0848ba9466b0a"
   "services/api/intelligence/": "sha256:fd2330a78da6a9a17bb7a47113827f99829768ca886ec1512c1027c140f1eed1"
   "services/api/journeys/": "sha256:9dc8e074f1def625ffacdbd23207023814538ebc9187993c719d5089b15c900d"
@@ -1912,8 +1912,8 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | GET | `/v1/profile/{user_id}/intelligence` | Risk scores + Gold-tier features + model outputs |
 | GET | `/v1/profile/{user_id}/identifiers` | All linked wallets, emails, devices, sessions, social handles |
 | GET | `/v1/profile/{user_id}/provenance` | Source attribution across identity, onchain, social data |
-| GET | `/v1/profile/resolve` | Resolve any identifier to canonical profile_id (query params: `wallet`, `email`, `device`, `session`, `social`, `customer`) |
-| POST | `/v1/profile/resolve` | Same resolution with exactly one identifier in the JSON body (`wallet`, `email`, `device`, `session`, `social` or `customer`), so the identifier never appears in a URL; a read (`read` permission), on the delegated-MCP read allowlist |
+| GET | `/v1/profile/resolve` | Resolve any identifier to canonical profile_id (query params: `wallet`, `email`, `device`, `session`, `social`, `customer`, `user_id`). An SDK `user_id` or `customer` resolves first through identity resolution's tenant-scoped `user_id` alias and returns the canonical entity id with `canonical_entity_id` and `resolution_source: identity_resolution`; `customer` then falls back to the legacy graph, `user_id` answers 404 |
+| POST | `/v1/profile/resolve` | Same resolution with exactly one identifier in the JSON body (`wallet`, `email`, `device`, `session`, `social`, `customer` or `user_id`), so the identifier never appears in a URL; a read (`read` permission), on the delegated-MCP read allowlist |
 | GET | `/v1/profile/{user_id}/lake/{domain}` | Domain-specific Gold data (identity, market, onchain, social) |
 | GET | `/v1/profile/{user_id}/campaigns` | Campaign attribution derived from analytics event stream |
 | GET | `/v1/profile/{user_id}/tier` | Entity tier (Whale/Shark/Dolphin/Fish/Shrimp) + percentile rank |

@@ -37,7 +37,9 @@ Kinds such as Profile 360 `profile`/`cluster`, Location 360 `region`/`place`,
 Account 360 `account`/`workspace` and Episode 360 `session` were removed on that
 basis and return when a provider serves them. Profile 360's `entity` subject is
 the profile id: the canonical entity id identity resolution assigns (found
-through `POST /v1/identity/resolve`), not the SDK user id. A seeded Web SDK
+through `POST /v1/identity/resolve` or `/v1/profile/resolve` with `user_id`), not
+the SDK user id; journeys keyed by an SDK user id join to it through the live
+resolved `user_id` alias. A seeded Web SDK
 journey (`tests/unit/experience360/test_seeded_profile_journey.py`) drives
 consent and identify/page/track events through `/v1/batch` with the Web SDK
 envelope and pins the Profile, Identity and Journey 360 slots that present.
