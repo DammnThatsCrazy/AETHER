@@ -21,8 +21,8 @@ const s = vi.hoisted(() => ({
 
 vi.mock('@aether-app/features/experience-frame', () => ({
   // Frames read through their own tested hook; record what this page asks for.
-  ExperienceFrameGroup: (props: { surfaceIds: readonly string[]; subject: { kind: string; id: string } }) => (
-    <div data-testid="experience-frame-group" data-surfaces={props.surfaceIds.join(',')} data-subject={`${props.subject.kind}:${props.subject.id}`} />
+  ExperienceFrameGroup: (props: { frames: readonly { surfaceId: string; kind: string }[]; subjectId: string }) => (
+    <div data-testid="experience-frame-group" data-frames={props.frames.map(f => `${f.surfaceId}:${f.kind}`).join(',')} data-subject={props.subjectId} />
   ),
 }));
 vi.mock('@aether-app/features/users/use-users', () => ({
@@ -156,8 +156,8 @@ describe('Open episode', () => {
     expect(screen.getAllByTestId('spawn-point')).toHaveLength(1);
     expect(screen.getByTestId('density-strip')).toHaveTextContent('Events per minute');
     expect(screen.getByTestId('episode-now')).toHaveTextContent('Landing visit');
-    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-surfaces', 'episode360,execution360');
-    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-subject', 'episode:s1');
+    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-frames', 'episode360:episode,execution360:episode');
+    expect(screen.getByTestId('experience-frame-group')).toHaveAttribute('data-subject', 's1');
 
     await user.click(screen.getByRole('button', { name: '4x' }));
     expect(screen.getByRole('button', { name: '4x' })).toHaveAttribute('aria-pressed', 'true');

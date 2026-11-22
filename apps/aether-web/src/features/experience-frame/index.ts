@@ -4,7 +4,7 @@
  */
 
 export { ExperienceFrameGroup, ExperienceFramePanel, ExperienceFrameSlots, slotStateVariant } from './experience-frame-slots';
-export type { ExperienceFrameGroupProps, ExperienceFramePanelProps, ExperienceFrameSlotsProps } from './experience-frame-slots';
+export type { ExperienceFrameGroupFrame, ExperienceFrameGroupProps, ExperienceFramePanelProps, ExperienceFrameSlotsProps } from './experience-frame-slots';
 export { useExperienceFrame } from './use-experience-frame';
 export { experienceFrameSchema } from './experience-frame-types';
 export type { ExperienceFrame, ExperienceFrameRequest, ExperienceFrameSlot } from './experience-frame-types';

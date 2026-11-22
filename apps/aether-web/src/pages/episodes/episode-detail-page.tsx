@@ -270,7 +270,7 @@ export function EpisodeDetailPage() {
         </div>
         {body}
         <div className="ae-legacy mt-6">
-          <ExperienceFrameGroup surfaceIds={['episode360', 'execution360']} subject={{ kind: 'episode', id: episodeId }} />
+          <ExperienceFrameGroup frames={[{ surfaceId: 'episode360', kind: 'episode' }, { surfaceId: 'execution360', kind: 'episode' }]} subjectId={episodeId} />
         </div>
       </div>
     </GlassPage>

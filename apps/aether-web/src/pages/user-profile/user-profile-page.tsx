@@ -2402,8 +2402,14 @@ export function UserProfilePage() {
           {tab === 'frames' && (
             <div className="ae-legacy">
               <ExperienceFrameGroup
-                surfaceIds={['profile360', 'journey360', 'communications360', 'risk360', 'value360', 'social360']}
-                subject={{ kind: 'profile', id: userId }}
+                frames={[
+                  { surfaceId: 'profile360', kind: 'entity' },
+                  { surfaceId: 'communications360', kind: 'profile' },
+                  { surfaceId: 'risk360', kind: 'entity' },
+                  { surfaceId: 'value360', kind: 'entity' },
+                  { surfaceId: 'social360', kind: 'entity' },
+                ]}
+                subjectId={userId}
               />
             </div>
           )}

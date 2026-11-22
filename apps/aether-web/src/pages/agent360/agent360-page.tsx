@@ -176,7 +176,7 @@ export function Agent360Page() {
         </CardContent>
       </Card>
 
-      <ExperienceFrameGroup surfaceIds={['agent360', 'execution360']} subject={{ kind: 'agent', id: agentId }} />
+      <ExperienceFrameGroup frames={[{ surfaceId: 'agent360', kind: 'agent' }, { surfaceId: 'execution360', kind: 'agent' }]} subjectId={agentId} />
 
       <AgentLineagePanel agentId={agentId} />
       <PatternSectionPanel surface="agent360" entityId={agentId} />

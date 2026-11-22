@@ -538,7 +538,7 @@ export function Cluster360Page() {
           </Tabs>
         </CardContent>
       </Card>
-      <ExperienceFrameGroup surfaceIds={['profile360', 'risk360', 'value360']} subject={{ kind: 'cluster', id: cluster.cluster_id }} />
+      <ExperienceFrameGroup frames={[{ surfaceId: 'risk360', kind: 'cluster' }, { surfaceId: 'value360', kind: 'cluster' }]} subjectId={cluster.cluster_id} />
     </div>
   );
 }

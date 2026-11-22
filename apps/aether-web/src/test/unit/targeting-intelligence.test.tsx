@@ -30,8 +30,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@aether-app/features/experience-frame', () => ({
   // Frames read through their own tested hook; record what this page asks for.
-  ExperienceFrameGroup: (props: { surfaceIds: readonly string[]; subject: { kind: string; id: string } }) => (
-    <div data-testid="experience-frame-group" data-surfaces={props.surfaceIds.join(',')} data-subject={`${props.subject.kind}:${props.subject.id}`} />
+  ExperienceFrameGroup: (props: { frames: readonly { surfaceId: string; kind: string }[]; subjectId: string }) => (
+    <div data-testid="experience-frame-group" data-frames={props.frames.map(f => `${f.surfaceId}:${f.kind}`).join(',')} data-subject={props.subjectId} />
   ),
 }));
 vi.mock('@aether-app/features/targeting-intelligence/api', () => mocks);

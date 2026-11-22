@@ -25,19 +25,19 @@ import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 describe('ExperienceFrameGroup', () => {
   it('shows one governed frame per surface for the same subject', () => {
-    render(<ExperienceFrameGroup surfaceIds={['agent360', 'execution360']} subject={{ kind: 'agent', id: 'agent-1' }} />);
+    render(<ExperienceFrameGroup frames={[{ surfaceId: 'agent360', kind: 'agent' }, { surfaceId: 'execution360', kind: 'agent' }]} subjectId="agent-1" />);
     expect(screen.getByRole('list', { name: 'agent360 slots' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'execution360 slots' })).toBeInTheDocument();
   });
 
   it('keeps other surfaces visible when one surface fails', () => {
-    render(<ExperienceFrameGroup surfaceIds={['profile360', 'risk360']} subject={{ kind: 'profile', id: 'p-1' }} />);
+    render(<ExperienceFrameGroup frames={[{ surfaceId: 'profile360', kind: 'entity' }, { surfaceId: 'risk360', kind: 'entity' }]} subjectId="p-1" />);
     expect(screen.getByRole('list', { name: 'profile360 slots' })).toBeInTheDocument();
     expect(screen.getByText('risk360 unavailable')).toBeInTheDocument();
   });
 
   it('renders nothing without a subject id', () => {
-    const { container } = render(<ExperienceFrameGroup surfaceIds={['profile360']} subject={{ kind: 'profile', id: '' }} />);
+    const { container } = render(<ExperienceFrameGroup frames={[{ surfaceId: 'profile360', kind: 'entity' }]} subjectId="" />);
     expect(container).toBeEmptyDOMElement();
   });
 });

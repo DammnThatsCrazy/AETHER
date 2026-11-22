@@ -571,7 +571,7 @@ export function RelationshipsPage() {
       {entityId ? <AnchoredRelationships anchorId={entityId} key={entityId} /> : <AnchorPicker />}
       {entityId ? (
         <div className="ae-legacy mt-6">
-          <ExperienceFrameGroup surfaceIds={['social360', 'risk360']} subject={{ kind: 'entity', id: entityId }} />
+          <ExperienceFrameGroup frames={[{ surfaceId: 'social360', kind: 'entity' }, { surfaceId: 'risk360', kind: 'entity' }]} subjectId={entityId} />
         </div>
       ) : null}
     </GlassPage>

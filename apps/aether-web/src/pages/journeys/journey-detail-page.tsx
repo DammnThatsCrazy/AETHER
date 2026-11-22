@@ -510,7 +510,7 @@ export function JourneyDetailPage() {
             {tab === 'evidence' && <Evidence steps={steps} focus={focus} />}
             {tab === 'frames' && (
               <div className="ae-legacy">
-                <ExperienceFrameGroup surfaceIds={['journey360']} subject={{ kind: 'profile', id: profileId }} />
+                <ExperienceFrameGroup frames={[{ surfaceId: 'journey360', kind: 'journey' }]} subjectId={data.summary?.journeyId ?? data.meta?.journey_id ?? ''} />
               </div>
             )}
             {tab === 'overview' && profileId && <PatternLensPanel lens="journey360" subject={profileId} />}
