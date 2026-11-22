@@ -80,7 +80,7 @@ source_hashes:
   "scripts/generate_feature_surface_manifest.py": "sha256:998d181fea2e26e34e07fb110d19e8503e4b9b2d391f6d778efc2366b616c382"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:725745643fdb12456c17d8d52bc166fb9aec5de1b3fef206cc61c5d751899fd5"
+  "services/api/actions/agent/execution360_provider.py": "sha256:53b24839c27436070a33d3a83c2b3035be0e6186a94d5ba453ae285337ad387a"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -1041,6 +1041,17 @@ operation-time policy and timestamps before exposing result status and canonical
 receipt evidence. Lifecycle edges remain observations; receipts do not establish
 external effects, mutations, historical policy replay, freshness or full producer
 coverage.
+
+Since ADR-012 retired Aether-authored execution records, Execution360 also
+claims `execution_summary`, `latency_cost`, `tool_calls` and `failures` from
+observed runs in `silver_agent_execution_facts`. Only facts that carry a source
+run reference and whose actor resolved through deployment binding and
+delegation to the canonical agent are grouped by run. The claims
+(`source_reported_run_state`, `source_reported_run_span`,
+`source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
+say they are source-reported and not verified by an independent receipt, and
+never merge with `server_recorded_*` claims. The span is source-reported
+start-to-terminal time, not provider or tool latency.
 
 Execution360 can also resolve an admitted external telemetry event to a unique
 same-tenant Bronze event and its recorded observation envelope. The join checks

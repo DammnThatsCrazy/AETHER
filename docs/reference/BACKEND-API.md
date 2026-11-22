@@ -33,7 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:79371c62f90001dd61696ff629fe7387de88688f9c92a0ce398220c6df173093"
+  "services/api/actions/": "sha256:f08066d5ee7e8911b6857eade702ab9c8f4442c70fb4c02f377079aadc3313f9"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:b83212032d068eef35ad56769baf27cecb74e5437d5c68c23addd40785ff2ee7"
@@ -2348,6 +2348,17 @@ operation-time policy and timestamp validation. Canonical receipt evidence is
 included in interactions and evidence; lifecycle observations remain separate.
 External effects, mutations, historical replay, freshness and full producer
 coverage remain unknown.
+
+Since ADR-012 retired Aether-authored execution records, Execution360 also
+claims `execution_summary`, `latency_cost`, `tool_calls` and `failures` from
+observed runs in `silver_agent_execution_facts`. Only facts that carry a source
+run reference and whose actor resolved through deployment binding and
+delegation to the canonical agent are grouped by run. The claims
+(`source_reported_run_state`, `source_reported_run_span`,
+`source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
+say they are source-reported and not verified by an independent receipt, and
+never merge with `server_recorded_*` claims. The span is source-reported
+start-to-terminal time, not provider or tool latency.
 
 The 2026-10-23 provider wave adds Episode360 `timeline` resolution for exact
 episode-recorded observation IDs against tenant-scoped active semantic Silver
