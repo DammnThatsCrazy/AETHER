@@ -747,9 +747,9 @@ class RepositorySignal360Source:
 
         if self._campaign_repository is None:
             try:
-                from journeys.campaign.repository import CampaignRepository
+                from journeys.campaign.repository import CampaignRegistryRepository
 
-                self._campaign_repository = CampaignRepository()
+                self._campaign_repository = CampaignRegistryRepository()
             except Exception:  # noqa: BLE001 - authority diagnostics stay private
                 return _campaign_links_read(
                     tenant_id,

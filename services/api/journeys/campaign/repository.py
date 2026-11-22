@@ -172,6 +172,7 @@ class CampaignRegistryRepository(_PoolBackedRepository):
                 "tenant_id": tenant_id, "name": name, "status": status,
                 "channel": channel, "origin": origin, "primary_platform": primary_platform,
                 "source_connector_id": source_connector_id,
+                "start_at": start_at, "end_at": end_at, "budget_usd": budget_usd,
                 "sync_status": "not_synced" if origin == "custom" else "pending",
                 "first_seen_at": first_seen_at or now, "last_seen_at": last_seen_at or now,
                 "archived_at": None, "display_name_override": None, "properties": properties or {},
@@ -207,20 +208,32 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         sync_status: Optional[str] = None,
         last_seen_at: Optional[datetime] = None,
         archived_at: Optional[datetime] = None,
+        status: Optional[str] = None,
+        end_at: Optional[datetime] = None,
+        budget_usd: Optional[Decimal] = None,
     ) -> Optional[dict]:
-        pool = await self._acquire_pool()
-        if pool is None:
-            return None
-        sets: list[str] = ["updated_at = NOW()"]
-        params: list[Any] = [tenant_id, campaign_id]
-        idx = 3
-        for col, val in [
+        changes = [
             ("name", name),
             ("provider_status", provider_status),
             ("sync_status", sync_status),
             ("last_seen_at", last_seen_at),
             ("archived_at", archived_at),
-        ]:
+            ("status", status),
+            ("end_at", end_at),
+            ("budget_usd", budget_usd),
+        ]
+        pool = await self._acquire_pool()
+        if pool is None:
+            record = _LOCAL_CAMPAIGNS.get(str(campaign_id))
+            if not record or record.get("tenant_id") != tenant_id:
+                return None
+            record.update({col: val for col, val in changes if val is not None})
+            record["updated_at"] = _now()
+            return record
+        sets: list[str] = ["updated_at = NOW()"]
+        params: list[Any] = [tenant_id, campaign_id]
+        idx = 3
+        for col, val in changes:
             if val is not None:
                 sets.append(f"{col} = ${idx}")
                 params.append(val)
@@ -243,7 +256,16 @@ class CampaignRegistryRepository(_PoolBackedRepository):
     ) -> list[dict]:
         pool = await self._acquire_pool()
         if pool is None:
-            return []
+            rows = [
+                record for record in _LOCAL_CAMPAIGNS.values()
+                if record.get("tenant_id") == tenant_id
+                and record.get("archived_at") is None
+                and (not status or record.get("status") == status)
+                and (not origin or record.get("origin") == origin)
+                and (not platform or record.get("primary_platform") == platform)
+            ]
+            rows.sort(key=lambda record: record.get("created_at") or _now(), reverse=True)
+            return rows[offset:offset + limit]
         conditions = ["tenant_id = $1", "archived_at IS NULL"]
         params: list[Any] = [tenant_id]
         idx = 2

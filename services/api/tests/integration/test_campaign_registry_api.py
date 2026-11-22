@@ -468,3 +468,60 @@ class TestCampaignOverviewQuality:
         # But the freshness watermark IS computed, since a touchpoint exists —
         # confirms the two fields fail independently of each other.
         assert data["data_quality"]["projection_lag_hours"] is not None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Created campaigns are canonical registry campaigns
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestCampaignCrudUsesCanonicalRegistry:
+    """POST /v1/campaigns used to write a JSONB BaseRepository row into the
+    migration-owned ``campaigns`` table (which has no ``id``/``data``
+    columns), so the canonical registry that Campaign 360, Value 360 and
+    attribution resolve never held tenant-created campaigns."""
+
+    def test_created_campaign_resolves_in_the_canonical_registry(self, client):
+        from journeys.campaign.repository import CampaignRegistryRepository
+
+        resp = client.post("/v1/campaigns", json={
+            "name": "Canonical spring", "channel": "email", "start_date": "2026-03-01",
+            "budget_usd": 250.0, "utm_params": {"utm_campaign": "spring"},
+        })
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        record = asyncio.run(
+            CampaignRegistryRepository().get_by_id(_DEFAULT_TENANT, uuid.UUID(data["campaign_id"]))
+        )
+        assert record is not None
+        assert record["origin"] == "custom"
+        assert record["name"] == "Canonical spring"
+        assert data["utm_params"] == {"utm_campaign": "spring"}
+        assert data["start_date"] == "2026-03-01"
+
+    def test_created_campaign_is_readable_listed_updated_and_archived(self, client):
+        data = _create_campaign(client, "Lifecycle camp")
+        campaign_id = data["campaign_id"]
+
+        got = client.get(f"/v1/campaigns/{campaign_id}")
+        assert got.status_code == 200, got.text
+        assert got.json()["data"]["name"] == "Lifecycle camp"
+
+        listed = client.get("/v1/campaigns", params={"limit": 200}).json()["data"]
+        assert campaign_id in {row["campaign_id"] for row in listed}
+
+        patched = client.patch(f"/v1/campaigns/{campaign_id}", json={"name": "Renamed", "status": "paused"})
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["data"]["name"] == "Renamed"
+        assert patched.json()["data"]["status"] == "paused"
+
+        assert client.delete(f"/v1/campaigns/{campaign_id}").status_code == 200
+        assert client.get(f"/v1/campaigns/{campaign_id}").status_code == 404
+        listed = client.get("/v1/campaigns", params={"limit": 200}).json()["data"]
+        assert campaign_id not in {row["campaign_id"] for row in listed}
+
+    def test_registry_campaign_is_not_visible_to_another_tenant(self, client):
+        data = _create_campaign(client, "Tenant A only")
+        resp = client.get(
+            f"/v1/campaigns/{data['campaign_id']}", headers={_TENANT_HEADER: "other-tenant"}
+        )
+        assert resp.status_code == 404

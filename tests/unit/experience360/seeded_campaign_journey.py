@@ -1,0 +1,167 @@
+"""Seeded campaign journey, driven only through public routes.
+
+Run as a script. Boots ``main.app`` with the staging release flag set on local
+in-memory storage (same pattern as ``seeded_agentic_journey.py``), then walks
+what a tenant running a campaign does:
+
+1. sign in (loopback development session) on a plan that includes campaigns;
+2. create a campaign (``POST /v1/campaigns``) with its UTM parameters;
+3. record the visitor's consent;
+4. send the visitor's web session through the SDK intake (``POST /v1/batch``)
+   with the full canonical envelope a real Web SDK sends (surface, sequence,
+   schemaVersion) and the campaign attribution context (UTMs, click id,
+   canonical campaign id), ending in a conversion;
+5. read Campaign 360 and Value 360 frames for the campaign over HTTP.
+
+It prints one JSON document with each slot's state and reason codes.
+``test_seeded_campaign_journey.py`` asserts what those frames must present.
+The plan assignment is the only write that bypasses a route: plan tiers are
+set by billing or an operator, not by the tenant.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from seeded_agentic_journey import _apply_staging_flags  # noqa: E402
+
+TENANT = "local-development"
+ANONYMOUS = "seed-campaign-anon-1"
+USER = "seed-campaign-user-1"
+SESSION = "seed-campaign-session-1"
+SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
+UTM = {
+    "utm_source": "newsletter",
+    "utm_medium": "email",
+    "utm_campaign": "seed-spring-launch",
+}
+
+
+def _context(campaign_id: str, sequence: int, page: dict) -> dict:
+    return {
+        "library": {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"},
+        "surface": "web",
+        "schemaVersion": "1.0.0",
+        "sequence": {"event": sequence, "session": 1},
+        "page": page,
+        "timezone": "UTC",
+        "utcOffsetMinutes": 0,
+        "timeZoneSource": "device",
+        "clockSource": "device",
+        "campaign": {
+            "source": UTM["utm_source"],
+            "medium": UTM["utm_medium"],
+            "campaign": UTM["utm_campaign"],
+            "clickId": "seed-click-1",
+            "canonicalCampaignId": campaign_id,
+        },
+        "acquisitionEvidence": {
+            "utmSource": UTM["utm_source"],
+            "utmMedium": UTM["utm_medium"],
+            "utmCampaign": UTM["utm_campaign"],
+            "canonicalCampaignId": campaign_id,
+            "landingPage": "https://shop.example/spring?utm_source=newsletter",
+        },
+    }
+
+
+def _journey() -> dict:
+    from fastapi.testclient import TestClient
+
+    import main
+    from repositories.repos import AdminRepository
+
+    steps: list[dict] = []
+    frames: dict[str, list[dict]] = {}
+    with TestClient(main.app, base_url="https://testserver") as client:
+
+        def call(method: str, path: str, body: dict | None = None) -> dict:
+            response = client.request(method, path, json=body)
+            steps.append({"step": f"{method} {path}", "status": response.status_code})
+            if response.status_code >= 300:
+                raise SystemExit(
+                    json.dumps({"failed_step": f"{method} {path}", "status": response.status_code,
+                                "body": response.text[:800], "steps": steps})
+                )
+            return response.json() if response.content else {}
+
+        call("POST", "/v1/auth/development-session")
+        client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
+        campaign = call("POST", "/v1/campaigns", {
+            "name": "Seed spring launch", "channel": "email",
+            "start_date": "2026-11-01", "budget_usd": 500.0, "utm_params": UTM,
+        })["data"]
+        campaign_id = campaign["campaign_id"]
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER,
+            "purposes": ["analytics", "marketing", "commerce"], "granted": True,
+            "source": "seeded_campaign_journey", "mode": "opt_in",
+            "idempotency_key": "seed-campaign-consent-1",
+        })
+        landing = {"url": "https://shop.example/spring?utm_source=newsletter&utm_medium=email"
+                          "&utm_campaign=seed-spring-launch", "path": "/spring", "title": "Spring"}
+        checkout = {"url": "https://shop.example/checkout", "path": "/checkout", "title": "Checkout"}
+        events = [
+            ("page", "2026-11-21T10:00:00.000Z", {"url": landing["url"]}, landing),
+            ("identify", "2026-11-21T10:00:30.000Z", {"traits": {"name": "Seed buyer"}}, landing),
+            ("checkout_started", "2026-11-21T10:02:00.000Z", {"value": 42.5, "currency": "USD"}, checkout),
+            # order_completed is the canonical purchase conversion; the generic
+            # `conversion` event is registered without a Silver projection.
+            ("order_completed", "2026-11-21T10:03:00.000Z",
+             {"orderId": "seed-order-1", "revenue": 42.5, "currency": "USD",
+              "products": [{"product_id": "sku-1", "price": 42.5, "quantity": 1}]}, checkout),
+        ]
+        batch = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-21T10:03:05.000Z",
+            "batch": [
+                {"id": f"seed-campaign-evt-{index}", "type": name, "timestamp": at,
+                 "sessionId": SESSION, "anonymousId": ANONYMOUS, "userId": USER,
+                 "properties": props, "context": _context(campaign_id, index + 1, page)}
+                for index, (name, at, props, page) in enumerate(events)
+            ],
+        })
+        # The outbox relay projects Bronze to Silver asynchronously.
+        from repositories.repos import _IN_MEMORY_STORES
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+            if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+                break
+            time.sleep(0.25)
+        time.sleep(1)
+
+        # Attribution is an explicit tenant/operator action per conversion,
+        # run by the measurement engine; it is not triggered by ingestion.
+        conversions = call("GET", "/v1/conversions?limit=50").get("data") or []
+        attribution_runs = []
+        for conversion in conversions:
+            conversion_id = conversion.get("conversion_id")
+            if conversion_id:
+                run = call("POST", "/v1/attribution/runs", {"conversion_id": str(conversion_id)})
+                attribution_runs.append((run.get("data") or {}).get("status"))
+
+        for surface, kind in SURFACES:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": campaign_id}})
+            frames[surface] = [
+                {"id": slot["id"], "state": slot["state"],
+                 "reasonCodes": slot.get("reasonCodes", [])}
+                for slot in frame["slots"]
+            ]
+    return {"steps": steps, "batch_accepted": batch.get("accepted"),
+            "batch_events": batch.get("events"), "conversions": len(conversions),
+            "attribution_runs": attribution_runs, "frames": frames}
+
+
+if __name__ == "__main__":
+    _apply_staging_flags()
+    logging.disable(logging.WARNING)
+    print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey()))

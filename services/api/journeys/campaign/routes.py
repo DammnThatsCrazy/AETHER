@@ -7,8 +7,10 @@ and touchpoint recording only.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -24,6 +26,7 @@ from shared.logger.logger import get_logger, metrics
 from shared.observability import trace_request, emit_latency
 from dependencies.providers import get_producer
 from repositories.repos import CampaignRepository
+from journeys.campaign.repository import CampaignRegistryRepository
 from journeys.campaign.ad_source_links import (
     ad_connect_options,
     connect_ad_source,
@@ -56,6 +59,73 @@ logger = get_logger("aether.service.campaign")
 router = APIRouter(prefix="/v1/campaigns", tags=["Campaigns"])
 
 _repo = CampaignRepository()
+_registry_repo = CampaignRegistryRepository()
+
+
+def _iso(value: Any) -> Any:
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def _date_text(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if hasattr(value, "date"):
+        return value.date().isoformat()
+    return str(value)[:10]
+
+
+def _parse_day(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _registry_view(row: dict[str, Any]) -> dict[str, Any]:
+    """Present a canonical registry campaign in the campaign API's shape."""
+    properties = row.get("properties") or {}
+    if isinstance(properties, str):
+        properties = json.loads(properties or "{}")
+    budget = row.get("budget_usd")
+    extra = {k: v for k, v in properties.items() if k != "utm_params"}
+    return {
+        "campaign_id": str(row["campaign_id"]),
+        "tenant_id": row.get("tenant_id"),
+        "name": row.get("display_name_override") or row.get("name"),
+        "channel": row.get("channel"),
+        "status": row.get("status"),
+        "origin": row.get("origin"),
+        "start_date": _date_text(row.get("start_at")),
+        "end_date": _date_text(row.get("end_at")),
+        "budget_usd": float(budget) if budget is not None else None,
+        "utm_params": properties.get("utm_params") or {},
+        "properties": extra,
+        "created_at": _iso(row.get("created_at")),
+        "updated_at": _iso(row.get("updated_at")),
+    }
+
+
+async def _registry_campaign(campaign_id: str, tenant_id: str) -> Optional[dict[str, Any]]:
+    """The tenant's live canonical registry campaign, or ``None``."""
+    try:
+        canonical_id = uuid.UUID(str(campaign_id))
+    except (ValueError, TypeError):
+        return None
+    row = await _registry_repo.get_by_id(tenant_id, canonical_id)
+    if not row or row.get("tenant_id") != tenant_id or row.get("archived_at") is not None:
+        return None
+    return row
+
+
+async def _find_campaign(campaign_id: str, tenant) -> Optional[dict[str, Any]]:
+    """Canonical registry first; legacy rows remain readable where they exist."""
+    row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    if row is not None:
+        return _registry_view(row)
+    legacy = await _repo.find_by_id(campaign_id)
+    if legacy is None or legacy.get("tenant_id") != tenant.tenant_id:
+        return None
+    return legacy
 _connector_repo = MeasurementConnectorRepository()
 _explorer = CampaignPopulationExplorer(
     touchpoint_repo=TouchpointRepository(),
@@ -156,22 +226,26 @@ async def list_campaigns(
     # Keyset: if cursor provided, fetch only campaigns created after cursor timestamp
     # cursor is an ISO datetime string (created_at of last item on previous page)
     offset = 0  # always 0 — cursor replaces offset
+    # Canonical registry campaigns first, then any legacy rows not yet in it.
+    registry_rows = [
+        _registry_view(row)
+        for row in await _registry_repo.list_campaigns(
+            tenant.tenant_id, status=status, limit=limit + 500
+        )
+    ]
+    if channel:
+        registry_rows = [row for row in registry_rows if row.get("channel") == channel]
+    legacy_rows = await _repo.find_many(filters=filters, limit=limit + 500, offset=0)
+    seen = {row["campaign_id"] for row in registry_rows}
+    rows = registry_rows + [row for row in legacy_rows if row.get("campaign_id") not in seen]
     if cursor:
         try:
-            from datetime import datetime
-            cursor_dt = datetime.fromisoformat(cursor.replace("Z", "+00:00"))
-            # We can't pass created_at > cursor through find_many's equality filter API,
-            # so we over-fetch and filter in Python for local mode.
-            # In production the repository layer applies the keyset filter via SQL.
-            all_rows = await _repo.find_many(filters=filters, limit=limit + 500, offset=0)
-            campaigns = [
-                r for r in all_rows
-                if (r.get("created_at") or "") > cursor
-            ][:limit]
+            datetime.fromisoformat(cursor.replace("Z", "+00:00"))
+            rows = [r for r in rows if str(r.get("created_at") or "") > cursor]
         except (ValueError, TypeError):
-            campaigns = await _repo.find_many(filters=filters, limit=limit, offset=0)
-    else:
-        campaigns = await _repo.find_many(filters=filters, limit=limit, offset=0)
+            pass
+    rows.sort(key=lambda r: str(r.get("created_at") or ""))
+    campaigns = rows[:limit]
 
     next_cursor = campaigns[-1].get("created_at") if len(campaigns) == limit else None
     return {
@@ -192,17 +266,26 @@ async def create_campaign(
 ):
     tenant = request.state.tenant
     tenant.require_permission("campaign:manage")
-    campaign_id = str(uuid.uuid4())
-    campaign = await _repo.insert(campaign_id, {
-        "campaign_id": campaign_id,
-        "tenant_id": tenant.tenant_id,
-        **body.model_dump(),
-        # Operator-created campaigns are always custom-origin: the registry
-        # contract distinguishes them from provider-synced (external) campaigns,
-        # and a record without the label breaks that distinction downstream.
-        "origin": "custom",
-        "status": "active",
-    })
+    # Tenant-created campaigns are canonical Custom Campaigns in the registry
+    # (origin "custom"): the same record Campaign 360, Value 360, attribution
+    # and alias resolution read. UTM parameters travel in ``properties``.
+    try:
+        start_at = _parse_day(body.start_date)
+        end_at = _parse_day(body.end_date)
+    except ValueError as exc:
+        raise BadRequestError(f"Invalid campaign date: {exc}") from exc
+    row = await _registry_repo.create(
+        tenant.tenant_id,
+        body.name,
+        channel=body.channel,
+        origin="custom",
+        start_at=start_at,
+        end_at=end_at,
+        budget_usd=Decimal(str(body.budget_usd)) if body.budget_usd is not None else None,
+        properties={**body.properties, "utm_params": body.utm_params},
+    )
+    campaign = _registry_view(row)
+    campaign_id = campaign["campaign_id"]
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_CREATED,
         tenant_id=tenant.tenant_id,
@@ -216,8 +299,8 @@ async def create_campaign(
 @router.get("/{campaign_id}")
 async def get_campaign(campaign_id: str, request: Request):
     tenant = request.state.tenant
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
     metrics.increment("campaigns_read")
     return APIResponse(data=campaign).to_dict()
@@ -273,11 +356,25 @@ async def update_campaign(
     tenant.require_permission("campaign:manage")
 
     # Verify ownership before mutation
-    existing = await _repo.find_by_id(campaign_id)
-    if existing is None or existing.get("tenant_id") != tenant.tenant_id:
-        raise NotFoundError("Campaign")
-
-    campaign = await _repo.update(campaign_id, body.model_dump(exclude_none=True))
+    registry_row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    if registry_row is not None:
+        try:
+            end_at = _parse_day(body.end_date)
+        except ValueError as exc:
+            raise BadRequestError(f"Invalid campaign date: {exc}") from exc
+        updated = await _registry_repo.update_metadata(
+            tenant.tenant_id, registry_row["campaign_id"],
+            name=body.name, status=body.status, end_at=end_at,
+            budget_usd=Decimal(str(body.budget_usd)) if body.budget_usd is not None else None,
+        )
+        if updated is None:
+            raise NotFoundError("Campaign")
+        campaign = _registry_view(updated)
+    else:
+        existing = await _repo.find_by_id(campaign_id)
+        if existing is None or existing.get("tenant_id") != tenant.tenant_id:
+            raise NotFoundError("Campaign")
+        campaign = await _repo.update(campaign_id, body.model_dump(exclude_none=True))
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_UPDATED,
         tenant_id=tenant.tenant_id,
@@ -298,11 +395,19 @@ async def delete_campaign(
     tenant.require_permission("campaign:manage")
 
     # Verify ownership before mutation
-    existing = await _repo.find_by_id(campaign_id)
-    if existing is None or existing.get("tenant_id") != tenant.tenant_id:
-        raise NotFoundError("Campaign")
-
-    await _repo.delete(campaign_id)
+    registry_row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    if registry_row is not None:
+        # Canonical campaigns are archived, not hard-deleted: touchpoints,
+        # conversions and attribution credits keep referencing the record.
+        await _registry_repo.update_metadata(
+            tenant.tenant_id, registry_row["campaign_id"],
+            archived_at=datetime.now(timezone.utc),
+        )
+    else:
+        existing = await _repo.find_by_id(campaign_id)
+        if existing is None or existing.get("tenant_id") != tenant.tenant_id:
+            raise NotFoundError("Campaign")
+        await _repo.delete(campaign_id)
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_DELETED,
         tenant_id=tenant.tenant_id,
@@ -330,8 +435,8 @@ async def get_attribution(
     The measurement engine owns all attribution calculation — this route is read-only.
     """
     tenant = request.state.tenant
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
 
     ctx = trace_request(request, service="campaign")
@@ -407,8 +512,8 @@ async def record_touchpoint(
     """
     tenant = request.state.tenant
 
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
 
     touchpoint_id = str(uuid.uuid4())
@@ -461,8 +566,8 @@ async def record_touchpoint(
 
 async def _require_campaign(campaign_id: str, tenant) -> dict[str, Any]:
     """Fetch campaign and verify tenant ownership. Raises NotFoundError on mismatch."""
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
     return campaign
 

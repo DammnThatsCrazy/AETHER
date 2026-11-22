@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:43cafac0205f69a989aa26ba63b89075b9d4acbacfdeb672f5768099c19a4bd9"
+  "services/api/journeys/campaign/routes.py": "sha256:b905cd070771791affa433bf7dcff656553af64b18dfd50425303fdb56d9cd92"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:f52c8c47ebf42d339c0990182728a08d8332f0f4d18845c2d2d7d654672be8ce"
 ---
 

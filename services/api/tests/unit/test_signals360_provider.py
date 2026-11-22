@@ -1636,3 +1636,38 @@ async def test_signals360_normalization_discloses_only_exact_gateway_adapter_lin
     rejected = await Signals360Provider(source=source).project(request, _context())
     assert _sections(rejected)["normalization"].state == "unknown"
     assert not any(claim.domainSlotIds == ["normalization"] for claim in rejected.claims)
+
+
+@pytest.mark.asyncio
+async def test_signals360_default_campaign_authority_resolves_registry_campaigns() -> None:
+    """The default (non-injected) campaign authority is the canonical registry.
+
+    It used to import a ``CampaignRepository`` that the campaign repository
+    module does not define, so every production read reported
+    ``canonical_campaign_authority_unavailable``.
+    """
+    from journeys.campaign.repository import CampaignRegistryRepository
+
+    campaign = await CampaignRegistryRepository().create(TENANT_A, "Signals default authority")
+    campaign_id = str(campaign["campaign_id"])
+    event_id = "evt-signals-default-authority"
+
+    class TouchpointReader:
+        async def list_by_source_event(
+            self, tenant_id: str, source_event_id: str, *, limit: int
+        ) -> list[dict[str, Any]]:
+            return [{
+                "tenant_id": tenant_id,
+                "source_event_id": source_event_id,
+                "campaign_id": campaign_id,
+                "touchpoint_id": "tp-default-authority",
+                "occurred_at": "2026-10-20T10:00:00Z",
+            }]
+
+    read = await RepositorySignal360Source(campaign_touchpoints=TouchpointReader()).campaign_links(
+        tenant_id=TENANT_A, subject_kind="event", subject_id=event_id,
+    )
+
+    assert read.reason != "canonical_campaign_authority_unavailable"
+    assert read.available is True
+    assert [link.campaign_id for link in read.links] == [campaign_id]

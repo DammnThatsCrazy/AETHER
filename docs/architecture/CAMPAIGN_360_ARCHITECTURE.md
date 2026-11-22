@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:43cafac0205f69a989aa26ba63b89075b9d4acbacfdeb672f5768099c19a4bd9"
+  "services/api/journeys/campaign/routes.py": "sha256:b905cd070771791affa433bf7dcff656553af64b18dfd50425303fdb56d9cd92"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:56ebf7f346abbd3d9edd84908563baed5baf8967fd8ae4294c2fa0b32ce7c27c"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:7b3f6cdb71101a726f21444595ef22224b8cc57f7b02fa37313f478e546eebb8"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:f52c8c47ebf42d339c0990182728a08d8332f0f4d18845c2d2d7d654672be8ce"
@@ -130,7 +130,7 @@ touchpoint join, or change the campaign-scoped `list_by_campaign()` path.
 Signals360 uses a separate event-to-campaign read through
 `TouchpointRepository.list_by_source_event(tenant_id, source_event_id)`. The
 query requires both exact keys. A touchpoint's campaign ID is exposed only
-after `CampaignRepository.get_by_id()` resolves that exact ID for the same
+after `CampaignRegistryRepository.get_by_id()` resolves that exact ID for the same
 tenant. This projection read does not infer links from campaign names, source
 labels, or external IDs; malformed, unresolved, cross-tenant, and truncated
 results keep the slot partial or degraded. It does not add a public Campaign
