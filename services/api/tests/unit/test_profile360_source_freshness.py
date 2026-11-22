@@ -43,6 +43,7 @@ def test_profile360_declares_tiered_thresholds():
         "relationships": 86400, "relationship_context": 86400,
         "agent_delegations": 86400, "value_summary": 86400,
         "economic_value_context": 86400, "location_temporal": 604800,
+        "observed_state_and_activity": 3600, "likely_next_states": 86400,
     }
     assert {k: v["maxAgeSeconds"] for k, v in policies.items()} == expected
 
@@ -165,6 +166,7 @@ WRITERS = [
     ("intelligence.computation.repositories", "ComputedResultsRepository", "supersede", "economic_facts"),
     ("intelligence.risk360.store", "RiskAssessmentRepository", "upsert_scoped", "risk_outputs"),
     ("intelligence.risk360.store", "RiskAssessmentRepository", "update_scoped", "risk_outputs"),
+    ("journeys.measurement.repositories.touchpoint_repo", "TouchpointRepository", "upsert", "campaign_touchpoints"),
 ]
 
 
@@ -177,7 +179,7 @@ def test_every_owning_writer_advances_its_watermark(module_name, cls_name, metho
 
 
 def test_every_watermarked_authority_has_a_writer():
-    authorities = {w[3] for w in WRITERS} | {"ai_execution_facts"}
+    authorities = {w[3] for w in WRITERS} | {"ai_execution_facts", "execution_facts"}
     assert authorities == set(wm.WATERMARKED_AUTHORITIES)
 
 
@@ -256,3 +258,22 @@ async def test_analytics_event_write_advances_analytics_events():
     await AnalyticsRepository(CacheClient()).record_event("ev1", {"tenant_id": "t-an", "event_id": "ev1"})
     read = await wm.read_source_watermarks("t-an", ["analytics_events"])
     assert read["analytics_events"] is not None
+
+
+@pytest.mark.asyncio
+async def test_silver_agent_execution_facts_advance_execution_facts():
+    """Observed agent runs are the execution record (ADR-012); their Silver
+    writes advance the execution_facts watermark per tenant."""
+    from ingestion.silver.projectors.base import ProjectionResult
+    from ingestion.silver.writer import SilverFactWriter
+
+    rows = [
+        {"fact_id": "f-1", "tenant_id": "t-exec-a", "source_event_id": "e-1"},
+        {"fact_id": "f-2", "tenant_id": "t-exec-b", "source_event_id": "e-2"},
+    ]
+    await SilverFactWriter().persist(
+        [ProjectionResult(table="silver_agent_execution_facts", rows=rows)]
+    )
+    for tenant in ("t-exec-a", "t-exec-b"):
+        marks = await wm.read_source_watermarks(tenant, {"execution_facts"})
+        assert marks["execution_facts"] is not None

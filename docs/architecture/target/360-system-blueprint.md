@@ -8,7 +8,7 @@ status: experimental
 since_version: "0.1.0"
 source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a724e282e98893b5c3781277fd43b6087a15ce9ed5d1aca3b746f59d5cf8e945"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:8bd731a7dec34f3afdb91ce62e5addf565999a6759e65fc91cbce573fbef63b5"
 ---
 
 # 360 System Blueprint
@@ -37,14 +37,20 @@ watermark per (tenant, canonical authority). The owning writers advance it
 monotonically after each successful write: analytics events, delegation
 grants (`agent_access`), Silver comms facts, the graph mutation ledger
 (`relationship_facts`), location facts, computed economic results
-(`economic_facts`), AI execution facts (`ai_execution_facts`), and Risk360
-assessments. The value slots depend on both economic sources, matching what
+(`economic_facts`), AI execution facts (`ai_execution_facts`), Risk360
+assessments, observed agent runs (`execution_facts`, advanced by the Silver
+writer for `silver_agent_execution_facts`), and campaign touchpoints
+(`campaign_touchpoints`). The value slots depend on both economic sources, matching what
 Economic360 reads for entity and Agent subjects; a tenant with no AI execution
 facts therefore reads `unknown`, never fresh. A surface's `freshnessPolicy.slots` names each slot's
 `maxAgeSeconds` and the watermarked authorities it depends on; the oldest of
-those watermarks decides the slot. Profile360 declares ten slots: sessions
-and communications 1 hour, risk 6 hours, relationships, agent delegations and
-value 24 hours, and location 7 days. Every surface also declares a
+those watermarks decides the slot. Profile360 declares twelve slots: sessions,
+communications and observed state 1 hour, risk 6 hours, relationships, agent
+delegations, value and likely next states 24 hours, and location 7 days. Every
+slot on every surface that reads a watermarked authority declares a slot entry
+naming those authorities (at the surface default unless tiered), so the
+validator-checked catalog, not the provider, decides what a slot's freshness
+depends on. Every surface also declares a
 `freshnessPolicy.maxAgeSeconds` default by surface type, used by slots without
 a slot-specific entry: 900 seconds for Agent360, Execution360, Signals360 and
 Communications360, and 86,400 seconds for every other surface. Operators override a threshold with

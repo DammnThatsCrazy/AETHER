@@ -2021,7 +2021,33 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        account_relationships: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        communications: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        economic_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        relationships: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        risk: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['risk_outputs']
+        },
+        value: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        }
+      }
     },
     id: 'account360',
     lensContract: {
@@ -2343,7 +2369,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        canonicalAuthorityRefs: ['actions', 'resources', 'tools'],
+        canonicalAuthorityRefs: ['actions', 'execution_facts', 'resources', 'tools'],
         description: 'Required Agent 360 blueprint slot: tool usage.',
         id: 'tool_usage',
         implementationCrosswalk: ['actions_tools_resources'],
@@ -2364,7 +2390,53 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        authority_envelope: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        capabilities: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        communications: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        delegation_chain: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        economic_cost_and_settlement: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        execution_history: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        },
+        owner_delegator: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        policy_boundary: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        risk_summary: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        spawned_agents: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        tool_usage: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        }
+      }
     },
     id: 'agent360',
     lensContract: {
@@ -2635,7 +2707,33 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        anomalies: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['risk_outputs']
+        },
+        cohorts_syndicates: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints']
+        },
+        performance: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        source_classification: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints']
+        },
+        touchpoints: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints', 'communication_facts']
+        }
+      }
     },
     id: 'campaign360',
     lensContract: {
@@ -2871,7 +2969,13 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        risk: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['risk_outputs']
+        }
+      }
     },
     id: 'commerce360',
     lensContract: {
@@ -3091,7 +3195,53 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        agent_authorship: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        campaign_links: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['campaign_touchpoints', 'communication_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        journey_links: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        message_inventory: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        participants: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        policy_state: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        profile_links: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        response_events: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        },
+        risk_flags: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts', 'risk_outputs']
+        },
+        thread_summary: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['communication_facts']
+        }
+      }
     },
     id: 'communications360',
     lensContract: {
@@ -3341,7 +3491,25 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        communications: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        entity_and_relationship_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        risk_flags: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['risk_outputs']
+        },
+        touchpoints: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints']
+        }
+      }
     },
     id: 'episode360',
     lensContract: {
@@ -3575,7 +3743,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        canonicalAuthorityRefs: ['actions', 'resources', 'tools'],
+        canonicalAuthorityRefs: ['actions', 'execution_facts', 'resources', 'tools'],
         description: 'Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown.',
         id: 'tool_calls',
         implementationCrosswalk: ['action_tool_resource_trace'],
@@ -3597,7 +3765,53 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        actor_attribution: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        approval_chain: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        authority_check: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['agent_access']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        execution_summary: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['ai_execution_facts', 'execution_facts']
+        },
+        failures: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        },
+        inputs_outputs: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        },
+        latency_cost: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts', 'execution_facts']
+        },
+        plan_steps: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        },
+        risk_events: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        },
+        tool_calls: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['execution_facts']
+        }
+      }
     },
     id: 'execution360',
     lensContract: {
@@ -3799,7 +4013,17 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        actor_and_agent_binding: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['agent_access']
+        },
+        relationship_identity_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        }
+      }
     },
     id: 'identity360',
     lensContract: {
@@ -4065,7 +4289,21 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        communications: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints']
+        },
+        touchpoints: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['campaign_touchpoints']
+        }
+      }
     },
     id: 'journey360',
     lensContract: {
@@ -4358,7 +4596,33 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        activity_density: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['geo_observations']
+        },
+        geo_hierarchy: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['geo_observations']
+        },
+        geographic_observations: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['geo_observations']
+        },
+        place_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['geo_observations']
+        },
+        risk: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['risk_outputs']
+        },
+        value: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['economic_facts']
+        }
+      }
     },
     id: 'location360',
     lensContract: {
@@ -4929,9 +5193,17 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
           maxAgeSeconds: 86400,
           watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
         },
+        likely_next_states: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['analytics_events']
+        },
         location_temporal: {
           maxAgeSeconds: 604800,
           watermarkAuthorities: ['geo_observations']
+        },
+        observed_state_and_activity: {
+          maxAgeSeconds: 3600,
+          watermarkAuthorities: ['communication_facts']
         },
         relationship_context: {
           maxAgeSeconds: 86400,
@@ -5311,7 +5583,77 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        agent_amplification: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        anomaly_events: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        audit_history: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        economic_exposure: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        execution_exposure: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['execution_facts']
+        },
+        financial_contagion: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        interventions: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        poisoning_evidence: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        policy_flags: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        propagation_paths: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        relationship_network_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        risk_assessment_state: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        risk_evidence_and_limitations: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        risk_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        social_contagion: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        source_trust: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        }
+      }
     },
     id: 'risk360',
     lensContract: {
@@ -5545,7 +5887,17 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        campaign_links: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['campaign_touchpoints']
+        },
+        risk_flags: {
+          maxAgeSeconds: 900,
+          watermarkAuthorities: ['risk_outputs']
+        }
+      }
     },
     id: 'signals360',
     lensContract: {
@@ -5825,7 +6177,41 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        geographic_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['geo_observations']
+        },
+        influence_paths: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        multi_hop_paths: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        propagation: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        relationship_graph: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        },
+        risk_edges: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        social_contagion: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        trust_edges: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts']
+        }
+      }
     },
     id: 'social360',
     lensContract: {
@@ -6147,7 +6533,37 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        agents: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        conversation_history: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        participants: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        },
+        risk: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        risk_context: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['relationship_facts', 'risk_outputs']
+        },
+        support_communications: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['communication_facts']
+        }
+      }
     },
     id: 'support360',
     lensContract: {
@@ -6481,7 +6897,61 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        attribution_credits: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'campaign_touchpoints']
+        },
+        confidence: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        conversion_inventory: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        economic_facts_and_state: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        financial_risk: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts', 'risk_outputs']
+        },
+        ltv: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        payments_and_commerce_evidence: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        reconciliation: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        revenue_events: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        value_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts', 'economic_facts']
+        },
+        web2_value: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        web3_value: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        }
+      }
     },
     id: 'value360',
     lensContract: {
@@ -6724,7 +7194,37 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       sourceTimestamps: 'preserve',
       missingTimestamp: 'unknown',
       onStale: 'mark_affected_slots_stale',
-      requirementStatus: 'contract_requirement_not_provider_attestation'
+      requirementStatus: 'contract_requirement_not_provider_attestation',
+      slots: {
+        actors: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        approvals: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['agent_access']
+        },
+        evidence_trace: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        failures: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        outcomes: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        runs: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['ai_execution_facts']
+        },
+        workflow_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['execution_facts']
+        }
+      }
     },
     id: 'workflow360',
     lensContract: {

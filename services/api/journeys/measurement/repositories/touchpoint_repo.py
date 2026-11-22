@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from journeys.traffic.generated_registry import canonical_source_class
@@ -93,6 +94,7 @@ class TouchpointRepository:
 
     # ── Write ────────────────────────────────────────────────────────────────
 
+    @advances_watermark("campaign_touchpoints")
     async def upsert(self, row: dict[str, Any]) -> dict[str, Any]:
         """Insert or ignore on idempotency_key conflict (safe replay)."""
         key = row.get("idempotency_key") or _derive_key(row)

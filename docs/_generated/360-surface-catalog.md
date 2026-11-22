@@ -97,7 +97,7 @@ Canonical authorities: `ai_execution_facts`, `commerce`, `communication_facts`, 
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `account_relationships` 86400s (relationship_facts), `communications` 86400s (communication_facts), `economic_context` 86400s (ai_execution_facts, economic_facts), `relationships` 86400s (relationship_facts), `risk` 86400s (risk_outputs), `value` 86400s (ai_execution_facts, economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -134,7 +134,7 @@ Governed view of an agent identity, actor attribution, authority and delegation,
 | `policy_boundary` | required |  | `agent_access`, `agent_executions`, `delegations`, `entities`, `identity` | `agent360` (primary): subjects `agent`, `entity`; `policy_boundary` | — | Partial: `current_repository_active_delegation_scopes_are_bounded_and_may_lag_revocation; non_delegation_policy_historical_replay_and_new_action_authorization_remain_unknown` | Exact stored active delegation scopes and recorded execution-scoped policy decisions; complete standing agent policy and a new action decision remain unknown. |
 | `risk_summary` | required |  | `agent_entities`, `identity`, `relationship_facts`, `risk_outputs`, `social_observations`, `bronze_sdk_events`, `computation`, `entity_graph`, `flow_trace_paths`, `flow_traces`, `graph`, `risk_assessments`, `risk_intervention_records`, `risk_signals`, `social_relationship_evidence_events`, `transfers` | `risk360` (primary): subjects `agent`, `entity`; `evidence`, `findings`; `agent360` (supporting): subjects `agent`, `entity`; `state` | — | Partial: `The Agent360 supporting path resolves exact tenant canonical Agent identity before policy-authorized Risk360 and Social360 reads. Social risk-context edges require consent and shared risk-signal evidence and are correlated context only. Agent-specific freshness, historical replay, social observation coverage, and causal contagion remain unknown.` | Required Agent 360 blueprint slot: risk summary. |
 | `spawned_agents` | required |  | `graph`, `relationship_facts`, `temporal` | `relationship360` (primary): subjects `agent`, `entity`; `agent_spawned_agents` | — | — | Required Agent 360 blueprint slot: spawned agents. |
-| `tool_usage` | required |  | `actions`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`; `evidence`, `interactions` | — | — | Required Agent 360 blueprint slot: tool usage. |
+| `tool_usage` | required |  | `actions`, `execution_facts`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`; `evidence`, `interactions` | — | — | Required Agent 360 blueprint slot: tool usage. |
 
 ### Projection provider bindings
 
@@ -160,7 +160,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_entit
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `authority_envelope` 900s (agent_access), `capabilities` 900s (agent_access), `communications` 900s (communication_facts), `delegation_chain` 900s (agent_access), `economic_cost_and_settlement` 900s (ai_execution_facts, economic_facts), `execution_history` 900s (execution_facts), `owner_delegator` 900s (agent_access), `policy_boundary` 900s (agent_access), `risk_summary` 900s (relationship_facts, risk_outputs), `spawned_agents` 900s (relationship_facts), `tool_usage` 900s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -215,7 +215,7 @@ Canonical authorities: `ai_execution_facts`, `attribution_credits`, `campaign_fa
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `anomalies` 86400s (risk_outputs), `cohorts_syndicates` 86400s (relationship_facts), `evidence_trace` 86400s (campaign_touchpoints), `performance` 86400s (ai_execution_facts, economic_facts), `source_classification` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints, communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -267,7 +267,7 @@ Canonical authorities: `campaign_facts`, `commerce`, `commerce_intent_authority`
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `risk` 86400s (risk_outputs).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -319,7 +319,7 @@ Canonical authorities: `campaign_touchpoints`, `communication`, `communication_f
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_authorship` 900s (communication_facts), `campaign_links` 900s (campaign_touchpoints, communication_facts), `evidence_trace` 900s (communication_facts), `journey_links` 900s (communication_facts), `message_inventory` 900s (communication_facts), `participants` 900s (communication_facts), `policy_state` 900s (communication_facts), `profile_links` 900s (communication_facts), `response_events` 900s (communication_facts), `risk_flags` 900s (communication_facts, risk_outputs), `thread_summary` 900s (communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -376,7 +376,7 @@ Canonical authorities: `agent_executions`, `attribution_credits`, `attribution_r
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `communications` 86400s (communication_facts), `entity_and_relationship_context` 86400s (relationship_facts), `risk_flags` 86400s (risk_outputs), `touchpoints` 86400s (campaign_touchpoints).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -408,7 +408,7 @@ Governed view of one execution lifecycle, attributed actors and delegation, acti
 | `latency_cost` | required |  | `agent_executions`, `ai_execution_facts`, `economic_facts`, `execution_facts`, `outcome_facts` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `state`, `summary` | — | Partial: `AI invocation facts are joined only when tenant, execution action_id, and canonical agent match; selected cost is exposed only with a valid known cost basis. This is not provider/tool execution cost or business value. Other cost authorities, historical replay, complete coverage, and a freshness SLA remain unknown.` | Server lifecycle duration and exact action-linked AI invocation latency and selected-cost evidence by currency. |
 | `plan_steps` | required |  | `agent_executions`, `episode_facts`, `events`, `execution_facts`, `temporal_kernel` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `episode_context`, `evidence`, `state`, `summary`, `timeline` | — | — | Required Execution 360 blueprint slot: plan steps. |
 | `risk_events` | required |  | `agent_executions`, `execution_facts`, `risk_signals`, `risk_assessments` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `interactions` | — | Partial: `bounded_execution_subject_risk_signals_and_assessment_snapshots_joined_to_admitted_lifecycle_executions_producer_coverage_history_freshness_and_causality_unknown` | Bounded current RiskSignals and RiskAssessment snapshots joined by exact tenant/execution subject to lifecycle-admitted executions; producer coverage, assessment history, freshness, and causal attribution remain unknown. |
-| `tool_calls` | required |  | `actions`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `evidence`, `interactions` | — | Partial: `Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown.` | Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown. |
+| `tool_calls` | required |  | `actions`, `execution_facts`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `evidence`, `interactions` | — | Partial: `Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown.` | Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown. |
 
 ### Projection provider bindings
 
@@ -428,7 +428,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_execu
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actor_attribution` 900s (agent_access), `approval_chain` 900s (agent_access), `authority_check` 900s (agent_access), `evidence_trace` 900s (ai_execution_facts), `execution_summary` 900s (ai_execution_facts, execution_facts), `failures` 900s (execution_facts), `inputs_outputs` 900s (execution_facts), `latency_cost` 900s (ai_execution_facts, economic_facts, execution_facts), `plan_steps` 900s (execution_facts), `risk_events` 900s (execution_facts), `tool_calls` 900s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -485,7 +485,7 @@ Canonical authorities: `agent_access`, `agent_entities`, `agent_entity`, `entiti
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actor_and_agent_binding` 86400s (agent_access), `relationship_identity_context` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -541,7 +541,7 @@ Canonical authorities: `actions`, `attribution_credits`, `attribution_runs`, `ca
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `communications` 86400s (communication_facts), `evidence_trace` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -599,7 +599,7 @@ Canonical authorities: `campaign_facts`, `cohort_membership`, `context_capsules`
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `activity_density` 86400s (geo_observations), `geo_hierarchy` 86400s (geo_observations), `geographic_observations` 86400s (geo_observations), `place_summary` 86400s (geo_observations), `risk` 86400s (risk_outputs), `value` 86400s (economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -714,7 +714,7 @@ Canonical authorities: `agent_access`, `agent_executions`, `ai_execution_facts`,
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_delegations` 86400s (agent_access), `communications` 3600s (communication_facts), `economic_value_context` 86400s (ai_execution_facts, economic_facts), `location_temporal` 604800s (geo_observations), `relationship_context` 86400s (relationship_facts), `relationships` 86400s (relationship_facts), `risk_context` 21600s (risk_outputs), `risk_summary` 21600s (risk_outputs), `session_history` 3600s (analytics_events), `value_summary` 86400s (ai_execution_facts, economic_facts).
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_delegations` 86400s (agent_access), `communications` 3600s (communication_facts), `economic_value_context` 86400s (ai_execution_facts, economic_facts), `likely_next_states` 86400s (analytics_events), `location_temporal` 604800s (geo_observations), `observed_state_and_activity` 3600s (communication_facts), `relationship_context` 86400s (relationship_facts), `relationships` 86400s (relationship_facts), `risk_context` 21600s (risk_outputs), `risk_summary` 21600s (risk_outputs), `session_history` 3600s (analytics_events), `value_summary` 86400s (ai_execution_facts, economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -778,7 +778,7 @@ Canonical authorities: `actions`, `ai_execution_facts`, `bronze_sdk_events`, `co
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_amplification` 86400s (relationship_facts, risk_outputs), `anomaly_events` 86400s (relationship_facts, risk_outputs), `audit_history` 86400s (relationship_facts), `economic_exposure` 86400s (ai_execution_facts, economic_facts), `evidence_trace` 86400s (relationship_facts, risk_outputs), `execution_exposure` 86400s (execution_facts), `financial_contagion` 86400s (relationship_facts), `interventions` 86400s (relationship_facts, risk_outputs), `poisoning_evidence` 86400s (relationship_facts, risk_outputs), `policy_flags` 86400s (relationship_facts, risk_outputs), `propagation_paths` 86400s (relationship_facts), `relationship_network_context` 86400s (relationship_facts), `risk_assessment_state` 86400s (relationship_facts, risk_outputs), `risk_evidence_and_limitations` 86400s (relationship_facts), `risk_summary` 86400s (relationship_facts, risk_outputs), `social_contagion` 86400s (relationship_facts), `source_trust` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -829,7 +829,7 @@ Canonical authorities: `behavioral_signals`, `campaign_facts`, `campaign_touchpo
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `campaign_links` 900s (campaign_touchpoints), `risk_flags` 900s (risk_outputs).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -889,7 +889,7 @@ Canonical authorities: `authenticated_tenant_permission`, `cohort_membership`, `
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `geographic_context` 86400s (geo_observations), `influence_paths` 86400s (relationship_facts), `multi_hop_paths` 86400s (relationship_facts), `propagation` 86400s (relationship_facts), `relationship_graph` 86400s (relationship_facts), `risk_edges` 86400s (relationship_facts, risk_outputs), `social_contagion` 86400s (relationship_facts, risk_outputs), `trust_edges` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -952,7 +952,7 @@ Canonical authorities: `agent_entities`, `agent_entity`, `communication_facts`, 
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agents` 86400s (communication_facts), `conversation_history` 86400s (communication_facts), `evidence_trace` 86400s (communication_facts), `participants` 86400s (communication_facts), `risk` 86400s (relationship_facts, risk_outputs), `risk_context` 86400s (relationship_facts, risk_outputs), `support_communications` 86400s (communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -1013,7 +1013,7 @@ Canonical authorities: `ai_execution_facts`, `attribution_credits`, `attribution
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `attribution_credits` 86400s (ai_execution_facts, campaign_touchpoints), `confidence` 86400s (ai_execution_facts), `conversion_inventory` 86400s (ai_execution_facts), `economic_facts_and_state` 86400s (ai_execution_facts, economic_facts), `evidence_trace` 86400s (ai_execution_facts, economic_facts), `financial_risk` 86400s (ai_execution_facts, economic_facts, risk_outputs), `ltv` 86400s (ai_execution_facts), `payments_and_commerce_evidence` 86400s (ai_execution_facts), `reconciliation` 86400s (ai_execution_facts, economic_facts), `revenue_events` 86400s (ai_execution_facts, economic_facts), `value_summary` 86400s (ai_execution_facts, economic_facts), `web2_value` 86400s (ai_execution_facts), `web3_value` 86400s (ai_execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -1065,7 +1065,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_execu
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actors` 86400s (ai_execution_facts), `approvals` 86400s (agent_access), `evidence_trace` 86400s (ai_execution_facts), `failures` 86400s (ai_execution_facts), `outcomes` 86400s (ai_execution_facts), `runs` 86400s (ai_execution_facts), `workflow_summary` 86400s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
