@@ -41,6 +41,13 @@ WATERMARKED_AUTHORITIES = frozenset(
     }
 )
 
+#: Authorities whose owning writer is the Bronze → Silver pipeline. Their read
+#: watermark is the later of the last write and the instant through which the
+#: tenant's pipeline has no unprojected events (``pipeline_ledger``), so an idle
+#: tenant is not reported stale while its pipeline is healthy. A source that
+#: was never written stays unknown.
+PIPELINE_FED_AUTHORITIES = frozenset({"execution_facts", "campaign_touchpoints"})
+
 #: Skip re-advancing the same (tenant, authority) more often than this from
 #: one process; a busy writer would otherwise add a store write per record.
 ADVANCE_THROTTLE_SECONDS = 15.0
@@ -139,6 +146,12 @@ async def read_source_watermarks(
         parsed = _parse((row or {}).get("watermark_at"))
         if row and row.get("tenant_id") != tenant_id:
             parsed = None
+        if parsed is not None and authority in PIPELINE_FED_AUTHORITIES:
+            from shared.freshness.pipeline_ledger import silver_current_through
+
+            through = await silver_current_through(tenant_id)
+            if through is not None and through > parsed:
+                parsed = through
         result[authority] = parsed.isoformat() if parsed else None
     return result
 

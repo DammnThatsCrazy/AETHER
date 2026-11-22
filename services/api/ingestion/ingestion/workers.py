@@ -593,6 +593,19 @@ async def _record_outcome_truth(
 
 
 async def silver_fact_projector(event: Event) -> None:
+    """Run the Silver fact projection, then stamp the outbox ledger.
+
+    The outbox row is stamped whenever Silver has handled the event (projected
+    it, or found nothing to project). A projection that raised leaves the row
+    in flight so the tenant's Silver freshness is held back until a replay.
+    """
+    if await _silver_fact_projector(event) and event.outbox_id:
+        from shared.freshness.pipeline_ledger import mark_silver_projected
+
+        await mark_silver_projected(event.outbox_id)
+
+
+async def _silver_fact_projector(event: Event) -> bool:
     """Fan the validated event out to Silver fact projectors and persist rows.
 
     This is the durable Bronze → Silver fact path: the SilverDispatcher runs
@@ -604,7 +617,7 @@ async def silver_fact_projector(event: Event) -> None:
     the Bronze range recovers any missed facts.
     """
     if _defer_provider_canonical(event, "silver_fact_projector"):
-        return
+        return True
     payload = event.payload
     tenant_id = event.tenant_id or payload.get("tenant_id", "")
     event_type = payload.get("event_type", "")
@@ -613,11 +626,11 @@ async def silver_fact_projector(event: Event) -> None:
     from journeys.comms.contracts import COMMUNICATION_EVENT_TYPES
 
     if event_type in COMMUNICATION_EVENT_TYPES and not _comms_ingestion_enabled():
-        return
+        return True
 
     dispatcher = SilverDispatcher()
     if not dispatcher.handles(event_type):
-        return
+        return True
 
     envelope = _bus_payload_to_sdk_envelope(payload)
     # WS-D item 5: when enabled, the server-built temporal envelope (if the
@@ -661,7 +674,7 @@ async def silver_fact_projector(event: Event) -> None:
             "silver_fact_projector failed for event %s: %s",
             payload.get("event_id"), exc, exc_info=True,
         )
-        return
+        return False
 
     # Card-linked context on payment/commerce SDK events also lands in the
     # durable card_linked_flows store — the source of truth every card-linked
@@ -688,6 +701,7 @@ async def silver_fact_projector(event: Event) -> None:
                 )
             except Exception as exc:
                 logger.warning("comms_rebuild_request_failed entity=%s: %s", entity_id, exc)
+    return True
 
 
 async def _ingest_card_linked_context(tenant_id: str, payload: dict) -> None:

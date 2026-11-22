@@ -69,7 +69,15 @@ Communications360, and 86,400 seconds for every other surface. Operators overrid
 Current frame reads carry `fresh` or `stale` with `sourceAsOf`, `ageSeconds`
 and `maxAgeSeconds`; a stale slot keeps its content and adds
 `slot_freshness_stale`. A source no writer has advanced leaves the slot
-`unknown` with `freshness_source_timestamp_missing`. Point-in-time reads
+`unknown` with `freshness_source_timestamp_missing`. For Silver-fed authorities
+(`execution_facts`, `campaign_touchpoints`) the read watermark is the later of
+the last write and the instant through which the tenant has no unprojected
+events: the relay carries the `event_outbox` row id on the bus event, the
+Silver fact projector stamps `silver_projected_at` once it has handled the
+event, and the tenant is current through its oldest unstamped deliverable row
+(or now). An idle tenant therefore stays fresh while its pipeline is healthy,
+a backlog or a projection that raised holds it back, and a source never
+written stays unknown. Point-in-time reads
 (`asOf` set) are not judged against now. A watermark shows that the owning
 writer handled data for the tenant; it does not prove upstream completeness.
 

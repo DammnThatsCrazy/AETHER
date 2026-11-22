@@ -537,6 +537,9 @@ class Event:
     version: str = "1.0"
     retry_count: int = 0
     envelope: Optional[EventEnvelopeV2] = None  # v2 enrichment (optional)
+    # The event_outbox row this delivery came from (relay-originated only);
+    # Silver stamps it so freshness can tell idle tenants from a backlog.
+    outbox_id: str = ""
 
     def with_v2(self, envelope: EventEnvelopeV2) -> "Event":
         """Attach a v2 envelope and bump the schema version."""
@@ -558,6 +561,8 @@ class Event:
         }
         if self.envelope is not None:
             out["envelope"] = self.envelope.to_dict()
+        if self.outbox_id:
+            out["outbox_id"] = self.outbox_id
         return json.dumps(out)
 
     @classmethod
@@ -583,6 +588,7 @@ class Event:
             payload=data["payload"],
             retry_count=data.get("retry_count", 0),
             envelope=envelope,
+            outbox_id=data.get("outbox_id", "") or "",
         )
 
 
