@@ -4981,6 +4981,7 @@ async def test_source_reported_runs_fill_execution_slots_without_server_records(
         return {claim.kind for claim in result.claims if slot in claim.domainSlotIds}
 
     assert "source_reported_run_state" in kinds("execution_summary")
+    assert "source_reported_run_state" in kinds("execution_history")
     assert "source_reported_run_span" in kinds("latency_cost")
     assert "source_reported_run_tool_call" in kinds("tool_calls")
     assert "source_reported_run_failure" in kinds("failures")

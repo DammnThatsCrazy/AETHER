@@ -22,7 +22,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a724e282e98893b5c3781277fd43b6087a15ce9ed5d1aca3b746f59d5cf8e945"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:9a19308f1bf531ed879fc9ea61a1916d474032937b9bda2c768074b207b13374"
+  "services/api/actions/agent/": "sha256:23013e0cd2a7fcd44e8ee439319500bc2624a543e7629fd9774605f3de2489f5"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -256,6 +256,10 @@ delegation to the canonical agent are grouped by run. The claims
 say they are source-reported and not verified by an independent receipt, and
 never merge with `server_recorded_*` claims. The span is source-reported
 start-to-terminal time, not provider or tool latency.
+The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
+paths through public routes with the staging flag set and fails if they stop
+presenting.
 
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.

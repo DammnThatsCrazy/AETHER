@@ -2607,7 +2607,7 @@ def _source_reported_run_claims(
             item for item in timed if item[1].get("eventName") in _RUN_START_EVENTS | _RUN_TERMINAL_EVENTS
         ]
         if lifecycle:
-            _, latest, latest_evidence = lifecycle[-1]
+            _, latest, _ = lifecycle[-1]
             claims.append(
                 ClaimEnvelope(
                     id=f"execution360:run-state:{run_id}",
@@ -2618,7 +2618,7 @@ def _source_reported_run_claims(
                         f"The latest lifecycle event reported for run {run_id} is {latest.get('eventName')} at {latest.get('occurredAt')}; {_RUN_NOT_VERIFIED}"
                     ],
                     claimState=EpistemicStatus.OBSERVED,
-                    domainSlotIds=[SLOT_EXECUTION_STATE, SLOT_EVIDENCE],
+                    domainSlotIds=[SLOT_EXECUTION_STATE, SLOT_AGENT_EXECUTION_HISTORY, SLOT_EVIDENCE],
                 )
             )
         starts = [item for item in lifecycle if item[1].get("eventName") in _RUN_START_EVENTS]
