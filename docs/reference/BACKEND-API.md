@@ -33,7 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:cceaab4f59d2093fe21a5b4d5a731862497502c96af8f48d67eee2265da0776a"
+  "services/api/actions/": "sha256:74a67e60e345a405e8b9f84b78e6990ebedda1521b4e1a32102605b89eb896d5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:b83212032d068eef35ad56769baf27cecb74e5437d5c68c23addd40785ff2ee7"
@@ -2366,7 +2366,9 @@ human overrides) claim `approval_chain` and task or step events claim
 record claims `authority_check` as `resolved`; indeterminate verdicts are not
 claimed. Context-received, information- and memory-retrieved and grounding
 events claim `inputs_outputs` as source-reported metadata only; their content
-is never exposed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+is never exposed. Risk-signal, guardrail and policy-evaluation events claim
+`risk_events` as source-reported, never as Risk360 assessments, and spoofed risk
+ids never join. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.

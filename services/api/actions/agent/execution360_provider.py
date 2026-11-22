@@ -2594,6 +2594,9 @@ _RUN_IO_EVENTS = frozenset(
         "agent_grounding_observed",
     }
 )
+_RUN_RISK_EVENTS = frozenset(
+    {"agent_risk_signal_observed", "agent_guardrail_observed", "agent_policy_evaluated"}
+)
 _DEFINITIVE_SCOPE_VERDICTS = frozenset({"within_scope", "out_of_scope"})
 _RUN_NOT_VERIFIED = (
     "it is source-reported and not verified by an independent execution receipt."
@@ -2724,6 +2727,20 @@ def _source_reported_run_claims(
                         ],
                         claimState=EpistemicStatus.OBSERVED,
                         domainSlotIds=[SLOT_INPUTS_OUTPUTS, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_RISK_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-risk:{row['sourceEventId']}",
+                        kind="source_reported_run_risk_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported risk event {event_name} at {row.get('occurredAt')}; it is not a Risk360 assessment and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_RISK_EVENTS, SLOT_EVIDENCE],
                     )
                 )
             verdict = row.get("authorizationStatus")

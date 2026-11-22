@@ -5069,3 +5069,24 @@ async def test_source_reported_runs_claim_input_output_events_without_content() 
     assert all("inputs_outputs" in c.domainSlotIds for c in io)
     assert all(c.claimState == EpistemicStatus.OBSERVED for c in io)
     assert "must-not-leak" not in result.model_dump_json()
+
+
+async def test_source_reported_run_risk_events_claim_risk_events() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-risk", "eventName": "agent_risk_signal_observed",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "riskLevel": "high", "riskEventId": "spoofed-risk-join"},
+        {**base, "sourceEventId": "run-guard", "eventName": "agent_guardrail_observed",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    risk = [c for c in result.claims if "risk_events" in c.domainSlotIds]
+    assert {c.kind for c in risk} == {"source_reported_run_risk_event"}
+    assert {c.id for c in risk} == {"execution360:run-risk:run-risk", "execution360:run-risk:run-guard"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in risk)
+    assert all("not a Risk360 assessment" in c.claims[0] for c in risk)
+    assert "spoofed-risk-join" not in result.model_dump_json()

@@ -54,6 +54,7 @@ MUST_PRESENT = {
         "inputs_outputs",
         "latency_cost",
         "plan_steps",
+        "risk_events",
         "tool_calls",
     },
 }
@@ -85,7 +86,7 @@ def _states(journey: dict, surface: str) -> dict[str, dict]:
 
 def test_every_journey_step_succeeds_and_the_run_is_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["batch_accepted"] == 7
+    assert journey["batch_accepted"] == 8
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))

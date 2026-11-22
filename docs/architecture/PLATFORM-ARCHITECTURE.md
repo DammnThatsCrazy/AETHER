@@ -80,7 +80,7 @@ source_hashes:
   "scripts/generate_feature_surface_manifest.py": "sha256:998d181fea2e26e34e07fb110d19e8503e4b9b2d391f6d778efc2366b616c382"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:160ba6ad4a5c2cd078f01ec72710130236a9e9026b568d3f7980f63837d491a6"
+  "services/api/actions/agent/execution360_provider.py": "sha256:d81ef34f3396bd53d1ca4066942fa37c2d9c920c9849c6199c9480733121b1d1"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -1059,7 +1059,9 @@ human overrides) claim `approval_chain` and task or step events claim
 record claims `authority_check` as `resolved`; indeterminate verdicts are not
 claimed. Context-received, information- and memory-retrieved and grounding
 events claim `inputs_outputs` as source-reported metadata only; their content
-is never exposed. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+is never exposed. Risk-signal, guardrail and policy-evaluation events claim
+`risk_events` as source-reported, never as Risk360 assessments, and spoofed risk
+ids never join. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.
