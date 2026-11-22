@@ -389,6 +389,42 @@ def founding_domain_excluded(domain: str, active_profile: str) -> bool:
     return domain in excluded or (domain.endswith("s") and domain[:-1] in excluded)
 
 
+def _matches_prefix(path: str, prefix: str) -> bool:
+    """Segment-boundary prefix match (``/a/b`` matches ``/a/b`` and ``/a/b/c``)."""
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def validate_sub_prefixes(known: list[str], gated: list[str]) -> list[str]:
+    """Errors for sub-prefix declarations that could ungate a gated path.
+
+    A classified sub-prefix must be longer than the 2-segment classification
+    prefix and must not equal a gated sub-prefix. A gated sub-prefix nested
+    under a classified one is fine: the longest match wins.
+    """
+    errors: list[str] = []
+    gated_set = {g.rstrip("/") for g in gated}
+    for prefix in known:
+        normalized = prefix.rstrip("/")
+        if len(_segments(normalized)) < 3:
+            errors.append(f"sub-prefix {prefix!r} must have at least 3 segments")
+        if normalized in gated_set:
+            errors.append(f"sub-prefix {prefix!r} is also gated")
+    return errors
+
+
+def _sub_prefix_match(path: str, cat: dict) -> tuple[Optional[str], bool]:
+    """Longest matching (classified or gated) sub-prefix and whether it is gated."""
+    best: Optional[str] = None
+    gated = False
+    for prefix in cat.get("known_sub_prefixes", []) or []:
+        if _matches_prefix(path, prefix) and (best is None or len(prefix) > len(best)):
+            best, gated = prefix, False
+    for prefix in cat.get("gated_sub_prefixes", []) or []:
+        if _matches_prefix(path, prefix) and (best is None or len(prefix) >= len(best)):
+            best, gated = prefix, True
+    return best, gated
+
+
 def classify(path: str, method: Optional[str] = None) -> Optional[RoutePolicy]:
     """Return the RoutePolicy for a path, or None if its prefix is unclassified.
 
@@ -400,9 +436,17 @@ def classify(path: str, method: Optional[str] = None) -> Optional[RoutePolicy]:
     """
     cat = _catalog()
     known = set(cat.get("known_prefixes", []) or [])
-    prefix = prefix_of(path)
-    if prefix not in known:
-        return None
+    sub_prefix, sub_gated = _sub_prefix_match(path, cat)
+    if sub_prefix is not None:
+        # A gated sub-prefix stays unclassified (refused under enforcement)
+        # even though a shorter classified sub-prefix also matches.
+        if sub_gated:
+            return None
+        prefix = sub_prefix
+    else:
+        prefix = prefix_of(path)
+        if prefix not in known:
+            return None
 
     seg = _segments(path)
     domain = seg[1] if len(seg) >= 2 else (seg[0] if seg else "root")

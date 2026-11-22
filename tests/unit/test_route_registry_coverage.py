@@ -315,12 +315,65 @@ def test_provider_credential_and_connection_routes_are_audited_tenant_routes():
 
 
 def test_integrations_prefix_stays_unclassified_while_payments_is_gated():
-    """/v1/integrations is the payments domain's gated prefix. Classification is
-    per two-segment prefix, so classifying it for the generic connector routes
-    would also ungate payment rails; it must stay unclassified until that is a
-    deliberate decision recorded in shared/certification/capability_records.py."""
+    """/v1/integrations is the payments domain's gated prefix. The 2-segment
+    prefix stays unclassified, and payment-rails sub-paths are listed as gated
+    sub-prefixes, so classifying connector sub-prefixes never ungates them."""
     from governance.security.route_registry import classify
     from shared.certification.capability_records import FINANCIAL_DOMAIN_SURFACES
 
     assert "/v1/integrations" in FINANCIAL_DOMAIN_SURFACES["payments"].gated_route_prefixes
-    assert classify("/v1/integrations/connectors", method="GET") is None
+    assert classify("/v1/integrations", method="GET") is None
+    assert classify("/v1/integrations/providers/stripe/connect", method="POST") is None
+    assert classify("/v1/integrations/providers/payment-rails/card-linked/x", method="GET") is None
+    assert classify("/v1/integrations/webhooks/payment-rails/stripe", method="POST") is None
+    assert classify("/v1/integrations/unlisted-surface", method="GET") is None
+
+
+def test_connector_sub_prefixes_classify_without_ungating_payments():
+    from governance.security.route_registry import classify
+
+    for path in (
+        "/v1/integrations/connectors",
+        "/v1/integrations/connectors/hubspot/sync",
+        "/v1/integrations/data-rights/grants",
+        "/v1/integrations/slack-notify/test",
+    ):
+        policy = classify(path, method="POST")
+        assert policy is not None, path
+        assert policy.sensitive is True and policy.audit_required is True, path
+        assert policy.public is False, path
+    webhook = classify("/v1/integrations/webhooks/hubspot", method="POST")
+    assert webhook is not None and webhook.public is True
+    # A sub-prefix must sit on a segment boundary.
+    assert classify("/v1/integrations/connectorsx", method="GET") is None
+
+
+def test_registry_rejects_a_sub_prefix_that_covers_a_gated_path():
+    from governance.security.route_registry import validate_sub_prefixes
+
+    assert validate_sub_prefixes(
+        ["/v1/integrations/connectors", "/v1/integrations/webhooks"],
+        ["/v1/integrations/webhooks/payment-rails"],
+    ) == []
+    errors = validate_sub_prefixes(["/v1/integrations/providers"], ["/v1/integrations/providers"])
+    assert errors and "gated" in errors[0]
+    errors = validate_sub_prefixes(["/v1/integrations"], ["/v1/integrations/providers"])
+    assert errors
+
+
+
+def test_connector_routes_mounted_behind_their_flags_are_classified():
+    """AETHER_CONNECTORS_ENABLED and AETHER_CONNECTOR_DATA_RIGHTS_ENABLED mount
+    /v1/integrations sub-routes; under route enforcement they must classify
+    through the connector sub-prefixes, never through payment rails."""
+    from fastapi import FastAPI
+
+    from connectors.integrations.connectors import router as connectors_router
+    from connectors.integrations.connectors.routes import slack_notify_router, webhook_public_router
+    from connectors.integrations.data_rights.routes import router as data_rights_router
+    from governance.security.route_registry import validate_mounted_routes
+
+    app = FastAPI()
+    for router in (connectors_router, webhook_public_router, slack_notify_router, data_rights_router):
+        app.include_router(router)
+    validate_mounted_routes(app.routes)  # raises ROUTE_POLICY_UNCLASSIFIED
