@@ -12,8 +12,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "config/release/feature_flags/production.yaml": "sha256:11cfe531416ce07c52f402811e6719d036efcd88a0cab458194c78712855a03d"
-  "config/release/feature_flags/staging.yaml": "sha256:7578d37520a983f7c6a5117cfc9e6a624c2e2a533ea0e1346049cf7a189f5056"
+  "config/release/feature_flags/production.yaml": "sha256:504a59bb348af2d975368b0b4f4b47e775ae32b8f2590ecb3dce8e886ef7448b"
+  "config/release/feature_flags/staging.yaml": "sha256:000f09100fa5a3655acd47af4cd85f352902f74cecea27076b4d9d6c255a233a"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:867cc96ca6b3b0020680e4b9402ed3462a0e4191b61b2fc374d03d44a606fc08"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -73,7 +73,7 @@ engineering assessment, not a readiness claim; see `scripts/production_status.py
 
 | Path | Before Phase 1 | Now | Why |
 |---|---|---|---|
-| Server SDK events, signed (Ed25519) | High, registry off by default | **High**, registry on in staging and production | `attestation.py` verifies signatures; registry enabled in the release flag files (§4.5) |
+| Server SDK events, signed (Ed25519) | High, registry off by default | **High** in staging (registry and external agent telemetry on); production rejects deployment-scoped events until external agent telemetry is enabled | `attestation.py` verifies signatures; release flag files (§4.5) |
 | Server SDK events, unsigned | Medium | **Medium** | Fields are source-reported; recorded as such |
 | Delegation / authority records | High | **High** | Lineage resolver separates verified from declared, owner-only grants |
 | Declared AI user-agents (GPTBot, ChatGPT-User, PerplexityBot, …) | Low–medium, overclaimed | **High** where the provider publishes IP ranges; **medium** otherwise | Server checks the real header + client IP against published ranges; unverifiable claims are labelled `declared` |
@@ -346,6 +346,16 @@ profile the ECS module sets it on the API and worker tasks
 (`local.agent_registry_runtime_environment`, controlled by the root variable
 `enable_agent_deployment_registry`, default `true`); staging gets it from the
 manifest only, so it is never set twice.
+
+The registry alone does not admit deployment-scoped telemetry: ingestion rejects
+an SDK event that carries `agentDeployment` with
+`deployment_context_invalid:external_agent_telemetry_disabled` unless
+`AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED` is on, and the agent REST observation
+routes reach Bronze and Silver only with `AGENTIC_OBS_CANONICAL_SPINE_ENABLED`.
+Staging turns both on (its `on` list and `task_environment`) so agent runs reach
+Agent 360 and Execution 360 in the staging proof run. Production keeps both off
+until staging passes, so production does not yet accept deployment-scoped or
+signed agent events.
 
 ### 4.6 Execution verification in Agent 360
 
