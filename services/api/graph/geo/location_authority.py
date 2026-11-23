@@ -1,0 +1,240 @@
+"""Location-fact write authority: one governed path from observation to graph (C3).
+
+Every producer (network egress, commerce address, context capsule, declared
+address) calls :func:`record_location_fact`. In order:
+
+1. **Gate.** The tenant must have enabled this source in its location policy,
+   and the subject must hold a granted ``location`` consent. Otherwise nothing
+   is written; the outcome names the reason.
+2. **Coarsen.** The graph copy is always country / region / city. The stored
+   copy keeps finer detail only when the tenant opted in to fine detail.
+3. **Store.** The location store (a read model) is upserted in place by a
+   deterministic ``location_id`` (tenant, subject, role, region), so a repeat
+   observation refreshes one row instead of creating many.
+4. **Supersede.** For a single-valued role (residence, egress, billing, ...), the
+   subject's previous active fact for that role is closed, and its graph edge
+   expired. Multi-valued roles (shipping addresses, venues, trips) accumulate.
+5. **Graph.** A platform-owned ``Region`` vertex is created once per place
+   (shared by all tenants, no personal data). The tenant-owned ``LOCATED_AT`` /
+   ``UNDER_JURISDICTION`` edges are applied through ``GraphMutationGateway``, so
+   the ledger, and therefore history, carries every location change.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from graph.geo.location_edges import build_location_edge_intents
+from graph.geo.location_facts import LocationFactRepository, location_fact_repo
+from graph.geo.location_policy import (
+    LOCATION_CONSENT_PURPOSE,
+    LOCATION_SOURCES,
+    TenantLocationPolicyRepository,
+    coarsen,
+)
+from shared.geo.models import LocationFact, Region
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.geo.location_authority")
+
+PLATFORM_OWNER = "platform"
+LOCATION_ACTOR = "location_fact_authority"
+
+# Roles a subject has one current value for; a new value supersedes the old.
+SINGLE_VALUED_ROLES = frozenset({
+    "network_egress", "likely_residence", "primary_residence", "declared_address",
+    "billing_address", "workplace", "organization_registered", "agent_execution_region",
+    "observed_presence",
+})
+
+
+# ── Canonical place ids (platform-owned Region vertices) ─────────────────────
+
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
+
+
+def country_region(country_code: str, name: Optional[str] = None) -> Region:
+    code = country_code.strip().upper()
+    return Region(region_id=f"geo:country:{code}", region_type="country",
+                  name=name or code, country_code=code, geo_reference=code)
+
+
+def admin_region(country_code: str, region_code: str, name: Optional[str] = None) -> Region:
+    country = country_code.strip().upper()
+    code = region_code.strip().upper()
+    iso = code if code.startswith(f"{country}-") else f"{country}-{code}"
+    return Region(region_id=f"geo:admin_region:{iso}", region_type="admin_region",
+                  name=name or iso, country_code=country,
+                  parent_region_id=f"geo:country:{country}", geo_reference=iso)
+
+
+def city_region(country_code: str, city: str, region_code: Optional[str] = None) -> Region:
+    country = country_code.strip().upper()
+    parent = (admin_region(country, region_code).region_id if region_code
+              else f"geo:country:{country}")
+    scope = parent.split(":", 2)[2]
+    return Region(region_id=f"geo:city:{scope}:{_slug(city)}", region_type="city",
+                  name=city.strip(), country_code=country, parent_region_id=parent)
+
+
+def finest_region(country: Optional[str], region: Optional[str] = None,
+                  city: Optional[str] = None) -> Optional[Region]:
+    """The finest of country / admin region / city the inputs support."""
+    if not country:
+        return None
+    if city:
+        return city_region(country, city, region)
+    if region:
+        return admin_region(country, region)
+    return country_region(country)
+
+
+def location_id_for(tenant_id: str, subject_id: str, role: str, region_id: str) -> str:
+    digest = hashlib.sha256(f"{tenant_id}\0{subject_id}\0{role}\0{region_id}".encode()).hexdigest()
+    return f"loc_{digest[:32]}"
+
+
+# ── Outcome ──────────────────────────────────────────────────────────────────
+
+@dataclass
+class LocationRecordOutcome:
+    recorded: bool
+    reason: Optional[str] = None
+    location_id: Optional[str] = None
+    stored_precision: Optional[str] = None
+    graph_precision: Optional[str] = None
+    superseded: list[str] = field(default_factory=list)
+    graph_edges: int = 0
+    unchanged: bool = False
+
+
+async def _consent_granted(tenant_id: str, subject_id: str) -> bool:
+    from governance.consent.authority import evaluate_consent
+
+    allowed, _reason = await evaluate_consent(tenant_id, subject_id, None, LOCATION_CONSENT_PURPOSE)
+    return bool(allowed)
+
+
+async def _ensure_region_vertex(client: Any, gateway: Any, region: Region) -> None:
+    from shared.graph.graph import Vertex, VertexType
+    from shared.graph.mutation_intents import vertex_intent
+
+    if await client.get_vertex(region.region_id) is not None:
+        return
+    props = {"tenant_id": PLATFORM_OWNER, "region_type": region.region_type, "name": region.name}
+    for key in ("country_code", "parent_region_id", "geo_reference"):
+        if getattr(region, key):
+            props[key] = getattr(region, key)
+    await gateway.apply(vertex_intent(
+        Vertex(vertex_type=VertexType.REGION, vertex_id=region.region_id, properties=props),
+        operation="node_created",
+        tenant_id=PLATFORM_OWNER,
+        actor_id=LOCATION_ACTOR,
+        idempotency_key=f"geo_region:{region.region_id}",
+    ))
+
+
+async def _expire_edges(gateway: Any, tenant_id: str, subject_id: str, row: dict) -> None:
+    from shared.graph.graph import EdgeType
+    from shared.graph.mutation_intents import revocation_intent
+
+    targets = []
+    if (row.get("region") or {}).get("region_id"):
+        targets.append((EdgeType.LOCATED_AT, row["region"]["region_id"]))
+    if (row.get("jurisdiction") or {}).get("jurisdiction_id"):
+        targets.append((EdgeType.UNDER_JURISDICTION, row["jurisdiction"]["jurisdiction_id"]))
+    for edge_type, to_id in targets:
+        await gateway.apply(revocation_intent(
+            from_vertex_id=subject_id, to_vertex_id=to_id, edge_type=edge_type,
+            reason="location_superseded", tenant_id=tenant_id, operation="edge_expired",
+        ))
+
+
+async def record_location_fact(
+    fact: LocationFact,
+    *,
+    source: str,
+    store: Optional[LocationFactRepository] = None,
+    graph_client: Any = None,
+    gateway: Any = None,
+    policies: Optional[TenantLocationPolicyRepository] = None,
+) -> LocationRecordOutcome:
+    """Gate, coarsen, store, supersede and project one location observation."""
+    if source not in LOCATION_SOURCES:
+        raise ValueError(f"unknown location source {source!r}")
+    tenant_id, subject_id = fact.tenant_id, fact.subject_id
+    if not subject_id:
+        return LocationRecordOutcome(False, "no_subject")
+
+    policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
+    if source not in policy.enabled_sources:
+        return LocationRecordOutcome(False, "source_not_enabled")
+    if not await _consent_granted(tenant_id, subject_id):
+        return LocationRecordOutcome(False, "location_consent_missing")
+
+    graph_fact = coarsen(fact)
+    stored_fact = fact if policy.fine_detail_enabled else graph_fact
+    if graph_fact.region is None and graph_fact.jurisdiction is None:
+        return LocationRecordOutcome(False, "no_coarse_location")
+
+    anchor = (graph_fact.region.region_id if graph_fact.region is not None
+              else graph_fact.jurisdiction.jurisdiction_id)
+    location_id = location_id_for(tenant_id, subject_id, fact.role, anchor)
+    stored_fact = stored_fact.model_copy(update={"location_id": location_id})
+    graph_fact = graph_fact.model_copy(update={"location_id": location_id})
+
+    store = store or location_fact_repo
+    existing = await store.find_by_id(location_id)
+    was_active = bool(existing and existing.get("lifecycle_state") == "active")
+    await store.record(stored_fact, actor_id=LOCATION_ACTOR)
+    outcome = LocationRecordOutcome(
+        True, location_id=location_id, stored_precision=stored_fact.precision_class,
+        graph_precision=graph_fact.precision_class, unchanged=was_active,
+    )
+
+    from shared.graph.graph import get_graph_client
+    from shared.graph.mutation_gateway import GraphMutationGateway
+
+    client = graph_client or get_graph_client()
+    gateway = gateway or GraphMutationGateway(graph_client=client)
+
+    if fact.role in SINGLE_VALUED_ROLES:
+        active = await store.active_facts_for_subject(
+            tenant_id, fact.subject_type or "entity", subject_id)
+        for row in active:
+            if row.get("role") == fact.role and row.get("location_id") != location_id:
+                await store.supersede(row["location_id"], superseded_by=location_id,
+                                      tenant_id=tenant_id)
+                await _expire_edges(gateway, tenant_id, subject_id, row)
+                outcome.superseded.append(row["location_id"])
+
+    if was_active:
+        return outcome  # same place seen again: refreshed in the store, no graph churn
+
+    if graph_fact.region is not None:
+        await _ensure_region_vertex(client, gateway, graph_fact.region)
+    intents = build_location_edge_intents(
+        graph_fact, tenant_id=tenant_id, subject_id=subject_id,
+        subject_kind=fact.subject_type or "entity",
+        valid_from=fact.valid_from or fact.observed_at, valid_to=fact.valid_to,
+    )
+    for intent in intents:
+        await gateway.apply(intent)
+    outcome.graph_edges = len(intents)
+    return outcome
+
+
+__all__ = [
+    "LocationRecordOutcome",
+    "SINGLE_VALUED_ROLES",
+    "admin_region",
+    "city_region",
+    "country_region",
+    "finest_region",
+    "location_id_for",
+    "record_location_fact",
+]

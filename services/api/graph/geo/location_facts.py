@@ -40,6 +40,7 @@ from shared.freshness.source_watermarks import advances_watermark
 # Lifecycle state a stored location-fact row carries (soft-revoke envelope).
 LOCATION_FACT_ACTIVE = "active"
 LOCATION_FACT_REVOKED = "revoked"
+LOCATION_FACT_SUPERSEDED = "superseded"
 
 # Default actor stamped on an internal ``record`` (an ingestion authority, not a
 # data subject). The DSR erasure stamps its own actor/reason at revoke time.
@@ -53,6 +54,7 @@ _LIFECYCLE_KEYS = (
     "revoked_by",
     "revoke_reason",
 )
+_SUPERSESSION_KEYS = ("superseded_at", "superseded_by")
 
 
 def _observed_sort_key(row: dict) -> str:
@@ -80,24 +82,52 @@ class LocationFactRepository(BaseRepository):
     ) -> dict:
         """Write one canonical location fact (internal write boundary).
 
-        Idempotent by ``location_id``: re-recording the same id replaces the
-        row with a fresh active snapshot (a re-record after a revoke reactivates
-        the fact). ``actor_id`` is stamped so the store's provenance is
-        auditable without a public write surface.
+        Idempotent by ``location_id``. A re-record updates the row in place
+        (never delete-then-insert, so the row's first-recorded instant and its
+        history survive): the fact fields are replaced, ``last_recorded_at``
+        moves forward, and a revoked or superseded row is reactivated with its
+        lifecycle keys cleared. ``actor_id`` is stamped so the store's
+        provenance is auditable without a public write surface.
         """
         data: dict[str, Any] = fact.model_dump(mode="json")
-        existing = await self.find_by_id(fact.location_id)
-        if existing is not None:
-            # Replace the row entirely (a clean active snapshot) so no stale
-            # lifecycle key survives a re-record.
-            await self.delete(fact.location_id)
+        now = utc_now().isoformat()
         data["lifecycle_state"] = LOCATION_FACT_ACTIVE
         data["recorded_by"] = actor_id
+        data["last_recorded_at"] = now
         if data.get("normalization_version"):
             # This is the canonical fact-materialization instant, separate
             # from upstream observed_at and from the source's own schema.
-            data["normalization_timestamp"] = utc_now().isoformat()
+            data["normalization_timestamp"] = now
+        existing = await self.find_by_id(fact.location_id)
+        if existing is not None:
+            for key in _LIFECYCLE_KEYS + _SUPERSESSION_KEYS:
+                data.setdefault(key, None)
+            data["lifecycle_state"] = LOCATION_FACT_ACTIVE
+            data["recorded_by"] = actor_id
+            data["first_recorded_at"] = existing.get("first_recorded_at") or existing.get("created_at") or now
+            return await self.update(fact.location_id, data)
+        data["first_recorded_at"] = now
         return await self.insert(fact.location_id, data)
+
+    async def supersede(
+        self,
+        location_id: str,
+        *,
+        superseded_by: str,
+        tenant_id: str,
+    ) -> Optional[dict]:
+        """Close one active fact because a newer one replaced it (kept, not deleted)."""
+        row = await self.find_by_id(location_id)
+        if row is None or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+            return row
+        if row.get("tenant_id") != tenant_id:
+            return None
+        row.update({
+            "lifecycle_state": LOCATION_FACT_SUPERSEDED,
+            "superseded_at": utc_now().isoformat(),
+            "superseded_by": superseded_by,
+        })
+        return await self.update(location_id, row)
 
     async def active_facts_for_subject(
         self,
@@ -189,6 +219,7 @@ __all__ = [
     "LOCATION_FACT_ACTIVE",
     "LOCATION_FACT_RECORD_ACTOR",
     "LOCATION_FACT_REVOKED",
+    "LOCATION_FACT_SUPERSEDED",
     "LocationFactRepository",
     "location_fact_repo",
 ]
