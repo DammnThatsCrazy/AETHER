@@ -38,11 +38,11 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:93a6eac0493ae8fd4800e542a2bc22155ca6733a0109f306545d49e61a645a43"
+  "services/api/identity/identity/": "sha256:798d51a3008f9143569e4535932e047f358fae154e2239de8764d4fb5d5fe5b1"
   "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:89290daa286da0c40588404b9ef3c665e6fe6a66f10da90f30558c59a08d1381"
-  "services/api/intelligence/analytics/routes.py": "sha256:b51cb890d703eb9c495b723fd79b6e03bf292300db82441024b5b645e6b341b7"
+  "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
@@ -270,6 +270,17 @@ The SDK batch path stamps `context.identity_namespace` from the authenticated
 Tenant-wide secret credentials use a tenant-local namespace. This keeps equal
 SDK user IDs from separately bound sites from being treated as the same app
 identity by default.
+
+Identify events need no explicit resolve call: the identity ingestion worker
+resolves every accepted identity-bearing SDK observation (behind
+`IDENTITY_RESOLUTION_ENABLED`, `SDK_LATE_BINDING_ENABLED` and
+`ANONYMOUS_TO_KNOWN_BINDING_ENABLED`, on in staging, off in production). Because
+it hashes the namespaced id, the profile join
+(`identity.identity.profile_identity`) looks a raw SDK user id up under every
+namespace that id is recorded in for the tenant (the tenant namespace, the bare
+id, and each site namespace on the tenant's source identities), and re-verifies
+each candidate under its own namespace. One raw id owned by different people in
+different apps is ambiguous and joins no profile.
 
 ## Identity Graph Schema
 

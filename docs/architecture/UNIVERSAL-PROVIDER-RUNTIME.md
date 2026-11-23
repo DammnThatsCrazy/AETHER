@@ -24,11 +24,11 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:4e6320acc5053e2a0cf0b2dce23e1b1d6825223aa0339ca35cb7668f12b1a71f"
-  "services/api/connectors/providers/shopify/": "sha256:806505d6dc3c6d510afe806f4c853c502a69e608934a7acc02559ebbabaec46e"
+  "services/api/connectors/providers/": "sha256:1062bf2fefa74868382b2b680db2c856e1b382e2d1fb1d984e8a434c1a809401"
+  "services/api/connectors/providers/shopify/": "sha256:1d5aa0a6dfc73ec0bdeb75450fa10917e6e4b819f7accc0fc6010ce72b91af8d"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/": "sha256:12e9434604d968e96658cb7e51ca267be6898281c5cd0a1315d492810db8dc3b"
+  "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
 ---
 
