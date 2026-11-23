@@ -73,6 +73,12 @@ class AetherNativeModule(private val reactContext: ReactApplicationContext) :
         Aether.track(event, properties.toHashMap().mapValues { it.value })
     }
 
+    /** Canonical registry event (product_viewed, order_completed, ...) via the SDK's observe(). */
+    @ReactMethod
+    fun observe(type: String, properties: ReadableMap) {
+        Aether.observe(type, properties.toHashMap().mapValues { it.value })
+    }
+
     @ReactMethod
     fun screenView(screenName: String, properties: ReadableMap) {
         Aether.screenView(screenName, properties.toHashMap().mapValues { it.value })

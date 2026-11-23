@@ -58,8 +58,8 @@ async def _observation_subject_ids(tenant_id: str, subject: ProjectionSubject) -
 
     Provider catalog ids are ``{provider}:{account}:{native_id}``; storefront
     SDK events report the bare native id. The native id is added only when it
-    names exactly one provider product for the tenant, so a native id shared
-    by two shops never mixes their observations.
+    names exactly one provider product (or offer) for the tenant, so a native
+    id shared by two shops never mixes their observations.
     """
     ids = [subject.id]
     try:
@@ -74,10 +74,13 @@ async def _observation_subject_ids(tenant_id: str, subject: ProjectionSubject) -
         native = getattr(record, "native_id", None) if record is not None else None
         if not native or native == subject.id or getattr(record, "source_provider", "sdk") == "sdk":
             return ids
-        if subject.kind == "product":
-            owners = await repo.find_provider_products_by_native_id(tenant_id, native, limit=2)
-            if len(owners) != 1:
-                return ids
+        owners = (
+            await repo.find_provider_products_by_native_id(tenant_id, native, limit=2)
+            if subject.kind == "product"
+            else await repo.find_provider_offers_by_native_id(tenant_id, native, limit=2)
+        )
+        if len(owners) != 1:
+            return ids
         ids.append(native)
     except Exception:  # noqa: BLE001 - alias lookup is best-effort; exact id still read
         return [subject.id]

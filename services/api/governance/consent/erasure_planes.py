@@ -303,44 +303,65 @@ async def _delete_where(repo: Any, tenant_id: str, fields: Iterable[str], values
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+class ErasureTombstoneNotRecorded(RuntimeError):
+    """The ledger did not durably record an erasure tombstone; the plane must retry."""
+
+
 async def _tombstone_subject_vertices(tenant_id: str, vertex_ids: Iterable[str]) -> int:
-    """Tombstone the subject's own graph vertices through the gateway.
+    """Tombstone the subject's own graph vertices and verify the ledger recorded it.
 
     The ledger tombstone (``node_tombstoned``, reason ``dsr_erasure``) is what
     ``graph_history_replay`` reads to serve history as structure only: earlier
     versions stay in the preserved ledger, but their personal payload is hidden
-    from every reconstruction. A graph upsert merges properties, so each personal
-    property is blanked by name; structural properties (ids, type, times) stay.
-    Only vertices whose tenant property equals ``tenant_id`` are touched, and an
-    already-tombstoned vertex is skipped, so a retry is idempotent.
+    from every reconstruction. Ledgered history can exist even while the global
+    gateway mode is ``off`` (some writers force ``shadow``), so the tombstone is
+    written with ``mode_override="shadow"`` in every rollout mode and its ledger
+    row is verified; a tombstone the ledger did not record raises
+    :class:`ErasureTombstoneNotRecorded` so the erasure job retries.
+
+    A graph upsert merges properties, so each personal property is blanked by
+    name; structural properties (ids, type, times) stay. Only vertices whose
+    tenant property equals ``tenant_id`` are touched. A vertex that already has
+    a recorded tombstone is skipped; one that was blanked by an earlier run but
+    never recorded is tombstoned again, so a retry repairs it.
     """
-    from graph.temporal360.history_replay import STRUCTURAL_PROPERTIES
+    from graph.temporal360.history_replay import ERASURE_REASON as HISTORY_ERASURE_REASON
+    from graph.temporal360.history_replay import STRUCTURAL_PROPERTIES, ErasureIndex
+    from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
     from shared.graph.graph import Vertex, get_graph_client, tenant_of
     from shared.graph.mutation_gateway import GraphMutationGateway
     from shared.graph.mutation_intents import vertex_intent
 
     client = get_graph_client()
-    gateway = GraphMutationGateway(graph_client=client)
+    ledger = GraphMutationLedgerRepository()
+    gateway = GraphMutationGateway(graph_client=client, ledger=ledger)
+    recorded = ErasureIndex.from_rows(
+        await ledger.list_erasure_records(tenant_id, HISTORY_ERASURE_REASON)
+    ).vertices
     tombstoned = 0
     for vertex_id in sorted(vertex_ids):
+        if vertex_id in recorded:
+            continue
         vertex = await client.get_vertex(vertex_id)
         if vertex is None or str(tenant_of(vertex.properties) or "") != tenant_id:
-            continue
-        if vertex.properties.get("erased") is True:
             continue
         blanked = {
             key: (value if key in STRUCTURAL_PROPERTIES else None)
             for key, value in vertex.properties.items()
         }
         blanked["erased"] = True
-        await gateway.apply(vertex_intent(
+        outcome = await gateway.apply(vertex_intent(
             Vertex(vertex_type=vertex.vertex_type, vertex_id=vertex_id, properties=blanked),
             operation="node_tombstoned",
             tenant_id=tenant_id,
             actor_id=ERASURE_ACTOR,
             reason_code=ERASURE_REASON,
             idempotency_key=f"dsr_erasure:{tenant_id}:{vertex_id}",
-        ))
+        ), mode_override="shadow")
+        if not (outcome.ledger_recorded or outcome.deduplicated):
+            raise ErasureTombstoneNotRecorded(
+                f"erasure tombstone for a subject vertex was not recorded (tenant {tenant_id})"
+            )
         tombstoned += 1
     return tombstoned
 
@@ -445,7 +466,8 @@ async def _revoke_graph_edges(tenant_id: str, vertex_ids: Iterable[str]) -> int:
                 subject_kind="entity",
                 subject_id=vertex_id,
                 reason_code=ERASURE_REASON,
-            ))
+            # Ledgered in every rollout mode: history redaction reads this row.
+            ), mode_override="shadow")
             revoked += 1
     return revoked
 
@@ -1618,7 +1640,8 @@ async def _erase_delegation_projection(tenant_id: str, grants: dict[str, dict]) 
             tenant_id=tenant_id,
             actor_id=ERASURE_ACTOR,
             reason_code=ERASURE_REASON,
-        ))
+        # Ledgered in every rollout mode: history redaction reads this row.
+        ), mode_override="shadow")
     return revoked
 
 
