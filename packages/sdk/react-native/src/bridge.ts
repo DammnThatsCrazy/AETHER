@@ -658,6 +658,8 @@ const Aether = {
         headers: {
           'Authorization': `Bearer ${activeConfig.apiKey}`,
           'Content-Type': 'application/json',
+          // A publishable key must declare its site, as on event batches.
+          ...(activeConfig.siteId ? { 'X-Aether-Site': activeConfig.siteId } : {}),
         },
         body: JSON.stringify({
           user_id: receipt.subject_id,

@@ -59,9 +59,43 @@ def test_the_onboarding_test_event_is_accepted(journey):
 
 
 def test_the_created_sdk_key_authenticates_and_its_events_are_accepted(journey):
+    # Activation's key drives the server SDK option; its events count as the
+    # tenant's first SDK event.
     assert journey["key_count"] == 1
-    assert journey["sdk_accepted"] == 2
+    assert journey["sdks"]["server"]["accepted"] == 2
     assert journey["first_sdk_event"] is True
+
+
+SDK_OPTIONS = {"web", "react", "react-native", "ios", "android", "server"}
+
+
+def test_every_sdk_option_sends_accepted_events_with_its_own_key(journey):
+    # Each install option the onboarding page offers: its own site and key,
+    # the visitor's consent receipt, then identify + page/screen accepted.
+    sdks = journey["sdks"]
+    assert set(sdks) == SDK_OPTIONS
+    assert {name: (r["accepted"], r["rejected"]) for name, r in sdks.items()} == {
+        name: (2, []) for name in SDK_OPTIONS
+    }
+
+
+def test_connectors_plan_recommends_integrations_and_starts_a_connect_step(journey):
+    connections = journey["connections"]
+    assert connections["plan"]["categories"] >= 1 and connections["plan"]["integrations"] >= 1
+    assert connections["connect"]["status"] == 200 and connections["connect"]["next_action"]
+
+
+def test_a_file_import_is_mapped_by_suggestion_accepted_in_one_step_and_committed(journey):
+    imported = journey["connections"]["import"]
+    # The analyzer's profile picks the contacts starter for a customer list;
+    # columns no template claims stay unmapped instead of being guessed.
+    assert imported["suggested"]["source"] == "starter"
+    assert imported["suggested"]["template"] == "starter:contacts"
+    assert "plan" in imported["suggested"]["unmapped"]
+    # Accepting saves the mapping as a template and, for an admin, commits.
+    assert imported["accept"] == {"status": 200, "state": "committing", "template_saved": True}
+    assert imported["committed"]["status"] == "committed"
+    assert imported["final_status"] == "committed"
 
 
 def test_activation_reaches_first_value_and_completes(journey):

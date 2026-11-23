@@ -84,6 +84,7 @@ export const fieldMappingSchema = z.object({
   target_field: z.string(),
   transform: z.enum(importTransforms),
   required: z.boolean(),
+  constant: z.string().nullish(),
 }).passthrough();
 
 export type FieldMappingRecord = z.infer<typeof fieldMappingSchema>;
@@ -387,5 +388,84 @@ export function rollbackImport(id: string, input: RollbackInput): Promise<Rollba
 export function fetchImportCommits(id: string): Promise<CommitsListResult> {
   return restClient
     .get(`/v1/imports/${encodeURIComponent(id)}/commits`, wrap(commitsListSchema))
+    .then(r => r.data);
+}
+
+// ── Suggested mapping + one-step accept ─────────────────────────────────────
+
+export const mappingConfidences = ['high', 'medium', 'low'] as const;
+
+const suggestedRuleSchema = z.object({
+  source_column: z.string(),
+  primitive: z.enum(importPrimitives),
+  target_field: z.string(),
+  transform: z.enum(importTransforms),
+  required: z.boolean(),
+  constant: z.string().nullish(),
+}).passthrough();
+
+export type SuggestedRule = z.infer<typeof suggestedRuleSchema>;
+
+const starterViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullish(),
+}).passthrough();
+
+export type StarterTemplateView = z.infer<typeof starterViewSchema>;
+
+export const suggestedMappingSchema = z.object({
+  import_id: z.string(),
+  source: z.enum(['saved', 'starter', 'none']),
+  template: starterViewSchema.nullish(),
+  fields: z.array(suggestedRuleSchema),
+  columns: z.array(z.object({
+    column: z.string(),
+    role: z.string().nullish(),
+    confidence: z.enum(mappingConfidences),
+    targets: z.array(z.string()),
+    mapped: z.boolean(),
+  }).passthrough()),
+  unmapped: z.array(z.string()),
+  starter_templates: z.array(starterViewSchema).nullish(),
+}).passthrough();
+
+export type SuggestedMapping = z.infer<typeof suggestedMappingSchema>;
+
+export const acceptResultSchema = z.object({
+  import_id: z.string(),
+  status: z.enum(['invalid', 'awaiting_approval', 'approved', 'committing']),
+  template_id: z.string().nullish(),
+  validation: validationResultSchema.partial().passthrough().nullish(),
+  review_reasons: z.array(z.string()).nullish(),
+  job: z.record(z.unknown()).nullish(),
+}).passthrough();
+
+export type AcceptResult = z.infer<typeof acceptResultSchema>;
+
+export interface AcceptMappingInput {
+  readonly fields: readonly SuggestedRule[];
+  readonly save_template?: boolean;
+  readonly template_name?: string;
+}
+
+/** The proposed mapping: a saved template for these headers, else the best starter (or ``template``). */
+export function fetchSuggestedMapping(id: string, template?: string): Promise<SuggestedMapping> {
+  return restClient
+    .get(
+      `/v1/imports/${encodeURIComponent(id)}/mapping/suggested${buildQS({ template })}`,
+      wrap(suggestedMappingSchema),
+    )
+    .then(r => r.data);
+}
+
+/** Map, save as a template, validate, and (for an approver) approve + commit — in one step. */
+export function acceptImportMapping(id: string, input: AcceptMappingInput): Promise<AcceptResult> {
+  return restClient
+    .post(`/v1/imports/${encodeURIComponent(id)}/accept`, wrap(acceptResultSchema), {
+      save_template: true,
+      ...input,
+      fields: [...input.fields],
+    })
     .then(r => r.data);
 }

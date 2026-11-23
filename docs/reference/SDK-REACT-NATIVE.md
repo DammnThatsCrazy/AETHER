@@ -11,7 +11,7 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 9
 toc_depth: 3
 source_hashes:
-  "packages/sdk/react-native/src/bridge.ts": "sha256:0179a67f331ef1c4d0429aaed32b5ded70685831270b997fe31cb7093b66838f"
+  "packages/sdk/react-native/src/bridge.ts": "sha256:2b077a639ee11fbe9663c1e56950568be57eef7d5b3e320ef92cfde0f2169ac6"
   "packages/sdk/react-native/src/index.tsx": "sha256:e194497e0710fba511874a35c6b055bfbd4bc1bf22a8f2586e564a574a8a02a3"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
@@ -62,8 +62,11 @@ Onboarding issues the publishable key and site id together, binding the site to
 the bundle ID and application ID of both builds. The key ships inside the app
 and can be read out of it, so the backend accepts it only on requests that
 declare its site: the native SDKs and the JS heartbeat send `siteId` as
-`X-Aether-Site`. Canonical consent receipts (`consent.recordReceipt`) and
-identity resolution need a secret key, so send those from your backend.
+`X-Aether-Site`. Canonical consent receipts (`consent.recordReceipt`) are
+accepted with the same publishable key and also send `X-Aether-Site`; identity
+resolution needs a secret key, so send that from your backend. Events travel
+through the native iOS and Android SDKs, which stamp the canonical envelope
+fields (`sequence`, `schemaVersion`, `surface`) ingestion requires.
 
 ## Core API
 

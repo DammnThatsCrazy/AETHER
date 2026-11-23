@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:5395da02cfedbeb35b7add327bcf77bf57aabacc7a4b14179bf6d2812d8f735b"
+  "apps/aether-web/src/": "sha256:f9c6414f2b520920a94d50a3a0df939a714f26dd5213c87feb35b27b2c7b6431"
   "apps/kyber-web/src/": "sha256:6f221ade2b355146a8a61e2d0645705229a1da75c99cfcab6b4729cdd7bd08d0"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -397,8 +397,13 @@ has four steps over existing endpoints only: **Workspace** (organization name,
 activation intents as goals, tenant temporal-default timezone when that feature
 is enabled), **Sources** (the server's recommended connect plan per experience
 category, connected from a pop-over that follows `POST /v1/activation/connect-action`
-next actions; CSV files go through the imports pipeline and finish on the
-Imports review page; every source is optional and can be skipped), **SDKs and
+next actions; a CSV goes through the imports pipeline and finishes in the
+panel: it shows the suggested mapping — a saved template for those headers,
+else the best starter among Contacts, Orders, Products and Events, switchable —
+with per-column confidence, lets the visitor leave columns out, and accepts in
+one step (`POST /v1/imports/{id}/accept`), which saves the mapping as a
+template and, for an admin, approves and commits; every source is optional and
+can be skipped), **SDKs and
 keys** (optional: nothing is preselected, any or all SDKs can be selected, and
 every selected key must be issued and confirmed stored; one key per SDK, labelled
 `<SDK> · onboarding`. Browser and app SDKs never receive a secret key: Web and

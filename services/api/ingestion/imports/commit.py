@@ -98,6 +98,9 @@ def build_primitive_records(
             built: dict[str, Any] = {}
             failed = False
             for fm in fms:
+                if fm.is_constant:
+                    built[fm.target_field] = fm.constant
+                    continue
                 if fm.source_column not in row:
                     errors.append({"row": idx, "primitive": primitive,
                                    "code": "missing_column", "column": fm.source_column})
@@ -248,6 +251,8 @@ async def _enforce_imports_consent_policy(
         for key in row
     }
     for fm in fields:
+        if fm.is_constant:
+            continue  # a fixed value reads no staged data
         data_class = _norm_column(fm.source_column)
         if not data_class or data_class not in real_columns:
             denied.append("mapping_source_column_unresolved")

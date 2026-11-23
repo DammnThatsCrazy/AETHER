@@ -1335,6 +1335,9 @@ _PUBLISHABLE_MANIFEST_PATH = "/v1/config/sdk/manifest"
 
 _PUBLISHABLE_SDK_POST_PATHS = frozenset({
     "/v1/diagnostics/sdk/heartbeat",
+    # Every SDK records the visitor's consent receipt with its install key
+    # (recordReceipt); the site binding above still applies.
+    "/v1/consent/records",
     "/v1/attribution/deferred/resolve",
     "/v1/attribution/apple-ads/resolve",
 })

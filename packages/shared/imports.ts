@@ -185,11 +185,14 @@ export interface SchemaProfile {
 
 /** One source-column → primitive-field mapping rule. */
 export interface FieldMapping {
+  /** Empty for a constant rule. */
   source_column: string;
   primitive: ImportPrimitive;
   target_field: string;
   transform: ImportTransform;
   required: boolean;
+  /** A fixed value for every row (e.g. entity_type "person"); no source column. */
+  constant?: string | null;
 }
 
 export interface ImportMapping {

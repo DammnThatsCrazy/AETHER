@@ -40,7 +40,7 @@ source_hashes:
   "services/api/governance/": "sha256:fc968faf84ca5e7676e55e204e81c961a7775dbea650f6c9c605772f88a896a3"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:5f446bf99d21c7b5816663d32d895315d5dc401fae64e15c719a44e4583b2dab"
-  "services/api/ingestion/": "sha256:a77d171e97b9e1a0974459b37e0a3be0dd375cd1e48afbd1740a5981ffd4ce0b"
+  "services/api/ingestion/": "sha256:c82087b21e55176ca0f56ec59609b1e39c9f6d7a210fb6f5a32e186e77a7c0dc"
   "services/api/intelligence/": "sha256:8be80c4aab76405dae0521222cac9cdfd53a8da0f8ffcc34811e305f16312b04"
   "services/api/journeys/": "sha256:53c91c7398f35ea5374d5c98ccf0a3c263630816f95b9e2e3344d7130b91c5d6"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -457,7 +457,9 @@ only thing confining it to one property.
 A publishable key reaches `POST /v1/batch`, `/v1/track`, `/v1/ingest*`,
 `GET /v1/config/sdk/manifest` (its only read, and nothing else under
 `/v1/config`), the two journey-handoff POSTs, the two device-integrity POSTs
-(`/sdk/device-integrity/challenge` and `/verify`), and three native SDK POSTs:
+(`/sdk/device-integrity/challenge` and `/verify`), the visitor's consent
+receipt (`POST /v1/consent/records`, which every SDK's `recordReceipt` sends),
+and three native SDK POSTs:
 `/v1/diagnostics/sdk/heartbeat`, `/v1/attribution/deferred/resolve` and
 `/v1/attribution/apple-ads/resolve`. Every request except the manifest read
 must declare a site it is bound to in `X-Aether-Site`
@@ -5395,6 +5397,14 @@ keep working; the `admin` role short-circuits as always. Import mutations gate
 on `write`-equivalence, import approve/rollback and all egress
 (export/transfer-download/report) gate on `admin`-equivalence — matching the
 canonical `/v1/imports` and `/v1/exports` seams.
+
+The canonical `/v1/imports` seam also offers the suggested mapping
+(`GET /v1/imports/{id}/mapping/suggested`, `read`: a saved template for the
+file's headers, else the best starter — contacts, orders, products, events)
+and a one-step accept (`POST /v1/imports/{id}/accept`, `write`: map, save as a
+template, validate; for an `admin` caller it also approves and enqueues
+`import.commit`, otherwise it returns `awaiting_approval`). See
+`docs/reference/source-of-truth/IMPORTS.md`.
 
 ### Settings, capabilities & usage (read)
 

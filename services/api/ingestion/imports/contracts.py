@@ -218,13 +218,23 @@ class SchemaProfile(BaseModel):
 
 
 class FieldMapping(BaseModel):
-    """One source-column → primitive-field mapping rule."""
+    """One mapping rule: a source column, or a fixed value, → a primitive field.
 
-    source_column: str
+    ``constant`` sets the field to the same value on every row (for example
+    ``identifier_type = "email"`` beside an email column's ``value``); such a
+    rule has an empty ``source_column`` and reads no data.
+    """
+
+    source_column: str = ""
     primitive: ImportPrimitive
     target_field: str
     transform: ImportTransform = "none"
     required: bool = False
+    constant: Optional[str] = None
+
+    @property
+    def is_constant(self) -> bool:
+        return self.constant is not None
 
 
 class ImportMapping(BaseModel):
@@ -292,6 +302,14 @@ def validate_field_mapping(mapping: FieldMapping) -> Optional[str]:
         )
     if mapping.transform not in IMPORT_TRANSFORMS:
         return f"unknown transform {mapping.transform!r}"
+    if mapping.constant is not None:
+        if mapping.source_column.strip():
+            return (
+                f"{mapping.primitive}.{mapping.target_field} has both a source column "
+                "and a constant"
+            )
+        if not str(mapping.constant).strip():
+            return f"{mapping.primitive}.{mapping.target_field} has an empty constant"
     return None
 
 
@@ -307,6 +325,8 @@ def mapping_requires_review(fields: list[FieldMapping], columns: list[ColumnProf
     for fm in fields:
         if fm.primitive in GOVERNANCE_SENSITIVE_PRIMITIVES:
             reasons.append(f"maps to governance-sensitive primitive {fm.primitive!r}")
+        if fm.is_constant:
+            continue
         sensitivity = sensitive_by_col.get(fm.source_column, "none")
         if sensitivity in {"pii", "identifier", "secret", "governance"}:
             reasons.append(

@@ -17,10 +17,10 @@ reviewed_source_commits:
     reason: "Reviewed commit failure and retry handling for missing graph-ledger Rights ancestry, including repair of an already projected same-commit edge."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/imports/commit.py": "sha256:8c9a53efb8ff51e7a28a301ca2d047d91c8732bc49782608ac547c1f596a9cf8"
+  "services/api/ingestion/imports/commit.py": "sha256:000e30ded1288e64d9a64a46f52b7078fa6d76207c263fee3978195b6b3d6be9"
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
-  "services/api/ingestion/imports/service.py": "sha256:6d9c346282442e8af10b462367ebb187ca0d574521fe5f13b2f68152aeeacd98"
+  "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
   "services/api/repositories/graph_mutation_ledger.py": "sha256:8e36a20b8ea578a54825f45e252dbecbfba4029d0e2957cf4dfbe3d7ceddb0b4"
   "services/api/repositories/imports_repo.py": "sha256:6bdc0f6089e66d63b93456e5cf99b79653b896a338e3548f19551c48ae3c4f0e"
   "services/api/shared/graph/graph.py": "sha256:455fee6db2e5a19392a8fd86e9084b41a5fe26291f139952a70a54ed1bce089d"
@@ -200,12 +200,28 @@ Common reasons include `approver_missing`, `source_grant_missing_or_ambiguous`,
 `rights_authority_unavailable`, `grant_store_not_durable`, and
 `grant_store_unavailable`. Policy-specific denial codes may also be present.
 
+An import created without a `source_id` (the onboarding panel and the
+Imports page) uses the tenant's file-imports source
+`tenant_file_imports:<tenant>`; its `organization_system` grant is created once,
+on the first such import. If that grant could not be created (the grant store
+was unavailable; `import_file_source_grants_created_total` did not move and the
+API logged `file-imports grant unavailable`), the import has no `source_id` and
+its commit is denied with `source_grant_missing_or_ambiguous`: start a new
+import once the store is healthy. A tenant that revoked the file-imports grant
+is never re-granted automatically.
+
 Have the tenant administrator establish or restore an active grant for the
 exact source through the Rights Authority workflow, or have the platform owner
 repair the configured durable rights store. Then requeue the failed import so
 the retry records fresh decisions. Do not edit import rows or rights ledgers
 directly. A refusal before data writes is expected fail-closed behavior; a
 successful HTTP or job acknowledgement alone is not proof of graph hydration.
+
+### Accepted import stuck at `awaiting_approval`
+`POST /v1/imports/{id}/accept` approves and enqueues the commit only for a
+caller with `admin`; a `write`-only caller's import is mapped and validated and
+waits. An admin approves it (`POST /v1/imports/{id}/approve`) and commits
+(`POST /v1/imports/{id}/commit`), or opens it on the Imports page.
 
 ### `partially_committed`
 Some rows failed a transform at commit time (rare — validation runs first). The
