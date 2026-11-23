@@ -150,3 +150,15 @@ def test_no_reader_imports_the_legacy_campaign_repository():
                 if any(alias.name == "CampaignRepository" for alias in node.names):
                     offenders.append(rel)
     assert offenders == []
+
+
+@pytest.mark.asyncio
+async def test_channel_filter_applies_before_the_limit():
+    # The campaigns route filters by channel; the predicate must be part of the
+    # registry query so an older matching campaign is not cut by the limit.
+    repo = CampaignRegistryRepository()
+    await repo.create("t-a", "Old SMS", channel="sms")
+    for n in range(3):
+        await repo.create("t-a", f"Email {n}", channel="email")
+    rows = await repo.list_campaigns("t-a", channel="sms", limit=1)
+    assert [row["name"] for row in rows] == ["Old SMS"]

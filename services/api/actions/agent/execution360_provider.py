@@ -2614,7 +2614,10 @@ def _source_reported_run_claims(
     every claim stays ``observed`` and says it is source-reported. These kinds
     are distinct from the ``server_recorded_*`` claims so the two never merge.
     """
-    runs: dict[str, list[tuple[dict[str, Any], EvidenceRef]]] = {}
+    # A run id is source-local: two agents may report the same one. Runs are
+    # keyed by (canonical agent, run id) so their events never merge into one
+    # run state or a span between unrelated executions.
+    runs: dict[tuple[str, str], list[tuple[dict[str, Any], EvidenceRef]]] = {}
     for row in external:
         run_id = row.get("runId")
         if not run_id or row.get("actorIdentityStatus") != "matched" or not row.get(
@@ -2624,10 +2627,10 @@ def _source_reported_run_claims(
         evidence = _fact_evidence(row)
         if evidence is None:
             continue
-        runs.setdefault(run_id, []).append((row, evidence))
+        runs.setdefault((str(row["actorAgentId"]), str(run_id)), []).append((row, evidence))
 
     claims: list[ClaimEnvelope] = []
-    for run_id, items in sorted(runs.items()):
+    for (agent_id, run_id), items in sorted(runs.items()):
         timed = sorted(
             (
                 (instant, row, evidence)
@@ -2643,7 +2646,7 @@ def _source_reported_run_claims(
             _, latest, _ = lifecycle[-1]
             claims.append(
                 ClaimEnvelope(
-                    id=f"execution360:run-state:{run_id}",
+                    id=f"execution360:run-state:{agent_id}:{run_id}",
                     kind="source_reported_run_state",
                     subject=subject,
                     evidenceRefs=[evidence for _, _, evidence in lifecycle],
@@ -2660,7 +2663,7 @@ def _source_reported_run_claims(
             elapsed_ms = (ends[-1][0] - starts[0][0]).total_seconds() * 1000
             claims.append(
                 ClaimEnvelope(
-                    id=f"execution360:run-span:{run_id}",
+                    id=f"execution360:run-span:{agent_id}:{run_id}",
                     kind="source_reported_run_span",
                     subject=subject,
                     evidenceRefs=[starts[0][2], ends[-1][2]],

@@ -626,8 +626,9 @@ async def silver_fact_projector(event: Event) -> None:
     """Run the Silver fact projection, then stamp the outbox ledger.
 
     The outbox row is stamped whenever Silver has handled the event (projected
-    it, or found nothing to project). A projection that raised leaves the row
-    in flight so the tenant's Silver freshness is held back until a replay.
+    it, or found nothing to project). A projection that raised, or any single
+    projector that failed, leaves the row in flight so the tenant's Silver
+    freshness is held back until a replay.
     """
     if await _silver_fact_projector(event) and event.outbox_id:
         from shared.freshness.pipeline_ledger import mark_silver_projected
@@ -712,6 +713,10 @@ async def _silver_fact_projector(event: Event) -> bool:
                 "silver_projection_dead_letters_total",
                 labels={"tenant_id": tenant_id, "projector": failed},
             )
+        # Sibling projectors' rows are kept, but a failed projector leaves the
+        # outbox row in flight so the completeness ledger (and the freshness
+        # it backs) stays held back until a replay projects it.
+        projection_complete = not outcome.failed_projectors
         # WS-D item 3: when the durable outcome-truth store is enabled, mirror
         # every projected outcome Silver row into the lineaged outcome-truth
         # store (best-effort — Bronze is durable and replay recovers missed
@@ -762,7 +767,7 @@ async def _silver_fact_projector(event: Event) -> bool:
                 )
             except Exception as exc:
                 logger.warning("comms_rebuild_request_failed entity=%s: %s", entity_id, exc)
-    return True
+    return projection_complete
 
 
 async def _ingest_card_linked_context(tenant_id: str, payload: dict) -> None:

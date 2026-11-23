@@ -51,6 +51,7 @@ PAYLOAD_SCHEMA_VERSION = "stripe-product-2026-03-25"
 NORMALIZER_VERSION = "1"
 _DEFAULT_PAGE = 25
 _PRICE_PAGE = 100
+_MAX_PRICE_PAGES = 50
 _EVENT_RETENTION_SECONDS = 30 * 24 * 3600
 _OVERLAP_SECONDS = 60
 _EVENT_TYPES = (
@@ -124,8 +125,18 @@ class StripeProductsPullAdapter:
             raise StripeFailure(AdapterStatus.PERMANENT_ERROR, "source_account_realm_mismatch")
 
     async def _prices(self, client, key: str, product_id: str) -> list[dict[str, Any]]:
-        body = await get(client, key, "prices", {"product": product_id, "limit": _PRICE_PAGE})
-        return [p for p in body.get("data") or [] if isinstance(p, dict) and p.get("id")]
+        """Every price of the product, across pages: a snapshot is never
+        persisted missing prices (older but still active ones included)."""
+        prices: list[dict[str, Any]] = []
+        params: dict[str, Any] = {"product": product_id, "limit": _PRICE_PAGE}
+        for _ in range(_MAX_PRICE_PAGES):
+            body = await get(client, key, "prices", params)
+            page = [p for p in body.get("data") or [] if isinstance(p, dict) and p.get("id")]
+            prices.extend(page)
+            if not body.get("has_more") or not page:
+                return prices
+            params = dict(params, starting_after=page[-1]["id"])
+        raise StripeFailure(AdapterStatus.RETRYABLE_ERROR, "prices_page_budget_exceeded")
 
     def _record(self, context, account, realm, product, prices, *, revision, occurred, cursor):
         payload = {"product": product, "prices": prices}
@@ -191,11 +202,18 @@ class StripeProductsPullAdapter:
             created = int(event.get("created") or 0)
             window_max = max(window_max or created, created)
             obj = event["data"]["object"]
-            if obj.get("object") == "product":
+            # An event carries the object as it was then; events arrive newest
+            # first and each record gets a later observed_at, so persisting the
+            # historical object would let an older state replace a newer one.
+            # Read the current product instead (a deletion keeps its object).
+            if obj.get("object") == "product" and (obj.get("deleted") or event.get("type") == "product.deleted"):
                 product = obj
-            elif obj.get("object") == "price" and isinstance(obj.get("product"), str):
+            elif obj.get("object") in ("product", "price"):
+                product_id = obj.get("id") if obj.get("object") == "product" else obj.get("product")
+                if not isinstance(product_id, str):
+                    continue
                 try:
-                    product = await get(client, key, f"products/{obj['product']}")
+                    product = await get(client, key, f"products/{product_id}")
                 except StripeFailure as exc:
                     if exc.code != "http_404":
                         raise

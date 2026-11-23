@@ -24,7 +24,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:918598b3aee226de4fdbb3c7094d08c0c6f63b3faf6d01e1c09689299f8ed522"
+  "services/api/connectors/providers/": "sha256:7ea772569c41e597c7cc52937f1c5184b0aa6403b140969ffec99288b077a263"
   "services/api/connectors/providers/shopify/": "sha256:58b032967bc4a5fca155abb0faebfb6a9bcea33406af55a5118af1633f3ea222"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
@@ -399,7 +399,12 @@ payloads — and are operator-gated.
   the source and the snapshot checksum is the revision, so an edited price or
   title lands as a new Bronze revision while an exact re-read stays idempotent.
   Shopify reads every variant page of a product (up to 20 extra pages, past
-  which the snapshot is marked `variants_incomplete`) before persisting it.
+  which the snapshot is marked `variants_incomplete`), WooCommerce every
+  variation page (up to 20, past which the read fails retryably) and Stripe
+  every price page before persisting it. A Stripe product event persists the
+  current product, never the event's historical object, so an older state
+  cannot replace a newer one (a deletion keeps its object). A Silver row whose
+  projection had any failed projector stays in flight in the outbox ledger.
   `tests/unit/experience360/seeded_provider_journey.py`
   syncs TikTok Shop products through `POST /v1/provider-connections/{id}/sync`
   against a locally served response and asserts the provider revision keeps the

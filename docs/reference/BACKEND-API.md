@@ -33,16 +33,16 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:74a67e60e345a405e8b9f84b78e6990ebedda1521b4e1a32102605b89eb896d5"
+  "services/api/actions/": "sha256:b5f42fd6c1e37fe96ddae68ce752cec80bb710a564fb0f9a19bb718f9c98e930"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:2471668d056fe4806e997eaebdf060eadc337b6ebff21a00ac2a7cd4631a3721"
+  "services/api/connectors/": "sha256:86a09f4188f8f092f170bc92cc9d994ce17e47870698bd4346acd0d8611c77a8"
   "services/api/governance/": "sha256:5501955381d569d91c506c271097a9f15ba79d7819e75395d0479e7bbceddf88"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:56ae6ad89eaba85e0716e2e0b06d78031535d93f9f33ce1fbc3cb731e80adf4f"
-  "services/api/ingestion/": "sha256:c82087b21e55176ca0f56ec59609b1e39c9f6d7a210fb6f5a32e186e77a7c0dc"
+  "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
-  "services/api/journeys/": "sha256:668e6d92b77928d0a57b08e126d3ac4bbfb314cb64516bd9dee2b4cfb514a08e"
+  "services/api/journeys/": "sha256:795952ab913c444cfe2e72b92aace57c1d91f9cafee4fa9fbbf4ee734c2ba122"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:ce8e729ea9e273ce4d5a5f3d7c80c53bfd236e5409a17759e80ef4f3b07b90ed"
   "services/api/value/": "sha256:597362be8ce0c0814dd91b4f68e130d219190626f7b829536c250ac0ad17a9c2"

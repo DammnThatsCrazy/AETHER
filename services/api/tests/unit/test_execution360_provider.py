@@ -5090,3 +5090,20 @@ async def test_source_reported_run_risk_events_claim_risk_events() -> None:
     assert all(c.claimState == EpistemicStatus.OBSERVED for c in risk)
     assert all("not a Risk360 assessment" in c.claims[0] for c in risk)
     assert "spoofed-risk-join" not in result.model_dump_json()
+
+
+def test_two_agents_reporting_the_same_run_id_are_separate_runs() -> None:
+    # runId is source-local: agent A's start and agent B's failure under
+    # "source-run-1" must not merge into one run state or a fabricated span.
+    from actions.agent import execution360_provider as provider
+
+    start = {**_observed_row(actor_id="agent-a"), "sourceEventId": "a-start",
+             "eventName": "agent_execution_started", "occurredAt": "2026-10-16T10:00:00+00:00"}
+    fail = {**_observed_row(actor_id="agent-b"), "sourceEventId": "b-fail",
+            "eventName": "agent_execution_failed", "occurredAt": "2026-10-16T10:09:00+00:00"}
+    subject = _request().subject
+    claims = provider._source_reported_run_claims([start, fail], subject)
+    states = sorted(c.id for c in claims if c.kind == "source_reported_run_state")
+    assert states == ["execution360:run-state:agent-a:source-run-1",
+                      "execution360:run-state:agent-b:source-run-1"]
+    assert not [c for c in claims if c.kind == "source_reported_run_span"]

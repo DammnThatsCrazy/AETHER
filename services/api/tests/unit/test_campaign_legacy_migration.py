@@ -140,3 +140,38 @@ def test_campaign_routes_no_longer_read_the_legacy_store(_isolated_stores):
     assert client.delete(f"/v1/campaigns/{UUID_ID}").status_code == 404
     # The legacy row itself is untouched (the migration, not a route, moves it).
     assert asyncio.run(_isolated_stores.find_by_id(UUID_ID)) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_database_already_on_the_columnar_registry_has_nothing_to_migrate(monkeypatch):
+    # On PostgreSQL provisioned by the migrations, `campaigns` is the registry
+    # table with no `data` column. Reading it as the legacy JSONB store would
+    # fail and abort the deploy-time migration (RUN_MIGRATIONS=1).
+    class _Conn:
+        async def fetchval(self, sql):
+            assert "information_schema.columns" in sql and "'data'" in sql
+            return False
+
+    class _Acquire:
+        async def __aenter__(self):
+            return _Conn()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Pool:
+        def acquire(self):
+            return _Acquire()
+
+    async def _pool():
+        return _Pool()
+
+    async def _must_not_read(*_args, **_kwargs):
+        raise AssertionError("the columnar registry must not be read as the legacy JSONB store")
+
+    import repositories.repos as repos
+
+    monkeypatch.setattr(repos, "get_pool", _pool)
+    monkeypatch.setattr(CampaignRepository, "find_many", _must_not_read)
+    report = await legacy_migration.migrate_legacy_campaigns()
+    assert report["legacy_total"] == 0 and report["verified"] is True

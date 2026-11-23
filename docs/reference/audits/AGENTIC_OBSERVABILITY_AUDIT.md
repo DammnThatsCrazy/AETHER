@@ -22,7 +22,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a75d05cbcf97756e512a812e3132756edfc4303ca621d464a1e77fbb3e534457"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:a39fd3d8747fbd1075ad3bc2e9ffcba3d0aaae48c0aaaf07f507d02cbb8930b0"
+  "services/api/actions/agent/": "sha256:adf8566d64e07d5ab578112c7563488962a444bfafec8a8722312b858c76d75d"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -250,7 +250,9 @@ Since ADR-012 retired Aether-authored execution records, Execution360 also
 claims `execution_summary`, `latency_cost`, `tool_calls` and `failures` from
 observed runs in `silver_agent_execution_facts`. Only facts that carry a source
 run reference and whose actor resolved through deployment binding and
-delegation to the canonical agent are grouped by run. The claims
+delegation to the canonical agent are grouped by run, keyed by canonical agent
+and source run id (a run id is source-local, so two agents reporting the same
+one stay separate runs). The claims
 (`source_reported_run_state`, `source_reported_run_span`,
 `source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
 say they are source-reported and not verified by an independent receipt, and

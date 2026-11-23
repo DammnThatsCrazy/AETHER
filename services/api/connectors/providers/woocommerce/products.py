@@ -49,6 +49,33 @@ _MAX_VARIATIONS = 100
 _STATUS = {"publish": "active", "draft": "draft", "pending": "draft", "private": "draft", "trash": "archived"}
 
 
+_MAX_VARIATION_PAGES = 20
+
+
+async def _all_variations(base: str, product_id: int, cred: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every variation of a variable product, following ``X-WP-TotalPages``.
+
+    A product is persisted as a complete snapshot, so a truncated variation
+    list would silently drop offers on every poll; past the page budget the
+    read fails retryably instead of storing an incomplete snapshot.
+    """
+    variations: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        url = (f"{base}/products/{product_id}/variations?"
+               + urllib.parse.urlencode({"per_page": str(_MAX_VARIATIONS), "page": str(page)}))
+        response = await _fetch_json(url, cred)
+        variations.extend(_json_items(response, "variations"))
+        raw_pages = response.headers.get("X-WP-TotalPages")
+        total = int(raw_pages) if raw_pages and raw_pages.isdigit() else 1
+        if page >= total:
+            return variations
+        if page >= _MAX_VARIATION_PAGES:
+            raise _fail(AdapterStatus.RETRYABLE_ERROR, "variations_page_budget_exceeded",
+                        "too many variation pages to read one product snapshot")
+        page += 1
+
+
 class _Failure(Exception):
     def __init__(self, result: AdapterResult[Any]) -> None:
         super().__init__(result.error_code)
@@ -136,9 +163,7 @@ class WooCommerceProductsPullAdapter:
             for product in products:
                 variations: list[dict[str, Any]] = []
                 if product.get("type") == "variable":
-                    var_url = (f"{base}/products/{int(product['id'])}/variations?"
-                               + urllib.parse.urlencode({"per_page": str(_MAX_VARIATIONS)}))
-                    variations = _json_items(await _fetch_json(var_url, cred), "variations")
+                    variations = await _all_variations(base, int(product["id"]), cred)
                 payload = {"product": product, "variations": variations}
                 records.append(make_raw_record(
                     provider_identity=self.provider_identity,
