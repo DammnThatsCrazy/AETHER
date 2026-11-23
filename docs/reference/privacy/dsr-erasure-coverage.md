@@ -12,7 +12,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:58e2ed6c49220a7e31bec5fd6dcf39a86899b17a268eb66d3b0293ab3d7d1b81"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:410cd4e61d69926999c15389dd60cb91ab4c06eabbe47ec7510184afd4887cdd"
-  "services/api/governance/consent/erasure_planes.py": "sha256:d6a8510698fe6e7a35765615be539248e0da74364957c20549f55c38df613e07"
+  "services/api/governance/consent/erasure_planes.py": "sha256:566f00c6f4366e448de712702b04d1cf2d39d1c5aff3f12bf72ded4f3583af06"
   "services/api/governance/dsr_propagation/models.py": "sha256:421efe916fa2c2189d9f67e8da88a4cb3193a7bcaa24522ad315c4799db5c9a3"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
@@ -131,7 +131,9 @@ The identity plane also tombstones the subject's own graph vertices through
 and every erasure edge revocation, is ledgered in every rollout mode (some
 writers ledger personal data even while the global gateway mode is `off`). The
 plane verifies that the tombstone row was recorded and fails, so the job retries,
-when it was not; a retry repairs a vertex blanked by an earlier unrecorded run. Personal
+when it was not; a retry repairs a vertex blanked by an earlier unrecorded run.
+Delegation vertex tombstones are verified the same way, before the grant rows
+that let a retry find them are deleted. Personal
 properties are blanked by name; structural ones (ids, type, times) stay. The
 preserved ledger still holds earlier versions, but `graph_history_replay` reads
 the tombstones and serves every reconstruction of an erased aggregate as

@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e0682895d149cf749c55fa7e49b2d6840061d477c91631a130eafb970f14462a"
-  "services/api/governance/": "sha256:beb42ec7d4cf8f4710405692a7bb45af57ed5d49a3e36ca4aa59cae2bf95394d"
+  "services/api/governance/": "sha256:e10efa8235542f315eab6eb2e4bd993cb4ddc52090f7f7e6ffaf25b6d66ec653"
   "services/api/graph/": "sha256:f0e51228cbeb2e51898a17833a4fa4d400f4f853adc676063f0ab00a90dd1036"
   "services/api/identity/": "sha256:1e654270b345266727c5787f01c2bde7a71b9660f0daeba2c284b8d21819b876"
   "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
@@ -45,7 +45,7 @@ source_hashes:
   "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
-  "services/api/value/": "sha256:8d5d250249a0e4c40958fe9ea7f96b1aecf53096bfd0c8f92095cf7b3d68a45a"
+  "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:4933683502b4cdc8adafd5ab5b4aacf33a802cbca6e2ba1af8bfd027d19a891b"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
