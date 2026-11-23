@@ -678,7 +678,7 @@ class GraphMutationLedgerRepository:
         self,
         tenant_id: str,
         reason_code: str = "dsr_erasure",
-        limit: int = 100_000,
+        page_size: int = 10_000,
     ) -> list[dict]:
         """Every ledger row a data-subject erasure wrote for this tenant.
 
@@ -687,8 +687,10 @@ class GraphMutationLedgerRepository:
         ledger is the lawful audit trail). ``graph_history_replay`` reads them
         to serve history as structure only: under the current erasure, a past
         snapshot still shows that the fact existed, never its personal payload.
-        Read-only; joined with the after-version ``payload`` like
-        :meth:`list_records`.
+
+        This is a privacy index, so it is always complete: rows are read in
+        ``ledger_offset`` pages until none remain (no row ceiling). Read-only;
+        joined with the after-version ``payload`` like :meth:`list_records`.
         """
         pool = await get_pool()
         if pool is None:
@@ -703,21 +705,29 @@ class GraphMutationLedgerRepository:
                 if r["tenant_id"] == tenant_id and r.get("reason_code") == reason_code
             ]
             rows.sort(key=lambda r: r["ledger_offset"])
-            return [_normalize_row(r) for r in rows[:limit]]
+            return [_normalize_row(r) for r in rows]
         await self._ensure_schema(pool)
-        rows = await pool.fetch(
-            f"""
-            SELECT l.*, v.payload AS payload
-            FROM graph_mutation_ledger l
-            LEFT JOIN graph_fact_versions v ON v.version_id = l.after_version_id
-            WHERE l.tenant_id = $1 AND l.reason_code = $2
-            ORDER BY l.ledger_offset
-            LIMIT {int(limit)}
-            """,
-            tenant_id,
-            reason_code,
-        )
-        return [_normalize_row(dict(r)) for r in rows]
+        page_size = max(1, int(page_size))
+        out: list[dict] = []
+        after = -1
+        while True:
+            rows = await pool.fetch(
+                f"""
+                SELECT l.*, v.payload AS payload
+                FROM graph_mutation_ledger l
+                LEFT JOIN graph_fact_versions v ON v.version_id = l.after_version_id
+                WHERE l.tenant_id = $1 AND l.reason_code = $2 AND l.ledger_offset > $3
+                ORDER BY l.ledger_offset
+                LIMIT {page_size}
+                """,
+                tenant_id,
+                reason_code,
+                after,
+            )
+            out.extend(_normalize_row(dict(r)) for r in rows)
+            if len(rows) < page_size:
+                return out
+            after = int(rows[-1]["ledger_offset"])
 
     async def list_fact_versions(
         self,

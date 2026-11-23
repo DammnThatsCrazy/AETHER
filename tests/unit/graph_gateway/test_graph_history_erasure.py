@@ -133,3 +133,32 @@ async def test_known_then_reads_past_the_old_thousand_row_ceiling():
     then = await GraphHistoryReplay(ledger).known_as_of(TENANT, T2)
     assert then.row_count == 1205 and len(then.state.vertices) == 1205
     assert then.truncated is False
+
+
+@pytest.mark.asyncio
+async def test_the_erasure_index_reads_every_row_with_no_ceiling(monkeypatch):
+    """Codex #907: the privacy index pages to completion (Postgres path)."""
+    import repositories.graph_mutation_ledger as ledger_module
+
+    rows = [{"ledger_offset": i, "tenant_id": TENANT, "reason_code": ERASURE_REASON,
+             "operation": "node_tombstoned", "aggregate_id": f"v{i}",
+             "payload": {"kind": "node", "vertex_id": f"v{i}"}} for i in range(5)]
+    calls = []
+
+    class _Pool:
+        async def fetch(self, sql, tenant_id, reason_code, after):
+            calls.append(after)
+            page = [r for r in rows if r["ledger_offset"] > after][:2]
+            return page
+
+    async def _pool():
+        return _Pool()
+
+    async def _schema(self, pool):
+        return None
+
+    monkeypatch.setattr(ledger_module, "get_pool", _pool)
+    monkeypatch.setattr(GraphMutationLedgerRepository, "_ensure_schema", _schema)
+    got = await GraphMutationLedgerRepository().list_erasure_records(TENANT, page_size=2)
+    assert [r["aggregate_id"] for r in got] == [f"v{i}" for i in range(5)]
+    assert calls == [-1, 1, 3]

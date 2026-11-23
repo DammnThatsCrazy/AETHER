@@ -45,7 +45,7 @@ source_hashes:
   "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
-  "services/api/value/": "sha256:e935562e0f93cf962d306e36cf784571f8a0c18c21d5aacd810f3c204d510ac8"
+  "services/api/value/": "sha256:8d5d250249a0e4c40958fe9ea7f96b1aecf53096bfd0c8f92095cf7b3d68a45a"
   "services/api/workers/": "sha256:e97064095199ac2c194e9e1ea2ad7f4397ee8c91847a9a38558cd50e99bf052a"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
