@@ -223,6 +223,11 @@ Every successful response carries:
 | 403    | `service_not_available`    | Feature gate        |
 | 429    | `rate_limit_exceeded`      | Burst RPM           |
 
+`upgrade_url` is `POST /v1/billing/checkout` with `{"plan_tier": upgrade_plan_tier}`, which
+starts a Stripe Checkout session. Only self-serve tiers (Beta, Gamma, Delta) get a link: a
+429 on Delta, or a 403 whose required plan is a contract tier (Epsilon and above), carries
+no upgrade fields.
+
 Example 429:
 ```json
 {
@@ -230,7 +235,9 @@ Example 429:
   "message": "Burst rate limit exceeded. Limit: 500 RPM.",
   "retry_after_seconds": 12,
   "plan_tier": "beta",
-  "upgrade_url": "/v1/admin/billing/upgrade"
+  "upgrade_url": "/v1/billing/checkout",
+  "upgrade_method": "POST",
+  "upgrade_plan_tier": "gamma"
 }
 ```
 
@@ -241,7 +248,9 @@ Example 403:
   "message": "The Autonomy service requires Gamma or higher.",
   "current_plan": "alpha",
   "required_plan": "gamma",
-  "upgrade_url": "/v1/admin/billing/upgrade",
+  "upgrade_url": "/v1/billing/checkout",
+  "upgrade_method": "POST",
+  "upgrade_plan_tier": "gamma",
   "service": "Autonomy",
   "endpoint": "/v1/agent/tasks"
 }
