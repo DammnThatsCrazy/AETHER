@@ -178,7 +178,7 @@ while it is re-recorded.
 | `stripe.api.charges_read` | test realm, passing | restricted key with Balance, Charges and Events read; account verified via `Stripe-Account` |
 | `stripe.api.products_read` | test realm, passing | restricted key with Balance, Products, Prices and Events read |
 | `shopify.admin.products_read` | test realm, passing | `graphql_app` profile; needs `read_products` |
-| `shopify.admin.orders_read` | none | `graphql_app` connection test and shop identity pass live; order read needs the app's protected customer data access |
+| `shopify.admin.orders_read` | test realm, passing | `graphql_app` profile, 30-day window; needs protected customer data access (Shopify refuses the Order object without it) and `read_orders`; a full backfill also needs `read_all_orders` |
 
 ## Related docs
 

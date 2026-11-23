@@ -74,8 +74,19 @@ def _shopify():
         },
         stream_id="orders_app",
         api_host="myshopify.com",
-        pull_config=lambda account: {"_verified_shop_gid": account.external_id},
+        # read_orders covers the last 60 days; without read_all_orders the
+        # adapter refuses an unbounded backfill, so record the recent window.
+        pull_config=lambda account: {
+            "_verified_shop_gid": account.external_id,
+            "updated_since": _days_ago(30),
+        },
     )
+
+
+def _days_ago(days: int) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat()
 
 
 def _stripe_products():
@@ -92,7 +103,12 @@ def _shopify_products():
     profile = _shopify()
     config = dict(profile["config"])
     config["admin_api"] = config.pop("orders_api")
-    profile.update(plugin=ShopifyProductsPlugin(), config=config, stream_id="products")
+    profile.update(
+        plugin=ShopifyProductsPlugin(),
+        config=config,
+        stream_id="products",
+        pull_config=lambda account: {"_verified_shop_gid": account.external_id},
+    )
     return profile
 
 

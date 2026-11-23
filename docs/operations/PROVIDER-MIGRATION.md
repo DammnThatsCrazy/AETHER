@@ -27,7 +27,7 @@ source_hashes:
   "services/api/connectors/providers/amazon/": "sha256:96d3a75625cab54ea0f8e395c3bfc9c72a15b6b98a8a8fd0cc9880e4413ee185"
   "services/api/connectors/providers/ebay/": "sha256:f249887d950b65cea2dbe0b329a02f0402e435c2131c7d9857ae74c40f670579"
   "services/api/connectors/providers/etsy/": "sha256:de87e3aad3825d541c99af2b6a83e48bd13db59b924ca41362292bc293109fa2"
-  "services/api/connectors/providers/shopify/": "sha256:4553ecbc60b2d0d76121e99427d127b2faa55d1aa7652e2493048725e9f36463"
+  "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
   "services/api/connectors/providers/tiktok/": "sha256:1b4b3616d18d492686238f62ff12ecf2becffbcdbbd2e22175649d1068e2ebb7"
   "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
   "services/api/connectors/providers/woocommerce/": "sha256:79331a89953129dc9ee4f54f5f6c2cc41f8f75788924831f26ac12930821fd6f"
@@ -181,13 +181,14 @@ certification-level follow-ons and are not claimed as build facts.
 Shopify is the one provider in this build that carries a legacy connector to
 decommission. In this branch the native plugin declares REST, REST-plus-webhook,
 and opt-in GraphQL modes. REST remains the default compatibility path;
-GraphQL uses API version `2026-07` and remains credential-waiting with every
-environment disabled. GraphQL has two credential profiles: `graphql` (a stored
+GraphQL uses API version `2026-07`; the capability is sandbox-validated from a
+live `graphql_app` run (recent window) and available through staging, which
+does not change the default REST path or claim a tenant cutover. GraphQL has two credential profiles: `graphql` (a stored
 Admin API token) and `graphql_app` (the app's client ID and secret, from which
 short-lived tokens are minted per call). A separate `shopify.admin.products_read`
 capability feeds the Commerce 360 catalog over the same two GraphQL profiles
 (config field `admin_api`); it is sandbox-validated and available through
-staging, while orders stay credential-waiting.
+staging.
 
 eBay, Etsy and Walmart read their credential fields from the MultiCredential
 the platform stores (named ApiKeyCredential components, unwrapped by

@@ -27,9 +27,15 @@ def test_shopify_pull_and_webhook_profiles_are_complete_and_certified() -> None:
         "graphql": {"shop_access_token"},
         "graphql_app": {"client_id", "client_secret"},
     }
-    assert manifest.readiness.state.value == "credential_waiting"
-    assert manifest.readiness.level == 2
-    assert manifest.availability.environments.any_enabled() is False
+    # Sandbox-validated by its committed live record (graphql_app profile);
+    # production stays off until a live-mode record exists.
+    from shared.integration_contracts.live_evidence import evidence_problem
+
+    assert manifest.readiness.state.value == "sandbox_validated"
+    assert manifest.readiness.level == 4
+    assert manifest.availability.environments.staging is True
+    assert manifest.availability.environments.production is False
+    assert evidence_problem("shopify.admin.orders_read", "1.0.0", manifest.readiness.state) is None
     report = certify_provider(plugin)
     assert report.passed is True
     assert report.readiness == manifest.readiness

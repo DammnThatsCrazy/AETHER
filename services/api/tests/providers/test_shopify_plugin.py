@@ -156,8 +156,15 @@ def test_manifest_passes_validate_manifest(plugin: ShopifyOrdersPlugin) -> None:
     manifest = plugin.manifest()
     validate_manifest(manifest)
     assert manifest.identity_key == "shopify.admin.orders_read"
-    assert manifest.readiness.level == 2  # credential waiting, not replay certified
-    assert manifest.availability.environments.any_enabled() is False
+    # Sandbox-validated by its committed live record (graphql_app profile);
+    # production stays off until a live-mode record exists.
+    from shared.integration_contracts.live_evidence import evidence_problem
+
+    assert manifest.readiness.state.value == "sandbox_validated"
+    assert manifest.readiness.level == 4
+    assert manifest.availability.environments.staging is True
+    assert manifest.availability.environments.production is False
+    assert evidence_problem("shopify.admin.orders_read", "1.0.0", manifest.readiness.state) is None
     assert manifest.category == "commerce"
     assert len(manifest.streams) == 5
     streams = {stream.stream_id: stream for stream in manifest.streams}

@@ -20,7 +20,7 @@ estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/shopify/": "sha256:4553ecbc60b2d0d76121e99427d127b2faa55d1aa7652e2493048725e9f36463"
+  "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
   "services/api/shared/integration_contracts/identity.py": "sha256:8264880ababfa1eb2c6be6cbc099478d3e140e7caf1afcb52b664921b6b2871b"
@@ -321,7 +321,8 @@ Registration is additive and does not touch central type unions:
 - `graphql_pull.py` — opt-in, version-pinned GraphQL Admin order snapshots with
   scoped updated-at cursors, complete line items, explicit realm and scope
   checks, and separate raw acquisition and economic fact revisions. This
-  slice does not implement Shopify bulk historical export or live certification.
+  slice does not implement Shopify bulk historical export; its `graphql_app`
+  profile has a committed live record over a recent window.
 - `webhook.py` — `WebhookAdapter`: constant-time `base64(HMAC-SHA256(secret,
   raw_body)) == X-Shopify-Hmac-SHA256` verification computed over the RAW
   body; on a missing secret it returns `False` (never auto-verifies), and the

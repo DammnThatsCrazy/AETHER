@@ -101,14 +101,19 @@ class ShopifyOrdersPlugin(_PluginBase):
             # category mirrors the legacy ShopifyConnector.category.
             category="commerce",
             readiness=ManifestReadiness(
-                # Synthetic tests do not establish provider replay or sandbox
-                # evidence. Certification caps CREDENTIAL_WAITING at level 2.
-                state=CredentialReadiness.CREDENTIAL_WAITING,
-                level=2,
+                # Backed by the committed live record: the graphql_app profile
+                # against a development store, recent window (read_orders covers
+                # 60 days; an unbounded backfill needs read_all_orders and is
+                # refused without it). REST profiles have no live record of
+                # their own; certify_provider fails this claim without a record.
+                state=CredentialReadiness.SANDBOX_VALIDATED,
+                level=4,
             ),
             availability=Availability(
                 tenant_self_service=False,
-                environments=EnvironmentAvailability(),
+                environments=EnvironmentAvailability(
+                    local=True, integration=True, staging=True, production=False
+                ),
             ),
             authentication=Authentication(
                 type="api_key",

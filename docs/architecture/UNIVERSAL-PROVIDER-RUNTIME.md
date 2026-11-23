@@ -24,8 +24,8 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:925568b243466dcb4dcfb47c4f1c7f0997e0fb67687ece057f4d96eea731012c"
-  "services/api/connectors/providers/shopify/": "sha256:4553ecbc60b2d0d76121e99427d127b2faa55d1aa7652e2493048725e9f36463"
+  "services/api/connectors/providers/": "sha256:75426d944e11039d3bb423d619b4afc883463ea9678fc640d48ff2ef0561a70c"
+  "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
@@ -448,13 +448,17 @@ not carry its IDs, and graph projection does not consume it. Tenant routes have
 audited transitions plus an opt-in graph writer fence. The graph writer holds
 a PostgreSQL route row lock through a bounded enforced gateway call and
 rejects absent PostgreSQL outside local mode.
-Shopify's GraphQL orders adapter is opt-in and remains credential-waiting. Its
-`graphql_app` profile takes the app's `client_id` and `client_secret` and mints
-short-lived Admin API tokens with Shopify's client-credentials grant, cached in
-memory until a minute before expiry and never stored. A live run against the
-development store passed the connection test and shop identity check, but the
-order read needs the app's protected customer data access, so no live record
-exists yet.
+Shopify's GraphQL orders adapter is opt-in. Its `graphql_app` profile takes
+the app's `client_id` and `client_secret` and mints short-lived Admin API
+tokens with Shopify's client-credentials grant, cached in memory until a minute
+before expiry and never stored. Orders are protected customer data: Shopify
+refuses the Order object itself (not only customer fields) until the app has
+protected customer data access, so trimming fields does not help. With that
+access, a live run of the `graphql_app` profile over a recent window passed, so
+`shopify.admin.orders_read` is sandbox-validated and available through staging.
+`read_orders` covers the last 60 days; an unbounded backfill or an older lower
+bound needs `read_all_orders` and is refused without it. The REST profiles have
+no live record of their own.
 These primitives do not make cutover or commerce graph projection live: both
 legacy and native writers must use the route fence, provider facts need
 authority/reconciliation and projection consumers, and provider replay and
