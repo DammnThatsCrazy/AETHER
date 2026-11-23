@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:f3bd8160a29c5f746ec1de9b38cbba1bf1832327a47f5927f2e09012f5f8708b"
+  "apps/aether-web/src/": "sha256:df11a4f45be4355e90280c71a98b7b2c6140f49a0953bacfbbc8b23a41a8ba14"
   "apps/kyber-web/src/": "sha256:6f221ade2b355146a8a61e2d0645705229a1da75c99cfcab6b4729cdd7bd08d0"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -1423,7 +1423,12 @@ The `api.delivery` namespace in `apps/aether-web/src/lib/api/endpoints.ts` and `
 Observation-only surfaces for the stablecoin, derivatives, and
 interoperability domains. Feature-flagged-off backends return 404, which
 both apps render as an honest "not enabled" empty state rather than an
-error. Every page states its no-execution boundary in the header copy.
+error. A route a deployment does not mount at all is refused by the route
+policy (403 `ROUTE_POLICY_UNKNOWN_ROUTE`); the shared REST client reports that
+as a 404 `NOT_ENABLED` ("This feature is not enabled for this workspace.") so
+every page shows its not-enabled state, never the raw code. The client's
+envelope helper also accepts a bare record from routes that do not envelope
+(the imports and automation reads) and lifts it into `{data, status, timestamp}`. Every page states its no-execution boundary in the header copy.
 
 ### Aether (tenant) — `apps/aether-web/src/pages/{stablecoins,derivatives,interop}/`
 

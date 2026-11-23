@@ -74,8 +74,19 @@ export interface MfaStatus {
 }
 
 // ─── Response wrapper ────────────────────────────────────────────────────────
-const wrap = <T extends z.ZodType>(dataSchema: T) =>
-  z.object({ data: dataSchema, status: z.string(), timestamp: z.string() });
+const isEnvelope = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && 'data' in value && 'timestamp' in value;
+
+/**
+ * Most routes answer `{data, status, timestamp}`; some (the automation reads,
+ * response_model routes) answer the bare record. A bare body is lifted into
+ * the envelope before validation, so callers always read `.data`.
+ */
+const wrap = <T extends z.ZodTypeAny>(dataSchema: T) =>
+  z.preprocess(
+    value => (isEnvelope(value) ? value : { data: value, status: 'success', timestamp: '' }),
+    z.object({ data: dataSchema, status: z.string(), timestamp: z.string() }),
+  ) as unknown as z.ZodType<{ data: z.output<T>; status: string; timestamp: string }>;
 
 const unknownSchema = z.unknown();
 

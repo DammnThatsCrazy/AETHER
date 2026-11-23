@@ -14,7 +14,7 @@ import type { FieldMapping } from '@olympuslabs/aether-shared';
 // ── Envelope + query helpers ────────────────────────────────────────────────
 
 const isEnvelope = (value: unknown): boolean =>
-  typeof value === 'object' && value !== null && 'data' in value && 'timestamp' in value;
+  typeof value === 'object' && value !== null && !Array.isArray(value) && 'data' in value && 'timestamp' in value;
 
 /**
  * The `/v1/imports` routes answer with the bare record; an enveloped

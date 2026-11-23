@@ -36,13 +36,13 @@ source_hashes:
   "services/api/actions/": "sha256:74a67e60e345a405e8b9f84b78e6990ebedda1521b4e1a32102605b89eb896d5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:b2ec11c5036efa7a093fe36b131971197d5d9eb4c9cd90ddff224d8a07e5f657"
+  "services/api/connectors/": "sha256:3b226e0ef64406fb60dc7cc937dc7a6ee659a373d21bfe6de4a9b41d5f99286a"
   "services/api/governance/": "sha256:fc968faf84ca5e7676e55e204e81c961a7775dbea650f6c9c605772f88a896a3"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:5f446bf99d21c7b5816663d32d895315d5dc401fae64e15c719a44e4583b2dab"
   "services/api/ingestion/": "sha256:c82087b21e55176ca0f56ec59609b1e39c9f6d7a210fb6f5a32e186e77a7c0dc"
-  "services/api/intelligence/": "sha256:8be80c4aab76405dae0521222cac9cdfd53a8da0f8ffcc34811e305f16312b04"
-  "services/api/journeys/": "sha256:0bcd31bd5fd78097ed2f97548c8b05f6cb19f1ad4ae7ac686a0faf50daf4798f"
+  "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
+  "services/api/journeys/": "sha256:eb907d8049e1fd54bbc309ac200902f9021bfe27a8accc1a71b0ce760cbd60f9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:ce8e729ea9e273ce4d5a5f3d7c80c53bfd236e5409a17759e80ef4f3b07b90ed"
   "services/api/value/": "sha256:597362be8ce0c0814dd91b4f68e130d219190626f7b829536c250ac0ad17a9c2"
@@ -1644,6 +1644,8 @@ providers slot `facilitator_api_key`).
 | GET | `/v1/providers/usage/summary` | Tenant-wide usage summary across all providers |
 | GET | `/v1/providers/health` | All providers with health status, circuit breaker states, last_successful_sync, error_count, and staleness_label (live/recent/stale) |
 | GET | `/v1/providers/categories` | List all provider categories and supported provider names |
+
+The `/v1/providers` routes stay mounted when the provider gateway is off or did not start; they then answer 503 `provider_gateway_not_initialised` rather than failing.
 | POST | `/v1/providers/test` | Test a provider call (verifies BYOK key works) |
 
 **Permissions:**
@@ -4019,7 +4021,7 @@ Redacted tenant-safe feed — no internal scoring or suppression metadata expose
 | PATCH | `/v1/notifications/channels/{id}` | Update severity filter or name |
 | DELETE | `/v1/notifications/channels/{id}` | Remove channel |
 | POST | `/v1/notifications/channels/{id}/test` | Send test message; sets `verified_at` on success |
-| GET | `/v1/notifications/channels/slack/connect` | Initiate Slack OAuth (returns redirect URL) |
+| GET | `/v1/notifications/channels/slack/connect` | Initiate Slack OAuth (returns redirect URL); 503 `slack_client_id_not_configured` when the deployment has no Slack app |
 | GET | `/v1/notifications/channels/slack/callback` | Slack OAuth callback; only the tenant and user session that started the flow can complete it, and a Slack workspace already actively connected to another tenant is rejected |
 
 ### Webhook Endpoint Configuration

@@ -36,6 +36,12 @@ function resolveUrl(path: string): string {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function isUnknownRouteRefusal(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false;
+  const { detail, message } = body as { detail?: unknown; message?: unknown };
+  return detail === 'ROUTE_POLICY_UNKNOWN_ROUTE' || message === 'ROUTE_POLICY_UNKNOWN_ROUTE';
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -87,6 +93,20 @@ async function request<T>(
       log.warn(`[REST] ${method} ${path} -> ${response.status} (${duration}ms)`, {
         correlationId: serverCorrelationId,
       });
+      // A route this deployment does not serve (its feature flag is off) is
+      // refused by the backend route policy as ROUTE_POLICY_UNKNOWN_ROUTE.
+      // That is "not enabled here", not a permission failure: report it as a
+      // 404 with a plain message so pages render their not-enabled state.
+      if (response.status === 403 && isUnknownRouteRefusal(errorBody)) {
+        throw new RestClientError(
+          'This feature is not enabled for this workspace.',
+          404,
+          'NOT_ENABLED',
+          serverCorrelationId,
+          false,
+          problem,
+        );
+      }
       throw new RestClientError(
         problem.detail || problem.title || response.statusText,
         response.status,
