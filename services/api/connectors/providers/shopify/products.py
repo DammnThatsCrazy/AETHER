@@ -344,6 +344,9 @@ class ShopifyProductNormalizer:
             "description": node.get("descriptionHtml") or None,
             "status": status if status in ("active", "draft", "archived") else "active",
             "variants": variants,
+            # A snapshot past the variant page budget lists only some variants;
+            # the catalog must not retire the ones it could not read.
+            "variants_complete": not node.get("variants_incomplete"),
             "provider": {"vendor": node.get("vendor"), "product_type": node.get("productType"),
                          "handle": node.get("handle"), "gid": node.get("id")},
         }

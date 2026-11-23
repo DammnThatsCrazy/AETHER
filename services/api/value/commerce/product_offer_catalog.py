@@ -58,6 +58,12 @@ class _CatalogRecord(BaseModel):
     source_record_id: str = Field(min_length=1, max_length=512)
     source_revision_id: str = Field(min_length=1, max_length=512)
     evidence_refs: list[EvidenceRef] = Field(min_length=1, max_length=_MAX_EVIDENCE_REFS)
+    #: The provider's own identifier (Shopify product id, Stripe price id...).
+    #: Provider records are keyed ``{provider}:{account}:{native_id}`` so the
+    #: same native id from two providers or two accounts never collides.
+    native_id: Optional[str] = Field(default=None, max_length=256)
+    #: The provider account the record came from (``shop:<domain>``...).
+    source_account_id: Optional[str] = Field(default=None, max_length=256)
 
     @model_validator(mode="before")
     @classmethod
@@ -154,7 +160,7 @@ class CommerceProductOfferCatalogRepository:
         pool = await self._pool()
         if pool is None:
             existing = self._local_products.get(key)
-            if existing is not None and existing != payload:
+            if existing is not None and not _same_content(existing, payload):
                 raise ValueError("product source revision id reused with different content")
             self._local_products[key] = payload
             return product
@@ -198,7 +204,7 @@ class CommerceProductOfferCatalogRepository:
         if existing is None:
             raise RuntimeError("product revision write did not persist")
         stored = _json_object(existing["data"])
-        if stored != payload:
+        if not _same_content(stored, payload):
             raise ValueError("product source revision id reused with different content")
         return CommerceProductRecord.model_validate(stored)
 
@@ -213,7 +219,7 @@ class CommerceProductOfferCatalogRepository:
         pool = await self._pool()
         if pool is None:
             existing = self._local_offers.get(key)
-            if existing is not None and existing != payload:
+            if existing is not None and not _same_content(existing, payload):
                 raise ValueError("offer source revision id reused with different content")
             self._local_offers[key] = payload
             return offer
@@ -259,7 +265,7 @@ class CommerceProductOfferCatalogRepository:
         if existing is None:
             raise RuntimeError("offer revision write did not persist")
         stored = _json_object(existing["data"])
-        if stored != payload:
+        if not _same_content(stored, payload):
             raise ValueError("offer source revision id reused with different content")
         return CommerceOfferRecord.model_validate(stored)
 
@@ -323,6 +329,36 @@ class CommerceProductOfferCatalogRepository:
             row = await conn.fetchrow(query, *args)
         return CommerceOfferRecord.model_validate(_json_object(row["data"])) if row else None
 
+    async def find_provider_products_by_native_id(
+        self, tenant_id: str, native_id: str, *, limit: int = 10
+    ) -> list[CommerceProductRecord]:
+        """Latest provider (non-SDK) revision of each product carrying ``native_id``."""
+        if not tenant_id or not native_id:
+            return []
+        limit = min(max(int(limit), 1), 100)
+        pool = await self._pool()
+        if pool is None:
+            latest: dict[str, CommerceProductRecord] = {}
+            for (row_tenant, product_id, _), raw in self._local_products.items():
+                if row_tenant != tenant_id or raw.get("native_id") != native_id:
+                    continue
+                row = CommerceProductRecord.model_validate(raw)
+                if row.source_provider == SDK_SOURCE_PROVIDER:
+                    continue
+                if _prefer_revision(row, latest.get(product_id)):
+                    latest[product_id] = row
+            return sorted(latest.values(), key=lambda row: row.product_id)[:limit]
+        query = """
+            SELECT DISTINCT ON (product_id) data
+            FROM commerce_catalog_products
+            WHERE tenant_id=$1 AND data->>'native_id' = $2 AND source_provider <> 'sdk'
+            ORDER BY product_id, observed_at DESC, revision_id DESC
+            LIMIT $3
+        """
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(query, tenant_id, native_id, limit)
+        return [CommerceProductRecord.model_validate(_json_object(row["data"])) for row in rows]
+
     async def list_offers_for_product(
         self,
         tenant_id: str,
@@ -385,6 +421,17 @@ class CommerceProductOfferCatalogRepository:
             CommerceOfferRecord.model_validate(_json_object(row["data"])) for row in rows[:limit]
         ]
         return offers, truncated
+
+
+def _same_content(stored: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Revision equality that ignores absent-vs-null optional fields.
+
+    Rows written before an optional field existed omit its key; a replay of
+    the same revision now serializes it as ``null``. Both mean "not set".
+    """
+    return {k: v for k, v in stored.items() if v is not None} == {
+        k: v for k, v in payload.items() if v is not None
+    }
 
 
 def _json_object(value: Any) -> dict[str, Any]:
