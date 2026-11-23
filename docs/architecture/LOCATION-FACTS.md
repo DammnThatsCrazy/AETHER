@@ -1,0 +1,82 @@
+---
+title: Location Facts (C3)
+slug: architecture/location-facts
+section: architecture
+visibility: I
+audience: [architect, dev-senior]
+status: experimental
+since_version: "0.1.0"
+source_files:
+  - services/api/graph/geo/location_policy.py
+  - services/api/graph/geo/location_authority.py
+  - services/api/graph/geo/location_producers.py
+  - services/api/graph/geo/location_facts.py
+  - services/api/graph/geo/location_summary.py
+  - services/api/graph/geographic360/history.py
+  - services/api/shared/geo/coarse_address.py
+canonical_owner: backend@aether
+estimated_read_minutes: 6
+toc_depth: 2
+---
+
+# Location Facts (C3)
+
+Location reaches Aether from four sources. Each goes through one authority,
+`record_location_fact`, and lands in two places:
+- the location store, a read model;
+- the governed graph, as tenant-owned edges to shared place vertices.
+
+The graph edges go through `GraphMutationGateway`, so graph history carries
+every location change.
+
+## Who may write, and how coarse
+
+| Rule | How it is enforced |
+|---|---|
+| Nothing is written unless explicitly allowed | The tenant enables each source in its location policy (`/v1/geo/policy`; default none), and the subject must hold a granted `location` consent. That registry purpose always requires explicit opt-in. Consent may sit under the canonical entity id or an SDK user id that resolves to it. |
+| The graph holds country / region / city only | `coarsen` removes coordinates, coarse cells and named places before any graph write, whatever the permissions. |
+| Finer detail stays in the location store | Only with the tenant's `fine_detail_enabled` opt-in, and shown only to viewers with `location:fine_read`. Otherwise the stored copy is coarsened too. |
+| Provider addresses are coarse at the source | `shared/geo/coarse_address.py` reads only country, region code and city. Street lines, postcodes and names are never copied. |
+| Small groups are suppressed | `suppression_threshold`: role floor (egress 5, commerce 10, residence or declared 20), rising by about 0.1% of the tenant's subjects up to 25. A tenant may raise it but not lower it. |
+
+## Sources
+
+| Source | Role | Input |
+|---|---|---|
+| `network_egress` | `network_egress` | The coarse place ingestion's IP lookup already derived (`server_context`), consumed by the `location_fact_recorder` stream consumer. It means where the network exit was, not where the person was. Repeats of the same place are skipped for an hour per process. |
+| `commerce_address` | `billing_address` / `shipping_address` | `customer_ref` and coarse `customer_locations` on provider order events, written by the Stripe normalizer from `billing_details.address`. The customer resolves to its canonical entity through Identity 360. Shopify addresses need the app's Protected Customer Data approval first. |
+| `declared_address` | `declared_address` | `POST /v1/geo/declared`. Import column mapping is a follow-up. |
+| `context_capsule` | per capsule semantics | `record_capsule_observation`, through the existing capsule rule set, re-keyed to canonical place ids. |
+
+## Graph shape
+
+- Places are platform-owned `Region` vertices with ids such as `geo:country:US`,
+  `geo:admin_region:US-CA` and `geo:city:US-CA:san-francisco`. They are created
+  once, shared by all tenants, and carry no personal data.
+- Each fact is a tenant-owned `LOCATED_AT` (or `UNDER_JURISDICTION`) edge from the
+  subject to the place, carrying role, precision and evidence.
+- A new value for a single-valued role (residence, egress, billing, workplace,
+  ...) supersedes the old one. The old store row is marked `superseded` and its
+  edge is expired. Nothing is deleted.
+- Multi-valued roles (shipping addresses, venues, trips) accumulate.
+- A repeat of the same place refreshes the store row and writes nothing to the
+  graph.
+
+## Store
+
+`location_facts` rows are upserted in place by a deterministic `location_id`
+(tenant, subject, role, place), never delete-then-insert. `first_recorded_at`
+survives every refresh. A DSR erasure soft-revokes the rows, and the identity
+plane revokes the subject's location edges with reason `dsr_erasure`.
+
+## Reads
+
+- **Geographic 360 `as_of`** composes on graph history.
+  `GraphHistoryReplay.subject_state(τ)` reconstructs the subject's live location
+  edges at τ. They render through the same row mapping, so caps and suppression
+  apply as usual. An erased location renders `suppressed`, and an instant before
+  any location reads "no location".
+- **`/v1/geo/summary` and `/v1/geo/entities`** aggregate the store with
+  suppression.
+- **Cluster geography** (`/v1/clusters/{id}/geography`) counts members' location
+  facts, not raw vertex properties, with the same suppression.

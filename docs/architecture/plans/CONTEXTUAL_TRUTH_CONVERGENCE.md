@@ -123,6 +123,15 @@ about 100k mutations; and valid-time selection.
   customer-facing time travel.
 
 ### C3 — Spatial facts into the graph
+
+Landed on `development`: the location policy, the authority and the producers
+([LOCATION-FACTS.md](../LOCATION-FACTS.md)); the store versioned in place;
+`/v1/geo` served from facts with suppression; Geographic 360 `as_of` on graph
+history; cluster geography from member facts. Still open: import column mapping
+for declared addresses; Shopify addresses (Protected Customer Data approval);
+the confidence, resolver, policy, conflict and freshness fields on
+`LocationFact`.
+
 - Extend `LocationFact` (confidence, recorded/superseded time, resolver and
   policy versions, rights reference, timezone context, observation semantics,
   conflict and freshness state).
@@ -178,6 +187,12 @@ about 100k mutations; and valid-time selection.
 | Staging graph history | Gateway in **shadow** on staging (`runtime.flags.task_settings` in the staging manifest, read by the ECS module); production stays `off`; enforce after parity and replay digest are verified |
 | Erasure under KNOWN_THEN | **Structure only**: history shows that a fact, relationship or mutation existed (IDs, times, actor, reason); since-erased personal payloads stay hidden under current erasure and authorization |
 | Order after C1 | All of C2–C6, in plan order, landing on development and validated before each staging PR |
+| Erasure mark (C2) | Erasure writes a ledger tombstone for the subject vertex; history hides payloads of tombstoned aggregates |
+| Digests (C2) | Integrity digest covers the raw ledger state; the served view carries its own digest |
+| Location sources (C3) | Network egress, commerce addresses, context capsule, declared address; none writes unless the tenant enabled it and the subject consented to `location` |
+| Location in the graph (C3) | Platform-owned `Region` vertices, tenant `LOCATED_AT` edges; supersede, never delete |
+| Location precision (C3) | The graph holds country / region / city only; finer detail stays in the location store, only with tenant opt-in + rights, shown only to `location:fine_read` |
+| Small groups (C3) | Suppress below k: role floor (egress 5, commerce 10, residence/declared 20), rising ~0.1% of tenant subjects, cap 25; tenants may raise, never lower |
 
 ## 5. Do not build
 

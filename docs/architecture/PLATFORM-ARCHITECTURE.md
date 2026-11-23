@@ -76,7 +76,7 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:48d0095fd11bddebca6c0aa09932f0757bb05fe8e7a86ce1077606285b23e222"
+  "packages/shared/": "sha256:26906f828123b8806c2eee8ba6d83d3e8f36b74c965b2ec2ea1174beb9c96d05"
   "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -623,7 +623,8 @@ single canonical registry (24 technical projections, nine of which — `outcome3
 `economic360`, `infrastructure360`, `communication360`, `risk360`, `fraud360`,
 the context-360 time leaf `temporal360`, the context-360 WHO/SET leaf
 `population360` and the context-360 WHERE leaf `geographic360` — are now
-implemented native providers) and the shared request/context/result contracts
+implemented native providers; `geographic360` answers `as_of` from graph
+history) and the shared request/context/result contracts
 (TS + Python) that every future 360 provider implements against.
 Economic360 accepts `journey` subjects so its Evidence section can expose
 source-linked commerce operation records carried by Journey steps; it does not

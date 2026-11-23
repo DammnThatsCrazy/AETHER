@@ -666,6 +666,22 @@
       ]
     },
     {
+      "path": "docs/architecture/LOCATION-FACTS.md",
+      "title": "Location Facts (C3)",
+      "slug": "architecture/location-facts",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 6,
+      "toc_depth": 2,
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/MODEL-EXTRACTION-DEFENSE.md",
       "title": "Model Extraction Defense",
       "slug": "ai/extraction-defense",

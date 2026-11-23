@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:ffbec0f403d693baae3a5109936eda5c8894116ee4a666d53d1ee76f1690f5de"
+  "apps/aether-web/": "sha256:a070348ff6406c3eef55d68114245f39b1ef149b78fd58e156522b5227a0c835"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:7168500997f853e2d8485e83ef4a08fc770903dd6c0020230462dfc292e959d2"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -92,7 +92,9 @@ counters. Every figure comes from an existing tenant read, and a design element
 with no backing read is omitted or shown as not reported. The only static data
 they add is base geography for the Graph globe and the Geography dot map
 (continent outlines, a land bitmask, country centroids); it places tenant
-locations and carries no tenant or operational values.
+locations and carries no tenant or operational values. The Geography page's
+counts come from `/v1/geo/summary` and `/v1/geo/entities` over governed location
+facts; a place below the minimum group size shows as suppressed, never as zero.
 
 The generated artifact distinguishes:
 

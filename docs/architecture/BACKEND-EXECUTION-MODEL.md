@@ -21,7 +21,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
-  "services/api/workers/runtime/consumer_specs.py": "sha256:03cfaa1cf4341a5ac31b6222d09b29e2823162e5c6c0aac10e7c8215089cf516"
+  "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
@@ -216,6 +216,13 @@ the `lean-worker` execution group in the staging profile) also subscribes
 tables that `AnalyticsRepository` serves to `POST /v1/analytics/events/query`,
 `GET /v1/analytics/dashboard/summary` and the Profile 360
 `/v1/profile/{user_id}/events|timeline` reads.
+
+The same consumer subscribes `location_fact_recorder`
+(`services/api/graph/geo/location_producers.py`). It turns the coarse
+network-egress place on an identified user's event into a governed location
+fact, but only when the tenant enabled that source and the subject holds a
+`location` consent. A failure never fails ingestion
+([LOCATION-FACTS.md](LOCATION-FACTS.md)).
 
 - **Idempotency:** the `events` row id is a tenant-scoped digest of
   `(tenant_id, event_id)` inserted with `ON CONFLICT DO NOTHING`; the

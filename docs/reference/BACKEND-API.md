@@ -36,17 +36,17 @@ source_hashes:
   "services/api/actions/": "sha256:b5f42fd6c1e37fe96ddae68ce752cec80bb710a564fb0f9a19bb718f9c98e930"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:e0682895d149cf749c55fa7e49b2d6840061d477c91631a130eafb970f14462a"
+  "services/api/connectors/": "sha256:da5f3fe08573f4367a1b6da020909f439e4ea290fca3be509dca9a755245f867"
   "services/api/governance/": "sha256:beb42ec7d4cf8f4710405692a7bb45af57ed5d49a3e36ca4aa59cae2bf95394d"
-  "services/api/graph/": "sha256:f0e51228cbeb2e51898a17833a4fa4d400f4f853adc676063f0ab00a90dd1036"
+  "services/api/graph/": "sha256:908205ca9ba96a2468479a7041956b652e5003da1a858d3c4075fd249f099d93"
   "services/api/identity/": "sha256:1e654270b345266727c5787f01c2bde7a71b9660f0daeba2c284b8d21819b876"
-  "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
+  "services/api/ingestion/": "sha256:d6a1b9e6e4a9cff9d9c2477646ce68951495b69637b79958980575c2b22c6895"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
   "services/api/value/": "sha256:e935562e0f93cf962d306e36cf784571f8a0c18c21d5aacd810f3c204d510ac8"
-  "services/api/workers/": "sha256:4933683502b4cdc8adafd5ab5b4aacf33a802cbca6e2ba1af8bfd027d19a891b"
+  "services/api/workers/": "sha256:e97064095199ac2c194e9e1ea2ad7f4397ee8c91847a9a38558cd50e99bf052a"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -3908,6 +3908,24 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 `GET /v1/notifications/inbox` excludes archived rows by default; pass `include_archived=true` to include them.
 
 ---
+
+## Geo: places and location policy (`/v1/geo/*`)
+
+Served from the governed location facts the location authority writes (C3,
+[LOCATION-FACTS.md](../architecture/LOCATION-FACTS.md)). The old "not
+provisioned" stub is retired. Counts are distinct subjects. A place below the
+minimum group size reads `suppressed`, never zero, and its members are never
+listed. The threshold has a floor per role (network egress 5, commerce 10,
+residence or declared address 20). It rises with tenant size, by about 0.1% of
+the tenant's located subjects, up to 25. A tenant may raise it but never lower it.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city`; `geo_id` (a `geo:` place id) is required below `global`. Returns `entity_count` (number or `suppressed`), `children` (only buckets at or above `k`), `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&limit=&offset=` | `read`. Subjects located in one place. `total` is `suppressed` and the list is empty when the place is below `k`. |
+| GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
+| PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
+| POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 
