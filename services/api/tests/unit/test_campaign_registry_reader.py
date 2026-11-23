@@ -79,6 +79,28 @@ async def test_reader_insert_keeps_the_given_id_and_seed_provenance():
 
 
 @pytest.mark.asyncio
+async def test_seed_reset_seed_restores_the_archived_campaign(monkeypatch):
+    # Reset archives the seeded campaign; reseeding derives the same id. The
+    # archived row still holds the primary key, so insert restores it rather
+    # than inserting over it (a plain INSERT fails in PostgreSQL).
+    reader = CampaignRegistryReader()
+    campaign_id = str(uuid.uuid4())
+    record = {"tenant_id": "t-a", "name": "Seeded", "status": "active", "channel": "email"}
+    await reader.insert(campaign_id, record)
+    assert await reader.delete(campaign_id) is True
+    assert await reader.find_by_id(campaign_id, tenant_id="t-a") is None
+
+    async def _no_create(*_args, **_kwargs):
+        raise AssertionError("reseed must restore the archived row, not insert a duplicate key")
+
+    monkeypatch.setattr(CampaignRegistryRepository, "create", _no_create)
+    await reader.insert(campaign_id, record)
+    assert (await reader.find_by_id(campaign_id, tenant_id="t-a"))["name"] == "Seeded"
+    with pytest.raises(ValueError):
+        await reader.insert(campaign_id, {**record, "tenant_id": "t-b"})
+
+
+@pytest.mark.asyncio
 async def test_command_center_campaign_movement_reads_the_registry():
     from governance.command_center.service import CommandCenterService
 

@@ -149,6 +149,15 @@ class CampaignRegistryReader:
         tenant_id = record.get("tenant_id")
         if not tenant_id:
             raise ValueError("registry campaigns need a tenant_id")
+        # Seed, reset (archive), seed again derives the same id: the archived
+        # row still holds the primary key, so restore the tenant's own record
+        # instead of inserting over it. Another tenant's id is never taken.
+        existing = await self._row_any_tenant(canonical)
+        if existing:
+            if existing.get("tenant_id") != str(tenant_id):
+                raise ValueError("campaign id belongs to another tenant")
+            restored = await self._repo.restore(str(tenant_id), canonical)
+            return registry_campaign_view(restored or existing)
         properties = {
             key: value for key, value in record.items()
             if key not in _CANONICAL_FIELDS and key != "id"

@@ -83,6 +83,17 @@ async def test_unprojected_rows_hold_the_watermark_back(_isolated):
 
 
 @pytest.mark.asyncio
+async def test_a_later_write_cannot_hide_an_older_unprojected_event(_isolated):
+    # An event from 3h ago is still unprojected while a write 1h ago advanced
+    # the watermark: Silver is only complete through 3h ago.
+    now = datetime.now(timezone.utc)
+    await wm.advance_source_watermark("t-gap", "execution_facts", at=now - timedelta(hours=1), force=True)
+    _row(_isolated, "gap-1", "t-gap", now - timedelta(hours=3))
+    marks = await wm.read_source_watermarks("t-gap", {"execution_facts"})
+    assert datetime.fromisoformat(marks["execution_facts"]) == now - timedelta(hours=3)
+
+
+@pytest.mark.asyncio
 async def test_pipeline_never_invents_freshness_for_a_never_written_source(_isolated):
     marks = await wm.read_source_watermarks("t-new", {"execution_facts"})
     assert marks["execution_facts"] is None

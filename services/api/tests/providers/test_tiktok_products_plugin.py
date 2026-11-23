@@ -88,3 +88,21 @@ def test_products_manifest_claims_no_webhooks_and_no_staging():
     assert manifest.identity_key == "tiktok.shop.products_read"
     assert manifest.webhooks.supported is False and TikTokProductsPlugin().webhook() is None
     assert manifest.availability.environments.staging is False and manifest.readiness.level == 3
+
+
+@pytest.mark.asyncio
+async def test_a_changed_product_is_a_new_bronze_revision_and_a_reread_is_not(monkeypatch):
+    plugin = TikTokProductsPlugin()
+    _install(monkeypatch)
+    first = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    _install(monkeypatch)
+    again = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    changed_body = json.loads(json.dumps(FIXTURE))
+    changed_body["data"]["products"][0]["title"] = "Synthetic Sneaker v2"
+    _install(monkeypatch, body=changed_body)
+    changed = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    by_id = lambda records: {r.provider_record_id: r.idempotency_key for r in records}  # noqa: E731
+    assert by_id(first) == by_id(again)
+    edited = str(changed_body["data"]["products"][0]["id"])
+    assert by_id(changed)[edited] != by_id(first)[edited]
+    assert all(r.schema_version == "2" and r.source_account_key == "shop-1" for r in first)

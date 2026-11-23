@@ -27,10 +27,10 @@ source_hashes:
   "services/api/connectors/providers/amazon/": "sha256:96d3a75625cab54ea0f8e395c3bfc9c72a15b6b98a8a8fd0cc9880e4413ee185"
   "services/api/connectors/providers/ebay/": "sha256:f249887d950b65cea2dbe0b329a02f0402e435c2131c7d9857ae74c40f670579"
   "services/api/connectors/providers/etsy/": "sha256:de87e3aad3825d541c99af2b6a83e48bd13db59b924ca41362292bc293109fa2"
-  "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
-  "services/api/connectors/providers/tiktok/": "sha256:6d8f7133587593f1bbb4ba6d42378d34b8e44a3fc04515dce1287bf6e650e969"
+  "services/api/connectors/providers/shopify/": "sha256:58b032967bc4a5fca155abb0faebfb6a9bcea33406af55a5118af1633f3ea222"
+  "services/api/connectors/providers/tiktok/": "sha256:6ca25466cb0572d97995dd7dc1b8e5fe7b719911c452616dd64c9981c41d64e6"
   "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
-  "services/api/connectors/providers/woocommerce/": "sha256:1752edc2484d52b09843c7b72339e13ba78ab534d4797ca98464b981bf656865"
+  "services/api/connectors/providers/woocommerce/": "sha256:46f0d4b5c83ae2916efb1c94917657bf25a93562e959df659b5ff0fafc66ccd3"
   "services/api/shared/integration_contracts/catalog.py": "sha256:f07531dd715a96608d7d6f71949e8625f2554bb9e8e31417ab8e1a4787d7c904"
   "services/api/shared/integration_contracts/migration.py": "sha256:1254c727afc3841b7803a4cecaa9a528049ff6df29086e10246c50844c293df7"
 ---

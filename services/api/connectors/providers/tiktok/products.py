@@ -21,7 +21,13 @@ import urllib.parse
 from typing import Any, Optional
 
 from shared.integration_contracts.acquisition import AcquisitionContext
-from shared.integration_contracts.events import AetherEvent, RawProviderRecord, ReadBatch, make_raw_record
+from shared.integration_contracts.events import (
+    AetherEvent,
+    RawProviderRecord,
+    ReadBatch,
+    compute_checksum,
+    make_raw_record,
+)
 from shared.integration_contracts.normalization import NormalizationResult
 from shared.integration_contracts.results import AdapterResult, AdapterStatus, RateLimitInfo
 
@@ -104,6 +110,15 @@ class TikTokProductsPullAdapter:
                 provider_identity=self.provider_identity,
                 provider_record_id=str(product["id"]),
                 provider_record_type="product",
+                # Mutable snapshot: the shop keys the account and the snapshot
+                # checksum is the revision, so an edit lands as a new Bronze
+                # revision and an exact re-read stays idempotent.
+                source_account_key=str(cred["shop_id"]),
+                source_account_realm="live",
+                source_object_type="product",
+                source_object_id=str(product["id"]),
+                source_revision_key=f"snapshot:{compute_checksum(product)}",
+                schema_version="2",
                 stream_id=STREAM_ID,
                 provider_occurred_at=_orders_pull._occurred_at(product.get("update_time")) or None,
                 payload=product,

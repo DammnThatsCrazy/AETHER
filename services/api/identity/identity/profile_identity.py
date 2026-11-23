@@ -156,6 +156,26 @@ async def resolved_sdk_user_ids(
             owners = await _owners_under(repo, tenant_id, user_id, candidates[user_id])
         except Exception as exc:  # noqa: BLE001
             return SdkUserIdsRead(available=False, reason=f"user_alias_{type(exc).__name__}")
-        if owners == {canonical_entity_id}:
-            verified.append(user_id)
+        if owners != {canonical_entity_id}:
+            continue
+        # Downstream joins (journey versions) key on the raw user id within the
+        # tenant, not its namespace. An id another entity also holds under a
+        # different namespace (two sites reusing one user id for different
+        # people) would let both profiles read each other's journeys, so it is
+        # ambiguous here and withheld.
+        try:
+            holders = await repo._source_identities.find_many(
+                filters={"tenant_id": tenant_id, "user_id": user_id},
+                limit=MAX_SDK_USER_IDS + 1,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return SdkUserIdsRead(available=False, reason=f"source_identities_{type(exc).__name__}")
+        if any(
+            isinstance(row, dict)
+            and row.get("tenant_id") == tenant_id
+            and row.get("canonical_entity_id") not in (None, canonical_entity_id)
+            for row in holders
+        ):
+            continue
+        verified.append(user_id)
     return SdkUserIdsRead(user_ids=tuple(verified), truncated=truncated)

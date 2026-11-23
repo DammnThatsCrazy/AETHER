@@ -25,6 +25,7 @@ from shared.integration_contracts.events import (
     AetherEvent,
     RawProviderRecord,
     ReadBatch,
+    compute_checksum,
     make_raw_record,
 )
 from shared.integration_contracts.normalization import NormalizationResult
@@ -143,9 +144,17 @@ class WooCommerceProductsPullAdapter:
                     provider_identity=self.provider_identity,
                     provider_record_id=str(product["id"]),
                     provider_record_type="product",
-                    # WooCommerce has no account key or live/test realm, so
-                    # (like orders) records carry no source-object identity;
-                    # the payload checksum keeps a re-read idempotent.
+                    # A product is a mutable snapshot: the store host keys the
+                    # account and the snapshot checksum is the revision, so a
+                    # changed price or title lands as a new Bronze revision
+                    # while an exact re-read stays idempotent. WooCommerce has
+                    # no test mode, so the realm is live.
+                    source_account_key=_site_host(context),
+                    source_account_realm="live",
+                    source_object_type="product",
+                    source_object_id=str(product["id"]),
+                    source_revision_key=f"snapshot:{compute_checksum(payload)}",
+                    schema_version="2",
                     stream_id=STREAM_ID,
                     provider_occurred_at=product.get("date_modified_gmt") or product.get("date_modified"),
                     payload=payload,

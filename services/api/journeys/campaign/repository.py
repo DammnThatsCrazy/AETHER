@@ -259,6 +259,25 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         )
         return _row_to_dict(row) if row else None
 
+    async def restore(self, tenant_id: str, campaign_id: UUID) -> Optional[dict]:
+        """Clear ``archived_at`` on one of the tenant's campaigns (``None`` when
+        it is not the tenant's). ``update_metadata`` cannot: ``None`` there
+        means "unchanged"."""
+        pool = await self._acquire_pool()
+        if pool is None:
+            record = _LOCAL_CAMPAIGNS.get(str(campaign_id))
+            if not record or record.get("tenant_id") != tenant_id:
+                return None
+            record["archived_at"] = None
+            record["updated_at"] = _now()
+            return record
+        row = await pool.fetchrow(
+            "UPDATE campaigns SET archived_at = NULL, updated_at = NOW() "
+            "WHERE tenant_id = $1 AND campaign_id = $2 RETURNING *",
+            tenant_id, campaign_id,
+        )
+        return _row_to_dict(row) if row else None
+
     async def list_campaigns(
         self,
         tenant_id: str,

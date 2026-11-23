@@ -149,8 +149,11 @@ async def read_source_watermarks(
         if parsed is not None and authority in PIPELINE_FED_AUTHORITIES:
             from shared.freshness.pipeline_ledger import silver_current_through
 
+            # The ledger's completeness boundary wins either way: later when
+            # everything is projected, and earlier when an older event is still
+            # unprojected, so a newer successful write cannot hide the gap.
             through = await silver_current_through(tenant_id)
-            if through is not None and through > parsed:
+            if through is not None:
                 parsed = through
         result[authority] = parsed.isoformat() if parsed else None
     return result

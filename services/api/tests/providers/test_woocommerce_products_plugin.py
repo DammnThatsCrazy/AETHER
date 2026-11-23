@@ -110,3 +110,25 @@ async def test_orders_pull_reads_the_bare_array_woocommerce_returns(monkeypatch)
     context = _ctx(provider_identity="woocommerce.admin.orders_read", stream_id=None)
     batch = (await WooCommerceOrdersPlugin().pull().fetch(context, cursor=None)).data
     assert [r.provider_record_id for r in batch.records] == ["501"]
+
+
+@pytest.mark.asyncio
+async def test_a_changed_product_is_a_new_bronze_revision_and_a_reread_is_not(monkeypatch):
+    # A product is a mutable snapshot: a price change must reach the catalog,
+    # so it gets a new Bronze identity; an identical re-read keeps the old one.
+    plugin = WooCommerceProductsPlugin()
+    _install(monkeypatch, woo_products)
+    first = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    _install(monkeypatch, woo_products)
+    again = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    changed_products = json.loads(json.dumps(FIXTURE["products"]))
+    changed_products[0]["price"] = "49.00"
+    _install(monkeypatch, woo_products, pages={1: changed_products})
+    changed = (await plugin.pull().fetch(_ctx(), cursor=None)).data.records
+    by_id = lambda records: {r.provider_record_id: r.idempotency_key for r in records}  # noqa: E731
+    assert by_id(first) == by_id(again)
+    edited = str(changed_products[0]["id"])
+    assert by_id(changed)[edited] != by_id(first)[edited]
+    assert {k: v for k, v in by_id(changed).items() if k != edited} == {
+        k: v for k, v in by_id(first).items() if k != edited}
+    assert all(r.schema_version == "2" and r.source_account_key == "synth-store.example.com" for r in first)

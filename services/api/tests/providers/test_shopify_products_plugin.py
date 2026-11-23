@@ -164,3 +164,33 @@ def test_manifest_declares_both_graphql_profiles_honestly():
     assert {p.mode_value: p.required_fields for p in manifest.authentication.credential_profiles} == {
         "graphql": ["shop_access_token"], "graphql_app": ["client_id", "client_secret"]}
     assert manifest.webhooks.supported is False
+
+
+async def test_a_product_with_more_than_one_page_of_variants_is_persisted_whole(monkeypatch):
+    # Shopify returns 100 variants per page; a bigger product must not be
+    # stored as a complete snapshot missing its other offers.
+    def variant(n):
+        return {"id": f"gid://shopify/ProductVariant/{n}", "legacyResourceId": str(n), "title": f"V{n}",
+                "sku": f"S{n}", "price": "1.00", "availableForSale": True}
+
+    big = _node("7")
+    big["variants"] = {"pageInfo": {"hasNextPage": True, "endCursor": "v1"},
+                       "nodes": [variant(n) for n in range(100)]}
+    requested = []
+
+    def handler(request):
+        body = _gql_body(request)
+        if "AetherProductVariants" in body["query"]:
+            requested.append(body["variables"])
+            return httpx.Response(200, json={"data": {"product": {"variants": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [variant(n) for n in range(100, 130)]}}}})
+        return httpx.Response(200, json={"data": {"shop": {"currencyCode": "USD"}, "products": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [big]}}})
+
+    _install(monkeypatch, handler)
+    record = (await ShopifyProductsPlugin().pull().fetch(_ctx(), cursor=None)).data.records[0]
+    assert requested == [{"id": "gid://shopify/Product/7", "after": "v1"}]
+    variants = record.payload["product"]["variants"]
+    assert len(variants["nodes"]) == 130 and "pageInfo" not in variants
+    assert "variants_incomplete" not in record.payload["product"]

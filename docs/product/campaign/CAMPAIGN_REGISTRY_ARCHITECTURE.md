@@ -10,7 +10,7 @@ source_files: [services/api/journeys/campaign/registry.py, services/api/journeys
 source_hashes:
   "services/api/alembic/versions/20260627_campaign_registry.py": "sha256:0e241e5ddb71cf5843ae307ee6c3cb5f5bc2d6d10d0a0f268c5e9c9df36af7d1"
   "services/api/journeys/campaign/registry.py": "sha256:265c863bbc9752efb8874c4a34a2c651dbb18d275c29510bb2d52dbeaad908b0"
-  "services/api/journeys/campaign/repository.py": "sha256:f66286dea75275b736896c46680a3ff7a2b58b4a8d3476e967630ed62b260371"
+  "services/api/journeys/campaign/repository.py": "sha256:4f6da3b153b4bda2225e90bb1cfef575e2e03e17f6363128798fb267e03baa9f"
 ---
 
 # Campaign Registry Architecture
@@ -121,5 +121,8 @@ projections, demo seed) now reads the registry through
 registry row in the campaign API's shape, and `CampaignRegistryReader` keeps the
 small repository contract those readers used. It hides archived campaigns, and
 its `delete` archives rather than removes, so touchpoints, conversions and
-attribution keep resolving the campaign. A lookup by id without a tenant reports
+attribution keep resolving the campaign. Re-inserting an archived campaign's id
+for the same tenant (the demo seed's seed → reset → seed) restores the row
+(`CampaignRegistryRepository.restore` clears `archived_at`) instead of inserting
+over its primary key; another tenant's id is refused. A lookup by id without a tenant reports
 the owning tenant so the caller enforces scope.

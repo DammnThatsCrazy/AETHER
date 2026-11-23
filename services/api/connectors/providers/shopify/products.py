@@ -62,11 +62,52 @@ query AetherProducts($first: Int!, $after: String, $search: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id legacyResourceId title descriptionHtml status updatedAt createdAt vendor productType handle
-      variants(first: 100) { nodes { id legacyResourceId title sku price availableForSale } }
+      variants(first: 100) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id legacyResourceId title sku price availableForSale }
+      }
     }
   }
 }
 """
+# A product's remaining variants beyond the first page, so a snapshot is never
+# persisted with offers silently missing.
+_VARIANTS_QUERY = """
+query AetherProductVariants($id: ID!, $after: String) {
+  product(id: $id) {
+    variants(first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id legacyResourceId title sku price availableForSale }
+    }
+  }
+}
+"""
+_MAX_VARIANT_PAGES = 20
+
+
+async def _complete_variants(context: AcquisitionContext, node: dict[str, Any]) -> None:
+    """Fetch every variant page of ``node`` into it (bounded), in place.
+
+    A product with more variants than one page would otherwise be persisted as
+    a complete snapshot missing the rest of its offers. Past the page budget
+    the snapshot is marked ``variants_incomplete`` rather than passed as whole.
+    """
+    variants = node.get("variants") if isinstance(node.get("variants"), dict) else {}
+    info = variants.get("pageInfo") or {}
+    collected = list(variants.get("nodes") or [])
+    pages = 0
+    while info.get("hasNextPage") and info.get("endCursor"):
+        if pages >= _MAX_VARIANT_PAGES:
+            node["variants_incomplete"] = True
+            break
+        body = await _call(context, _VARIANTS_QUERY, {"id": node["id"], "after": info["endCursor"]})
+        page = (((body.get("data") or {}).get("product") or {}).get("variants") or {})
+        collected.extend(page.get("nodes") or [])
+        info = page.get("pageInfo") or {}
+        pages += 1
+    # pageInfo is request plumbing, not product state: keep the snapshot (and
+    # its checksum) stable across reads.
+    node["variants"] = {"nodes": collected}
 
 
 def _mode(context: AcquisitionContext) -> str:
@@ -228,6 +269,11 @@ class ShopifyProductsPullAdapter:
         currency = (data.get("shop") or {}).get("currencyCode")
         products = (data.get("products") or {})
         nodes = [n for n in products.get("nodes") or [] if isinstance(n, dict) and n.get("legacyResourceId")]
+        try:
+            for node in nodes:
+                await _complete_variants(context, node)
+        except _gql._GraphQLFailure as exc:
+            return _failure(exc.status, exc.code)
         max_seen = state.get("max_seen")
         records = []
         for node in nodes:

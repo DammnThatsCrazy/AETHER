@@ -112,5 +112,8 @@ async def test_same_user_id_owned_by_two_entities_across_namespaces_is_ambiguous
     repo = _Repo(aliases, sources)
     # Two apps' user u-1 are different people: no single profile, never a guess.
     assert await canonical_entity_for_sdk_user("t1", "u-1", repository=repo) is None
-    # Each entity still owns its own namespaced id.
-    assert (await resolved_sdk_user_ids("t1", "ent-a", repository=repo)).user_ids == ("u-1",)
+    # Neither profile is handed the raw id: journey versions join on the raw
+    # user id within the tenant (not its namespace), so both profiles would
+    # read each other's journeys.
+    assert (await resolved_sdk_user_ids("t1", "ent-a", repository=repo)).user_ids == ()
+    assert (await resolved_sdk_user_ids("t1", "ent-b", repository=repo)).user_ids == ()
