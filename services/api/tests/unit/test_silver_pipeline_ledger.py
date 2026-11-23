@@ -130,3 +130,21 @@ async def test_silver_projector_stamps_handled_rows_but_not_failed_ones(_isolate
     await workers.silver_fact_projector(_relay_event("ob-failed"))
     # A projection that raised leaves the row in flight (held back, honest).
     assert not _isolated["ob-failed"]["silver_projected_at"]
+
+
+@pytest.mark.asyncio
+async def test_one_failed_projector_keeps_the_row_in_flight(_isolated, monkeypatch):
+    # project_with_outcome catches a single projector's exception and reports
+    # it in failed_projectors instead of raising. That projector's facts are
+    # missing, so the row must not be stamped as projected.
+    from ingestion.ingestion import workers
+    from ingestion.silver import dispatcher as dispatcher_module
+
+    _row(_isolated, "ob-partial", "t-proj", datetime.now(timezone.utc))
+
+    async def partial(self, envelope):
+        return dispatcher_module.ProjectionOutcome(results=[], failed_projectors=["AgentExecutionProjector"])
+
+    monkeypatch.setattr(dispatcher_module.SilverDispatcher, "project_with_outcome", partial)
+    await workers.silver_fact_projector(_relay_event("ob-partial"))
+    assert not _isolated["ob-partial"]["silver_projected_at"]

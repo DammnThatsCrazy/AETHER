@@ -123,3 +123,39 @@ def test_inactive_and_deleted_products_are_archived_and_unknown_currencies_skipp
     assert deleted.events[0].data["status"] == "archived"
     nameless = StripeProductNormalizer().normalize(_raw({"product": {"id": "prod_8", "name": ""}, "prices": []}))
     assert nameless.events == [] and nameless.dropped[0].endswith("missing_name")
+
+
+@pytest.mark.asyncio
+async def test_every_price_page_is_read_and_product_events_use_the_current_product(monkeypatch):
+    # Prices: two pages. Events: two updates of prod_1, newest first, each
+    # carrying the product as it was then; the current product wins.
+    events = [
+        {"id": "evt_new", "type": "product.updated", "created": 1_763_000_950, "livemode": False,
+         "data": {"object": _product(name="Newer")}},
+        {"id": "evt_old", "type": "product.updated", "created": 1_763_000_900, "livemode": False,
+         "data": {"object": _product(name="Older")}},
+    ]
+    price_calls = []
+
+    def handler(request):
+        path = request.url.path
+        if path == "/v1/products":
+            return httpx.Response(200, json={"data": [], "has_more": False})
+        if path == "/v1/prices":
+            price_calls.append(dict(request.url.params))
+            if "starting_after" not in request.url.params:
+                return httpx.Response(200, json={"data": [_price("price_a")], "has_more": True})
+            assert request.url.params["starting_after"] == "price_a"
+            return httpx.Response(200, json={"data": [_price("price_b")], "has_more": False})
+        if path == "/v1/events":
+            return httpx.Response(200, json={"data": events, "has_more": False})
+        if path == "/v1/products/prod_1":
+            return httpx.Response(200, json=_product(name="Current"))
+        raise AssertionError(path)
+
+    _install(monkeypatch, handler)
+    pull = StripeProductsPlugin().pull()
+    first = (await pull.fetch(_ctx(), cursor=None)).data
+    records = (await pull.fetch(_ctx(), cursor=first.next_cursor)).data.records
+    assert [r.payload["product"]["name"] for r in records] == ["Current", "Current"]
+    assert [p["id"] for p in records[0].payload["prices"]] == ["price_a", "price_b"]

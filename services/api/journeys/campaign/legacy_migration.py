@@ -87,8 +87,35 @@ def _properties(row: dict[str, Any]) -> dict[str, Any]:
     return extra
 
 
+async def _legacy_store_is_jsonb() -> bool:
+    """Whether ``campaigns`` is still the legacy JSONB store.
+
+    On a database provisioned by the migrations, ``campaigns`` is already the
+    columnar registry table (``20260627_campaign_registry``) with no ``data``
+    column: there is nothing left to migrate, and reading it as JSONB would
+    fail and abort the deploy-time migration step. Without a pool (local
+    in-memory) the legacy store is the separate in-memory repository.
+    """
+    from repositories.repos import get_pool
+
+    pool = await get_pool()
+    if pool is None:
+        return True
+    async with pool.acquire() as conn:
+        has_data = await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'campaigns' "
+            "AND column_name = 'data')"
+        )
+    return bool(has_data)
+
+
 async def _legacy_rows(tenant_id: Optional[str]) -> list[dict[str, Any]]:
     from repositories.repos import CampaignRepository
+
+    if not await _legacy_store_is_jsonb():
+        logger.info("legacy campaign migration: campaigns is already the registry table; nothing to migrate")
+        return []
 
     legacy = CampaignRepository()
     filters = {"tenant_id": tenant_id} if tenant_id else {}

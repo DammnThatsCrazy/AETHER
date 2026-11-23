@@ -132,3 +132,26 @@ async def test_a_changed_product_is_a_new_bronze_revision_and_a_reread_is_not(mo
     assert {k: v for k, v in by_id(changed).items() if k != edited} == {
         k: v for k, v in by_id(first).items() if k != edited}
     assert all(r.schema_version == "2" and r.source_account_key == "synth-store.example.com" for r in first)
+
+
+@pytest.mark.asyncio
+async def test_every_variation_page_is_read_before_the_snapshot_is_stored(monkeypatch):
+    product = dict(FIXTURE["products"][1], type="variable")
+    seen = []
+
+    async def fake_get(url, cred):
+        seen.append(url)
+        parsed = urllib.parse.urlparse(url)
+        query = dict(urllib.parse.parse_qsl(parsed.query))
+        if parsed.path.endswith("/variations"):
+            page = int(query.get("page", "1"))
+            body = [{"id": 900 + n + 100 * (page - 1), "price": "1.00", "stock_status": "instock",
+                     "attributes": [{"option": f"V{n}"}]} for n in range(100 if page == 1 else 5)]
+            return httpx.Response(200, json=body, headers={"X-WP-TotalPages": "2"})
+        return httpx.Response(200, json=[product], headers={"X-WP-TotalPages": "1"})
+
+    monkeypatch.setattr(woo_products, "_get", fake_get)
+    record = (await WooCommerceProductsPlugin().pull().fetch(_ctx(), cursor=None)).data.records[0]
+    assert len(record.payload["variations"]) == 105
+    assert [dict(urllib.parse.parse_qsl(urllib.parse.urlparse(u).query)).get("page")
+            for u in seen if "/variations" in u] == ["1", "2"]

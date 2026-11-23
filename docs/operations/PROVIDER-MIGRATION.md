@@ -30,7 +30,7 @@ source_hashes:
   "services/api/connectors/providers/shopify/": "sha256:58b032967bc4a5fca155abb0faebfb6a9bcea33406af55a5118af1633f3ea222"
   "services/api/connectors/providers/tiktok/": "sha256:6ca25466cb0572d97995dd7dc1b8e5fe7b719911c452616dd64c9981c41d64e6"
   "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
-  "services/api/connectors/providers/woocommerce/": "sha256:46f0d4b5c83ae2916efb1c94917657bf25a93562e959df659b5ff0fafc66ccd3"
+  "services/api/connectors/providers/woocommerce/": "sha256:107904dc3f6ed47b90230d25c46b632b79944e4d6f81d7fb851ad84798f62989"
   "services/api/shared/integration_contracts/catalog.py": "sha256:f07531dd715a96608d7d6f71949e8625f2554bb9e8e31417ab8e1a4787d7c904"
   "services/api/shared/integration_contracts/migration.py": "sha256:1254c727afc3841b7803a4cecaa9a528049ff6df29086e10246c50844c293df7"
 ---

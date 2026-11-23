@@ -203,12 +203,12 @@ async def list_campaigns(
     # Canonical registry campaigns only (legacy rows are migrated, not read).
     registry_rows = [
         _registry_view(row)
+        # The channel predicate is part of the query, before its limit, so a
+        # filtered list reaches matching campaigns beyond the newest rows.
         for row in await _registry_repo.list_campaigns(
-            tenant.tenant_id, status=status, limit=limit + 500
+            tenant.tenant_id, status=status, channel=channel or None, limit=limit + 500
         )
     ]
-    if channel:
-        registry_rows = [row for row in registry_rows if row.get("channel") == channel]
     rows = registry_rows
     if cursor:
         try:

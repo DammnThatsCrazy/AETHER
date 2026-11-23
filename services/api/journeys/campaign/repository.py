@@ -285,6 +285,7 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         status: Optional[str] = None,
         origin: Optional[str] = None,
         platform: Optional[str] = None,
+        channel: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[dict]:
@@ -297,6 +298,7 @@ class CampaignRegistryRepository(_PoolBackedRepository):
                 and (not status or record.get("status") == status)
                 and (not origin or record.get("origin") == origin)
                 and (not platform or record.get("primary_platform") == platform)
+                and (not channel or record.get("channel") == channel)
             ]
             rows.sort(key=lambda record: record.get("created_at") or _now(), reverse=True)
             return rows[offset:offset + limit]
@@ -314,6 +316,10 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         if platform:
             conditions.append(f"primary_platform = ${idx}")
             params.append(platform)
+            idx += 1
+        if channel:
+            conditions.append(f"channel = ${idx}")
+            params.append(channel)
             idx += 1
         params.extend([limit, offset])
         rows = await pool.fetch(

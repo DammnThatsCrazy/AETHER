@@ -10,7 +10,7 @@ source_files: [services/api/journeys/campaign/registry.py, services/api/journeys
 source_hashes:
   "services/api/alembic/versions/20260627_campaign_registry.py": "sha256:0e241e5ddb71cf5843ae307ee6c3cb5f5bc2d6d10d0a0f268c5e9c9df36af7d1"
   "services/api/journeys/campaign/registry.py": "sha256:265c863bbc9752efb8874c4a34a2c651dbb18d275c29510bb2d52dbeaad908b0"
-  "services/api/journeys/campaign/repository.py": "sha256:4f6da3b153b4bda2225e90bb1cfef575e2e03e17f6363128798fb267e03baa9f"
+  "services/api/journeys/campaign/repository.py": "sha256:a00a3fd1b452c67a610507ee48b79f1e52f823891e53b5413e625a2be74c2c01"
 ---
 
 # Campaign Registry Architecture
@@ -113,6 +113,9 @@ to copy legacy rows into the registry (origin `custom`, `utm_params` kept, a
 UUID legacy id kept as the canonical id, any other id recorded as
 `properties.legacy_campaign_id`). It is idempotent, never deletes legacy rows,
 and reports `verified: true` only when every legacy row is present afterwards.
+On a database whose `campaigns` table is already the columnar registry (no
+`data` column), there is no legacy store left: it reports nothing to migrate
+instead of reading the registry as JSONB.
 The deploy-time migration task runs it after `alembic upgrade head` and fails
 unless the run is verified. Every former reader of the legacy store (campaign
 routes, command center, Noesis, semantic subject resolution, analytics, mobile
