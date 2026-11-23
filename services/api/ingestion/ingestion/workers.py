@@ -619,6 +619,14 @@ async def _project_provider_commerce_order(event: Event) -> bool:
             event.payload.get("event_id"), exc, exc_info=True,
         )
         return False
+    # Billing / shipping place of the order's resolved customer (C3; coarse only,
+    # tenant policy + consent gated). Best-effort: never fails the projection.
+    try:
+        from graph.geo.location_producers import record_commerce_order_addresses
+
+        await record_commerce_order_addresses(event.payload, event.tenant_id or "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("commerce order location failed: %s", type(exc).__name__)
     return True
 
 
@@ -862,6 +870,12 @@ def attach_ingestion_workers(consumer: EventConsumer, producer: EventProducer) -
     # Analytics event store — events + sessions rows the analytics API reads
     consumer.subscribe(Topic.SDK_EVENTS_VALIDATED, analytics_event_recorder)
     logger.info("Ingestion worker attached: analytics_event_recorder → SDK_EVENTS_VALIDATED")
+
+    # Network-egress location facts (tenant policy + subject consent gated, C3)
+    from graph.geo.location_producers import location_fact_recorder
+
+    consumer.subscribe(Topic.SDK_EVENTS_VALIDATED, location_fact_recorder)
+    logger.info("Ingestion worker attached: location_fact_recorder → SDK_EVENTS_VALIDATED")
 
     # Legacy local wiring follows the same durable handler as the production
     # role registry. The old signal-only helper remains unregistered.

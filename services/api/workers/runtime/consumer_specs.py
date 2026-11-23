@@ -44,6 +44,7 @@ def _attach_stream_ingestion(registry: Any) -> None:
         silver_normalizer,
     )
     from ingestion.ingestion.lifecycle_worker import project_sdk_lifecycle_observation
+    from graph.geo.location_producers import location_fact_recorder
 
     # analytics_event_recorder is the sole writer of the events/sessions
     # tables the analytics API and Profile 360 timeline read.
@@ -53,6 +54,8 @@ def _attach_stream_ingestion(registry: Any) -> None:
         silver_fact_projector,
         analytics_event_recorder,
         project_sdk_lifecycle_observation,
+        # Network-egress location facts; gated per tenant + subject consent (C3).
+        location_fact_recorder,
     ):
         registry.consumer.subscribe(Topic.SDK_EVENTS_VALIDATED, handler)
 

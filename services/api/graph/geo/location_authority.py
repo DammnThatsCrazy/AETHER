@@ -162,8 +162,15 @@ async def record_location_fact(
     graph_client: Any = None,
     gateway: Any = None,
     policies: Optional[TenantLocationPolicyRepository] = None,
+    consent_subject_ids: Optional[list[str]] = None,
 ) -> LocationRecordOutcome:
-    """Gate, coarsen, store, supersede and project one location observation."""
+    """Gate, coarsen, store, supersede and project one location observation.
+
+    ``consent_subject_ids`` are extra identifiers the subject's ``location``
+    consent may be recorded under (an SDK user id that resolves to the
+    canonical entity the fact is keyed by). Consent under any of them, or under
+    the entity id itself, allows the write.
+    """
     if source not in LOCATION_SOURCES:
         raise ValueError(f"unknown location source {source!r}")
     tenant_id, subject_id = fact.tenant_id, fact.subject_id
@@ -173,7 +180,8 @@ async def record_location_fact(
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
     if source not in policy.enabled_sources:
         return LocationRecordOutcome(False, "source_not_enabled")
-    if not await _consent_granted(tenant_id, subject_id):
+    consent_ids = [subject_id, *[i for i in (consent_subject_ids or []) if i and i != subject_id]]
+    if not any([await _consent_granted(tenant_id, cid) for cid in consent_ids]):
         return LocationRecordOutcome(False, "location_consent_missing")
 
     graph_fact = coarsen(fact)

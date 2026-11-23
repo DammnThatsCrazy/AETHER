@@ -23,6 +23,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Optional
 
+from shared.geo.coarse_address import coarse_address
 from shared.commerce_contracts.money import Money
 from shared.commerce_contracts.order import (
     CommerceOrder,
@@ -150,6 +151,16 @@ class StripeChargeNormalizer:
         )
         event_type = _EVENT_TYPE[status]
         data: dict[str, Any] = order_to_snapshot(order).model_dump()
+        customer_ref = charge.get("customer")
+        if isinstance(customer_ref, dict):
+            customer_ref = customer_ref.get("id")
+        if isinstance(customer_ref, str) and customer_ref.startswith("cus_"):
+            # The provider customer id (never the email fallback) lets the
+            # location producer resolve the order's canonical entity.
+            data["customer_ref"] = customer_ref
+            billing = coarse_address(((charge.get("billing_details") or {}).get("address")) or {})
+            if billing:
+                data["customer_locations"] = {"billing_address": billing}
         data["provider"] = {
             "status": charge.get("status"),
             "amount_refunded": str(refunded),

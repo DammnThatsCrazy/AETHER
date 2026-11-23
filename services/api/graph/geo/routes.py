@@ -23,6 +23,14 @@ logger = get_logger("aether.service.geo")
 router = APIRouter(prefix="/v1/geo", tags=["geo"])
 
 
+class DeclaredAddressBody(BaseModel):
+    entity_id: str = Field(min_length=1, max_length=256)
+    country: str = Field(min_length=2, max_length=2)
+    region: Optional[str] = Field(default=None, max_length=96)
+    city: Optional[str] = Field(default=None, max_length=96)
+    observed_at: Optional[str] = None
+
+
 class LocationPolicyBody(BaseModel):
     enabled_sources: list[str] = Field(default_factory=list)
     fine_detail_enabled: bool = False
@@ -122,3 +130,30 @@ async def put_location_policy(request: Request, body: LocationPolicyBody) -> API
     logger.info("location policy updated tenant=%s sources=%s fine=%s",
                 tenant.tenant_id, saved.enabled_sources, saved.fine_detail_enabled)
     return APIResponse(data=saved.model_dump())
+
+
+@router.post("/declared")
+async def post_declared_address(request: Request, body: DeclaredAddressBody) -> APIResponse:
+    """Record a declared address (country / region / city only) for an entity.
+
+    Written only when the tenant enabled ``declared_address`` and the subject
+    holds a granted ``location`` consent; the response says which.
+    """
+    from graph.geo.location_policy import SOURCE_DECLARED_ADDRESS
+    from graph.geo.location_producers import record_address
+
+    tenant = request.state.tenant
+    tenant.require_permission("write")
+    outcome = await record_address(
+        tenant.tenant_id, entity_id=body.entity_id, role="declared_address",
+        address={"country": body.country, "region": body.region, "city": body.city},
+        source=SOURCE_DECLARED_ADDRESS, provider="tenant_declared",
+        observed_at=body.observed_at or utc_now().isoformat(),
+    )
+    if outcome is None:
+        raise BadRequestError("country must be an ISO 3166-1 alpha-2 code")
+    return APIResponse(data={
+        "recorded": outcome.recorded, "reason": outcome.reason,
+        "location_id": outcome.location_id, "graph_precision": outcome.graph_precision,
+        "superseded": outcome.superseded,
+    })
