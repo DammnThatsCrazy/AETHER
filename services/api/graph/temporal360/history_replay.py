@@ -37,14 +37,14 @@ authority only ever reads the ledger and returns reconstructed state.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 
 from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
 from shared.common.common import BadRequestError
 from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.graph import Edge, Vertex
-from shared.graph.mutation_gateway import GraphReplayState, replay_state
+from shared.graph.mutation_gateway import GraphReplayState, _digest_state, replay_state
 
 # list_records truncates at this ceiling; reconstruction of "known now" reads
 # the whole tenant ledger (bounded, paginated reads remain available).
@@ -57,6 +57,110 @@ def _strict_instant(value: str) -> None:
         parse_instant_strict(value)
     except TemporalError as exc:
         raise BadRequestError(f"invalid as-of instant (needs a timezone offset): {value}") from exc
+
+
+# ── Structure-only history under erasure (C2) ───────────────────────────────
+#
+# A data-subject erasure appends tombstone rows (reason ``dsr_erasure``) and the
+# ledger keeps every earlier version as the lawful audit trail. History is served
+# as structure only: a reconstruction still shows that a vertex, edge or mutation
+# existed (ids, types, times, actor, reason), but a since-erased personal payload
+# is hidden under the current erasure, in KNOWN_THEN and KNOWN_NOW alike. The
+# integrity digest still covers the raw ledger state, so parity and replay
+# verification are unaffected; the served view carries its own digest.
+
+ERASURE_REASON = "dsr_erasure"
+REDACTION_POLICY = "structure_only"
+ERASED_VALUE = "[erased]"
+
+# Properties that describe structure, not the person; kept in a redacted view.
+STRUCTURAL_PROPERTIES = frozenset({
+    "tenant_id", "tenantId", "erased", "revoked", "revoked_at", "revoked_reason",
+    "revocation_reason", "provenance", "created_at", "updated_at", "valid_from",
+    "valid_to", "first_seen", "last_seen", "entity_type", "kind", "type",
+})
+
+
+@dataclass(frozen=True)
+class ErasureIndex:
+    """What the current ledger says was erased for one tenant."""
+
+    vertices: frozenset[str] = frozenset()
+    edges: frozenset[tuple[str, str, str]] = frozenset()
+
+    def __bool__(self) -> bool:
+        return bool(self.vertices or self.edges)
+
+    def edge_erased(self, edge_type: str, from_id: str, to_id: str) -> bool:
+        return (
+            (edge_type, from_id, to_id) in self.edges
+            or from_id in self.vertices
+            or to_id in self.vertices
+        )
+
+    @classmethod
+    def from_rows(cls, rows: list[dict]) -> "ErasureIndex":
+        vertices: set[str] = set()
+        edges: set[tuple[str, str, str]] = set()
+        for row in rows:
+            payload = row.get("payload") or {}
+            kind = payload.get("kind")
+            if kind == "node" and payload.get("vertex_id"):
+                vertices.add(str(payload["vertex_id"]))
+            elif kind in ("edge_revocation", "edge") or str(row.get("operation", "")).startswith("edge_"):
+                edges.add((
+                    str(payload.get("edge_type", "")),
+                    str(payload.get("from_vertex_id", "")),
+                    str(payload.get("to_vertex_id", "")),
+                ))
+            elif str(row.get("operation", "")).startswith("node_") and row.get("aggregate_id"):
+                vertices.add(str(row["aggregate_id"]))
+        return cls(vertices=frozenset(vertices), edges=frozenset(edges))
+
+
+def structural_properties(properties: dict[str, Any]) -> dict[str, Any]:
+    """The structure-only view of a property map (personal payload removed)."""
+    kept = {k: v for k, v in (properties or {}).items() if k in STRUCTURAL_PROPERTIES}
+    kept["redacted"] = REDACTION_POLICY
+    return kept
+
+
+def _redact_state(state: GraphReplayState, erased: ErasureIndex) -> tuple[GraphReplayState, dict[str, int]]:
+    vertices = dict(state.vertices)
+    hidden_vertices = 0
+    for vid in erased.vertices & set(vertices):
+        v = vertices[vid]
+        vertices[vid] = Vertex(vertex_type=v.vertex_type, vertex_id=v.vertex_id,
+                               properties=structural_properties(v.properties))
+        hidden_vertices += 1
+    edges: list[Edge] = []
+    hidden_edges = 0
+    for e in state.edges:
+        if erased.edge_erased(e.edge_type, e.from_vertex_id, e.to_vertex_id):
+            e = replace(e, properties=structural_properties(e.properties))
+            hidden_edges += 1
+        edges.append(e)
+    view = GraphReplayState(vertices=vertices, edges=edges,
+                            digest=_digest_state(vertices.values(), edges))
+    return view, {"vertices": hidden_vertices, "edges": hidden_edges}
+
+
+def _view_digest(integrity: str, policy: str) -> str:
+    """Digest of a served subject view: bound to the raw digest and the policy."""
+    import hashlib
+
+    return hashlib.sha256(f"{policy}:{integrity}".encode()).hexdigest()
+
+
+def _redact_delta(changed: Optional[dict[str, dict[str, Any]]]) -> Optional[dict[str, dict[str, Any]]]:
+    """Keep which properties changed; hide since-erased values."""
+    if not changed:
+        return changed
+    return {
+        key: delta if key in STRUCTURAL_PROPERTIES
+        else {"before": ERASED_VALUE, "after": ERASED_VALUE}
+        for key, delta in changed.items()
+    }
 
 
 def _edge_identity(edge: Edge) -> tuple[str, str, str]:
@@ -164,6 +268,8 @@ class SubjectHistory:
     incident_edge_adds: int
     incident_edge_revocations: int
     digest: str
+    integrity_digest: str = ""
+    redaction: Optional[dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +285,13 @@ class KnownState:
     state: GraphReplayState
     row_count: int
     last_offset: Optional[int]
+    # sha256 over the RAW ledger state (verification/parity). Equals
+    # ``state.digest`` unless erased payloads were hidden from the served view.
+    integrity_digest: str = ""
+    # ``{"policy": "structure_only", "vertices": n, "edges": n}`` when hidden.
+    redaction: Optional[dict[str, Any]] = None
+    # True when the reconstruction hit the row ceiling (an incomplete prefix).
+    truncated: bool = False
 
 
 class GraphHistoryReplay:
@@ -210,9 +323,9 @@ class GraphHistoryReplay:
         """
         _strict_instant(as_of)  # raises BadRequestError — never a silent empty
         rows = await self._ledger.list_records_known_as_of(
-            tenant_id, as_of, aggregate_id=aggregate_id
+            tenant_id, as_of, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
         )
-        return self._from_rows(as_of, rows)
+        return self._from_rows(as_of, rows, await self._erasures(tenant_id))
 
     async def known_now(
         self,
@@ -224,7 +337,7 @@ class GraphHistoryReplay:
         rows = await self._ledger.list_records(
             tenant_id, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
         )
-        return self._from_rows("now", rows)
+        return self._from_rows("now", rows, await self._erasures(tenant_id))
 
     async def digest_known_as_of(
         self,
@@ -234,7 +347,7 @@ class GraphHistoryReplay:
         aggregate_id: Optional[str] = None,
     ) -> str:
         """The reconstruction digest at τ (deterministic — verifiable)."""
-        return (await self.known_as_of(tenant_id, as_of, aggregate_id=aggregate_id)).state.digest
+        return (await self.known_as_of(tenant_id, as_of, aggregate_id=aggregate_id)).integrity_digest
 
     async def subject_history(
         self,
@@ -257,21 +370,34 @@ class GraphHistoryReplay:
         — an honest ``unknown`` subject, never a fabricated empty one.
         """
         if as_of is not None:
+            _strict_instant(as_of)
             rows = await self._ledger.list_records_known_as_of(
-                tenant_id, as_of
+                tenant_id, as_of, limit=_KNOWN_NOW_LIMIT
             )
         else:
             rows = await self._ledger.list_records(
                 tenant_id, limit=_KNOWN_NOW_LIMIT
             )
         subject_rows = [r for r in rows if _row_touches_subject(r, subject_id)]
-        return self._history_from_rows(subject_id, as_of, subject_rows)
+        return self._history_from_rows(
+            subject_id, as_of, subject_rows, await self._erasures(tenant_id)
+        )
+
+    async def _erasures(self, tenant_id: str) -> ErasureIndex:
+        """The tenant's current erasures (tombstones the ledger holds now)."""
+        reader = getattr(self._ledger, "list_erasure_records", None)
+        if reader is None:  # an injected ledger without the erasure read
+            return ErasureIndex()
+        return ErasureIndex.from_rows(await reader(tenant_id, ERASURE_REASON))
 
     # ── Subject-history reconstruction (pure, unit-testable) ───────────────
 
     @staticmethod
     def _history_from_rows(
-        subject_id: str, as_of: Optional[str], rows: list[dict]
+        subject_id: str,
+        as_of: Optional[str],
+        rows: list[dict],
+        erased: ErasureIndex = ErasureIndex(),
     ) -> SubjectHistory:
         """Replay subject-scoped rows into a :class:`SubjectHistory`.
 
@@ -366,6 +492,16 @@ class GraphHistoryReplay:
                     )
                 )
 
+        integrity = replay_state(rows).digest
+        served_digest = integrity
+        redaction: Optional[dict[str, Any]] = None
+        if subject_id in erased.vertices:
+            if vertex_props is not None:
+                vertex_props = structural_properties(vertex_props)
+            events = [replace(ev, changed=_redact_delta(ev.changed)) for ev in events]
+            served_digest = _view_digest(integrity, REDACTION_POLICY)
+            redaction = {"policy": REDACTION_POLICY, "vertices": 1, "edges": 0}
+
         return SubjectHistory(
             subject_id=subject_id,
             as_of=as_of,
@@ -379,7 +515,9 @@ class GraphHistoryReplay:
             vertex_supersessions=supersessions,
             incident_edge_adds=edge_adds,
             incident_edge_revocations=edge_revocations,
-            digest=replay_state(rows).digest,
+            digest=served_digest,
+            integrity_digest=integrity,
+            redaction=redaction,
         )
 
     @staticmethod
@@ -440,17 +578,31 @@ class GraphHistoryReplay:
         }
 
     @staticmethod
-    def _from_rows(as_of: str, rows: list[dict]) -> KnownState:
-        state = replay_state(rows)
+    def _from_rows(
+        as_of: str, rows: list[dict], erased: ErasureIndex = ErasureIndex()
+    ) -> KnownState:
+        raw = replay_state(rows)
+        served, redaction = raw, None
+        if erased:
+            served, hidden = _redact_state(raw, erased)
+            if hidden["vertices"] or hidden["edges"]:
+                redaction = {"policy": REDACTION_POLICY, **hidden}
+            else:
+                served = raw
         return KnownState(
             as_of=as_of,
-            state=state,
+            state=served,
             row_count=len(rows),
             last_offset=rows[-1].get("ledger_offset") if rows else None,
+            integrity_digest=raw.digest,
+            redaction=redaction,
+            truncated=len(rows) >= _KNOWN_NOW_LIMIT,
         )
 
 
 __all__ = [
+    "ERASURE_REASON",
+    "ErasureIndex",
     "GraphHistoryReplay",
     "KnownState",
     "SubjectEvent",

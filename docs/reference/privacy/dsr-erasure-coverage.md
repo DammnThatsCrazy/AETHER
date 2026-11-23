@@ -12,7 +12,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:58e2ed6c49220a7e31bec5fd6dcf39a86899b17a268eb66d3b0293ab3d7d1b81"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:410cd4e61d69926999c15389dd60cb91ab4c06eabbe47ec7510184afd4887cdd"
-  "services/api/governance/consent/erasure_planes.py": "sha256:f5f7029d11a60896b21cb06873060f17c5eccab48b81540482ce1747c2824e6f"
+  "services/api/governance/consent/erasure_planes.py": "sha256:6eb5c3dd5755d2b549b3810199693828b20f216e2329f0f9e4d79ca92be5161e"
   "services/api/governance/dsr_propagation/models.py": "sha256:421efe916fa2c2189d9f67e8da88a4cb3193a7bcaa24522ad315c4799db5c9a3"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
@@ -81,7 +81,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 |---|---|---|---|
 | `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + raw `user_id`/`anonymous_id` signals) | rows deleted |
 | `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities` | hard delete | rows deleted |
-| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`) | rows deleted + edges revoked |
+| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked) | rows deleted + edges revoked + vertices tombstoned |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
 | `feature_rows` | lake Gold `gold_*` per-entity rows (semantic Gold excluded); ML feature cache | hard delete; cache drop | rows deleted; `artifacts_impacted` = cache keys |
 | `training_datasets` | none in the backend (offline `services/ml` parquet) | assessment via `dsr_artifact_index` | `records_impacted` = training-eligible Gold rows erased; `requires_retrain` when any; indexed dataset → `requires_manual_review` |
@@ -126,6 +126,14 @@ Deliberately **not** erased (storage policy `preserve`, the lawful audit trail):
 `identity_merge_events`, `identity_split_events`, `identity_resolution_audit`,
 the graph mutation ledger / fact versions, and the audit ledger.
 
+The identity plane also tombstones the subject's own graph vertices through
+`GraphMutationGateway` (`node_tombstoned`, reason `dsr_erasure`). Personal
+properties are blanked by name; structural ones (ids, type, times) stay. The
+preserved ledger still holds earlier versions, but `graph_history_replay` reads
+the tombstones and serves every reconstruction of an erased aggregate as
+**structure only**. History shows that the vertex, edge or mutation existed,
+never its since-erased payload (`docs/architecture/GRAPH-HISTORY.md`).
+
 ## Bronze: erasure that keeps the truth chain verifiable
 
 `bronze_sdk_events` rows carry a per-tenant SHA-256 chain (LEDGER M2): each
@@ -157,8 +165,8 @@ relay never publishes it. The outbox chain still verifies.
   an erasure attestation the verifier honours.
 - `payload_hash` (a digest of the erased payload) is retained as the chain's
   integrity marker.
-- Graph vertex properties are not redacted: the graph backends have no
-  property-drop primitive yet, so only the subject's edges are revoked.
+- The graph backends have no property-drop primitive, so a tombstoned
+  vertex's personal properties are blanked to null by name. The keys remain.
 - `reward_action_payloads`, ClickHouse Bronze projections, and Data Exchange
   ingress import files are not yet covered.
 - The ML training pipeline does not yet record artifacts in

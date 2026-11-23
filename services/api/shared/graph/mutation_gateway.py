@@ -47,6 +47,7 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from shared.common.common import utc_now
@@ -892,6 +893,48 @@ class GraphReplayState:
     digest: str
 
 
+class _ReplayBackend(_InMemoryGraphBackend):
+    """In-memory backend for ledger replay, with an edge-key index.
+
+    The base backend scans every stored edge on each revocation, which made
+    replay O(n²) in the ledger length (C2 benchmark: 100k mutations took ~40x
+    the 10k time). Replay only appends and revokes, so an index keyed by
+    ``(from, to, edge_type)`` gives the identical result in O(1) per row.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(enforce_ownership=False)
+        self._edge_index: dict[tuple[str, str, str], list[Edge]] = {}
+
+    async def add_edge(self, edge: Edge) -> None:
+        self._edges.append(edge)
+        self._edge_index.setdefault(
+            (edge.from_vertex_id, edge.to_vertex_id, edge.edge_type), []
+        ).append(edge)
+
+    async def revoke_edge(
+        self,
+        from_vertex_id: str,
+        to_vertex_id: str,
+        edge_type: str,
+        reason: str,
+        tenant_id: Optional[str] = None,
+    ) -> int:
+        from shared.graph.graph import _is_revoked_marker
+
+        revoked_at = datetime.now(timezone.utc).isoformat()
+        count = 0
+        for edge in self._edge_index.get((from_vertex_id, to_vertex_id, edge_type), ()):
+            if tenant_id is not None and str(edge.properties.get("tenant_id")) != str(tenant_id):
+                continue
+            if not _is_revoked_marker(edge.properties.get("revoked")):
+                edge.properties["revoked"] = True
+                edge.properties["revoked_at"] = revoked_at
+                edge.properties["revoke_reason"] = reason
+            count += 1
+        return count
+
+
 def replay_state(records: Iterable[dict]) -> GraphReplayState:
     """Replay ledger rows into a fresh in-memory graph and RETURN THE STATE.
 
@@ -902,7 +945,7 @@ def replay_state(records: Iterable[dict]) -> GraphReplayState:
     Pure read: never mutates canonical state; the same records always produce
     the same state and digest.
     """
-    backend = _InMemoryGraphBackend(enforce_ownership=False)
+    backend = _ReplayBackend()
     _apply_records(backend, records)
     return GraphReplayState(
         vertices=dict(backend._vertices),

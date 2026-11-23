@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [scripts/production_status.py]
 canonical_owner: platform@aether
 source_hashes:
-  "scripts/production_status.py": "sha256:ac73d114db83c68fc92f3582e0dc0bb23707f90684b78887deb03b4eb0ac8a2c"
+  "scripts/production_status.py": "sha256:287b7a645dae915a18631f2d48780a10d7b74fb982e54b41cf3cb404b35b7892"
 ---
 
 # Pilot Evidence Guide

@@ -303,6 +303,48 @@ async def _delete_where(repo: Any, tenant_id: str, fields: Iterable[str], values
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+async def _tombstone_subject_vertices(tenant_id: str, vertex_ids: Iterable[str]) -> int:
+    """Tombstone the subject's own graph vertices through the gateway.
+
+    The ledger tombstone (``node_tombstoned``, reason ``dsr_erasure``) is what
+    ``graph_history_replay`` reads to serve history as structure only: earlier
+    versions stay in the preserved ledger, but their personal payload is hidden
+    from every reconstruction. A graph upsert merges properties, so each personal
+    property is blanked by name; structural properties (ids, type, times) stay.
+    Only vertices whose tenant property equals ``tenant_id`` are touched, and an
+    already-tombstoned vertex is skipped, so a retry is idempotent.
+    """
+    from graph.temporal360.history_replay import STRUCTURAL_PROPERTIES
+    from shared.graph.graph import Vertex, get_graph_client, tenant_of
+    from shared.graph.mutation_gateway import GraphMutationGateway
+    from shared.graph.mutation_intents import vertex_intent
+
+    client = get_graph_client()
+    gateway = GraphMutationGateway(graph_client=client)
+    tombstoned = 0
+    for vertex_id in sorted(vertex_ids):
+        vertex = await client.get_vertex(vertex_id)
+        if vertex is None or str(tenant_of(vertex.properties) or "") != tenant_id:
+            continue
+        if vertex.properties.get("erased") is True:
+            continue
+        blanked = {
+            key: (value if key in STRUCTURAL_PROPERTIES else None)
+            for key, value in vertex.properties.items()
+        }
+        blanked["erased"] = True
+        await gateway.apply(vertex_intent(
+            Vertex(vertex_type=vertex.vertex_type, vertex_id=vertex_id, properties=blanked),
+            operation="node_tombstoned",
+            tenant_id=tenant_id,
+            actor_id=ERASURE_ACTOR,
+            reason_code=ERASURE_REASON,
+            idempotency_key=f"dsr_erasure:{tenant_id}:{vertex_id}",
+        ))
+        tombstoned += 1
+    return tombstoned
+
+
 async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Hard-delete the subject's identity-resolution rows + revoke graph edges.
 
@@ -345,9 +387,9 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     )
     from shared.graph.graph import user_vertex_id
 
-    graph_revoked = await _revoke_graph_edges(
-        tenant, set(subject.refs) | {user_vertex_id(tenant, subject.user_id)},
-    )
+    subject_vertices = set(subject.refs) | {user_vertex_id(tenant, subject.user_id)}
+    graph_revoked = await _revoke_graph_edges(tenant, subject_vertices)
+    graph_tombstoned = await _tombstone_subject_vertices(tenant, subject_vertices)
 
     return {
         IDENTITY_ALIASES_COMPONENT: Receipt(
@@ -362,7 +404,8 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
         ),
         GRAPH_EDGES_COMPONENT: Receipt(
             records_impacted=identity_edges + graph_revoked,
-            detail={"identity_edges": identity_edges, "graph_edges_revoked": graph_revoked},
+            detail={"identity_edges": identity_edges, "graph_edges_revoked": graph_revoked,
+                    "graph_vertices_tombstoned": graph_tombstoned},
         ),
     }
 

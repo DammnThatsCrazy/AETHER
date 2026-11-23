@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:ac73d114db83c68fc92f3582e0dc0bb23707f90684b78887deb03b4eb0ac8a2c"
+  "scripts/production_status.py": "sha256:287b7a645dae915a18631f2d48780a10d7b74fb982e54b41cf3cb404b35b7892"
 ---
 
 # AETHER Productization Audit
@@ -304,6 +304,12 @@ pilot-ready are deliberately distinguished from production-ready throughout.
    trained/published for serving.
 6. **Connector real API calls** — medium. Framework + vault secrets are
    real; per-provider pulls are mocked TODOs.
+7. **Graph history not yet authoritative** — medium (blocks customer-facing
+   time travel). Every graph write goes through the mutation gateway, but
+   production runs it `off` and staging in `shadow`.
+   `historical_reconstruction_ready` stays false until a staging run records
+   parity and replay digest evidence and production moves to `enforce`
+   (`docs/architecture/GRAPH-HISTORY.md`).
 
 ## 5. Scale Blockers
 

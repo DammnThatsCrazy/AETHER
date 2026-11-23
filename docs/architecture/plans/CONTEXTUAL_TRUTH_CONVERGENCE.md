@@ -43,7 +43,10 @@ paths; the current paths are listed here.
 | `GraphHistoryReplay` (KNOWN_THEN/KNOWN_NOW) exists | Yes | `graph/temporal360/history_replay.py`; KNOWN_NOW capped at 100,000 rows |
 | Temporal 360 implemented | Yes | registry `implemented`; modes window/as_of/compare/relative |
 | Exploration drops the time coordinate | **Yes (defect)** | `journeys/exploration/service.py::_compose_projection` and `adapters/projection.py` build `ProjectionRequest` without `timeRange`; Temporal 360 needs `timeRange.from` and degrades as_of to known-now |
-| Ledger and replay use strict timestamps | **No** | both import legacy `parse_iso`, not `parse_instant_strict` |
+| Ledger and replay use strict timestamps | **Fixed in C1** | both use `parse_instant_strict`; naive instants are rejected |
+| KNOWN_THEN reads the whole prefix | **No (defect), fixed in C2** | `known_as_of` used the ledger's default 1,000-row page and dropped the rest silently |
+| History hides erased payloads | **No, fixed in C2** | KNOWN_THEN before an erasure returned the full pre-erasure payload; identity erasure never tombstoned the subject vertex |
+| Replay scales linearly | **No, fixed in C2** | each revocation scanned every edge (O(n²)); 100k mutations took 6.9s, now 1.9s; 1M take 23.7s |
 | Geographic 360 implemented | Yes, no as_of | registry modes window/compare/relative |
 | Legacy `/v1/geo` contradicts it | **Yes** | `graph/geo/routes.py`: "pipeline not yet provisioned" |
 | `LocationFact` store is versioned | **No** | `graph/geo/location_facts.py::record` deletes then inserts |
@@ -96,6 +99,16 @@ time, with evidence strength shown on each link:
 - Remove the Profile 360 UTC timezone fallback; return explicit unknown.
 
 ### C2 — Make history authoritative where deployed
+
+Landed on `development`: gateway `shadow` on staging; structure-only erasure in
+`GraphHistoryReplay`, with identity erasure tombstoning the subject vertex; full
+KNOWN_THEN prefix plus a `truncated` flag; linear replay; the parity job
+`graph.history_parity`; `historical_reconstruction_ready` in
+`production_status`; and the L3 semantics in
+[GRAPH-HISTORY.md](../GRAPH-HISTORY.md). Still open: recording staging parity
+evidence, then `enforce`; checkpoint materialization for tenants with more than
+about 100k mutations; and valid-time selection.
+
 - Turn on gateway `shadow` on staging, then `enforce` once ledger/projection
   parity and the replay digest are verified. Add a readiness check
   `historical_reconstruction_ready` (writers migrated, enforce active, parity
