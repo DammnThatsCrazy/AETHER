@@ -46,7 +46,7 @@
       "identity": "shopify.admin.products_read",
       "passed": true,
       "plugin_version": "1.0.0",
-      "recorded_at": "2026-11-23T02:01:14+00:00",
+      "recorded_at": "2026-11-23T02:54:06+00:00",
       "source_account_realm": "test",
       "stream_id": "products"
     },
