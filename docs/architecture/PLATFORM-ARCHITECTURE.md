@@ -76,7 +76,7 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:a4d35b29ead52189a54e9919480de3b805c411e477baaa10b61262f92aefa44e"
+  "packages/shared/": "sha256:3ab017eb623b39db44ad4b5407b0e5be14eb04a6de1c35923f5943826f872bb0"
   "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -613,6 +613,7 @@ Canonical contract plane (single source of truth, codegen twins via
 | Relationship predicates (Relational Intelligence Spine) | `packages/shared/contracts/relationship-predicate-registry.json` | `packages/shared/relationship-predicate-registry.ts`; `shared/relationship_spine/generated_relationship_predicate_registry.py`; `docs/_generated/relationship-predicate-registry-table.md` |
 | Relationship motifs (Relational Intelligence Spine) | `packages/shared/contracts/relationship-motif-registry.json` | `packages/shared/relationship-motif-registry.ts`; `shared/relationship_spine/generated_relationship_motif_registry.py`; `docs/_generated/relationship-motif-registry-table.md` |
 | Spine registry | `packages/shared/contracts/spine-registry.json` | `packages/shared/spine-registry.ts` (exported from `packages/shared/index.ts` beside the ADR-011 D3 envelope); `shared/spine/generated_spine_registry.py`; `docs/_generated/spine-registry-table.md`. Each spine row carries a 14-item conformance vocabulary that lives in-registry ([ADR-011](decisions/ADR-011-spine-composition-kernel.md)) |
+| Semantic core (Semantic Spine 1) | `packages/shared/contracts/semantic-core-registry.json` | `packages/shared/semantic-core.ts` (exported from `packages/shared/index.ts`); `shared/semantic/generated_registry.py`; `docs/_generated/semantic-core-table.md`. Entity kinds, actor kinds, actions, fields and source bindings behind `SemanticFact` ([Semantic Core](SEMANTIC-CORE.md)) |
 
 ### Intelligence projection plane
 

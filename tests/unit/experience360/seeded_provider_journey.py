@@ -52,6 +52,9 @@ PRODUCT_ID = "seed-product-1"
 # locally, no network), then also viewed through the SDK, which must not
 # displace the provider revision.
 PROVIDER_PRODUCT_ID = "seed-product-2"
+# Provider catalog entries are keyed ``{provider}:{account}:{native_id}``; the
+# SDK still reports the storefront's native ID.
+CATALOG_PROVIDER_PRODUCT_ID = f"tiktok:{ACCOUNT_ID}:{PROVIDER_PRODUCT_ID}"
 PRODUCTS_IDENTITY_KEY = "tiktok.shop.products_read"
 PRODUCT_SEARCH_RESPONSE = {
     "code": 0, "message": "Success",
@@ -242,7 +245,7 @@ def _journey() -> dict:
             lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, PRODUCT_ID)
         )
         provider_product = client.portal.call(
-            lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, PROVIDER_PRODUCT_ID)
+            lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, CATALOG_PROVIDER_PRODUCT_ID)
         )
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
@@ -252,7 +255,7 @@ def _journey() -> dict:
         for surface, kind, subject_id in (("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
                                           ("commerce360_product", "product", PRODUCT_ID),
-                                          ("commerce360_providerproduct", "product", PROVIDER_PRODUCT_ID)):
+                                          ("commerce360_providerproduct", "product", CATALOG_PROVIDER_PRODUCT_ID)):
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface.split("_")[0], "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
