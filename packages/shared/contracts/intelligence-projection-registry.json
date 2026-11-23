@@ -1185,6 +1185,7 @@
       ],
       "supportedTemporalModes": [
         "window",
+        "as_of",
         "compare",
         "relative"
       ],

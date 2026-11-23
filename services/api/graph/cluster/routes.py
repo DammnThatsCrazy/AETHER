@@ -141,6 +141,12 @@ class ClusterGeographySummary(BaseModel):
     region_distribution: dict[str, int] = Field(default_factory=dict)
     primary_country: Optional[str] = None
     geo_concentration_score: float = 0.0
+    # C3: counts are distinct members with a governed location fact; buckets
+    # below the minimum group size ``k`` are hidden and only counted here.
+    located_members: int = 0
+    suppressed_buckets: int = 0
+    k: Optional[int] = None
+    source: str = "location_facts"
 
 
 class ClusterPageMeta(BaseModel):
@@ -644,20 +650,35 @@ async def get_cluster_geography(
     await _get_cluster_vertex(cluster_id, tenant_id, graph)
     members = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
 
-    country_dist: dict[str, int] = {}
-    region_dist: dict[str, int] = {}
-    for m in members:
-        props = m.properties
-        country = props.get("country") or props.get("geo_country")
-        region = props.get("region") or props.get("geo_region")
-        if country:
-            country_dist[country] = country_dist.get(country, 0) + 1
-        if region:
-            region_dist[region] = region_dist.get(region, 0) + 1
+    from graph.geo.location_facts import location_fact_repo
+    from graph.geo.location_policy import TenantLocationPolicyRepository, suppression_threshold
 
-    primary_country = max(country_dist, key=lambda k: country_dist[k]) if country_dist else None
-    total = sum(country_dist.values())
-    concentration = (country_dist[primary_country] / total) if primary_country and total > 0 else 0.0
+    countries: dict[str, set[str]] = {}
+    regions: dict[str, set[str]] = {}
+    roles: set[str] = set()
+    located: set[str] = set()
+    for m in members:
+        for row in await location_fact_repo.active_facts_for_subject(tenant_id, "entity", m.vertex_id):
+            region = row.get("region") or {}
+            country = region.get("country_code")
+            if not country:
+                continue
+            located.add(m.vertex_id)
+            roles.add(str(row.get("role") or ""))
+            countries.setdefault(country, set()).add(m.vertex_id)
+            admin = (region.get("region_id") if region.get("region_type") == "admin_region"
+                     else region.get("parent_region_id"))
+            if admin and str(admin).startswith("geo:admin_region:"):
+                regions.setdefault(str(admin).rsplit(":", 1)[-1], set()).add(m.vertex_id)
+
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    k = max((suppression_threshold(r, len(members), policy) for r in roles or {""}), default=None)
+    country_dist = {c: len(ids) for c, ids in countries.items() if len(ids) >= (k or 0)}
+    region_dist = {r: len(ids) for r, ids in regions.items() if len(ids) >= (k or 0)}
+    hidden = (len(countries) - len(country_dist)) + (len(regions) - len(region_dist))
+
+    primary_country = max(country_dist, key=lambda c: country_dist[c]) if country_dist else None
+    concentration = (country_dist[primary_country] / len(located)) if primary_country and located else 0.0
 
     summary = ClusterGeographySummary(
         cluster_id=cluster_id,
@@ -665,5 +686,8 @@ async def get_cluster_geography(
         region_distribution=region_dist,
         primary_country=primary_country,
         geo_concentration_score=concentration,
+        located_members=len(located),
+        suppressed_buckets=hidden,
+        k=k if located else None,
     )
     return APIResponse(data=summary.model_dump()).to_dict()

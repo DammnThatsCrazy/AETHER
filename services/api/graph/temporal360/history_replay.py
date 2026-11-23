@@ -383,6 +383,30 @@ class GraphHistoryReplay:
             subject_id, as_of, subject_rows, await self._erasures(tenant_id)
         )
 
+    async def subject_state(
+        self,
+        tenant_id: str,
+        subject_id: str,
+        *,
+        as_of: Optional[str] = None,
+    ) -> KnownState:
+        """The reconstructed vertices/edges around one subject (its own rows).
+
+        KNOWN_THEN when ``as_of`` is set, else KNOWN_NOW. Only rows touching
+        the subject are replayed, so a consumer that needs one subject's edge
+        properties at τ (Geographic 360 "as of") does not rebuild the tenant.
+        Structure-only erasure applies exactly as for a full reconstruction.
+        """
+        if as_of is not None:
+            _strict_instant(as_of)
+            rows = await self._ledger.list_records_known_as_of(
+                tenant_id, as_of, limit=_KNOWN_NOW_LIMIT
+            )
+        else:
+            rows = await self._ledger.list_records(tenant_id, limit=_KNOWN_NOW_LIMIT)
+        subject_rows = [r for r in rows if _row_touches_subject(r, subject_id)]
+        return self._from_rows(as_of or "now", subject_rows, await self._erasures(tenant_id))
+
     async def _erasures(self, tenant_id: str) -> ErasureIndex:
         """The tenant's current erasures (tombstones the ledger holds now)."""
         reader = getattr(self._ledger, "list_erasure_records", None)

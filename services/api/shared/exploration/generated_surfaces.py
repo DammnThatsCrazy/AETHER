@@ -120,7 +120,7 @@ SURFACE_CAPABILITIES: dict[str, dict] = {
     },
     "geographic360": {
         "supported_field_categories": ("entity", "time", "geography", "truth"),
-        "supported_temporal_modes": ("window", "compare", "relative"),
+        "supported_temporal_modes": ("window", "as_of", "compare", "relative"),
         "supported_views": ("map", "table"),
         "supports_facets": True,
         "supports_comparison": True,

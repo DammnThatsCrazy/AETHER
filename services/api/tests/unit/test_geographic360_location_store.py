@@ -146,15 +146,21 @@ async def test_record_is_idempotent_and_re_recording_revives():
     assert len(rows) == 1
     assert rows[0]["location_id"] == "loc-a"
 
+    first_recorded = rows[0]["first_recorded_at"]
+
     # Soft-revoke, then re-record: the row is active again with no stale
-    # revoke envelope surviving.
+    # revoke envelope surviving. The row is updated in place (C3: never
+    # delete-then-insert), so the cleared envelope keys read null, and the
+    # row's first-recorded instant survives.
     await repo.revoke("loc-a", actor_id="dsr_erasure_job", reason="dsr_erasure")
     assert await repo.active_facts_for_subject(TENANT_A, "entity", "ent-portland") == []
     await repo.record(_fact("loc-a", observed_at=_days_ago(1)))
     rows = await repo.active_facts_for_subject(TENANT_A, "entity", "ent-portland")
     assert len(rows) == 1
     assert rows[0]["lifecycle_state"] == LOCATION_FACT_ACTIVE
-    assert "revoked_at" not in rows[0]
+    for key in ("revoked_at", "revoked_by", "revoke_reason", "superseded_at", "superseded_by"):
+        assert rows[0].get(key) is None
+    assert rows[0]["first_recorded_at"] == first_recorded
 
 
 # ── governed soft-revoke ───────────────────────────────────────────────────────

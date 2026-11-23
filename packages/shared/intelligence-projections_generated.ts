@@ -835,7 +835,7 @@ export const intelligenceProjectionDefinitions: Record<
     optionalProjectionDependencies: [],
     inputRefs: ['EntityRef', 'GraphSnapshotRef', 'PageRequest', 'TimeRangeFilter'],
     outputSections: ['evidence', 'findings', 'normalization', 'state', 'summary', 'timeline'],
-    supportedTemporalModes: ['compare', 'relative', 'window'],
+    supportedTemporalModes: ['as_of', 'compare', 'relative', 'window'],
     surfaceIds: ['geographic360'],
     capabilityKeys: ['geographic360.explore', 'geographic360.read'],
     metricRefs: [],
