@@ -1630,7 +1630,7 @@ async def _erase_delegation_projection(tenant_id: str, grants: dict[str, dict]) 
     gateway = GraphMutationGateway(graph_client=get_graph_client())
     for vertex_id in sorted(vertex_ids):
         # A graph upsert merges properties, so each one is blanked by name.
-        await gateway.apply(vertex_intent(
+        outcome = await gateway.apply(vertex_intent(
             Vertex(vertex_type=VertexType.DELEGATION, vertex_id=vertex_id, properties={
                 "tenant_id": tenant_id, "delegation_id": "", "grantor_entity_id": "",
                 "grantee_entity_id": "", "starts_at": None, "ends_at": None, "revoked_at": None,
@@ -1642,6 +1642,12 @@ async def _erase_delegation_projection(tenant_id: str, grants: dict[str, dict]) 
             reason_code=ERASURE_REASON,
         # Ledgered in every rollout mode: history redaction reads this row.
         ), mode_override="shadow")
+        # Verified before the grant rows go: they are how a retry finds these
+        # vertices, so an unrecorded tombstone must fail the plane now.
+        if not (outcome.ledger_recorded or outcome.deduplicated):
+            raise ErasureTombstoneNotRecorded(
+                f"erasure tombstone for a delegation vertex was not recorded (tenant {tenant_id})"
+            )
     return revoked
 
 

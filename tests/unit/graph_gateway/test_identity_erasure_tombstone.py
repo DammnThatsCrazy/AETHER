@@ -126,3 +126,24 @@ async def test_an_unrecorded_tombstone_raises_and_a_retry_repairs_it(off_graph, 
     monkeypatch.setattr(Ledger, "append", original)
     assert await erasure_planes._tombstone_subject_vertices(TENANT, {"person-3"}) == 1
     assert len(await GraphMutationLedgerRepository().list_erasure_records(TENANT)) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_unrecorded_delegation_tombstone_fails_before_grants_are_deleted(off_graph, monkeypatch):
+    """Codex #907: delegation tombstones are verified like subject tombstones."""
+    from governance.consent import erasure_planes
+    from repositories.graph_mutation_ledger import GraphMutationLedgerRepository as Ledger
+
+    grants = {"d-1": {"tenant_id": TENANT, "delegation_id": "d-1",
+                      "grantor_entity_id": "person-9", "grantee_entity_id": "agent-1"}}
+
+    async def failing_append(self, record, fact_payload=None):
+        raise RuntimeError("ledger unavailable")
+
+    original = Ledger.append
+    monkeypatch.setattr(Ledger, "append", failing_append)
+    with pytest.raises(erasure_planes.ErasureTombstoneNotRecorded):
+        await erasure_planes._erase_delegation_projection(TENANT, grants)
+    monkeypatch.setattr(Ledger, "append", original)
+    await erasure_planes._erase_delegation_projection(TENANT, grants)
+    assert len(await GraphMutationLedgerRepository().list_erasure_records(TENANT)) == 1

@@ -37,9 +37,15 @@ logger = get_logger("aether.commerce.catalog_backfill")
 
 _PAGE = 500
 _EVENT_TYPE = "commerce.product.updated"
+# A legacy (native-keyed) provider row is dropped only once a qualified row for
+# the same provider and native id exists, so a product whose stored events
+# expired under Bronze retention (nothing to replay) is never lost.
 _LEGACY_DELETE = (
-    "DELETE FROM {table} WHERE tenant_id = $1 AND source_provider <> 'sdk' "
-    "AND left({key}, length(source_provider) + 1) <> source_provider || ':'"
+    "DELETE FROM {table} AS legacy WHERE legacy.tenant_id = $1 AND legacy.source_provider <> 'sdk' "
+    "AND left(legacy.{key}, length(legacy.source_provider) + 1) <> legacy.source_provider || ':' "
+    "AND EXISTS (SELECT 1 FROM {table} AS q WHERE q.tenant_id = legacy.tenant_id "
+    "AND q.source_provider = legacy.source_provider AND q.data->>'native_id' = legacy.{key} "
+    "AND left(q.{key}, length(q.source_provider) + 1) = q.source_provider || ':')"
 )
 
 
@@ -139,11 +145,17 @@ async def _drop_legacy_rows(tenant_ids: set[str]) -> int:
     if pool is None:
         for store in (catalog._LOCAL_OFFERS, catalog._LOCAL_PRODUCTS):
             id_field = "offer_id" if store is catalog._LOCAL_OFFERS else "product_id"
+            replaced = {
+                (row.get("tenant_id"), row.get("source_provider"), row.get("native_id"))
+                for row in store.values()
+                if str(row.get(id_field) or "").startswith(f"{row.get('source_provider') or ''}:")
+            }
             for key in list(store):
                 row = store[key]
                 provider = row.get("source_provider") or ""
                 if (row.get("tenant_id") in tenant_ids and provider != "sdk"
-                        and not str(row.get(id_field) or "").startswith(f"{provider}:")):
+                        and not str(row.get(id_field) or "").startswith(f"{provider}:")
+                        and (row.get("tenant_id"), provider, row.get(id_field)) in replaced):
                     del store[key]
                     removed += 1
         return removed

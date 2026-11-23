@@ -412,6 +412,35 @@ async def test_backfill_hydrates_compacted_events_and_blocks_cleanup_when_one_is
     assert (await repo.get_product(TENANT, _pid("p-2"))).title == "Trail Shoe"
 
 
+@pytest.mark.asyncio
+async def test_backfill_keeps_legacy_rows_whose_events_expired():
+    """Codex #907: a legacy product with no surviving Bronze event is not dropped."""
+    import repositories.repos as repos
+    from value.commerce import product_offer_catalog as cat
+    from value.commerce.catalog_backfill import backfill_provider_catalog
+    from value.commerce.product_offer_catalog import CommerceProductRecord
+    from graph.operational_intelligence.models import EvidenceRef
+
+    for pid in ("p-1", "p-old"):
+        await cat.CommerceProductOfferCatalogRepository().record_product(CommerceProductRecord(
+            tenant_id=TENANT, product_id=pid, title=pid, lifecycle_state="active",
+            observed_at="2026-11-20T10:00:00Z", source_provider="shopify",
+            source_record_id=f"raw-{pid}", source_revision_id=f"rev-{pid}",
+            evidence_refs=[EvidenceRef(id=f"raw-{pid}", type="event", source="shopify")],
+        ))
+    store = repos._IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+    store["recent"] = {"id": "recent", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                       "received_at": "2026-11-20T10:00:01Z", "payload": _provider_product_event().payload}
+    try:
+        result = await backfill_provider_catalog(TENANT)
+    finally:
+        store.pop("recent", None)
+    repo = cat.CommerceProductOfferCatalogRepository()
+    assert result["legacy_rows_removed"] == 1  # only p-1, which was rebuilt
+    assert await repo.get_product(TENANT, "p-1") is None
+    assert (await repo.get_product(TENANT, "p-old")).title == "p-old"
+
+
 class _SilverRows:
     def __init__(self, rows):
         self.rows = rows
