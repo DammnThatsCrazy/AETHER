@@ -163,7 +163,7 @@ Unbound event types become `observed` facts on an `event` object.
 | sdk | `payment_failed` | `failed` | `payment` | `properties.paymentId`, `properties.payment_id` |
 | sdk | `product_viewed` | `viewed` | `product` | `properties.productId`, `properties.product_id` |
 | sdk | `reward_delivered` | `delivered` | `entitlement` | `properties.rewardId`, `properties.reward_id` |
-| sdk | `screen` | `viewed` | `screen` | `properties.name`, `properties.screen_name`, `properties.screenName` |
+| sdk | `screen` | `viewed` | `screen` | `properties.screen`, `properties.name`, `properties.screen_name`, `properties.screenName` |
 | sdk | `signup_completed` | `signed_up` | `person` | `userId` |
 | sdk | `subscription_cancelled` | `cancelled` | `subscription` | `properties.subscriptionId`, `properties.subscription_id` |
 | sdk | `subscription_renewed` | `renewed` | `subscription` | `properties.subscriptionId`, `properties.subscription_id` |

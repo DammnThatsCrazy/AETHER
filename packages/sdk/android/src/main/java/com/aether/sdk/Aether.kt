@@ -2000,21 +2000,30 @@ object Aether : DefaultLifecycleObserver {
     // ECOMMERCE TRACKING
     // =========================================================================
 
+    // Commerce helpers emit the canonical registry types with flat properties,
+    // exactly like the Web SDK (packages/sdk/web/src/modules/ecommerce.ts), so
+    // a product view reaches the catalog and a purchase becomes a revenue fact.
+    // Certified against packages/shared/contracts/sdk-certification-v1.json.
     fun trackProductView(product: Map<String, Any>) {
-        enqueueEvent("track", mapOf("event" to "product_viewed", "product" to product))
+        enqueueEvent("product_viewed", withProductId(product))
     }
 
     fun trackAddToCart(item: Map<String, Any>) {
-        enqueueEvent("track", mapOf("event" to "cart_item_added", "item" to item))
+        enqueueEvent("cart_item_added", withProductId(item))
+    }
+
+    /** Accept `id` or `productId`; the canonical key is `productId`. */
+    private fun withProductId(product: Map<String, Any?>): Map<String, Any?> {
+        if (product.containsKey("productId") || !product.containsKey("id")) return product
+        return (product - "id") + ("productId" to product["id"])
     }
 
     fun trackPurchase(orderId: String, total: Double, currency: String = "USD", items: List<Map<String, Any>>? = null) {
         val props = mutableMapOf<String, Any>(
-            "event" to "order_completed", "orderId" to orderId,
-            "total" to total, "currency" to currency
+            "orderId" to orderId, "total" to total, "currency" to currency
         )
         items?.let { props["items"] = it }
-        enqueueEvent("conversion", props)
+        enqueueEvent("order_completed", props)
     }
 
     fun paymentInitiated(paymentId: String, amount: Double, currency: String, properties: Map<String, Any?> = emptyMap()) {
@@ -2113,9 +2122,9 @@ object Aether : DefaultLifecycleObserver {
     fun rewardClaimSubmitted(campaignId: String, claimId: String, properties: Map<String, Any?> = emptyMap()) = enqueueEvent("reward_claim_submitted", properties + mapOf("campaignId" to campaignId, "claimId" to claimId))
 
     // Ecommerce Additions
-    fun trackRemoveFromCart(item: Map<String, Any?>) = enqueueEvent("track", item + mapOf("event" to "cart_item_removed"))
-    fun trackApplyCoupon(couponCode: String, properties: Map<String, Any?> = emptyMap()) = enqueueEvent("track", properties + mapOf("event" to "coupon_applied", "couponCode" to couponCode))
-    fun trackBeginCheckout(cartValue: Double, currency: String = "USD", properties: Map<String, Any?> = emptyMap()) = enqueueEvent("conversion", properties + mapOf("event" to "checkout_started", "cartValue" to cartValue, "currency" to currency))
+    fun trackRemoveFromCart(item: Map<String, Any?>) = enqueueEvent("cart_item_removed", withProductId(item))
+    fun trackApplyCoupon(couponCode: String, properties: Map<String, Any?> = emptyMap()) = enqueueEvent("coupon_applied", properties + mapOf("couponCode" to couponCode))
+    fun trackBeginCheckout(cartValue: Double, currency: String = "USD", properties: Map<String, Any?> = emptyMap()) = enqueueEvent("checkout_started", properties + mapOf("cartValue" to cartValue, "currency" to currency))
 
     // =========================================================================
     // FEATURE FLAGS
@@ -2178,7 +2187,18 @@ object Aether : DefaultLifecycleObserver {
     // PRIVATE
     // =========================================================================
 
+    /**
+     * Certification seam (packages/shared/contracts/sdk-certification-v1.json):
+     * observes the canonical (type, properties) a public call hands to the
+     * queue, before initialization, consent and sampling gates. Null in
+     * production; set only by unit tests, which cannot initialize the SDK
+     * without an Android Context.
+     */
+    @Volatile
+    internal var certificationSink: ((String, Map<String, Any?>) -> Unit)? = null
+
     private fun enqueueEvent(type: String, properties: Map<String, Any?>, eventIdOverride: String? = null) {
+        certificationSink?.invoke(type, properties)
         if (!isInitialized) return
         if (!CANONICAL_EVENT_TYPES.contains(type)) {
             log("Dropping non-canonical event type: $type. Use track(eventName, properties) for custom events.")

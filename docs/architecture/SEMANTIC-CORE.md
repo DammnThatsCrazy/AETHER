@@ -13,8 +13,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
-  "packages/shared/contracts/semantic-core-registry.json": "sha256:0215be8d103dc03eb544c603a4fcef698c7ad93f543f6c52ca2fabef6beb593b"
-  "services/api/shared/semantic/": "sha256:032e7cc604bd518b7dd20f5c9be1039f4f7a72e9c5b67b98d718c947408c0a6a"
+  "packages/shared/contracts/semantic-core-registry.json": "sha256:ca356765772b3bb64760f174c1ae23443684669cd33f9dfffbe8b7b017913442"
+  "services/api/shared/semantic/": "sha256:2fbb3b2918fd2d424d10d6f782f5a205b97ff6d6cbff77ff4ad4de913cb6096d"
 ---
 
 # Semantic Core
