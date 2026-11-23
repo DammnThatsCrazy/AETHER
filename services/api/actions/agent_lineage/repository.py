@@ -27,8 +27,19 @@ ROW_FILTERS = frozenset({
 #: Every read-model table the lineage erasure deletes from, for its legal-hold check.
 READ_MODEL_TABLES = (
     "principal_agent_lineage", "principal_agent_lineage_summary", "principal_agent_lineage_clusters",
-    "agent_lineage_nodes", "agent_lineage_restatements",
+    "agent_lineage_nodes", "agent_lineage_restatements", "agent_lineage_runs",
 )
+
+
+def _run_key(run: dict[str, Any]) -> tuple[str, str]:
+    """Newest-first keyset over runs: (last_seen, run_id), compared descending."""
+    return (run.get("last_seen") or "", run["run_id"])
+
+
+def _scrub_spawned(run: dict[str, Any], wanted: set[str]) -> None:
+    spawned = run.get("spawned_agents") or []
+    if any(item.get("agent_entity_id") in wanted for item in spawned):
+        run["spawned_agents"] = [i for i in spawned if i.get("agent_entity_id") not in wanted]
 
 
 class PrincipalBindingRepository(BaseRepository):
@@ -108,6 +119,10 @@ class LineageRepository(Protocol):
     async def rows_for_agent(self, tenant_id: str, agent: str) -> list[dict[str, Any]]: ...
     async def restatements(self, tenant_id: str, principal: str, after: Optional[str], limit: int) -> list[dict[str, Any]]: ...
     async def erase_subject(self, tenant_id: str, refs: Iterable[str]) -> dict[str, int]: ...
+    async def runs_for_agent(self, tenant_id: str, agent: str, after: Optional[tuple[str, str]],
+                             limit: int) -> list[dict[str, Any]]: ...
+    async def child_runs(self, tenant_id: str, run_id: str, limit: int) -> list[dict[str, Any]]: ...
+    async def runs(self, tenant_id: str, run_ids: Iterable[str]) -> dict[str, dict[str, Any]]: ...
 
 
 class InMemoryLineageRepository:
@@ -123,9 +138,26 @@ class InMemoryLineageRepository:
         self._restatements: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self._reconciled_at: dict[tuple[str, str], str] = {}
         self._generations: dict[str, int] = defaultdict(int)
+        self._runs: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
 
     async def erasure_generation(self, tenant_id: str) -> int:
         return self._generations[tenant_id]
+
+    async def runs_for_agent(self, tenant_id, agent, after, limit):
+        rows = sorted((r for r in self._runs[tenant_id].values() if r["agent_entity_id"] == agent),
+                      key=_run_key, reverse=True)
+        if after is not None:
+            rows = [r for r in rows if _run_key(r) < tuple(after)]
+        return [dict(r) for r in rows[:limit]]
+
+    async def child_runs(self, tenant_id, run_id, limit):
+        rows = sorted((r for r in self._runs[tenant_id].values() if r.get("parent_run_id") == run_id),
+                      key=_run_key, reverse=True)
+        return [dict(r) for r in rows[:limit]]
+
+    async def runs(self, tenant_id, run_ids):
+        store = self._runs[tenant_id]
+        return {r: dict(store[r]) for r in run_ids if r in store}
 
     async def apply(self, result: ResolveResult, *, expected_generation: Optional[int] = None) -> None:
         tenant = result.tenant_id
@@ -156,6 +188,10 @@ class InMemoryLineageRepository:
             self._clusters[tenant].pop(principal, None)
         for principal, clusters in result.clusters.items():
             self._clusters[tenant][principal] = [dict(c) for c in clusters]
+        for run in result.runs_upserted:
+            self._runs[tenant][run["run_id"]] = dict(run)
+        for run_id in result.runs_removed:
+            self._runs[tenant].pop(run_id, None)
         for index, entry in enumerate(result.restatements):
             stored = len(self._restatements[tenant])
             self._restatements[tenant].append({**entry, "id": f"{stored:012d}", "as_of": result.as_of})
@@ -307,8 +343,15 @@ class InMemoryLineageRepository:
             else:
                 kept.append(entry)
         self._restatements[tenant_id] = kept
+        runs = 0
+        for run_id in [r for r, run in self._runs[tenant_id].items()
+                       if run.get("agent_entity_id") in wanted or run.get("parent_agent_id") in wanted]:
+            del self._runs[tenant_id][run_id]
+            runs += 1
+        for run in self._runs[tenant_id].values():
+            _scrub_spawned(run, wanted)
         return {"rows": rows, "nodes": nodes, "summaries": summaries, "clusters": clusters,
-                "restatements": restatements}
+                "restatements": restatements, "runs": runs}
 
 
 _UPSERT_BATCH = 2000
@@ -348,6 +391,7 @@ class PostgresLineageRepository:
                 await self._apply_nodes(conn, tenant, result)
                 await self._apply_summaries(conn, tenant, result)
                 await self._apply_restatements(conn, tenant, result)
+                await self._apply_runs(conn, tenant, result)
 
     async def _apply_rows(self, conn: Any, tenant: str, result: ResolveResult) -> None:
         if result.rows_removed:
@@ -416,6 +460,61 @@ class PostgresLineageRepository:
                     node["depth"], node["path"], json.dumps(node, default=str),
                 ) for node in batch],
             )
+
+    async def _apply_runs(self, conn: Any, tenant: str, result: ResolveResult) -> None:
+        if result.runs_removed:
+            await conn.execute(
+                "DELETE FROM agent_lineage_runs WHERE tenant_id = $1 AND run_id = ANY($2::text[])",
+                tenant, result.runs_removed,
+            )
+        for start in range(0, len(result.runs_upserted), _UPSERT_BATCH):
+            batch = result.runs_upserted[start:start + _UPSERT_BATCH]
+            await conn.executemany(
+                """
+                INSERT INTO agent_lineage_runs (
+                    tenant_id, run_id, agent_entity_id, parent_run_id, parent_agent_id, last_seen, data, updated_at
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,NOW())
+                ON CONFLICT (tenant_id, run_id) DO UPDATE SET
+                    agent_entity_id = EXCLUDED.agent_entity_id,
+                    parent_run_id = EXCLUDED.parent_run_id,
+                    parent_agent_id = EXCLUDED.parent_agent_id,
+                    last_seen = EXCLUDED.last_seen,
+                    data = EXCLUDED.data,
+                    updated_at = NOW()
+                """,
+                [(
+                    tenant, run["run_id"], run["agent_entity_id"], run.get("parent_run_id"),
+                    run.get("parent_agent_id"), run.get("last_seen") or "", json.dumps(run, default=str),
+                ) for run in batch],
+            )
+
+    async def runs_for_agent(self, tenant_id, agent, after, limit):
+        last_seen, run_id = after if after is not None else (None, None)
+        rows = await self._pool.fetch(
+            "SELECT data FROM agent_lineage_runs WHERE tenant_id = $1 AND agent_entity_id = $2 "
+            "AND ($3::text IS NULL OR (last_seen, run_id) < ($3, $4)) "
+            "ORDER BY last_seen DESC, run_id DESC LIMIT $5",
+            tenant_id, agent, last_seen, run_id, limit,
+        )
+        return [_json(row["data"]) for row in rows]
+
+    async def child_runs(self, tenant_id, run_id, limit):
+        rows = await self._pool.fetch(
+            "SELECT data FROM agent_lineage_runs WHERE tenant_id = $1 AND parent_run_id = $2 "
+            "ORDER BY last_seen DESC, run_id DESC LIMIT $3",
+            tenant_id, run_id, limit,
+        )
+        return [_json(row["data"]) for row in rows]
+
+    async def runs(self, tenant_id, run_ids):
+        wanted = sorted(set(run_ids))
+        if not wanted:
+            return {}
+        rows = await self._pool.fetch(
+            "SELECT run_id, data FROM agent_lineage_runs WHERE tenant_id = $1 AND run_id = ANY($2::text[])",
+            tenant_id, wanted,
+        )
+        return {row["run_id"]: _json(row["data"]) for row in rows}
 
     async def _apply_summaries(self, conn: Any, tenant: str, result: ResolveResult) -> None:
         if result.summaries_removed:
@@ -647,6 +746,24 @@ class PostgresLineageRepository:
                     "OR after_state->>'root_agent_id' = ANY($2::text[]))",
                     tenant_id, wanted,
                 )
+                runs = await conn.execute(
+                    "DELETE FROM agent_lineage_runs WHERE tenant_id = $1 "
+                    "AND (agent_entity_id = ANY($2::text[]) OR parent_agent_id = ANY($2::text[]))",
+                    tenant_id, wanted,
+                )
+                await conn.execute(
+                    """
+                    UPDATE agent_lineage_runs SET data = jsonb_set(data, '{spawned_agents}', (
+                        SELECT COALESCE(jsonb_agg(item), '[]'::jsonb)
+                        FROM jsonb_array_elements(data->'spawned_agents') AS item
+                        WHERE NOT (item->>'agent_entity_id' = ANY($2::text[]))
+                    ))
+                    WHERE tenant_id = $1 AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(data->'spawned_agents') AS item
+                        WHERE item->>'agent_entity_id' = ANY($2::text[]))
+                    """,
+                    tenant_id, wanted,
+                )
                 # Records about other subjects keep no trace of the erased one.
                 await conn.execute(
                     """
@@ -673,6 +790,7 @@ class PostgresLineageRepository:
         return {
             "rows": _affected(rows), "nodes": _affected(nodes), "summaries": _affected(summaries),
             "clusters": _affected(clusters), "restatements": _affected(restatements),
+            "runs": _affected(runs),
         }
 
 

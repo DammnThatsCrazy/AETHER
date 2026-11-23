@@ -36,6 +36,7 @@ from ._common import (
 from .config import DEFAULT_CONFIG, PROJECTION_VERSION, LineageConfig
 from .engine import LineageEngine, ResolveResult, compare_rows
 from .evidence import AuthorityRecord, PrincipalBinding
+from .trail import STRENGTHS, weakest
 from .repository import (
     InMemoryLineageRepository,
     LineageRepository,
@@ -733,12 +734,15 @@ class AgentLineageService:
             return {"agent_entity_id": agent, "node": None, "principals": [], "ancestors": [], "counts": counts,
                     "disclosure": counts["disclosure"]}
         ancestors = await self.ancestors(tenant_id, agent)
+        recent_runs = await self.repo.runs_for_agent(tenant_id, agent, None, AGENT_DETAIL_RUNS)
         return {
             "agent_entity_id": agent,
             "node": {k: v for k, v in node.items() if k != "path"},
             "principals": await self.repo.rows_for_agent(tenant_id, agent),
             "ancestors": ancestors["items"],
             "counts": counts,
+            "runs": {"run_count": node.get("agent_run_count"),
+                     "recent": [_public_run(run) for run in recent_runs]},
             "disclosure": _node_disclosure(node),
         }
 
@@ -767,6 +771,92 @@ class AgentLineageService:
             [_public_node(row) for row in rows[:size]], size, _node_disclosure(node), next_cursor,
             total_estimate=node.get("recursive_descendant_count"),
         )
+
+    # ── action trail ──────────────────────────────────────────────────────
+
+    async def trail(
+        self, tenant_id: str, agent: str, *, depth: Optional[int] = None, runs: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Agent → runs → actions → spawned children → their runs, with hop strength.
+
+        Each child run carries the strength of its link to the parent run
+        (``verified`` / ``inferred`` / ``unresolved``); ``path_strength`` is the
+        weakest hop from the requested agent's run down to that run.
+        """
+        depth = _bounded(depth, TRAIL_DEFAULT_DEPTH, TRAIL_MAX_DEPTH, "depth")
+        size = _bounded(runs, TRAIL_DEFAULT_RUNS, TRAIL_MAX_RUNS, "runs")
+        scope = f"trail|{tenant_id}|{agent}"
+        key = decode_cursor(cursor, scope)
+        page = await self.repo.runs_for_agent(tenant_id, agent, tuple(key) if key else None, size + 1)
+        budget = _TrailBudget(TRAIL_NODE_BUDGET)
+        items = [await self._trail_node(tenant_id, run, None, None, depth, budget, set())
+                 for run in page[:size]]
+        next_cursor = (encode_cursor(scope, [page[size - 1].get("last_seen") or "", page[size - 1]["run_id"]])
+                       if len(page) > size else None)
+        node = await self.repo.node(tenant_id, agent)
+        disclosure = _node_disclosure(node) if node else _unavailable_disclosure(
+            "agent_not_in_lineage_projection", "unknown")
+        if budget.exhausted:
+            disclosure = {**disclosure, "truncated": True, "truncation_reasons": [
+                *disclosure.get("truncation_reasons", []), f"trail_node_budget:{TRAIL_NODE_BUDGET}"]}
+        out = _page(items, size, disclosure, next_cursor,
+                    total_estimate=node.get("agent_run_count") if node else None)
+        return {**out, "agent_entity_id": agent, "depth": depth, "strengths": list(STRENGTHS)}
+
+    async def principal_trail(
+        self, tenant_id: str, principal: str, *, depth: Optional[int] = None, runs: Optional[int] = None,
+        cursor: Optional[str] = None, page_size: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """The trail of each agent the principal directly owns, one page of agents at a time."""
+        size = min(clamp_page_size(page_size), TRAIL_MAX_AGENTS)
+        scope = f"principal_trail|{tenant_id}|{principal}"
+        key = decode_cursor(cursor, scope)
+        rows = await self.repo.list_rows(tenant_id, principal, {"relationship": "direct"},
+                                         key[0] if key else None, size + 1)
+        items = []
+        for row in rows[:size]:
+            agent_trail = await self.trail(tenant_id, row["agent_entity_id"], depth=depth, runs=runs)
+            items.append({"agent_entity_id": row["agent_entity_id"],
+                          "attribution_class": row.get("attribution_class"),
+                          "runs": agent_trail["items"], "runs_next_cursor": agent_trail["next_cursor"],
+                          "run_count": agent_trail["total_estimate"]})
+        next_cursor = encode_cursor(scope, [rows[size - 1]["agent_entity_id"]]) if len(rows) > size else None
+        return _page(items, size, await self._disclosure(tenant_id, principal), next_cursor)
+
+    async def _trail_node(
+        self, tenant_id: str, run: dict[str, Any], hop: Optional[str], path: Optional[str], depth: int,
+        budget: "_TrailBudget", seen: set[str],
+    ) -> dict[str, Any]:
+        budget.take()
+        seen = seen | {run["run_id"]}
+        node: dict[str, Any] = {
+            "run": _public_run(run),
+            "hop_strength": hop,
+            "path_strength": path,
+            "children": [],
+            "children_truncated": False,
+        }
+        if depth <= 0:
+            node["children_truncated"] = bool(run.get("spawned_agents"))
+            return node
+        children = await self.repo.child_runs(tenant_id, run["run_id"], TRAIL_CHILDREN_PER_RUN + 1)
+        node["children_truncated"] = len(children) > TRAIL_CHILDREN_PER_RUN
+        linked_agents = set()
+        for child in children[:TRAIL_CHILDREN_PER_RUN]:
+            if child["run_id"] in seen or budget.exhausted:
+                node["children_truncated"] = node["children_truncated"] or budget.exhausted
+                continue
+            linked_agents.add(child["agent_entity_id"])
+            child_hop = child.get("parent_link_strength") or "unresolved"
+            node["children"].append(await self._trail_node(
+                tenant_id, child, child_hop, weakest(path, child_hop), depth - 1, budget, seen))
+        # A spawned agent with no run linked to this one is shown, but unlinked.
+        node["unlinked_spawned_agents"] = [
+            item for item in run.get("spawned_agents") or []
+            if item.get("agent_entity_id") not in linked_agents
+        ]
+        return node
 
     async def restatements(
         self, tenant_id: str, principal: str, *, cursor: Optional[str] = None, page_size: Optional[int] = None,
@@ -805,6 +895,42 @@ class AgentLineageService:
             # Exactly part_rows read: only one more row says whether another part exists.
             complete = not await self.repo.list_rows(tenant_id, principal, clean, cursor, 1)
         return {"rows": rows, "next_after": None if complete else cursor, "complete": complete}
+
+
+TRAIL_DEFAULT_DEPTH = 2
+TRAIL_MAX_DEPTH = 6
+TRAIL_DEFAULT_RUNS = 5
+TRAIL_MAX_RUNS = 25
+TRAIL_CHILDREN_PER_RUN = 20
+TRAIL_MAX_AGENTS = 25
+TRAIL_NODE_BUDGET = 500
+AGENT_DETAIL_RUNS = 5
+
+
+class _TrailBudget:
+    """Bounds one trail response; what is cut is disclosed, never silently dropped."""
+
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+
+    def take(self) -> None:
+        self.left -= 1
+
+    @property
+    def exhausted(self) -> bool:
+        return self.left <= 0
+
+
+def _bounded(value: Optional[int], default: int, maximum: int, name: str) -> int:
+    if value is None:
+        return default
+    if value < (0 if name == "depth" else 1):
+        raise LineageQueryError(f"{name} out of range")
+    return min(int(value), maximum)
+
+
+def _public_run(run: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in run.items() if k != "tenant_id"}
 
 
 def _apply_aliases(row: dict[str, Any], aliases: AgentAliases) -> dict[str, Any]:

@@ -8,13 +8,26 @@ from pathlib import Path
 
 import pytest
 
-MIGRATION = (
-    Path(__file__).resolve().parents[2] / "alembic" / "versions" / "20261105_principal_agent_lineage.py"
+_VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+MIGRATIONS = (
+    _VERSIONS / "20261105_principal_agent_lineage.py",
+    _VERSIONS / "20261125_agent_lineage_runs.py",
 )
 DSN = os.environ.get("AGENT_LINEAGE_TEST_DSN")
 
 
 def _migration_statements() -> tuple[list[str], list[str]]:
+    """Every lineage migration's real SQL, in order; downgrades run newest first."""
+    up: list[str] = []
+    down: list[str] = []
+    for migration in MIGRATIONS:
+        u, d = _one_migration(migration)
+        up.extend(u)
+        down[:0] = d
+    return up, down
+
+
+def _one_migration(MIGRATION: Path) -> tuple[list[str], list[str]]:
     """Capture the migration's real SQL instead of duplicating its schema here."""
     source = MIGRATION.read_text()
     statements: dict[str, list[str]] = {"up": [], "down": []}

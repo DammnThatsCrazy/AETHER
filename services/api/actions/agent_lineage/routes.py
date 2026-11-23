@@ -113,6 +113,19 @@ async def principal_tree(
     return await _call(service.tree(tenant_id, principal_id, parent=parent, cursor=cursor, page_size=page_size))
 
 
+@router.get("/principals/{principal_id}/trail")
+async def principal_trail(
+    principal_id: str, request: Request,
+    depth: Optional[int] = Query(default=None, ge=0, le=6), runs: Optional[int] = Query(default=None, ge=1, le=25),
+    cursor: Optional[str] = None, page_size: Optional[int] = Query(default=None, ge=1, le=25),
+):
+    """Action trail of each agent the principal directly owns (C4)."""
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.principal_trail(
+        tenant_id, principal_id, depth=depth, runs=runs, cursor=cursor, page_size=page_size))
+
+
 @router.get("/principals/{principal_id}/risk")
 async def principal_risk(principal_id: str, request: Request):
     tenant_id = _tenant_id(request)
@@ -303,6 +316,18 @@ async def agent_descendants(
     tenant_id = _tenant_id(request)
     service = await get_service()
     return await _call(service.descendants(tenant_id, agent_id, cursor=cursor, page_size=page_size))
+
+
+@router.get("/agents/{agent_id}/trail")
+async def agent_trail(
+    agent_id: str, request: Request,
+    depth: Optional[int] = Query(default=None, ge=0, le=6), runs: Optional[int] = Query(default=None, ge=1, le=25),
+    cursor: Optional[str] = None,
+):
+    """Agent → runs → actions → spawned children → their runs, with evidence strength (C4)."""
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.trail(tenant_id, agent_id, depth=depth, runs=runs, cursor=cursor))
 
 
 @router.get("/agents/{agent_id}/ancestors")

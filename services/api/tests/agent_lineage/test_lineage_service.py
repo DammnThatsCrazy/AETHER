@@ -719,7 +719,7 @@ async def test_a_declared_link_cannot_put_a_confirmed_finding_on_someone():
 
 @pytest.mark.parametrize("table", [
     "principal_agent_lineage", "principal_agent_lineage_summary", "principal_agent_lineage_clusters",
-    "agent_lineage_nodes", "agent_lineage_restatements",
+    "agent_lineage_nodes", "agent_lineage_restatements", "agent_lineage_runs",
 ])
 async def test_a_hold_on_any_read_model_table_stops_the_plane(fixture, monkeypatch, table):
     from actions.agent_lineage import service as svc

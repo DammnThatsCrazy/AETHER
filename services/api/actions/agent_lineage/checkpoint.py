@@ -6,8 +6,8 @@ million agents that is tens of millions of facts. A checkpoint stores the fold
 so a restarted worker loads it and folds only what is new.
 
 * **Safe encoding.** A tagged JSON codec rebuilds only an explicit allowlist
-  of engine classes (``Edge``, ``Link``, ``Resolution``, ``_Node``,
-  ``AuthorityRecord``, ``PrincipalBinding``). Nothing is unpickled, so a
+  of engine classes (``Edge``, ``Link``, ``Resolution``, ``_Node``, ``_Run``,
+  ``RunTrail``, ``AuthorityRecord``, ``PrincipalBinding``). Nothing is unpickled, so a
   tampered object can at worst fail to load, never run code.
 * **Checksummed storage.** The payload goes through ``StorageManager``
   (resource ``agent_lineage_fold_checkpoints``, zstd), whose hydrate verifies the
@@ -40,6 +40,7 @@ from shared.logger.logger import get_logger
 from .config import PROJECTION_VERSION
 from .engine import Edge, LineageEngine, Link, Resolution, _Node
 from .evidence import AuthorityRecord, PrincipalBinding
+from .trail import RunTrail, _Run
 
 logger = get_logger("aether.agent_lineage.checkpoint")
 
@@ -70,6 +71,10 @@ def _enc(value: Any) -> Any:
         return value
     if isinstance(value, _Node):
         return {"$node": {slot: _enc(getattr(value, slot)) for slot in _Node.__slots__}}
+    if isinstance(value, _Run):
+        return {"$run": {slot: _enc(getattr(value, slot)) for slot in _Run.__slots__}}
+    if isinstance(value, RunTrail):
+        return {"$trail": {name: _enc(item) for name, item in vars(value).items()}}
     name = type(value).__name__
     if isinstance(value, tuple) and name in _NAMED_TUPLES and hasattr(value, "_fields"):
         return {"$nt": name, "v": [_enc(item) for item in value]}
@@ -118,6 +123,18 @@ def _dec(value: Any) -> Any:
                 if slot in body:
                     setattr(node, slot, _dec(body[slot]))
             return node
+        if tag == "$run":
+            run = _Run(str(body["run_id"]))
+            for slot in _Run.__slots__:
+                if slot in body:
+                    setattr(run, slot, _dec(body[slot]))
+            return run
+        if tag == "$trail":
+            trail = RunTrail()
+            for name, item in body.items():
+                if hasattr(trail, name):
+                    setattr(trail, name, _dec(item))
+            return trail
     tag = next(iter(value), None)
     if tag == "$nt":
         cls = _NAMED_TUPLES.get(value["$nt"])

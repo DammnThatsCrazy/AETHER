@@ -50,6 +50,7 @@ from ._common import (
 )
 from .config import DEFAULT_CONFIG, PROJECTION_VERSION, LineageConfig
 from .evidence import BINDING_SOURCES, AuthorityRecord, PrincipalBinding
+from .trail import RunTrail
 
 SPAWN_EVENT = "agent_subagent_spawned"
 DELEGATION_EVENTS = frozenset({"agent_delegated_task", "agent_handoff_observed"})
@@ -192,6 +193,8 @@ class ResolveResult:
     summaries_removed: list[str] = field(default_factory=list)
     restatements: list[dict[str, Any]] = field(default_factory=list)
     restatements_dropped: int = 0
+    runs_upserted: list[dict[str, Any]] = field(default_factory=list)
+    runs_removed: list[str] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)
 
 
@@ -244,6 +247,7 @@ class LineageEngine:
         self._source_truncation: list[str] = []
         self._pass_disclosures: list[str] = []
         self._persisted_summaries: set[str] = set()
+        self._trail = RunTrail()
         self.duplicates_ignored = 0
         self.cross_tenant_rejected = 0
 
@@ -289,6 +293,7 @@ class LineageEngine:
         agent = ref(row.get("agent_id"))
         occurred = epoch(row.get("occurred_at"))
         state = ref(row.get("execution_verification_state"))
+        spawn_child: Optional[str] = None
 
         if name == SPAWN_EVENT or name in DELEGATION_EVENTS:
             parent = ref(row.get("parent_agent_ref")) or agent
@@ -299,11 +304,13 @@ class LineageEngine:
             relationship = "SPAWNED" if name == SPAWN_EVENT else "DELEGATED_TO"
             if parent and child:
                 self._add_edge(parent, child, agent, occurred, state, relationship)
+                spawn_child = child
         elif agent and ref(row.get("parent_agent_ref")):
             self._add_edge(ref(row.get("parent_agent_ref")), agent, agent, occurred, state, "SPAWNED")
 
         if agent is None:
             return
+        self._trail.observe(row, event_id, agent, occurred, state, spawn_child)
         node = self._node(agent)
         if not node.observed:
             node.observed = True
@@ -839,16 +846,25 @@ class LineageEngine:
         ]
         result.summaries_removed = sorted(self._persisted_summaries - live_principals)
         self._persisted_summaries = live_principals
+        self._trail.mark_agents(rebuilt)
+        result.runs_upserted, result.runs_removed = self._trail.resolve(
+            self.tenant_id, self._lineage_parent, PROJECTION_VERSION)
         result.stats = {
             "agents": len(self._nodes),
             "rows": len(self._rows),
             "dirty": len(dirty),
             "affected": len(rebuilt),
             "rows_changed": len(changed),
+            "runs": len(self._trail.runs),
+            "runs_changed": len(result.runs_upserted),
             "duplicates_ignored": self.duplicates_ignored,
             "cross_tenant_rejected": self.cross_tenant_rejected,
         }
         return result
+
+    def _lineage_parent(self, agent: str) -> Optional[str]:
+        res = self._res.get(agent)
+        return res.parent if res is not None else None
 
     def _as_of(self) -> Optional[float]:
         latest = None
