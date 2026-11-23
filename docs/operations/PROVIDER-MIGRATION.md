@@ -27,7 +27,7 @@ source_hashes:
   "services/api/connectors/providers/amazon/": "sha256:96d3a75625cab54ea0f8e395c3bfc9c72a15b6b98a8a8fd0cc9880e4413ee185"
   "services/api/connectors/providers/ebay/": "sha256:f249887d950b65cea2dbe0b329a02f0402e435c2131c7d9857ae74c40f670579"
   "services/api/connectors/providers/etsy/": "sha256:de87e3aad3825d541c99af2b6a83e48bd13db59b924ca41362292bc293109fa2"
-  "services/api/connectors/providers/shopify/": "sha256:451eee9352308a40b3390ee756355db969bf09e108c16270e7edeafc4a09490e"
+  "services/api/connectors/providers/shopify/": "sha256:4553ecbc60b2d0d76121e99427d127b2faa55d1aa7652e2493048725e9f36463"
   "services/api/connectors/providers/tiktok/": "sha256:1b4b3616d18d492686238f62ff12ecf2becffbcdbbd2e22175649d1068e2ebb7"
   "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
   "services/api/connectors/providers/woocommerce/": "sha256:79331a89953129dc9ee4f54f5f6c2cc41f8f75788924831f26ac12930821fd6f"

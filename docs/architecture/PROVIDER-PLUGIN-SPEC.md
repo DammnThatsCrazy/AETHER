@@ -20,7 +20,7 @@ estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/shopify/": "sha256:451eee9352308a40b3390ee756355db969bf09e108c16270e7edeafc4a09490e"
+  "services/api/connectors/providers/shopify/": "sha256:4553ecbc60b2d0d76121e99427d127b2faa55d1aa7652e2493048725e9f36463"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
   "services/api/shared/integration_contracts/identity.py": "sha256:8264880ababfa1eb2c6be6cbc099478d3e140e7caf1afcb52b664921b6b2871b"
