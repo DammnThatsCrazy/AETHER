@@ -42,6 +42,39 @@ logger = get_logger("aether.geo.location_authority")
 
 PLATFORM_OWNER = "platform"
 LOCATION_ACTOR = "location_fact_authority"
+RESOLVER_VERSION = "c3-1"
+
+# What an observation of each role means about the subject (never upgraded:
+# a network exit is not presence, a billing address is not residence).
+OBSERVATION_SEMANTICS: dict[str, str] = {
+    "network_egress": "network_exit",
+    "agent_execution_region": "execution_region",
+    "observed_presence": "presence",
+    "shipping_address": "delivery_destination",
+    "billing_address": "billing_registration",
+    "declared_address": "self_declared",
+    "likely_residence": "inferred_residence",
+    "primary_residence": "declared_residence",
+    "workplace": "declared_workplace",
+    "commercial_destination": "commercial_visit",
+    "venue_association": "venue_visit",
+    "trip_destination": "trip_destination",
+    "organization_registered": "registration",
+}
+CONFLICT_STATES = ("none", "superseded_disagreement")
+
+# Default confidence by source when the producer gives none.
+SOURCE_CONFIDENCE: dict[str, float] = {
+    "network_egress": 0.5,
+    "context_capsule": 0.6,
+    "commerce_address": 0.8,
+    "declared_address": 0.9,
+}
+
+# How long a fact of each role stays "fresh" after it was last seen (days).
+FRESHNESS_DAYS: dict[str, int] = {"network_egress": 30, "observed_presence": 30,
+                                  "agent_execution_region": 30}
+DEFAULT_FRESHNESS_DAYS = 365
 
 # Roles a subject has one current value for; a new value supersedes the old.
 SINGLE_VALUED_ROLES = frozenset({
@@ -112,11 +145,33 @@ class LocationRecordOutcome:
     unchanged: bool = False
 
 
-async def _consent_granted(tenant_id: str, subject_id: str) -> bool:
-    from governance.consent.authority import evaluate_consent
+async def _consent_receipt(tenant_id: str, subject_id: str) -> Optional[str]:
+    """The granted ``location`` consent receipt id for the subject, else None."""
+    from governance.consent.authority import evaluate_consent_with_receipt
 
-    allowed, _reason = await evaluate_consent(tenant_id, subject_id, None, LOCATION_CONSENT_PURPOSE)
-    return bool(allowed)
+    result = await evaluate_consent_with_receipt(
+        tenant_id, subject_id, None, LOCATION_CONSENT_PURPOSE)
+    if not result.allowed:
+        return None
+    return result.receipt_id or "granted"
+
+
+def freshness_state(row: dict, *, now: Any = None) -> str:
+    """``fresh`` / ``stale`` from when a stored fact was last seen (read-time)."""
+    from datetime import datetime, timedelta, timezone
+
+    raw = row.get("last_recorded_at") or row.get("observed_at") or row.get("first_recorded_at")
+    if not raw:
+        return "unknown"
+    try:
+        seen = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    window = FRESHNESS_DAYS.get(str(row.get("role") or ""), DEFAULT_FRESHNESS_DAYS)
+    return "fresh" if now - seen <= timedelta(days=window) else "stale"
 
 
 async def _ensure_region_vertex(client: Any, gateway: Any, region: Region) -> None:
@@ -181,8 +236,21 @@ async def record_location_fact(
     if source not in policy.enabled_sources:
         return LocationRecordOutcome(False, "source_not_enabled")
     consent_ids = [subject_id, *[i for i in (consent_subject_ids or []) if i and i != subject_id]]
-    if not any([await _consent_granted(tenant_id, cid) for cid in consent_ids]):
+    rights_ref = None
+    for cid in consent_ids:
+        rights_ref = await _consent_receipt(tenant_id, cid)
+        if rights_ref:
+            break
+    if not rights_ref:
         return LocationRecordOutcome(False, "location_consent_missing")
+    fact = fact.model_copy(update={
+        "confidence": fact.confidence if fact.confidence is not None else SOURCE_CONFIDENCE.get(source),
+        "observation_semantics": fact.observation_semantics or OBSERVATION_SEMANTICS.get(fact.role),
+        "resolver_version": RESOLVER_VERSION,
+        "policy_version": policy.updated_at or "default",
+        "rights_ref": rights_ref,
+        "conflict_state": "none",
+    })
 
     graph_fact = coarsen(fact)
     stored_fact = fact if policy.fine_detail_enabled else graph_fact
@@ -219,6 +287,10 @@ async def record_location_fact(
                                       tenant_id=tenant_id)
                 await _expire_edges(gateway, tenant_id, subject_id, row)
                 outcome.superseded.append(row["location_id"])
+        if outcome.superseded:
+            # The previous value disagreed; the newer one won. Say so on the fact.
+            await store.update(location_id, {"tenant_id": tenant_id,
+                                             "conflict_state": "superseded_disagreement"})
 
     if was_active:
         return outcome  # same place seen again: refreshed in the store, no graph churn
@@ -238,7 +310,9 @@ async def record_location_fact(
 
 __all__ = [
     "LocationRecordOutcome",
+    "OBSERVATION_SEMANTICS",
     "SINGLE_VALUED_ROLES",
+    "freshness_state",
     "admin_region",
     "city_region",
     "country_region",

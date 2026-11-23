@@ -44,8 +44,8 @@ every location change.
 | Source | Role | Input |
 |---|---|---|
 | `network_egress` | `network_egress` | The coarse place ingestion's IP lookup already derived (`server_context`), consumed by the `location_fact_recorder` stream consumer. It means where the network exit was, not where the person was. Repeats of the same place are skipped for an hour per process. |
-| `commerce_address` | `billing_address` / `shipping_address` | `customer_ref` and coarse `customer_locations` on provider order events, written by the Stripe normalizer from `billing_details.address`. The customer resolves to its canonical entity through Identity 360. Shopify addresses need the app's Protected Customer Data approval first. |
-| `declared_address` | `declared_address` | `POST /v1/geo/declared`. Import column mapping is a follow-up. |
+| `commerce_address` | `billing_address` / `shipping_address` | `customer_ref` and coarse `customer_locations` on provider order events, written by the Stripe normalizer from `billing_details.address` and by the Shopify normalizer from `billingAddress` / `shippingAddress`. The Shopify GraphQL pull asks for coarse address fields only when the connection config sets `protected_customer_data_approved: true`, because address fields need Shopify's higher Protected Customer Data tier. The customer resolves to its canonical entity through the source identity registry and Identity 360. |
+| `declared_address` | `declared_address` | `POST /v1/geo/declared`, and the CSV import `location` primitive (country / region / city columns per entity). |
 | `context_capsule` | per capsule semantics | `record_capsule_observation`, through the existing capsule rule set, re-keyed to canonical place ids. |
 
 ## Graph shape
@@ -61,6 +61,20 @@ every location change.
 - Multi-valued roles (shipping addresses, venues, trips) accumulate.
 - A repeat of the same place refreshes the store row and writes nothing to the
   graph.
+
+## Provenance on every fact
+
+The authority stamps:
+- `confidence`, by source: egress 0.5, capsule 0.6, commerce 0.8, declared 0.9;
+- `observation_semantics`, from the role, never upgraded: a network exit is not
+  presence;
+- `resolver_version` and the tenant `policy_version`;
+- `rights_ref`, the `location` consent receipt that allowed the write;
+- `conflict_state`: `superseded_disagreement` when a newer value replaced a
+  different one.
+
+Freshness is computed on read (`freshness_state`): fresh within 30 days of
+last seen for egress, presence and execution region, and 365 days otherwise.
 
 ## Store
 

@@ -185,13 +185,16 @@ async def record_commerce_order_addresses(payload: dict, tenant_id: str) -> list
 
 async def _entity_for_provider_customer(tenant_id: str, customer_id: str) -> Optional[str]:
     """Exact provider customer -> canonical entity, through Identity 360 (else None)."""
+    from identity.identity.repository import IdentityResolutionRepository
     from identity.identity.source_identity_registry import SourceIdentityRegistry
     from identity.identity.source_subject_scope import RepositorySourceSubjectScopeReader
 
     try:
-        source = await SourceIdentityRegistry().find_existing_source_identity(
-            tenant_id, external_customer_id=customer_id)
-    except Exception:  # noqa: BLE001 - unresolved customer records nothing
+        registry = SourceIdentityRegistry(IdentityResolutionRepository())
+        source = await registry.find_existing_source_identity(
+            tenant_id, external_id=customer_id)
+    except Exception as exc:  # noqa: BLE001 - unresolved customer records nothing
+        logger.warning("provider customer lookup failed: %s", type(exc).__name__)
         return None
     source_id = getattr(source, "id", None) if source else None
     if not source_id:

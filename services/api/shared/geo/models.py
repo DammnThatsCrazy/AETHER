@@ -127,3 +127,12 @@ class LocationFact(BaseModel):
     validation_version: Optional[str] = None
     raw_record_ref: Optional[str] = None
     normalization_timestamp: Optional[datetime] = None
+    # Provenance the location authority stamps at write (C3). All optional so
+    # earlier rows and callers stay valid.
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    observation_semantics: Optional[str] = None  # OBSERVATION_SEMANTICS
+    resolver_version: Optional[str] = None
+    policy_version: Optional[str] = None
+    rights_ref: Optional[str] = None  # the consent receipt that allowed the write
+    timezone: Optional[str] = None  # IANA zone, display context only
+    conflict_state: Optional[str] = None  # CONFLICT_STATES

@@ -163,3 +163,31 @@ async def test_a_new_residence_supersedes_the_old_and_a_repeat_causes_no_churn()
     assert [e.to_vertex_id for e in live] == ["geo:city:US-TX:austin"]
     ops = [r["operation"] for r in (await ledger.list_records(TENANT))[rows_before:]]
     assert "edge_expired" in ops and "edge_created" in ops
+
+
+@pytest.mark.asyncio
+async def test_written_facts_carry_provenance_and_conflicts_are_marked():
+    from datetime import datetime, timedelta, timezone
+
+    from graph.geo.location_authority import city_region, freshness_state, record_location_fact
+    from graph.geo.location_facts import location_fact_repo
+
+    await _policy(["declared_address"])
+    await _consent("person-1")
+    client, gateway, _ = _wire()
+    first = await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                       graph_client=client, gateway=gateway)
+    row = await location_fact_repo.find_by_id(first.location_id)
+    assert row["confidence"] == 0.9 and row["observation_semantics"] == "self_declared"
+    assert row["resolver_version"] == "c3-1" and row["rights_ref"].startswith("ccr_")
+    assert row["conflict_state"] == "none"
+
+    moved = await record_location_fact(
+        _fact(role="declared_address", region=city_region("US", "Austin", "TX")),
+        source="declared_address", graph_client=client, gateway=gateway)
+    row = await location_fact_repo.find_by_id(moved.location_id)
+    assert row["conflict_state"] == "superseded_disagreement"
+
+    old = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
+    assert freshness_state({"role": "network_egress", "last_recorded_at": old}) == "stale"
+    assert freshness_state({"role": "declared_address", "last_recorded_at": old}) == "fresh"

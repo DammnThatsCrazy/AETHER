@@ -28,6 +28,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from shared.geo.coarse_address import coarse_address
 from shared.commerce_contracts.money import Money
 from shared.commerce_contracts.order import (
     CommerceOrder,
@@ -222,6 +223,10 @@ def _graphql_order_to_rest_shape(node: dict[str, Any]) -> dict[str, Any]:
         "total_price": _graphql_money_amount(node["currentTotalPriceSet"], currency),
         "line_items": line_items,
         "customer": customer,
+        # Coarse only (country / province / city); present when the app has
+        # Protected Customer Data approval and the query asked for them.
+        "billing_address": coarse_address(node.get("billingAddress")),
+        "shipping_address": coarse_address(node.get("shippingAddress")),
     }
 
 
@@ -374,6 +379,12 @@ class ShopifyOrderNormalizer:
                     raise ValueError("GraphQL source identity mismatch")
                 economic_revision_key = _economic_revision_key(raw.payload)
             order = ShopifyOrder.from_api_dict(source_payload)
+            customer_locations = {
+                role: coarse
+                for role, key in (("billing_address", "billing_address"),
+                                  ("shipping_address", "shipping_address"))
+                if (coarse := coarse_address(source_payload.get(key)))
+            }
             commerce = to_commerce_order(
                 order,
                 account_id=raw.account_id or "default",
@@ -398,6 +409,12 @@ class ShopifyOrderNormalizer:
         data: dict[str, Any] = order_to_snapshot(commerce).model_dump(
             mode="json" if raw.schema_version == "2" else "python"
         )
+        if order.customer is not None:
+            # The provider customer id lets the location producer resolve the
+            # order's canonical entity; addresses are already coarse (C3).
+            data["customer_ref"] = str(order.customer.id)
+            if customer_locations:
+                data["customer_locations"] = customer_locations
         if raw.schema_version == "2":
             # Shopify's display financial status is an order observation. It
             # is not evidence that a payment processor settled funds.

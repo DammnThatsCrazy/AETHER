@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from graph.geo.location_authority import freshness_state
 from graph.geo.location_facts import LOCATION_FACT_ACTIVE, LocationFactRepository, location_fact_repo
 from graph.geo.location_policy import (
     TenantLocationPolicy,
@@ -207,7 +208,8 @@ async def place_entities(
         if prev is None or (seen and (prev["last_active_at"] or "") < seen.isoformat()):
             found[subject] = {"entity_id": subject, "display_name": None, "tier": None,
                               "ltv": None, "risk_score": None,
-                              "last_active_at": seen.isoformat() if seen else None}
+                              "last_active_at": seen.isoformat() if seen else None,
+                              "freshness": freshness_state(row)}
     k = _strictest_k(roles, tenant_subjects, policy)
     if len(found) < k:
         return {"entities": [], "total": "suppressed", "suppression": {"k": k},

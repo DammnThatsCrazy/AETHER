@@ -391,6 +391,11 @@ async def _stage_and_mutate(
                 rights_evidence.graph_propagation,
             )
 
+            # Declared addresses (``location`` records) become governed location
+            # facts on the imported entity: tenant policy + subject consent gated,
+            # country / region / city only (C3). Best-effort per row.
+            location_counts = await _record_import_locations(tenant_id, all_records)
+
             # Silver is an analytical projection and receives its own required
             # tenant_insights admission before this best-effort write.
             silver_rows = await _project_silver(
@@ -414,6 +419,8 @@ async def _stage_and_mutate(
             "edges": len(created_edges),
             "silver_rows": silver_rows,
             "row_errors": len(row_errors),
+            "locations_recorded": location_counts["recorded"],
+            "locations_skipped": location_counts["skipped"],
         },
         "created_edges": created_edges,
         "upserted_vertices": [vertex["vertex_id"] for vertex in vertices],
@@ -423,6 +430,43 @@ async def _stage_and_mutate(
         "rights_decision_refs": rights_evidence.decision_refs,
         "rights_source_grant_ref": rights_evidence.source_grant_ref,
     }
+
+
+async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[str, int]:
+    """Record ``location`` records as declared-address facts on their entity.
+
+    Each record names its entity by ``entity_ref`` (the imported external id),
+    so the fact attaches to the imported entity's vertex. A record the policy,
+    consent or coarsening rejects is counted as skipped; one failure never
+    fails the commit.
+    """
+    from graph.geo.location_policy import SOURCE_DECLARED_ADDRESS
+    from graph.geo.location_producers import record_address
+
+    counts = {"recorded": 0, "skipped": 0}
+    for rec in records:
+        if rec.get("primitive") != "location":
+            continue
+        f = rec.get("fields") or {}
+        entity_ref = f.get("entity_ref")
+        if not entity_ref:
+            counts["skipped"] += 1
+            continue
+        try:
+            outcome = await record_address(
+                tenant_id, entity_id=_vid("entity", tenant_id, str(entity_ref)),
+                role="declared_address",
+                address={"country": f.get("country"), "region": f.get("region"),
+                         "city": f.get("city")},
+                source=SOURCE_DECLARED_ADDRESS, provider="import",
+                observed_at=f.get("observed_at"),
+                source_record_id=rec.get("bronze_record_id"),
+            )
+        except Exception as exc:  # noqa: BLE001 - one row never fails the commit
+            logger.warning("import location row failed: %s", type(exc).__name__)
+            outcome = None
+        counts["recorded" if outcome is not None and outcome.recorded else "skipped"] += 1
+    return counts
 
 
 async def _record_import_rights_attempt(

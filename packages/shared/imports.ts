@@ -69,6 +69,7 @@ export const importPrimitives = [
   'evidence',         // an evidence / proof observation
   'metric',           // a measured value attached to an entity
   'governance_fact',  // a consent / policy / governance fact
+  'location',         // a declared address (country / region / city) for an entity
   'unmapped_record',  // a row that mapped to no primitive (preserved verbatim)
 ] as const;
 
@@ -87,6 +88,7 @@ export const importPrimitiveFields: Record<ImportPrimitive, readonly string[]> =
   evidence: ['evidence_type', 'subject_ref', 'source', 'observed_at', 'payload'],
   metric: ['metric_name', 'entity_ref', 'value', 'unit', 'observed_at'],
   governance_fact: ['fact_type', 'subject_ref', 'basis', 'granted_at', 'expires_at', 'scope'],
+  location: ['entity_ref', 'country', 'region', 'city', 'observed_at'],
   unmapped_record: ['raw'],
 } as const;
 

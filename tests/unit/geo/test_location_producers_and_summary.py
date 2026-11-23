@@ -148,3 +148,28 @@ def test_threshold_rises_with_tenant_size_and_honours_tenant_raises_only():
     assert suppression_threshold("network_egress", 100, policy) == 5  # cannot go below floor
     policy.suppression_k["network_egress"] = 40
     assert suppression_threshold("network_egress", 100, policy) == 40
+
+
+@pytest.mark.asyncio
+async def test_provider_customer_resolves_through_the_source_identity_registry(monkeypatch):
+    """The producer looks the customer up by its external id (not a made-up kwarg)."""
+    from types import SimpleNamespace
+
+    from graph.geo import location_producers
+    from identity.identity import source_identity_registry, source_subject_scope
+
+    seen = {}
+
+    async def find(self, tenant_id, source_namespace=None, **identifiers):
+        seen.update(identifiers)
+        return SimpleNamespace(id="src-1") if identifiers.get("external_id") == "6001" else None
+
+    async def resolve(self, tenant_id, source_identity_id):
+        return SimpleNamespace(state="available", canonical_entity_id="entity-42")
+
+    monkeypatch.setattr(source_identity_registry.SourceIdentityRegistry,
+                        "find_existing_source_identity", find)
+    monkeypatch.setattr(source_subject_scope.RepositorySourceSubjectScopeReader, "resolve", resolve)
+    assert await location_producers._entity_for_provider_customer(TENANT, "6001") == "entity-42"
+    assert seen == {"external_id": "6001"}
+    assert await location_producers._entity_for_provider_customer(TENANT, "nope") is None

@@ -93,6 +93,26 @@ query AetherOrders($first: Int!, $after: String, $search: String!) {{
   }}
 }}
 """
+# Coarse address fields (country / province / city only; never street or zip).
+# Shopify serves order addresses only to apps approved for Protected Customer
+# Data, and an unapproved field fails the whole query, so they are requested
+# only when the connection says the app holds that approval (C3).
+_ADDRESS_FIELDS = "countryCodeV2 provinceCode city"
+ORDERS_QUERY_WITH_ADDRESSES = ORDERS_QUERY.replace(
+    "customer { id legacyResourceId email phone firstName lastName }",
+    "customer { id legacyResourceId email phone firstName lastName }\n"
+    f"      billingAddress {{ {_ADDRESS_FIELDS} }}\n"
+    f"      shippingAddress {{ {_ADDRESS_FIELDS} }}",
+)
+assert ORDERS_QUERY_WITH_ADDRESSES != ORDERS_QUERY
+
+
+def orders_query(config: Any) -> str:
+    """The orders query for a connection: addresses only with PCD approval."""
+    approved = isinstance(config, dict) and config.get("protected_customer_data_approved") is True
+    return ORDERS_QUERY_WITH_ADDRESSES if approved else ORDERS_QUERY
+
+
 LINE_ITEMS_QUERY = f"""
 query AetherOrderLines($id: ID!, $after: String) {{
   order(id: $id) {{
@@ -643,7 +663,7 @@ class ShopifyGraphQLPullAdapter:
                     client,
                     url,
                     token,
-                    ORDERS_QUERY,
+                    orders_query(context.config),
                     {
                         "first": page_size,
                         "after": state.after,
@@ -835,6 +855,8 @@ __all__ = [
     "PAYLOAD_SCHEMA_VERSION",
     "GRAPHQL_CURSOR_PREFIX",
     "ORDERS_QUERY",
+    "ORDERS_QUERY_WITH_ADDRESSES",
+    "orders_query",
     "LINE_ITEMS_QUERY",
     "ShopifyGraphQLPullAdapter",
 ]

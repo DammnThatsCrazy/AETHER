@@ -127,10 +127,10 @@ about 100k mutations; and valid-time selection.
 Landed on `development`: the location policy, the authority and the producers
 ([LOCATION-FACTS.md](../LOCATION-FACTS.md)); the store versioned in place;
 `/v1/geo` served from facts with suppression; Geographic 360 `as_of` on graph
-history; cluster geography from member facts. Still open: import column mapping
-for declared addresses; Shopify addresses (Protected Customer Data approval);
-the confidence, resolver, policy, conflict and freshness fields on
-`LocationFact`.
+history; cluster geography from member facts; the CSV import `location`
+primitive; Shopify addresses behind the Protected Customer Data flag; and the
+confidence, semantics, resolver, policy, rights, conflict and freshness fields
+on `LocationFact`.
 
 - Extend `LocationFact` (confidence, recorded/superseded time, resolver and
   policy versions, rights reference, timezone context, observation semantics,
