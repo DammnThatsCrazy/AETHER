@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e0682895d149cf749c55fa7e49b2d6840061d477c91631a130eafb970f14462a"
-  "services/api/governance/": "sha256:5501955381d569d91c506c271097a9f15ba79d7819e75395d0479e7bbceddf88"
+  "services/api/governance/": "sha256:6a3924dbcdf45fde850c0077764609b5898467c1c046838d12fae2800a94bba5"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:56ae6ad89eaba85e0716e2e0b06d78031535d93f9f33ce1fbc3cb731e80adf4f"
   "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
@@ -3917,7 +3917,7 @@ History (the governance audit ledger).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, scanned, truncated}`. A bounded scan; a cut scan reports `truncated` with `scanned`. |
+| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, tenants_searched, scanned, truncated}`. Walks tenants one at a time with tenant-scoped graph reads (never a whole-graph page filtered afterwards), bounded in total; a cut walk reports `truncated` with `scanned`. |
 | GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
 
 ## Kyber ML Admin (v8.9.0)

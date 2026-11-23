@@ -14,8 +14,8 @@ class _Graph:
     def __init__(self, vertices):
         self.vertices = vertices
 
-    async def get_all_vertices(self, limit=1000):
-        return self.vertices[:limit]
+    async def get_vertices_for_tenant(self, tenant_id, limit=1000):
+        return [v for v in self.vertices if v.properties.get("tenant_id") == tenant_id][:limit]
 
     async def get_vertex_for_tenant(self, tenant_id, vertex_id):
         return next((v for v in self.vertices if v.vertex_id == vertex_id
@@ -39,14 +39,14 @@ GRAPH = _Graph([
 
 @pytest.mark.asyncio
 async def test_search_spans_tenants_and_skips_platform_topology():
-    found = await cross_tenant.search_entities(GRAPH, "ada")
+    found = await cross_tenant.search_entities(GRAPH, "ada", tenant_ids=["tenant-a", "tenant-b"])
     assert {(r["tenant_id"], r["vertex_id"]) for r in found["results"]} == {("tenant-a", "p1"), ("tenant-b", "p2")}
     assert found["tenant_count"] == 2 and found["truncated"] is False
 
 
 @pytest.mark.asyncio
 async def test_a_cut_scan_is_reported_not_read_as_no_match():
-    found = await cross_tenant.search_entities(GRAPH, "zzz", scan_limit=2)
+    found = await cross_tenant.search_entities(GRAPH, "zzz", tenant_ids=["tenant-a", "tenant-b"], scan_limit=2)
     assert found["results"] == [] and found["truncated"] is True and found["scanned"] == 2
 
 
@@ -83,3 +83,13 @@ def test_capability_is_d3_fleet_wide_and_granted_with_tenant_reads():
     for template in ROLE_TEMPLATES.values():
         if template.grants("kyber.graph.tenant.read"):
             assert template.grants(cross_tenant.CROSS_TENANT_CAPABILITY), template.template_id
+
+
+@pytest.mark.asyncio
+async def test_every_read_is_scoped_to_one_tenant():
+    class _ScopedOnly(_Graph):
+        async def get_all_vertices(self, limit=1000):  # pragma: no cover - must not be called
+            raise AssertionError("cross-tenant search must not scan the whole graph")
+
+    found = await cross_tenant.search_entities(_ScopedOnly(GRAPH.vertices), "b", tenant_ids=["tenant-b"])
+    assert {r["vertex_id"] for r in found["results"]} == {"p2", "p3"} and found["tenants_searched"] == 1

@@ -56,40 +56,58 @@ def _view(vertex: Any, *, matched_on: Optional[str] = None) -> dict[str, Any]:
     }
 
 
-async def search_entities(graph: Any, query: str, *, limit: int = 25,
+async def search_entities(graph: Any, query: str, *, tenant_ids: list[str], limit: int = 25,
                           scan_limit: int = DEFAULT_SCAN_LIMIT) -> dict[str, Any]:
-    """Entities whose id or a name-like property contains ``query`` (any tenant)."""
+    """Entities whose id or a name-like property contains ``query``, across tenants.
+
+    Every read is scoped to one tenant (``get_vertices_for_tenant``), walked in
+    the order given, so the cap bounds each tenant's own rows and no tenant's
+    entities are silently cut by another tenant sorting first. ``scan_limit``
+    bounds the total vertices read; a cut walk is reported as ``truncated``.
+    """
     needle = query.strip().lower()
     limit = max(1, min(int(limit), MAX_RESULTS))
-    vertices = list(await graph.get_all_vertices(limit=scan_limit + 1))
-    truncated = len(vertices) > scan_limit
-    vertices = vertices[:scan_limit]
     results: list[dict[str, Any]] = []
     tenants: set[str] = set()
-    for vertex in vertices:
-        props = _properties(vertex)
-        if not props.get("tenant_id"):
-            continue  # platform topology, not a tenant entity
-        matched = None
-        if needle in str(getattr(vertex, "vertex_id", "")).lower():
-            matched = "vertex_id"
-        else:
-            for key in _NAME_KEYS:
-                if props.get(key) and needle in str(props[key]).lower():
-                    matched = key
+    scanned = 0
+    truncated = False
+    for tenant_id in tenant_ids:
+        if len(results) >= limit:
+            break
+        remaining = scan_limit - scanned
+        if remaining <= 0:
+            truncated = True
+            break
+        vertices = list(await graph.get_vertices_for_tenant(tenant_id, limit=remaining + 1))
+        if len(vertices) > remaining:
+            truncated = True
+            vertices = vertices[:remaining]
+        scanned += len(vertices)
+        for vertex in vertices:
+            props = _properties(vertex)
+            if props.get("tenant_id") != tenant_id:
+                continue
+            matched = None
+            if needle in str(getattr(vertex, "vertex_id", "")).lower():
+                matched = "vertex_id"
+            else:
+                for key in _NAME_KEYS:
+                    if props.get(key) and needle in str(props[key]).lower():
+                        matched = key
+                        break
+            if matched:
+                results.append(_view(vertex, matched_on=matched))
+                tenants.add(tenant_id)
+                if len(results) >= limit:
                     break
-        if matched:
-            results.append(_view(vertex, matched_on=matched))
-            tenants.add(str(props["tenant_id"]))
-            if len(results) >= limit:
-                break
     metrics.increment("kyber_cross_tenant_entity_searches_total")
     return {
         "query": query,
         "results": results,
         "result_count": len(results),
         "tenant_count": len(tenants),
-        "scanned": len(vertices),
+        "tenants_searched": len(tenant_ids),
+        "scanned": scanned,
         "truncated": truncated,
     }
 

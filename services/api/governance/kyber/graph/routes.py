@@ -455,11 +455,19 @@ async def search_cross_tenant_entities(
     graph = get_tenant_graph()
     if graph is None:
         raise ForbiddenError("The tenant graph is unavailable")
-    data = await search_entities(graph, q, limit=limit)
+    from repositories.repos import AdminRepository
+
+    tenant_ids = [str(row.get("tenant_id")) for row in await AdminRepository().find_many(limit=MAX_SEARCH_TENANTS)
+                  if row.get("tenant_id")]
+    data = await search_entities(graph, q, tenant_ids=sorted(set(tenant_ids)), limit=limit)
     await record_history(request, action="search", tenant_id=None, resource_id=None,
                          metadata={"query": q, "result_count": data["result_count"],
                                    "tenant_count": data["tenant_count"]})
     return APIResponse(data=data, meta={"granted_disclosure": _disclosure_token(context)}).to_dict()
+
+
+#: Upper bound on tenants one cross-tenant search walks.
+MAX_SEARCH_TENANTS = 1000
 
 
 @router.get("/entities/{tenant_id}/{vertex_id}")
