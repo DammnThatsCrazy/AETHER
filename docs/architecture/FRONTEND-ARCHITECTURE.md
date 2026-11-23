@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:f9c6414f2b520920a94d50a3a0df939a714f26dd5213c87feb35b27b2c7b6431"
+  "apps/aether-web/src/": "sha256:f3bd8160a29c5f746ec1de9b38cbba1bf1832327a47f5927f2e09012f5f8708b"
   "apps/kyber-web/src/": "sha256:6f221ade2b355146a8a61e2d0645705229a1da75c99cfcab6b4729cdd7bd08d0"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -513,7 +513,12 @@ design elements without a backing read are omitted or empty-stated.
   The Outcomes tab ends with a "Loop and decisions" section: the outcome ledger
   (value variant), the decision intelligence feed with playbooks, and model
   routing when that harness is enabled. Settings → Billing links here.
-- **Agents** (`/agent-access`) is a read-only directory: the list ends after
+- **Agents** (`/agent-access`) opens with **visiting agents**
+  (`GET /v1/analytics/visiting-agents`): the agents and crawlers detected in
+  the tenant's traffic over the last 30 days, each with its proof (a user-agent
+  claim reads "claimed", a signature or provider range "verified"), and the
+  share of agents, crawlers and other traffic — never presented as verified
+  people. Below it, "Your agents and their access" is a read-only directory: the list ends after
   the agent network and the selected-agent card, as in the design. Tenant-wide
   findings, inventory and authorizations open at
   `?view=all&tab=findings|inventory|authorizations`, and an open-agent view
