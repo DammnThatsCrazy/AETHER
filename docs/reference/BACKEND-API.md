@@ -44,7 +44,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:8be80c4aab76405dae0521222cac9cdfd53a8da0f8ffcc34811e305f16312b04"
   "services/api/journeys/": "sha256:53c91c7398f35ea5374d5c98ccf0a3c263630816f95b9e2e3344d7130b91c5d6"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:2839e0b6d17efef288432d6956be9453d3f60a48a8595405396412096309b4c9"
+  "services/api/tenancy/": "sha256:ce8e729ea9e273ce4d5a5f3d7c80c53bfd236e5409a17759e80ef4f3b07b90ed"
   "services/api/value/": "sha256:597362be8ce0c0814dd91b4f68e130d219190626f7b829536c250ac0ad17a9c2"
   "services/api/workers/": "sha256:e2eae665fe821bc0d7b5a31ec551389975af58afb8f59d647eaf7c7725529243"
 ---
@@ -615,7 +615,7 @@ overage counts.
 ## Activation (self-serve onboarding, flag-gated)
 
 Mounted at `/v1/activation` only when `AETHER_ACTIVATION_ENABLED=true` (default
-OFF). Drives a new tenant from plan selection to first proven value; additive to
+OFF; on in staging, off in production). Drives a new tenant from plan selection to first proven value; additive to
 the CS-driven onboarding subsystem. Tenant scope comes from the authenticated API
 key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 `docs/reference/source-of-truth/ACTIVATION.md`.
@@ -625,8 +625,8 @@ key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 | `GET`  | `/v1/activation/status` | read | Current activation record + derived billing state, and `first_sdk_event`: the first event an installed SDK sent, excluding dashboard test events (null until one arrives). |
 | `POST` | `/v1/activation/select-plan` | write | Body `{ "plan_tier": "alpha".."omega" }`. Records the tier; does not start checkout. |
 | `POST` | `/v1/activation/sdk-selection` | write | Body `{ "platforms": ["web", …] }`. |
-| `POST` | `/v1/activation/create-sdk-keys` | write | Body `{ "count": 1, "label": "…" }`. Returns raw key(s) **once**. |
-| `POST` | `/v1/activation/test-event` | write | Sends a canonical event through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. |
+| `POST` | `/v1/activation/create-sdk-keys` | write | Body `{ "count": 1, "label": "…" }`. Returns raw key(s) **once**. Keys carry the tenant's billed plan, not the plan selected here. |
+| `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
 

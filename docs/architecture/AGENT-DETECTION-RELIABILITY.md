@@ -13,7 +13,7 @@ estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:03c32001a7b9af77b7b2fccdb99bd3354e82a51e848a939fb949777f27380cce"
-  "config/release/feature_flags/staging.yaml": "sha256:3cbd2033394d6bbdea70a98523eb1aeab7ce6c013ae1c8e76f704315171c4b9b"
+  "config/release/feature_flags/staging.yaml": "sha256:ff4a3052103a8f20857c7dc0b43f3641d23ced09e608d0bc1791436d79f0bd86"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:867cc96ca6b3b0020680e4b9402ed3462a0e4191b61b2fc374d03d44a606fc08"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"

@@ -40,6 +40,9 @@ from ingestion.ingestion.batch import BaseEvent, BatchRequest, ingest_batch
 from .models import ActivationRecord, ActivationState, TestEventRequest
 from .repository import ActivationRepository
 
+# Purposes the dashboard test visitor's receipt covers (core web events).
+_TEST_CONSENT_PURPOSES = ("analytics",)
+
 logger = get_logger("aether.service.activation")
 
 S = ActivationState
@@ -263,7 +266,10 @@ class ActivationService:
     ) -> dict[str, Any]:
         record = await self._load_or_create(tenant_id)
         self.advance(record, S.keys_created, reason=f"count={count}")
-        tier = record.get("selected_plan_tier") or "alpha"
+        # Keys carry the plan billing has applied to the tenant, never the
+        # plan the tenant selected here: entitlements read the key's plan, and
+        # a selection is not a paid upgrade.
+        tier = await self._billed_plan_tier(tenant_id)
         keys = await self.provision_sdk_keys(tenant_id, count, label, tier=tier)
         record["created_key_ids"] = list(record.get("created_key_ids", [])) + [
             k["id"] for k in keys
@@ -273,6 +279,17 @@ class ActivationService:
         record["waiting_reason"] = "no_events_received_yet"
         record = await self.repo.save_or_update(record)
         return {"keys": keys, "state": record["state"]}
+
+    async def _billed_plan_tier(self, tenant_id: str) -> str:
+        """The tenant's applied plan (set by billing or an operator); ``alpha`` if none."""
+        from repositories.repos import AdminRepository
+        from shared.auth.auth import PlanTier
+
+        record = await AdminRepository().find_by_id(tenant_id) or {}
+        try:
+            return PlanTier(str(record.get("plan_tier") or "alpha")).value
+        except ValueError:
+            return PlanTier.ALPHA.value
 
     async def provision_sdk_keys(
         self, tenant_id: str, count: int, label: str, tier: str = "alpha"
@@ -288,6 +305,12 @@ class ActivationService:
         key_repo = APIKeyRepository()
         minted: list[dict[str, str]] = []
         key_label = label or "onboarding key"
+        # ``tier`` holds the selected plan (alpha..omega). Key records carry the
+        # plan in ``plan_tier`` and the legacy tier it falls under in ``tier``.
+        from shared.auth.auth import PlanTier, plan_to_legacy_tier
+
+        plan = PlanTier(tier)
+        legacy_tier = plan_to_legacy_tier(plan).value
         for _ in range(count):
             raw_key = f"ak_{uuid.uuid4().hex[:24]}"
             hashed = hashlib.sha256(raw_key.encode()).hexdigest()
@@ -295,7 +318,8 @@ class ActivationService:
             await key_repo.insert(key_id, {
                 "tenant_id": tenant_id,
                 "name": key_label,
-                "tier": tier,
+                "tier": legacy_tier,
+                "plan_tier": plan.value,
                 "permissions": list(_KEY_PERMISSIONS),
                 "key_hash": hashed,
                 "last_used_at": None,
@@ -305,7 +329,8 @@ class ActivationService:
                     api_key=raw_key,
                     tenant_id=tenant_id,
                     role="editor",
-                    tier=tier,
+                    tier=legacy_tier,
+                    plan_tier=plan.value,
                     permissions=list(_KEY_PERMISSIONS),
                 )
             except Exception as exc:
@@ -332,13 +357,29 @@ class ActivationService:
         ingestion behavior.
         """
         now = utc_now().isoformat()
+        anonymous_id = body.anonymous_id
+        if not anonymous_id:
+            # The dashboard's own synthetic visitor: no person stands behind
+            # it, so the tenant's test records its consent receipt, marked as
+            # an activation test. A caller-supplied visitor must already have a
+            # receipt; none is ever fabricated for it.
+            anonymous_id = f"activation-test-{uuid.uuid4().hex[:16]}"
+            await self._record_test_consent(tenant_id, anonymous_id)
         event = BaseEvent(
             id=str(uuid.uuid4()),
             type=body.event_type,
             timestamp=now,
             sessionId=body.session_id or str(uuid.uuid4()),
-            anonymousId=body.anonymous_id or str(uuid.uuid4()),
+            anonymousId=anonymous_id,
             properties={**(body.properties or {}), ACTIVATION_TEST_MARKER: True},
+            # The canonical envelope an SDK stamps; with envelope enforcement on
+            # (staging) an event without it is rejected (envelope_missing).
+            context={
+                "schemaVersion": "1.0.0",
+                "surface": "web",
+                "sequence": {"event": 0},
+                "library": {"name": "aether-activation-test", "version": "1"},
+            },
         )
         batch_request = BatchRequest(batch=[event], sentAt=now)
         response = await ingest_batch(request, batch_request, get_producer())
@@ -359,6 +400,24 @@ class ActivationService:
         record = await self._reconcile_first_value(record)
         record = await self.repo.save_or_update(record)
         return {"results": results, "state": record["state"]}
+
+    async def _record_test_consent(self, tenant_id: str, anonymous_id: str) -> None:
+        from governance.consent.authority import record_consent_receipt_envelope
+        from governance.consent.routes import ConsentRecord, _normalize_receipt
+
+        receipt = _normalize_receipt(
+            ConsentRecord(
+                anonymous_id=anonymous_id,
+                purposes=list(_TEST_CONSENT_PURPOSES),
+                granted=True,
+                source="activation_test_event",
+                mode="opt_in",
+                idempotency_key=f"activation-test:{anonymous_id}",
+            ),
+            tenant_id=tenant_id,
+            effective_mode="opt_in",
+        )
+        await record_consent_receipt_envelope(receipt)
 
     async def evaluate_first_value(self, tenant_id: str) -> dict[str, Any]:
         record = await self._load_or_create(tenant_id)

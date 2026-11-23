@@ -60,7 +60,11 @@ def test_intent_picker_http() -> None:
         "support_customers",
         "streamline_work",
     ]
-    assert len(data["experience_categories"]) == 8
+    # The canonical category order, every category labelled (not a fixed count).
+    from tenancy.activation.intents import EXPERIENCE_CATEGORIES
+
+    assert [c["token"] for c in data["experience_categories"]] == [c.value for c in EXPERIENCE_CATEGORIES]
+    assert all(c["label"] for c in data["experience_categories"])
     assert all(i["label"] and i["recommended_categories"] for i in intents)
 
 

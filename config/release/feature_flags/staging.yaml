@@ -109,6 +109,7 @@ runtime:
       - AETHER_PROPAGATION_LENS_ENABLED
       - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
+      - AETHER_ACTIVATION_ENABLED
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -137,8 +138,10 @@ runtime:
       - AETHER_PROPAGATION_LENS_ENABLED
       - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
-    "off":
+      # Self-serve onboarding (/v1/activation, the web onboarding page);
+      # production stays off until the staging proof passes.
       - AETHER_ACTIVATION_ENABLED
+    "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED

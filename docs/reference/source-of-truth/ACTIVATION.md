@@ -26,6 +26,9 @@ creation to first proven value, without operator hand-holding. It is additive
 to — and does **not** replace — the CS-driven onboarding/implementation-plan
 subsystem (`services/api/tenancy/onboarding`). It is mounted at `/v1/activation` **only when
 `AETHER_ACTIVATION_ENABLED=true`** (default OFF; zero runtime change when off).
+The staging release flags turn it on (production off until the staging proof
+passes); `tests/unit/experience360/test_seeded_onboarding_journey.py` walks the
+whole flow on the staging flags.
 
 ## State machine
 
@@ -104,11 +107,20 @@ connect flows are surfaced honestly as non-actionable (`connectable: false`).
 ## Reuse seams (no reimplementation)
 
 - **Keys** — reuses the registration key-mint primitives (`APIKeyRepository` +
-  `api_key_validator.register_api_key`), persisting only hashed key ids.
+  `api_key_validator.register_api_key`), persisting only hashed key ids. A key
+  carries the plan billing applied to the tenant (`plan_tier`, from the tenant
+  record) and the legacy tier it falls under (`tier`), never the plan selected in
+  activation: selecting a plan is not a paid upgrade, and entitlements read the
+  key's plan.
 - **Test event** — calls `ingest_batch(...)` in-process, reusing the durable
   Bronze write, idempotency (`sha256(tenant_id:event_id:schema_version)`), and
   per-event `accepted|duplicate|rejected` semantics. A re-fired event is
-  `duplicate` and does not double-count.
+  `duplicate` and does not double-count. The event carries the canonical SDK
+  envelope (sequence, schema version, surface) so envelope enforcement accepts
+  it. When the caller names no visitor, the dashboard's synthetic visitor gets a
+  consent receipt marked `source: activation_test_event`; a caller-supplied
+  visitor must already have one. The onboarding page sends a registered `track`
+  event (`properties.event = "onboarding_test_event"`).
 - **Billing state** — derived read-only from `stripe_repository.get_billing_account`;
   activation never writes billing.
 - **First value** — read from the tenant's own durable Bronze stores, in order:
