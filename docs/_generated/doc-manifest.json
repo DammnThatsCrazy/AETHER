@@ -2421,6 +2421,20 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md",
+      "title": "Contextual Truth Convergence — Post-#734 Program",
+      "slug": "plans/contextual-truth-convergence",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/DATA_EXCHANGE_PHASES.md",
       "title": "Data Exchange Plane — Day-1 Implementation Program",
       "slug": "plans/data-exchange-phases",

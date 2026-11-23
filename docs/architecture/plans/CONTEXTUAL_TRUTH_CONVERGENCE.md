@@ -1,0 +1,185 @@
+---
+title: Contextual Truth Convergence — Post-#734 Program
+slug: plans/contextual-truth-convergence
+section: architecture
+visibility: I
+audience: [architect, dev-senior]
+status: experimental
+since_version: 0.1.0
+canonical_owner: backend@aether
+---
+
+# Contextual Truth Convergence — Post-#734 Program
+
+Four design threads were written against older branches: spatial-temporal
+intelligence, temporal graph time travel, agent identity/lineage/Record, and
+population definition/qualification. None was implemented as written, but most
+of the substrate each one assumed missing now exists on `development`. This
+program **converges and productizes what exists**. It adds no parallel stack.
+
+**One rule:** every thread is a vertical concern through the existing #734 spine
+(intake → evidence → normalization → identity → governed graph mutation →
+computation → projections → explanation → action → outcome). L3, meaning
+`GraphMutationGateway`, the mutation ledger and `GraphHistoryReplay`, owns
+historical truth. L5 (Projection Engine, Exploration Fabric, the 360
+projections) owns interpretation. No 360 owns time, geography, lineage or
+membership. Aether surfaces it to tenants. Kyber consumes the same substrate for
+operators.
+
+This program supersedes the stale status lines in
+[CONTEXTUAL_360_PHASES.md](CONTEXTUAL_360_PHASES.md): `temporal360`,
+`geographic360` and `population360` are now `implemented` on the registry.
+
+## 1. Verified state on `development` (2026-11-23)
+
+Every row below was checked against code on `development`, not against the
+design documents. The design threads still use the older `services/backend/...`
+paths; the current paths are listed here.
+
+| Claim in the design threads | Verified | Evidence |
+|---|---|---|
+| Direct graph writers remain (1 or 3) | **Resolved: 0** | `scripts/validate_graph_write_paths.py` reports 0 direct writers |
+| Mutation gateway is the historical authority | **Code yes; deployed no** | `AETHER_MUTATION_GATEWAY_MODE` defaults to `off` (`config/settings.py`), and nothing in `infra/` or the staging flags sets it, so staging and production have no ledger guarantee |
+| `GraphHistoryReplay` (KNOWN_THEN/KNOWN_NOW) exists | Yes | `graph/temporal360/history_replay.py`; KNOWN_NOW capped at 100,000 rows |
+| Temporal 360 implemented | Yes | registry `implemented`; modes window/as_of/compare/relative |
+| Exploration drops the time coordinate | **Yes (defect)** | `journeys/exploration/service.py::_compose_projection` and `adapters/projection.py` build `ProjectionRequest` without `timeRange`; Temporal 360 needs `timeRange.from` and degrades as_of to known-now |
+| Ledger and replay use strict timestamps | **No** | both import legacy `parse_iso`, not `parse_instant_strict` |
+| Geographic 360 implemented | Yes, no as_of | registry modes window/compare/relative |
+| Legacy `/v1/geo` contradicts it | **Yes** | `graph/geo/routes.py`: "pipeline not yet provisioned" |
+| `LocationFact` store is versioned | **No** | `graph/geo/location_facts.py::record` deletes then inserts |
+| Location facts reach the governed graph | **No** | no `MutationIntent` in `geo/location_facts.py` or `geographic360` |
+| Profile timezone has a UTC fallback | **Yes** | `identity/profile/intelligence.py:329` uses `d.get("timezone", "UTC")` |
+| Cluster geography reads raw properties | **Yes** | `graph/cluster/routes.py` counts `country`/`geo_country` |
+| Population definition is an opaque dict | **Yes** | `identity/population/models.py` has `definition: dict`; no compiler or evaluator |
+| Semantic Core can be the predicate input language | Yes (U4) | `packages/shared/contracts/semantic-core-registry.json`, `shared/semantic/` |
+| Agent lineage at scale | **Yes, substantial** | `actions/agent_lineage/` (principal summary/agents/clusters/tree/risk/restatements/export, agent ancestors/descendants, Kyber investigation); synthetic tiers to ~96k agents, all four error counts 0 (`docs/product/productization/agent-lineage-scale-proof-ledger.md`) |
+| Lineage proven end to end at scale | **No** | the proof excluded the API, Bronze ingestion and the graph store; one Postgres process |
+| Profile 360 / Agent 360 show lineage | Yes | `PrincipalAgentLineagePanel` (user-profile page), `AgentLineagePanel` (agent360 page) |
+| Per-action trail (run → tool call → spawned child → action) | **No** | lineage gives counts, samples and trees, not an exact action trail |
+| Relationship Record / Entity Record | **No** | no `/record` routes exist |
+| Operator overview complete at scale | **No** | `governance/admin/routes.py` reads at most 10,000 agents/delegations/tenants |
+| Exploration snapshots | Yes | `/v1/explore/snapshots` |
+
+## 2. End state
+
+From one person in Profile 360, an investigator or tenant can follow
+**who → what → when → where → why → how** across every surface, at any point in
+time, with evidence strength shown on each link:
+
+- **Who:** the person, their persistent and ephemeral agents (up to a million
+  attributable), each agent's ancestors and descendants, and who each run acted
+  for. The actual actor is never collapsed into the principal.
+- **What:** semantic facts (U4) composed into runs, tool calls, actions,
+  journeys, conversions and value.
+- **When:** one temporal context (Live / As of / Known then / Reconstructed now /
+  Compare / Playback) that flows from Exploration into every projection. A
+  section that cannot reconstruct history says so; it never shows current data
+  as if it were history.
+- **Where:** location facts as governed graph facts, carrying an explicit
+  spatial semantic (observed presence, network exit, billing, shipping, venue).
+  Revenue by place always names which semantic it uses.
+- **Why / How:** the chain of evidence → fact → mutation → projection →
+  attribution → outcome, inspectable in Kyber.
+- **Sets:** saved populations defined by typed criteria (semantic-fact, graph,
+  metric, attribution and population predicates), evaluated reproducibly. Each
+  member carries an inclusion explanation.
+
+## 3. Program (ordered; each step lands on `development`, is validated, then goes to staging)
+
+### C1 — Temporal wiring (first; small; unblocks every "as of" view)
+- Map `ExplorationContextV1.temporal` (`as_of`, `range`, `compare_to`) to
+  `ProjectionRequest.timeRange` in both Exploration composition paths.
+- Make the ledger and replay parse exact instants with `parse_instant_strict`;
+  legacy parsing stays isolated to the documented compatibility paths.
+- Add a contract test covering `/v1/explore/query` → Projection Engine →
+  Temporal 360 → `GraphHistoryReplay` that returns KNOWN_THEN without degrading.
+- Remove the Profile 360 UTC timezone fallback; return explicit unknown.
+
+### C2 — Make history authoritative where deployed
+- Turn on gateway `shadow` on staging, then `enforce` once ledger/projection
+  parity and the replay digest are verified. Add a readiness check
+  `historical_reconstruction_ready` (writers migrated, enforce active, parity
+  verified, digest verified) to `production_status`.
+- Unify the two axes (`valid_at` + `known_at`) behind KNOWN_THEN / KNOWN_NOW.
+  Define correction, supersession, retraction, backfill and late-arrival
+  semantics in L3.
+- Benchmark replay at 1k / 10k / 100k / 1M mutations before adding checkpoint
+  materialization.
+- Governance: KNOWN_THEN may show structural/audit facts. Personal payloads
+  follow current erasure and authorization. Settle this before broad
+  customer-facing time travel.
+
+### C3 — Spatial facts into the graph
+- Extend `LocationFact` (confidence, recorded/superseded time, resolver and
+  policy versions, rights reference, timezone context, observation semantics,
+  conflict and freshness state).
+- Add `LocationFact → MutationIntent → GraphMutationGateway`; the location store
+  becomes a read model, and versions supersede instead of delete-then-insert.
+- Geographic 360 reads the historical state Temporal 360 selects (composition,
+  not its own knowledge-time engine).
+- Retire `/v1/geo`'s "not provisioned" path in favour of Geographic 360.
+- Replace raw-property cluster geography with member location facts plus
+  privacy aggregation.
+
+### C4 — Agent lineage at a million
+- Persist the lineage fold with per-tenant, per-branch checkpoints; update
+  rollups and clusters incrementally; run root revocations as resumable bulk
+  corrections with visible progress and freshness.
+- Replace the 10,000-row operator overview reads with indexed aggregates and
+  paged lists.
+- Add the **action trail**: agent → run → tool call/action → spawned child →
+  child's actions, with evidence strength (verified / inferred / unresolved) on
+  each link. Expose it under Agent 360 and the principal tree.
+- Prove end to end through the API, Bronze, graph and concurrent readers at
+  250k / 500k / 1M agents for one principal, with one legitimate fleet and one
+  abusive fleet. Risk comes from behaviour (denied actions, out-of-scope
+  actions, activity after revocation), never from fleet size. Attributable
+  agents and simultaneously executing agents are separate capacity targets.
+
+### C5 — Records
+- Entity Record (`/v1/profile/{id}/record`) and Relationship Record
+  (`/v1/relationships/{a}/{b}/record`) as read projections over the graph,
+  activity, Communication 360, journeys, delegation, lineage, value, risk and
+  outcomes. Activity is split into direct / delegated / downstream, preserving
+  the actual actor.
+
+### C6 — Population qualification
+- Add a typed `PopulationDefinition` and `PopulationExpression` (ALL/ANY/NOT),
+  with predicates (`semantic_fact` first, then graph, metric, attribution and
+  population reference).
+- Add the compiler, `QualificationPlan`, an evaluator that writes through the
+  existing `PopulationMembershipGovernor`, and inclusion/exclusion explanations.
+- Raw-dict definitions keep a legacy adapter.
+
+### C7 — Product surfaces (after C1–C6 provide one truth path)
+- Graph (`/explore`) time rail; spatial lens; Profile / Agent 360 sections on
+  the shared 360 components; journey, campaign and value geography; Snapshot
+  last. Kyber exposes the trace (source → observation → fact → mutation →
+  projection) and historical health.
+
+## 4. Do not build
+
+A new temporal contract or `/v1/graph/temporal/query`; another reconstruction
+service or snapshot abstraction; new temporal mode names; another `Place` /
+`LocationFact` / location registry / Geographic 360; an agent execution ledger
+table; another delegation authority, communications actor model, relationship
+engine or identity resolver; a `SubjectKey` or generic dimension registry; a
+population membership store; provider-specific 360s; a Snapshot that queries
+subsystems directly; or Agent Access promoted to Agent 360.
+
+## 5. Acceptance scenarios (end-to-end, on staging)
+
+1. One person → persistent coding agent → 100 historical ephemeral agents;
+   terminated agents are preserved.
+2. Deep delegation A → B → C → action: actual actor is C, root principal is
+   the person, never "the person did it".
+3. A2H contact appears in every party's Record and in the Relationship Record,
+   without claiming the owner contacted the recipient.
+4. A shared agent with a different acting-for principal per run.
+5. Mobile → web handoff → orchestrator → two sub-agents → tool results →
+   Profile 360 / Agent 360.
+6. A risk-flagged person with 10–20 sub-agents and wallet events produces an
+   evidence-qualified Fraud 360 hypothesis; similarity alone is not common
+   control.
+7. Temporal: an Exploration "as of" query returns KNOWN_THEN; a late
+   correction appears under "reconstructed now".

@@ -43,11 +43,12 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
-from shared.common.common import parse_iso, utc_now
+from shared.common.common import BadRequestError, utc_now
+from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.mutation_models import MutationRecord
 from shared.logger.logger import get_logger
 from shared.freshness.source_watermarks import advances_watermark
@@ -181,12 +182,21 @@ _REF_FIELDS = ("evidence_refs", "model_refs", "policy_refs", "consent_refs")
 
 
 def _to_dt(value: Any) -> Optional[datetime]:
-    """Coerce ISO string / datetime / None to a tz-aware datetime (via parse_iso)."""
+    """Coerce an exact instant (ISO string / datetime / None) to aware UTC.
+
+    History ordering compares these instants, so a naive value is rejected
+    rather than silently read in some assumed zone (``parse_instant_strict``).
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value
-    return parse_iso(str(value))
+        if value.tzinfo is None:
+            raise BadRequestError("exact instant must carry a timezone offset")
+        return value.astimezone(timezone.utc)
+    try:
+        return parse_instant_strict(str(value))
+    except TemporalError as exc:
+        raise BadRequestError(f"invalid exact instant: {value}") from exc
 
 
 def _iso(value: Any) -> Optional[str]:

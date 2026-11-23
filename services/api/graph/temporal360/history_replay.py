@@ -41,13 +41,22 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
-from shared.common.common import parse_iso
+from shared.common.common import BadRequestError
+from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.graph import Edge, Vertex
 from shared.graph.mutation_gateway import GraphReplayState, replay_state
 
 # list_records truncates at this ceiling; reconstruction of "known now" reads
 # the whole tenant ledger (bounded, paginated reads remain available).
 _KNOWN_NOW_LIMIT = 100_000
+
+
+def _strict_instant(value: str) -> None:
+    """Reject a naive or malformed knowledge cutoff (no assumed zone)."""
+    try:
+        parse_instant_strict(value)
+    except TemporalError as exc:
+        raise BadRequestError(f"invalid as-of instant (needs a timezone offset): {value}") from exc
 
 
 def _edge_identity(edge: Edge) -> tuple[str, str, str]:
@@ -199,7 +208,7 @@ class GraphHistoryReplay:
         Raises ``BadRequestError`` for an unparseable ``as_of``; never mutates
         the ledger.
         """
-        parse_iso(as_of)  # raises BadRequestError — never a silent empty
+        _strict_instant(as_of)  # raises BadRequestError — never a silent empty
         rows = await self._ledger.list_records_known_as_of(
             tenant_id, as_of, aggregate_id=aggregate_id
         )

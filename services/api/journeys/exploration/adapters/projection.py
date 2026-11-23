@@ -54,6 +54,7 @@ from journeys.exploration.adapters.base import (
     SurfaceAdapter,
 )
 from journeys.exploration.projection_subject import projection_subject_for
+from journeys.exploration.projection_time import projection_time_range_for
 
 # The read plane this adapter honestly reports in AdapterResult.backend.
 _BACKEND = "intelligence_projection"
@@ -126,6 +127,7 @@ class ProjectionSurfaceAdapter(SurfaceAdapter):
                 subject=projection_subject_for(ctx.context),
                 lensIds=lens_ids,
                 temporalMode=temporal_mode,
+                timeRange=projection_time_range_for(ctx.context),
             )
             result = await self._runtime.execute_projection(
                 request,
