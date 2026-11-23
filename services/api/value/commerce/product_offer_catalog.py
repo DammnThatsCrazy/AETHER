@@ -359,6 +359,36 @@ class CommerceProductOfferCatalogRepository:
             rows = await conn.fetch(query, tenant_id, native_id, limit)
         return [CommerceProductRecord.model_validate(_json_object(row["data"])) for row in rows]
 
+    async def find_provider_offers_by_native_id(
+        self, tenant_id: str, native_id: str, *, limit: int = 10
+    ) -> list[CommerceOfferRecord]:
+        """Latest provider (non-SDK) revision of each offer carrying ``native_id``."""
+        if not tenant_id or not native_id:
+            return []
+        limit = min(max(int(limit), 1), 100)
+        pool = await self._pool()
+        if pool is None:
+            latest: dict[str, CommerceOfferRecord] = {}
+            for (row_tenant, offer_id, _), raw in self._local_offers.items():
+                if row_tenant != tenant_id or raw.get("native_id") != native_id:
+                    continue
+                row = CommerceOfferRecord.model_validate(raw)
+                if row.source_provider == SDK_SOURCE_PROVIDER:
+                    continue
+                if _prefer_revision(row, latest.get(offer_id)):
+                    latest[offer_id] = row
+            return sorted(latest.values(), key=lambda row: row.offer_id)[:limit]
+        query = """
+            SELECT DISTINCT ON (offer_id) data
+            FROM commerce_catalog_offers
+            WHERE tenant_id=$1 AND data->>'native_id' = $2 AND source_provider <> 'sdk'
+            ORDER BY offer_id, observed_at DESC, revision_id DESC
+            LIMIT $3
+        """
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(query, tenant_id, native_id, limit)
+        return [CommerceOfferRecord.model_validate(_json_object(row["data"])) for row in rows]
+
     async def list_offers_for_product(
         self,
         tenant_id: str,

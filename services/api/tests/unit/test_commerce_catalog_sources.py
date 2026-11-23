@@ -246,6 +246,26 @@ async def test_a_later_omission_keeps_a_variant_retired_against_a_delayed_snapsh
 
 
 @pytest.mark.asyncio
+async def test_an_out_of_order_omission_is_recorded_for_its_own_interval():
+    """Codex #907: snapshots T1 (v-b), T3 (v-b), then a delayed T2 omitting v-b."""
+    from datetime import datetime, timezone
+
+    from ingestion.ingestion import workers
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    repo = CommerceProductOfferCatalogRepository()
+    await workers.silver_fact_projector(_provider_product_event(variants=["v-a", "v-b"]))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a", "v-b"], revision="rev-3", observed_at="2026-11-20T16:00:00Z"))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], revision="rev-2", observed_at="2026-11-20T12:00:00Z"))
+
+    t2 = datetime(2026, 11, 20, 13, 0, tzinfo=timezone.utc)
+    assert (await repo.get_offer(TENANT, _pid("v-b"), as_of=t2)).lifecycle_state == "retired"
+    assert (await repo.get_offer(TENANT, _pid("v-b"))).lifecycle_state == "active"
+
+
+@pytest.mark.asyncio
 async def test_replaying_a_retiring_snapshot_after_the_variant_changed_is_idempotent():
     from ingestion.ingestion import workers
     from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
@@ -329,8 +349,8 @@ class _SilverRows:
         return [r for r in self.rows if all(r.get(k) == v for k, v in filters.items())][:limit]
 
 
-def _flow_row(subject_id, event_id):
-    return {"tenant_id": TENANT, "subject_kind": "product", "subject_id": subject_id,
+def _flow_row(subject_id, event_id, kind="product"):
+    return {"tenant_id": TENANT, "subject_kind": kind, "subject_id": subject_id,
             "source_event_id": event_id, "source_event_type": "cart_item_added",
             "occurred_at": "2026-11-20T11:00:00Z", "received_at": "2026-11-20T11:00:01Z"}
 
@@ -359,6 +379,27 @@ async def test_a_native_id_shared_by_two_shops_is_not_aliased():
     source = RepositoryCommerceObservedEventSource(repository=_SilverRows([_flow_row("123", "sdk-evt-1")]))
     result = await source.read(TENANT, ProjectionSubject(kind="product", id=_pid("123")),
                                slot="cart_checkout", as_of="2026-11-22T00:00:00Z", historical=False)
+    assert result["records"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_offer_native_id_is_aliased_only_when_unique():
+    """Codex #907: offers get the same uniqueness check as products."""
+    from ingestion.ingestion import workers
+    from shared.intelligence_projections.contracts import ProjectionSubject
+    from value.commerce.observed_events import RepositoryCommerceObservedEventSource
+
+    await workers.silver_fact_projector(_provider_product_event(product_id="p-1", variants=["v-9"]))
+    source = RepositoryCommerceObservedEventSource(repository=_SilverRows([_flow_row("v-9", "sdk-evt-9", kind="offer")]))
+    subject = ProjectionSubject(kind="offer", id=_pid("v-9"))
+    result = await source.read(TENANT, subject, slot="cart_checkout",
+                               as_of="2026-11-22T00:00:00Z", historical=False)
+    assert [r["sourceEventId"] for r in result["records"]] == ["sdk-evt-9"]
+
+    await workers.silver_fact_projector(_provider_product_event(
+        product_id="p-2", variants=["v-9"], account_id="shop:other.myshopify.com"))
+    result = await source.read(TENANT, subject, slot="cart_checkout",
+                               as_of="2026-11-22T00:00:00Z", historical=False)
     assert result["records"] == []
 
 

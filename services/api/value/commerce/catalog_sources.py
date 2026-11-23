@@ -176,6 +176,10 @@ async def _retire_missing_offers(
     * An offer whose latest revision is older than this snapshot gets a
       retirement revision at this snapshot's time, even if it is already
       retired, so a delayed older snapshot that still lists it cannot win.
+    * An offer with a newer revision (snapshots delivered out of order) is
+      retired at this snapshot's time too, when it existed as of the snapshot,
+      so as-of reads show the interval it was absent; the newer revision still
+      decides the current state.
     * The retirement revision is built only from this snapshot (its product
       title and the offer id), so replaying the snapshot later writes the same
       content even if the offer changed in between.
@@ -196,7 +200,14 @@ async def _retire_missing_offers(
             if offer.offer_id in keep or offer.source_provider != provider:
                 continue
             if offer.observed_at >= snapshot_at:
-                continue
+                # A newer revision exists (snapshots arrived out of order). The
+                # omission still holds for this snapshot's interval, so record it
+                # when the offer existed as of the snapshot. Readers pick the
+                # newer revision for the current state; as-of reads see the gap.
+                if offer.observed_at == snapshot_at or await repo.get_offer(
+                    tenant_id, offer.offer_id, as_of=snapshot_at,
+                ) is None:
+                    continue
             native = offer.offer_id[len(prefix):] if offer.offer_id.startswith(prefix) else None
             await repo.record_offer(
                 CommerceOfferRecord(

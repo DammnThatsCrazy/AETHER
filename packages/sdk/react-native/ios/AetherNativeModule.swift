@@ -69,6 +69,13 @@ class AetherNativeModule: RCTEventEmitter {
         Aether.shared.track(event, properties: props)
     }
 
+    /// Canonical registry event (product_viewed, order_completed, ...) via the SDK's observe().
+    @objc
+    func observe(_ type: String, properties: NSDictionary) {
+        let props = (properties as? [String: Any])?.mapValues { AnyCodable($0) } ?? [:]
+        Aether.shared.observe(type, properties: props)
+    }
+
     @objc
     func screenView(_ screenName: String, properties: NSDictionary) {
         let props = (properties as? [String: Any])?.mapValues { AnyCodable($0) } ?? [:]
