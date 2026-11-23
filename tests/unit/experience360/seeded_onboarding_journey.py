@@ -104,11 +104,54 @@ SDK_OPTIONS = [
     {"id": "server", "key": "secret", "native": False, "context": _server_context},
 ]
 
+# Same columns, new rows: the next export of the same list.
+REIMPORT_CSV = (
+    "email,first_name,last_name,plan\n"
+    "katherine@example.com,Katherine,Johnson,pro\n"
+)
+
 IMPORT_CSV = (
     "email,first_name,last_name,plan\n"
     "ada@example.com,Ada,Lovelace,pro\n"
     "grace@example.com,Grace,Hopper,team\n"
 )
+
+
+_CONNECT_ACTIONS = ("create_tenant_integration", "configure_credential", "enable_connection", "first_sync")
+
+
+def _walk_connect(attempt, family: str, next_action) -> dict:
+    """Follow one integration's connect machine; stop where the popover stops."""
+    statuses: list[int] = []
+    actions: list[str] = []
+    first_next_action = None
+    stop = "done"
+    for _ in range(6):
+        if next_action not in _CONNECT_ACTIONS:
+            break
+        if next_action == "configure_credential":
+            stop = "needs_credential"
+            break
+        code, body = attempt("POST", "/v1/activation/connect-action", json={"family": family, "action": next_action})
+        statuses.append(code)
+        actions.append(next_action)
+        data = body.get("data") or {}
+        if first_next_action is None:
+            first_next_action = data.get("next_action")
+        if code >= 300:
+            stop = "http_error"
+            break
+        if data.get("ok") is False:
+            stop = "reported_failure"
+            break
+        if next_action == "first_sync" or data.get("connection_state") == "connected":
+            stop = "connected"
+            break
+        if data.get("can_act") is False:
+            stop = "cannot_act"
+            break
+        next_action = data.get("next_action")
+    return {"statuses": statuses, "actions": actions, "stop": stop, "first_next_action": first_next_action}
 
 
 def _connection_options(client, steps: list[dict]) -> dict:
@@ -124,21 +167,28 @@ def _connection_options(client, steps: list[dict]) -> dict:
         return response.status_code, body
 
     result: dict = {}
-    # Connectors: pick goals, read the recommended plan, start one connect step.
+    # Connectors: pick every goal, read the recommended plan, and walk every
+    # recommended integration through the connect machine the way the connect
+    # popover does (apps/aether-web/src/pages/onboarding/connect-popover.tsx):
+    # follow next_action until a step needs the visitor's credential, the
+    # connection is connected, or the step reports an honest failure.
     _, intents = attempt("GET", "/v1/activation/intents")
     tokens = [i["token"] for i in (intents.get("data") or {}).get("intents", [])]
-    attempt("POST", "/v1/activation/intents", json={"intents": tokens[:2]})
+    attempt("POST", "/v1/activation/intents", json={"intents": tokens})
     _, plan = attempt("GET", "/v1/activation/plan")
     categories = (plan.get("data") or {}).get("categories", [])
-    integrations = [i for c in categories for i in c.get("integrations", [])]
-    result["plan"] = {"categories": len(categories), "integrations": len(integrations)}
-    if integrations:
-        first = integrations[0]
-        code, body = attempt("POST", "/v1/activation/connect-action", json={
-            "family": first["family"], "action": first.get("next_action") or "create_tenant_integration",
-        })
-        result["connect"] = {"family": first["family"], "status": code,
-                             "next_action": (body.get("data") or {}).get("next_action")}
+    integrations = {i["family"]: i for c in categories for i in c.get("integrations", [])}
+    result["plan"] = {"goals": len(tokens), "categories": len(categories), "integrations": len(integrations)}
+    walks: dict[str, dict] = {}
+    for family, integration in sorted(integrations.items()):
+        walks[family] = {**_walk_connect(attempt, family, integration.get("next_action")),
+                         "connectable": integration.get("connectable"),
+                         "connect_path": integration.get("connect_path")}
+    result["connect_walks"] = walks
+    first = next(iter(sorted(integrations)), None)
+    if first:
+        result["connect"] = {"family": first, "status": walks[first]["statuses"][0] if walks[first]["statuses"] else None,
+                             "next_action": walks[first]["first_next_action"]}
 
     # File import, as the import panel drives it.
     code, created = attempt("POST", "/v1/imports", json={})
@@ -180,7 +230,28 @@ def _connection_options(client, steps: list[dict]) -> dict:
             result["import"]["committed"] = _run_commit_job(client, session.get("tenant_id"), import_id)
         _, after = attempt("GET", f"/v1/imports/{import_id}")
         result["import"]["final_status"] = ((after.get("data") or after).get("session") or {}).get("status")
+        result["reimport"] = _reimport_with_saved_template(attempt, client)
     return result
+
+
+def _reimport_with_saved_template(attempt, client) -> dict:
+    """A second file with the same columns: the saved template is proposed and accepted as-is."""
+    code, created = attempt("POST", "/v1/imports", json={})
+    session = created.get("data") or created
+    import_id = (session.get("import_id") or session.get("id")) if code < 300 else None
+    if not import_id:
+        return {"create": code}
+    attempt("POST", f"/v1/imports/{import_id}/files?filename=customers-2.csv",
+            content=REIMPORT_CSV.encode(), headers={"Content-Type": "text/csv"})
+    attempt("POST", f"/v1/imports/{import_id}/analyze", json={})
+    code, suggestion = attempt("GET", f"/v1/imports/{import_id}/mapping/suggested")
+    suggestion = suggestion.get("data") or suggestion
+    code, accepted = attempt("POST", f"/v1/imports/{import_id}/accept",
+                             json={"fields": suggestion.get("fields") or []})
+    accepted = accepted.get("data") or accepted
+    committed = _run_commit_job(client, session.get("tenant_id"), import_id) if code < 300 else None
+    return {"suggested_source": suggestion.get("source"), "accept_status": code,
+            "state": accepted.get("status"), "committed": (committed or {}).get("status")}
 
 
 def _run_commit_job(client, tenant_id: str, import_id: str) -> dict:

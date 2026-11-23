@@ -360,3 +360,16 @@ async def test_a_native_id_shared_by_two_shops_is_not_aliased():
     result = await source.read(TENANT, ProjectionSubject(kind="product", id=_pid("123")),
                                slot="cart_checkout", as_of="2026-11-22T00:00:00Z", historical=False)
     assert result["records"] == []
+
+
+@pytest.mark.asyncio
+async def test_backfill_job_is_tenant_invocable_and_scoped_to_the_caller():
+    from types import SimpleNamespace
+
+    from value.commerce.catalog_backfill import CATALOG_BACKFILL_JOB_TYPE, register_catalog_backfill_handler
+    from workers.jobs.handlers import HANDLER_REGISTRY, TENANT_INVOCABLE
+
+    register_catalog_backfill_handler()
+    assert CATALOG_BACKFILL_JOB_TYPE in TENANT_INVOCABLE
+    outcome = await HANDLER_REGISTRY[CATALOG_BACKFILL_JOB_TYPE]({"dry_run": True}, SimpleNamespace(tenant_id=TENANT))
+    assert outcome.status == "succeeded" and outcome.result["dry_run"] is True

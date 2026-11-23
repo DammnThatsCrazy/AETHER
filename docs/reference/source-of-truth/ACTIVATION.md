@@ -102,7 +102,10 @@ with no fabricated forward step. Integration connect steps reuse
 service and enablement through the consent policy, with no second
 implementation. Only self-service `ingestion`-product manifests offer an
 activation connect action; advertising/payment-rail entries with their own
-connect flows are surfaced honestly as non-actionable (`connectable: false`).
+connect flows are surfaced honestly as non-actionable (`connectable: false`). Those managed by another flow (`connect_unavailable_reason:
+managed_by_other_flow`) carry `connect_path`, the web route that connects them
+(`/campaign-intelligence/sources` for ad platforms, `/payment-rails` for payment
+rails); onboarding and the Activate page link there instead of dead-ending.
 
 ## Reuse seams (no reimplementation)
 

@@ -11,7 +11,10 @@ row reaches the catalog writer. So this module replays the canonical
 :func:`record_provider_product_event`, oldest first, and only after a clean
 replay removes the legacy native-keyed provider rows for that tenant.
 
-Run once per environment after migration ``20261123_commerce_catalog_qualified_ids``::
+Run once per environment after migration ``20261123_commerce_catalog_qualified_ids``,
+either as a durable job a tenant admin enqueues for their own catalog
+(``POST /v1/jobs`` with ``job_type: commerce.catalog_backfill``; payload
+``{"dry_run": true}`` counts only) or from a shell::
 
     python -m value.commerce.catalog_backfill            # every tenant
     python -m value.commerce.catalog_backfill --tenant T # one tenant
@@ -143,6 +146,28 @@ async def backfill_provider_catalog(tenant_id: Optional[str] = None, *, dry_run:
         "legacy_rows_removed": removed,
         "dry_run": dry_run,
     }
+
+
+CATALOG_BACKFILL_JOB_TYPE = "commerce.catalog_backfill"
+
+
+def register_catalog_backfill_handler() -> None:
+    """Register the tenant-invocable backfill job (idempotent).
+
+    The job only ever replays and cleans the calling tenant's own catalog, so a
+    tenant admin may run it for themselves.
+    """
+    from workers.jobs.handlers import HANDLER_REGISTRY, JobOutcome, register_handler
+
+    if CATALOG_BACKFILL_JOB_TYPE in HANDLER_REGISTRY:
+        return
+
+    @register_handler(CATALOG_BACKFILL_JOB_TYPE, tenant_invocable=True)
+    async def _handle(payload, ctx):
+        result = await backfill_provider_catalog(ctx.tenant_id, dry_run=bool((payload or {}).get("dry_run")))
+        if result["tenants_failed"]:
+            return JobOutcome(status="failed", result=result, error="some stored product events failed to replay")
+        return JobOutcome(status="succeeded", result=result)
 
 
 def main() -> None:

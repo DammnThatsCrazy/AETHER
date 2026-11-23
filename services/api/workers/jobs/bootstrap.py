@@ -50,6 +50,10 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
     register_handoff_continuation_handler()  # journey.handoff_continuation (internal only)
     register_conversion_attribution_handler()  # attribution.conversion_run (internal only)
 
+    from value.commerce.catalog_backfill import register_catalog_backfill_handler
+
+    register_catalog_backfill_handler()  # commerce.catalog_backfill (tenant's own catalog)
+
     if settings.provider_runtime.enabled:
         from connectors.provider_runtime.replay import register_provider_raw_replay_handler
 

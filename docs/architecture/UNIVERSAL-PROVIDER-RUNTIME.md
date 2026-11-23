@@ -401,7 +401,9 @@ payloads — and are operator-gated.
   it. Migration `20261123_commerce_catalog_qualified_ids` only indexes
   `data->>'native_id'`. An ordinary sync does not rebuild unchanged products
   (Bronze deduplicates the re-normalized event), so after deploying run
-  `python -m value.commerce.catalog_backfill` once: it replays the stored
+  `python -m value.commerce.catalog_backfill` once (or have each tenant admin
+  enqueue the tenant-invocable `commerce.catalog_backfill` job through
+  `POST /v1/jobs`, which touches only that tenant's catalog): it replays the stored
   `commerce.product.updated` events under qualified IDs and then removes the
   legacy native-keyed rows per tenant. Two providers emit
   them today, both recorded live and available through staging:

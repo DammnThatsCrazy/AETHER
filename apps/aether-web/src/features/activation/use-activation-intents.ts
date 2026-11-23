@@ -63,6 +63,8 @@ export interface ActivationPlanIntegration {
   readonly experience_category: string | null;
   readonly connectable: boolean;
   readonly connect_unavailable_reason: string | null;
+  /** App route that connects a "managed_by_other_flow" integration; null otherwise. */
+  readonly connect_path?: string | null;
   readonly credential_required: boolean;
   readonly authentication: string;
   readonly accounts_discovery: boolean;

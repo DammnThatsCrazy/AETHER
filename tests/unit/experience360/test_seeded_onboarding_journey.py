@@ -85,6 +85,36 @@ def test_connectors_plan_recommends_integrations_and_starts_a_connect_step(journ
     assert connections["connect"]["status"] == 200 and connections["connect"]["next_action"]
 
 
+# Routes of apps/aether-web/src/app/router.tsx that own other connect flows.
+_APP_ROUTES = {"/campaign-intelligence/sources", "/payment-rails"}
+
+
+def test_onboarding_connect_paths_are_real_web_routes():
+    router = (Path(__file__).resolve().parents[3] / "apps/aether-web/src/app/router.tsx").read_text()
+    for route in _APP_ROUTES:
+        assert f'path="{route}"' in router, route
+
+
+def test_every_recommended_integration_walks_the_connect_machine_without_server_errors(journey):
+    connections = journey["connections"]
+    walks = connections["connect_walks"]
+    assert connections["plan"]["goals"] >= 1
+    assert len(walks) == connections["plan"]["integrations"] >= 1
+    for family, walk in walks.items():
+        assert all(code < 500 for code in walk["statuses"]), (family, walk)
+        assert walk["stop"] in {"needs_credential", "connected", "cannot_act", "reported_failure", "done"}, (family, walk)
+        # No dead ends: an integration activation cannot connect links to the page that does.
+        if not walk["connectable"]:
+            assert walk["connect_path"] in _APP_ROUTES, (family, walk)
+
+
+def test_a_second_file_with_the_same_columns_reuses_the_saved_mapping(journey):
+    reimport = journey["connections"]["reimport"]
+    assert reimport["suggested_source"] == "saved"
+    assert reimport["accept_status"] == 200
+    assert reimport["committed"] == "committed"
+
+
 def test_a_file_import_is_mapped_by_suggestion_accepted_in_one_step_and_committed(journey):
     imported = journey["connections"]["import"]
     # The analyzer's profile picks the contacts starter for a customer list;
