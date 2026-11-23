@@ -36,6 +36,7 @@ from journeys.exploration.planner import ExplorationPlan, plan_context
 
 from journeys.exploration.operations import apply_operation
 from journeys.exploration.projection_subject import projection_subject_for
+from journeys.exploration.projection_time import projection_time_range_for
 from journeys.exploration.session import ExplorationSessionRepository
 
 # S1 projection-engine composition (fail-isolated — see _compose_projection).
@@ -306,6 +307,7 @@ async def _compose_projection(
                 subject=subject,
                 lensIds=context.lens_set,
                 temporalMode=context.temporal_mode,
+                timeRange=projection_time_range_for(context),
             ),
             lens_ids=context.lens_set,
             temporal_mode=engine_mode,

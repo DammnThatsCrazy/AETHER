@@ -635,7 +635,7 @@ export const semanticBindings = [
     action: 'viewed',
     eventType: 'screen',
     id: 'sdk:screen',
-    objectId: ['properties.name', 'properties.screen_name', 'properties.screenName'],
+    objectId: ['properties.screen', 'properties.name', 'properties.screen_name', 'properties.screenName'],
     objectKind: 'screen',
     qualifyObjectId: false,
     source: 'sdk',

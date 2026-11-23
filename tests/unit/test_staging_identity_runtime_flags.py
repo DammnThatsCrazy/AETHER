@@ -120,3 +120,15 @@ def test_validator_rejects_default_on_flags_in_task_environment(tmp_path):
 
 def test_validator_accepts_the_checked_in_manifest(tmp_path):
     assert _validate_staging_manifest_with(tmp_path, lambda flags: None) == []
+
+
+def test_staging_runs_the_graph_mutation_gateway_in_shadow():
+    # Decision (convergence plan C2): staging ledgers graph writes in shadow;
+    # production keeps the source default (off).
+    settings_map = yaml.safe_load(STAGING_FLAGS.read_text(encoding="utf-8"))["runtime"]["flags"]["task_settings"]
+    assert settings_map["AETHER_MUTATION_GATEWAY_MODE"] == "shadow"
+    source = ECS.read_text(encoding="utf-8")
+    assert ".runtime.flags.task_settings" in source
+    assert 'var.deployment_profile == "staging" ? [\n    for name, value in local.staging_task_settings' in source
+    assert source.count("local.staging_task_settings_environment,") == 2  # api + worker task definitions
+    assert '_env("AETHER_MUTATION_GATEWAY_MODE", "off")' in SETTINGS.read_text(encoding="utf-8")

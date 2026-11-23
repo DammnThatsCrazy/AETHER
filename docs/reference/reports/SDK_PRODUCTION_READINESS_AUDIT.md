@@ -9,7 +9,7 @@ since_version: 0.1.0
 canonical_owner: sdk@aether
 source_files: [packages/shared/events.ts, packages/shared/consent.ts, packages/shared/contracts/event-registry.json, packages/shared/sdk-version.ts, packages/sdk/web/src/index.ts, packages/sdk/web/src/core/event-queue.ts, packages/sdk/web/src/health/sdk-health-agent.ts, docs/reference/source-of-truth/PLATFORM_PARITY.md]
 source_hashes:
-  "docs/reference/source-of-truth/PLATFORM_PARITY.md": "sha256:abb0660e91963d129b1f5d4a5b472c24bfb55001cd336952b709fdf9dbf13771"
+  "docs/reference/source-of-truth/PLATFORM_PARITY.md": "sha256:f72a388dae09ad5387922ae902c3fca9b3335c85ad243b244de0406bd1675c34"
   "packages/sdk/web/src/core/event-queue.ts": "sha256:a6432770dbfd5327ec62c928181e5358b7ccdca917b2915e375ae6c74cb68896"
   "packages/sdk/web/src/health/sdk-health-agent.ts": "sha256:76a1286566e27649203558aa2de096a5181a8937b7da91cffe6d2082f07bdeaa"
   "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"

@@ -50,6 +50,14 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
     register_handoff_continuation_handler()  # journey.handoff_continuation (internal only)
     register_conversion_attribution_handler()  # attribution.conversion_run (internal only)
 
+    from value.commerce.catalog_backfill import register_catalog_backfill_handler
+
+    register_catalog_backfill_handler()  # commerce.catalog_backfill (tenant's own catalog)
+
+    from graph.temporal360.parity import register_history_parity_handler
+
+    register_history_parity_handler()  # graph.history_parity (internal only)
+
     if settings.provider_runtime.enabled:
         from connectors.provider_runtime.replay import register_provider_raw_replay_handler
 

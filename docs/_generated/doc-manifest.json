@@ -525,6 +525,22 @@
       "canonical_owner": "frontend@aether"
     },
     {
+      "path": "docs/architecture/GRAPH-HISTORY.md",
+      "title": "Graph History (L3)",
+      "slug": "architecture/graph-history",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 7,
+      "toc_depth": 2,
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/GRAPH-INTELLIGENCE-RELIABILITY.md",
       "title": "Graph Intelligence Reliability",
       "slug": "data/graph-intelligence-reliability",
@@ -2410,6 +2426,20 @@
       "path": "docs/architecture/plans/CONTEXTUAL_360_PHASES.md",
       "title": "Contextual 360 — Phased Implementation Program",
       "slug": "plans/contextual-360-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md",
+      "title": "Contextual Truth Convergence — Post-#734 Program",
+      "slug": "plans/contextual-truth-convergence",
       "section": "architecture",
       "visibility": "I",
       "audience": [

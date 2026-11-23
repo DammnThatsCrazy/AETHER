@@ -61,6 +61,9 @@ from typing import Any, Optional
 ROOT = Path(__file__).resolve().parent.parent
 ACCESS_KIT = ROOT / "packages" / "access-kit" / "bin"
 TIMEOUT = 30
+MCP_TIMEOUT_SECONDS = 30
+#: Experience 360 slot states that carry data (shared/intelligence_projections).
+SLOT_STATES_WITH_DATA = frozenset({"available", "degraded"})
 PURPOSES = ("analytics", "commerce", "marketing", "personalization")
 
 
@@ -315,25 +318,25 @@ class ProofRun:
             proc = subprocess.Popen(["node", str(ACCESS_KIT / "aether-mcp.js")], env=self._node_env(),
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True)
-            proc.stdin.write(stdin)
-            proc.stdin.flush()
-            tools: list[str] = []
-            deadline = time.time() + 30
-            while time.time() < deadline:
-                line = proc.stdout.readline()
-                if not line:
-                    break
-                try:
-                    message = json.loads(line)
-                except ValueError:
-                    continue
-                if message.get("id") == 2:
-                    tools = [tool.get("name") for tool in (message.get("result") or {}).get("tools", [])]
-                    break
-            proc.kill()
         except OSError as exc:
             self.record("initialize and list tools", "mcp", "fail", str(exc), "access-kit.mcp")
             return
+        # Closing stdin ends the stdio session; communicate() enforces the
+        # deadline even if the server never writes or never exits.
+        try:
+            stdout, _ = proc.communicate(stdin, timeout=MCP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, _ = proc.communicate()
+        tools: list[str] = []
+        for line in (stdout or "").splitlines():
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get("id") == 2:
+                tools = [tool.get("name") for tool in (message.get("result") or {}).get("tools", [])]
+                break
         if not tools:
             self.record("initialize and list tools", "mcp", "fail", "no tools/list response", "access-kit.mcp")
             return
@@ -460,7 +463,7 @@ class ProofRun:
         if frame is None:
             return
         slots = frame.get("slots") or []
-        present = [slot["id"] for slot in slots if slot.get("state") in ("present", "partial")]
+        present = [slot["id"] for slot in slots if slot.get("state") in SLOT_STATES_WITH_DATA]
         status = "pass" if present else "fail"
         self.record("Profile 360 frame", "read", status, f"{len(present)}/{len(slots)} slots with data",
                     "" if present else "experience360.profile360", slots=present)

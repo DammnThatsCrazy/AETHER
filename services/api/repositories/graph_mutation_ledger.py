@@ -43,11 +43,12 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
-from shared.common.common import parse_iso, utc_now
+from shared.common.common import BadRequestError, utc_now
+from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.mutation_models import MutationRecord
 from shared.logger.logger import get_logger
 from shared.freshness.source_watermarks import advances_watermark
@@ -181,12 +182,21 @@ _REF_FIELDS = ("evidence_refs", "model_refs", "policy_refs", "consent_refs")
 
 
 def _to_dt(value: Any) -> Optional[datetime]:
-    """Coerce ISO string / datetime / None to a tz-aware datetime (via parse_iso)."""
+    """Coerce an exact instant (ISO string / datetime / None) to aware UTC.
+
+    History ordering compares these instants, so a naive value is rejected
+    rather than silently read in some assumed zone (``parse_instant_strict``).
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value
-    return parse_iso(str(value))
+        if value.tzinfo is None:
+            raise BadRequestError("exact instant must carry a timezone offset")
+        return value.astimezone(timezone.utc)
+    try:
+        return parse_instant_strict(str(value))
+    except TemporalError as exc:
+        raise BadRequestError(f"invalid exact instant: {value}") from exc
 
 
 def _iso(value: Any) -> Optional[str]:
@@ -663,6 +673,61 @@ class GraphMutationLedgerRepository:
             *args,
         )
         return [_normalize_row(dict(r)) for r in rows]
+
+    async def list_erasure_records(
+        self,
+        tenant_id: str,
+        reason_code: str = "dsr_erasure",
+        page_size: int = 10_000,
+    ) -> list[dict]:
+        """Every ledger row a data-subject erasure wrote for this tenant.
+
+        Erasure appends ``node_tombstoned`` / ``edge_tombstoned`` rows with
+        ``reason_code = dsr_erasure``; the rows themselves are preserved (the
+        ledger is the lawful audit trail). ``graph_history_replay`` reads them
+        to serve history as structure only: under the current erasure, a past
+        snapshot still shows that the fact existed, never its personal payload.
+
+        This is a privacy index, so it is always complete: rows are read in
+        ``ledger_offset`` pages until none remain (no row ceiling). Read-only;
+        joined with the after-version ``payload`` like :meth:`list_records`.
+        """
+        pool = await get_pool()
+        if pool is None:
+            rows = [
+                dict(
+                    r,
+                    payload=(
+                        _MEM_VERSIONS.get(r.get("after_version_id") or "") or {}
+                    ).get("payload"),
+                )
+                for r in _MEM_LEDGER.values()
+                if r["tenant_id"] == tenant_id and r.get("reason_code") == reason_code
+            ]
+            rows.sort(key=lambda r: r["ledger_offset"])
+            return [_normalize_row(r) for r in rows]
+        await self._ensure_schema(pool)
+        page_size = max(1, int(page_size))
+        out: list[dict] = []
+        after = -1
+        while True:
+            rows = await pool.fetch(
+                f"""
+                SELECT l.*, v.payload AS payload
+                FROM graph_mutation_ledger l
+                LEFT JOIN graph_fact_versions v ON v.version_id = l.after_version_id
+                WHERE l.tenant_id = $1 AND l.reason_code = $2 AND l.ledger_offset > $3
+                ORDER BY l.ledger_offset
+                LIMIT {page_size}
+                """,
+                tenant_id,
+                reason_code,
+                after,
+            )
+            out.extend(_normalize_row(dict(r)) for r in rows)
+            if len(rows) < page_size:
+                return out
+            after = int(rows[-1]["ledger_offset"])
 
     async def list_fact_versions(
         self,

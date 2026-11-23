@@ -37,16 +37,16 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e0682895d149cf749c55fa7e49b2d6840061d477c91631a130eafb970f14462a"
-  "services/api/governance/": "sha256:5501955381d569d91c506c271097a9f15ba79d7819e75395d0479e7bbceddf88"
-  "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
-  "services/api/identity/": "sha256:56ae6ad89eaba85e0716e2e0b06d78031535d93f9f33ce1fbc3cb731e80adf4f"
+  "services/api/governance/": "sha256:e10efa8235542f315eab6eb2e4bd993cb4ddc52090f7f7e6ffaf25b6d66ec653"
+  "services/api/graph/": "sha256:f0e51228cbeb2e51898a17833a4fa4d400f4f853adc676063f0ab00a90dd1036"
+  "services/api/identity/": "sha256:1e654270b345266727c5787f01c2bde7a71b9660f0daeba2c284b8d21819b876"
   "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
-  "services/api/journeys/": "sha256:795952ab913c444cfe2e72b92aace57c1d91f9cafee4fa9fbbf4ee734c2ba122"
+  "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:ce8e729ea9e273ce4d5a5f3d7c80c53bfd236e5409a17759e80ef4f3b07b90ed"
-  "services/api/value/": "sha256:17667134118baff5e83bc2824d0a2ab84fc9c8a1acfcacd3f611703386c4a365"
-  "services/api/workers/": "sha256:e2eae665fe821bc0d7b5a31ec551389975af58afb8f59d647eaf7c7725529243"
+  "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
+  "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
+  "services/api/workers/": "sha256:4933683502b4cdc8adafd5ab5b4aacf33a802cbca6e2ba1af8bfd027d19a891b"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -223,6 +223,11 @@ Every successful response carries:
 | 403    | `service_not_available`    | Feature gate        |
 | 429    | `rate_limit_exceeded`      | Burst RPM           |
 
+`upgrade_url` is `POST /v1/billing/checkout` with `{"plan_tier": upgrade_plan_tier}`, which
+starts a Stripe Checkout session. Only self-serve tiers (Beta, Gamma, Delta) get a link: a
+429 on Delta, or a 403 whose required plan is a contract tier (Epsilon and above), carries
+no upgrade fields.
+
 Example 429:
 ```json
 {
@@ -230,7 +235,9 @@ Example 429:
   "message": "Burst rate limit exceeded. Limit: 500 RPM.",
   "retry_after_seconds": 12,
   "plan_tier": "beta",
-  "upgrade_url": "/v1/admin/billing/upgrade"
+  "upgrade_url": "/v1/billing/checkout",
+  "upgrade_method": "POST",
+  "upgrade_plan_tier": "gamma"
 }
 ```
 
@@ -241,7 +248,9 @@ Example 403:
   "message": "The Autonomy service requires Gamma or higher.",
   "current_plan": "alpha",
   "required_plan": "gamma",
-  "upgrade_url": "/v1/admin/billing/upgrade",
+  "upgrade_url": "/v1/billing/checkout",
+  "upgrade_method": "POST",
+  "upgrade_plan_tier": "gamma",
   "service": "Autonomy",
   "endpoint": "/v1/agent/tasks"
 }
@@ -3908,7 +3917,7 @@ History (the governance audit ledger).
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, scanned, truncated}`. A bounded scan; a cut scan reports `truncated` with `scanned`. |
+| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, tenants_searched, scanned, truncated}`. Walks tenants one at a time with tenant-scoped graph reads (never a whole-graph page filtered afterwards), bounded in total; a cut walk reports `truncated` with `scanned`. |
 | GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
 
 ## Kyber ML Admin (v8.9.0)

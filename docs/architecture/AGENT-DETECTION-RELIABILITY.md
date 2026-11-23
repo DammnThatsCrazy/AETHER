@@ -13,8 +13,8 @@ estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:03c32001a7b9af77b7b2fccdb99bd3354e82a51e848a939fb949777f27380cce"
-  "config/release/feature_flags/staging.yaml": "sha256:ff4a3052103a8f20857c7dc0b43f3641d23ced09e608d0bc1791436d79f0bd86"
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:867cc96ca6b3b0020680e4b9402ed3462a0e4191b61b2fc374d03d44a606fc08"
+  "config/release/feature_flags/staging.yaml": "sha256:6862e978c940cd2d1e62de7c0274d710af099e02b85d661c6305e33760d71401"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
   "packages/sdk/ios/Sources/AetherSDK/AutomationSignals.swift": "sha256:3ec9083a9cc6588e755cd53e04f9e6ccc5e3bc2f39a9536c4f36e27c9fb02e58"

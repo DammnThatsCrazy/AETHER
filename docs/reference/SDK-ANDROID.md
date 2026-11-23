@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:8aa8c61581143598d44ff1ab1e9e4d74fb77e029624541d7ab414aa86130ad68"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:3cc4258fb88d84b8cd25aecf60858a5dba2c29f9f08c490b18302cda66dde80f"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
@@ -288,6 +288,18 @@ Aether.trackPurchase(
     )
 )
 ```
+
+The commerce helpers emit the canonical registry types with flat properties,
+the same as the Web SDK: `trackProductView` sends `product_viewed`,
+`trackAddToCart` sends `cart_item_added`, `trackRemoveFromCart` sends
+`cart_item_removed`, `trackBeginCheckout` sends `checkout_started`,
+`trackApplyCoupon` sends `coupon_applied` and `trackPurchase` sends
+`order_completed` (`orderId`, `total`, `currency`, `items`). `id` is accepted
+and sent as `productId`. So a product view reaches the Commerce 360 catalog and
+a purchase becomes a revenue fact. Earlier versions sent `track`/`conversion`
+events with the product nested, which the server could not use. All mobile
+SDKs are certified against one shared script,
+`packages/shared/contracts/sdk-certification-v1.json`.
 
 ## Feature Flags
 

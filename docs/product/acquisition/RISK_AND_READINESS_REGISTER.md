@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:ac73d114db83c68fc92f3582e0dc0bb23707f90684b78887deb03b4eb0ac8a2c"
+  "scripts/production_status.py": "sha256:287b7a645dae915a18631f2d48780a10d7b74fb982e54b41cf3cb404b35b7892"
 ---
 
 # Risk & Readiness Register
@@ -54,6 +54,7 @@ scale-blocker · **P3** watch-item.
 | R13 | ClickHouse/medallion compaction validated locally only | P2 | Dune / data-lake feeders | Open | Staging soak of retention + compaction |
 | R14 | Semantic intelligence: no validated model provider, no live traffic | P3→P1 on enable | semantic intelligence (2/5) | Pilot | Validate a production model provider + durable store in staging |
 | R15 | Card-linked payment rails wired but flag-off, no live provider | P3→P1 on enable | card-linked payment rails (2/5) | Pilot | Validate a live provider before enabling |
+| R16 | Graph history not authoritative: production gateway `off`, staging `shadow`, parity unverified | P1 | graph history (temporal 360) | Open | Record staging parity + replay digest evidence (`graph.history_parity`), then set production to `enforce` |
 
 ---
 

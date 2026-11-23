@@ -99,7 +99,7 @@
   "sourceTypes": ["sdk", "provider", "import", "webhook", "mcp", "cli"],
   "bindings": [
     {"id": "sdk:page", "source": "sdk", "eventType": "page", "action": "viewed", "objectKind": "page", "objectId": ["properties.url", "context.page.url", "properties.path", "properties.name"]},
-    {"id": "sdk:screen", "source": "sdk", "eventType": "screen", "action": "viewed", "objectKind": "screen", "objectId": ["properties.name", "properties.screen_name", "properties.screenName"]},
+    {"id": "sdk:screen", "source": "sdk", "eventType": "screen", "action": "viewed", "objectKind": "screen", "objectId": ["properties.screen", "properties.name", "properties.screen_name", "properties.screenName"]},
     {"id": "sdk:identify", "source": "sdk", "eventType": "identify", "action": "identified", "objectKind": "person", "objectId": ["userId"]},
     {"id": "sdk:consent", "source": "sdk", "eventType": "consent", "action": "consented", "objectKind": "consent", "objectId": ["properties.purpose", "properties.consentId"]},
     {"id": "sdk:product_viewed", "source": "sdk", "eventType": "product_viewed", "action": "viewed", "objectKind": "product", "objectId": ["properties.productId", "properties.product_id"], "valueAmount": ["properties.price"], "valueCurrency": ["properties.currency"]},

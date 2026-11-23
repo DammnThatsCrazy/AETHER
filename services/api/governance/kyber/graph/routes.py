@@ -455,11 +455,30 @@ async def search_cross_tenant_entities(
     graph = get_tenant_graph()
     if graph is None:
         raise ForbiddenError("The tenant graph is unavailable")
-    data = await search_entities(graph, q, limit=limit)
+    from repositories.repos import AdminRepository
+
+    tenant_ids = search_scope_tenant_ids(await AdminRepository().find_many(limit=MAX_SEARCH_TENANTS))
+    data = await search_entities(graph, q, tenant_ids=tenant_ids, limit=limit)
     await record_history(request, action="search", tenant_id=None, resource_id=None,
                          metadata={"query": q, "result_count": data["result_count"],
                                    "tenant_count": data["tenant_count"]})
     return APIResponse(data=data, meta={"granted_disclosure": _disclosure_token(context)}).to_dict()
+
+
+#: Upper bound on tenants one cross-tenant search walks.
+MAX_SEARCH_TENANTS = 1000
+
+
+def search_scope_tenant_ids(rows: list[dict]) -> list[str]:
+    """Tenant ids from ``tenants`` records.
+
+    A tenant record is keyed by its tenant id (``id``); registration and admin
+    creation do not write a separate ``tenant_id`` property, so ``id`` is the
+    canonical key and ``tenant_id`` only a fallback.
+    """
+    ids = {str(row.get("id") or row.get("tenant_id") or "") for row in rows}
+    ids.discard("")
+    return sorted(ids)
 
 
 @router.get("/entities/{tenant_id}/{vertex_id}")

@@ -111,7 +111,10 @@ def main() -> int:
             print(f"  - {e}", file=sys.stderr)
         return 1
 
-    print(f"graph write paths OK: {len(actual)} direct writers frozen (gateway migration pending)")
+    if actual:
+        print(f"graph write paths OK: {len(actual)} direct writers frozen (gateway migration pending)")
+    else:
+        print("graph write paths OK: no direct writers; every graph write goes through the gateway")
     return 0
 
 

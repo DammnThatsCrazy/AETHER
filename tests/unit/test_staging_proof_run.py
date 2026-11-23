@@ -68,3 +68,34 @@ def test_cli_without_a_publishable_key_is_skipped_with_a_reason():
     run = mod.ProofRun(_Api({}), "r5")
     run.cli()
     assert run.gates[-1].status == "skip" and "publishable key" in run.gates[-1].detail
+
+
+def test_a_silent_mcp_server_fails_the_gate_within_the_deadline(tmp_path, monkeypatch):
+    import time
+
+    mod = _module()
+    (tmp_path / "aether-mcp.js").write_text("process.stdin.resume(); setInterval(() => {}, 1000);\n")
+    monkeypatch.setattr(mod, "ACCESS_KIT", tmp_path)
+    monkeypatch.setattr(mod, "MCP_TIMEOUT_SECONDS", 1)
+    run = mod.ProofRun(_Api({}), "r6")
+    started = time.monotonic()
+    run.mcp()
+    assert time.monotonic() - started < 15
+    assert run.gates[-1].status == "fail" and run.gates[-1].entry_point == "mcp"
+
+
+def test_profile_frame_counts_available_and_degraded_slots_as_data():
+    mod = _module()
+    responses = {
+        ("GET", "/v1/activation/first-value"): {"data": {"ready": True}},
+        ("POST", "/v1/profile/resolve"): {"data": {"canonical_entity_id": "ent-1"}},
+        ("POST", "/v1/experience360/frames"): {"data": {"slots": [
+            {"id": "identity", "state": "available"},
+            {"id": "journeys", "state": "degraded"},
+            {"id": "risk", "state": "empty"},
+        ]}},
+    }
+    run = mod.ProofRun(_Api(responses), "r7")
+    run.read_back()
+    frame = run.gates[-1]
+    assert frame.status == "pass" and frame.evidence["slots"] == ["identity", "journeys"]

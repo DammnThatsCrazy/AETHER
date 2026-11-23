@@ -343,8 +343,16 @@ function IntegrationRow({
         {!integration.connectable && (
           <p className="text-xs text-text-muted">
             {integration.connect_unavailable_reason === "managed_by_other_flow"
-              ? "This connects through its own flow (not through activation)."
+              ? "This connects through its own page."
               : "Not available to connect in activation yet."}
+            {integration.connect_path && (
+              <>
+                {" "}
+                <Link to={integration.connect_path} className="text-accent underline" data-testid={`activate-connect-elsewhere-${integration.family}`}>
+                  Open it
+                </Link>
+              </>
+            )}
           </p>
         )}
         {connect.error && (

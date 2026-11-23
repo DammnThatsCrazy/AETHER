@@ -1092,6 +1092,67 @@ LIVE_CHECKS: list[LiveCheck] = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Historical reconstruction readiness (contextual truth convergence, C2)
+# ---------------------------------------------------------------------------
+# "As of" / "known then" answers are only authoritative where every graph write
+# is ledgered (enforce), and ledger/projection parity plus the replay digest
+# have been verified against a deployed graph. Each condition is read from tree
+# evidence; the verification record is written by a staging run, never by hand.
+
+GRAPH_HISTORY_EVIDENCE = "config/release/evidence/graph_history_parity.json"
+GATEWAY_MODE_SETTING = "AETHER_MUTATION_GATEWAY_MODE"
+
+
+def _manifest_gateway_mode(profile: str) -> str:
+    path = ROOT / "config/release/feature_flags" / f"{profile}.yaml"
+    if not path.exists():
+        return "off"
+    import yaml
+
+    data = yaml.safe_load(path.read_text()) or {}
+    settings = (((data.get("runtime") or {}).get("flags") or {}).get("task_settings")) or {}
+    return str(settings.get(GATEWAY_MODE_SETTING) or "off")
+
+
+def historical_reconstruction_readiness() -> dict:
+    """``historical_reconstruction_ready``: writers migrated, enforce active,
+    parity verified, digest verified. Every condition must hold."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from validate_graph_write_paths import scan
+    finally:
+        sys.path.pop(0)
+    direct_writers = sorted(scan())
+    modes = {profile: _manifest_gateway_mode(profile) for profile in ("staging", "production")}
+    evidence_path = ROOT / GRAPH_HISTORY_EVIDENCE
+    evidence = json.loads(evidence_path.read_text()) if evidence_path.exists() else {}
+    conditions = {
+        "writers_migrated": not direct_writers,
+        "enforce_active": modes["production"] == "enforce",
+        "parity_verified": evidence.get("parity_verified") is True,
+        "digest_verified": evidence.get("digest_verified") is True,
+    }
+    next_steps = []
+    if direct_writers:
+        next_steps.append(f"migrate {len(direct_writers)} direct graph writer(s) to the gateway")
+    if not (conditions["parity_verified"] and conditions["digest_verified"]):
+        next_steps.append(
+            f"run the gateway in shadow on staging and record parity + replay digest "
+            f"evidence in {GRAPH_HISTORY_EVIDENCE}"
+        )
+    if not conditions["enforce_active"]:
+        next_steps.append("after verified parity, set the production gateway mode to enforce")
+    return {
+        "historical_reconstruction_ready": all(conditions.values()),
+        "conditions": conditions,
+        "gateway_modes": modes,
+        "direct_writers": direct_writers,
+        "evidence": GRAPH_HISTORY_EVIDENCE if evidence else None,
+        "next": next_steps,
+    }
+
+
 def _check_agentic_x402_files() -> list[str]:
     """Return list of missing required agentic x402 productization files."""
     required = [
@@ -1223,10 +1284,28 @@ def main() -> None:
         if row["next"]:
             print(f"        next: {row['next']}")
 
+    # -- historical reconstruction -------------------------------------------
+    history = historical_reconstruction_readiness()
+    print("\nHISTORICAL RECONSTRUCTION  (graph time travel is authoritative only when ready)")
+    print("-" * 74)
+    for name, met in history["conditions"].items():
+        print(f"  [{'PASS' if met else 'OPEN'}]  {name}")
+    print(f"  gateway modes: {history['gateway_modes']}")
+    print(f"  historical_reconstruction_ready: {history['historical_reconstruction_ready']}")
+    blockers = list(BLOCKERS)
+    if not history["historical_reconstruction_ready"]:
+        blockers.append(Blocker(
+            "pre-production-blocker",
+            "Graph history is not yet authoritative: 'as of' / 'known then' answers "
+            "cannot be guaranteed complete in production.",
+            "graph history (temporal 360)",
+            "; ".join(history["next"]),
+        ))
+
     # -- blockers -------------------------------------------------------------
     print("\nBLOCKERS")
     print("-" * 74)
-    for b in BLOCKERS:
+    for b in blockers:
         print(f"  [{b.severity}] {b.summary}")
         print(f"      area: {b.area}")
         print(f"      next: {b.next_step}")
@@ -1262,7 +1341,8 @@ def main() -> None:
             "canonical_readiness_tooling": "scripts/readiness_status.py",
             "areas": [{**asdict(a), "level": a.level} for a in AREAS],
             "sdk_platform_readiness": sdk_ladder,
-            "blockers": [asdict(b) for b in BLOCKERS],
+            "blockers": [asdict(b) for b in blockers],
+            "historical_reconstruction": history,
             "live_checks": check_results,
             "missing_artifacts": missing_artifacts,
         }

@@ -44,7 +44,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   episode360: Object.freeze({
-    subjectKinds: Object.freeze(['episode', 'session', 'conversation', 'activity_window', 'entity', 'campaign']),
+    subjectKinds: Object.freeze(['episode', 'entity', 'campaign']),
     slots: Object.freeze([
       'episode_summary',
       'timeline',
@@ -61,7 +61,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   profile360: Object.freeze({
-    subjectKinds: Object.freeze(['profile', 'entity', 'agent', 'anonymous_subject', 'account_member', 'cluster']),
+    subjectKinds: Object.freeze(['entity', 'agent']),
     slots: Object.freeze([
       'identity_spine',
       'known_unknown_resolution',
@@ -103,7 +103,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   journey360: Object.freeze({
-    subjectKinds: Object.freeze(['journey', 'profile', 'account', 'campaign', 'episode', 'entity']),
+    subjectKinds: Object.freeze(['journey', 'episode', 'entity']),
     slots: Object.freeze([
       'journey_summary',
       'stages',
@@ -137,7 +137,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   risk360: Object.freeze({
-    subjectKinds: Object.freeze(['risk', 'entity', 'profile', 'agent', 'account', 'source', 'campaign', 'contagion_path', 'relationship', 'cluster']),
+    subjectKinds: Object.freeze(['entity', 'agent', 'source', 'contagion_path', 'relationship', 'cluster']),
     slots: Object.freeze([
       'risk_summary',
       'anomaly_events',
@@ -160,7 +160,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   value360: Object.freeze({
-    subjectKinds: Object.freeze(['value', 'profile', 'account', 'conversion', 'cluster', 'campaign', 'episode', 'journey', 'entity', 'agent', 'source']),
+    subjectKinds: Object.freeze(['profile', 'account', 'conversion', 'cluster', 'campaign', 'episode', 'journey', 'entity', 'agent', 'source']),
     slots: Object.freeze([
       'value_summary',
       'web2_value',
@@ -181,7 +181,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   social360: Object.freeze({
-    subjectKinds: Object.freeze(['entity', 'profile', 'relationship', 'community', 'syndicate', 'source', 'population']),
+    subjectKinds: Object.freeze(['entity', 'relationship', 'source', 'population']),
     slots: Object.freeze([
       'relationship_map',
       'multi_hop_paths',
@@ -232,7 +232,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   account360: Object.freeze({
-    subjectKinds: Object.freeze(['account', 'entity', 'workspace']),
+    subjectKinds: Object.freeze(['entity']),
     slots: Object.freeze([
       'account_summary',
       'members',
@@ -252,7 +252,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   location360: Object.freeze({
-    subjectKinds: Object.freeze(['location', 'place', 'geohash', 'timezone', 'region', 'entity', 'population', 'source']),
+    subjectKinds: Object.freeze(['entity', 'population', 'source']),
     slots: Object.freeze([
       'place_summary',
       'geo_hierarchy',
@@ -272,7 +272,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   workflow360: Object.freeze({
-    subjectKinds: Object.freeze(['workflow', 'automation', 'trigger', 'run', 'workflow_run']),
+    subjectKinds: Object.freeze(['workflow', 'automation', 'run', 'workflow_run']),
     slots: Object.freeze([
       'workflow_summary',
       'triggers',
@@ -288,7 +288,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   memory360: Object.freeze({
-    subjectKinds: Object.freeze(['entity', 'semantic_entity', 'memory', 'card', 'topic']),
+    subjectKinds: Object.freeze(['entity', 'semantic_entity']),
     slots: Object.freeze([
       'semantic_summary',
       'memories',
@@ -303,7 +303,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
     ]),
   }),
   commerce360: Object.freeze({
-    subjectKinds: Object.freeze(['entity', 'campaign', 'journey', 'commerce', 'product', 'offer', 'sku', 'checkout']),
+    subjectKinds: Object.freeze(['entity', 'campaign', 'journey', 'product', 'offer']),
     slots: Object.freeze([
       'product_offer_summary',
       'catalog_links',

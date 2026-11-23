@@ -326,7 +326,9 @@ class IntelligenceAggregator:
                     "day_of_week": d.get("day_of_week"),
                     "hour_utc": d.get("hour_utc"),
                     "activity_count": d.get("activity_count", 0),
-                    "timezone": d.get("timezone", "UTC"),
+                    # The subject's zone when the producer recorded one; null
+                    # means unknown, never an assumed UTC (hours are hour_utc).
+                    "timezone": d.get("timezone") or None,
                     "streak_days": d.get("streak_days"),
                     "computed_at": r.get("materialized_at"),
                 })

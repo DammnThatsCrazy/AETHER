@@ -89,6 +89,31 @@ _ACCESS_KIT_ALLOWED_CLASSES = frozenset({"query", "observe", "write", "auth"})
 _ACCESS_KIT_PROTOCOL = {"cli": "cli", "mcp_stdio": "mcp", "mcp_http": "mcp", "access_sdk": "sdk"}
 
 
+
+#: The route that starts a self-serve plan upgrade (Stripe Checkout for the
+#: requested ``plan_tier``): ``POST /v1/billing/checkout``.
+PLAN_UPGRADE_URL = "/v1/billing/checkout"
+_SELF_SERVE_UPGRADE_ORDER = (PlanTier.ALPHA, PlanTier.BETA, PlanTier.GAMMA, PlanTier.DELTA)
+
+
+def next_self_serve_plan(current: PlanTier) -> PlanTier | None:
+    """The next self-serve tier above ``current``; None at or above Delta."""
+    if current not in _SELF_SERVE_UPGRADE_ORDER:
+        return None
+    position = _SELF_SERVE_UPGRADE_ORDER.index(current)
+    return _SELF_SERVE_UPGRADE_ORDER[position + 1] if position + 1 < len(_SELF_SERVE_UPGRADE_ORDER) else None
+
+
+def plan_upgrade_extensions(target: PlanTier | None) -> dict[str, str]:
+    """Problem-details fields that point at a real upgrade route, or nothing.
+
+    Only self-serve tiers can be bought through checkout; contract tiers
+    (Epsilon and above) offer no upgrade link rather than a broken one.
+    """
+    if target is None or target not in _SELF_SERVE_UPGRADE_ORDER[1:]:
+        return {}
+    return {"upgrade_url": PLAN_UPGRADE_URL, "upgrade_method": "POST", "upgrade_plan_tier": target.value}
+
 def _access_kit_capability(method: str, route_template: Optional[str]) -> Optional[str]:
     key = (method.upper(), route_template)
     return _ACCESS_KIT_CAPABILITIES.get(key) or _ACCESS_KIT_UNCAPPED_ROUTES.get(key)
@@ -810,7 +835,7 @@ def register_middleware(app: FastAPI) -> None:
                         extensions={
                             "retry_after_seconds": retry_after,
                             "plan_tier": plan_tier.value,
-                            "upgrade_url": "/v1/admin/billing/upgrade",
+                            **plan_upgrade_extensions(next_self_serve_plan(plan_tier)),
                         },
                         headers={
                             **rate_headers,
@@ -873,7 +898,7 @@ def register_middleware(app: FastAPI) -> None:
                             "required_plan": (
                                 f"{min_plan.plan_id}: {min_plan.display_name}"
                             ),
-                            "upgrade_url": "/v1/admin/billing/upgrade",
+                            **plan_upgrade_extensions(min_plan_tier),
                             "service": gate_result.service_name,
                             "endpoint": request.url.path,
                         },

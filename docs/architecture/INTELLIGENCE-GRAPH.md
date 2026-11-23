@@ -43,7 +43,7 @@ reviewed_source_commits:
 source_hashes:
   "docs/reference/source-of-truth/GRAPH_ALIGNMENT.md": "sha256:7947b82f30ce6c73dec05e1aa9413c0a3cd0fffbc4b85f517a75c43ab2b4a559"
   "scripts/allowlists/graph_write_paths.json": "sha256:37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
-  "scripts/validate_graph_write_paths.py": "sha256:b8e155e472289a5a0024e91e1af025f0c300b927f91cb9b6f3d34e02dfaf00c6"
+  "scripts/validate_graph_write_paths.py": "sha256:8aa1712fcde56cb9ac6919841976e1b80a832a1ede79345af5b0edfbf8cbe07e"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -59,7 +59,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
-  "services/api/shared/graph/": "sha256:7530a6520aae3941822c805a8edbf1fdecbd3f28f3873c8a1018c3cc43cd4b17"
+  "services/api/shared/graph/": "sha256:cdee2bac10e38d967df6dd8b32f115c880c6dfcba880f2cee86f92e9095ec262"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -188,7 +188,9 @@ distinct log within that transaction.
 Gateway use does not mean all graph writes are currently enforced or ledgered.
 In `off` mode the gateway delegates directly to `GraphClient`; `shadow` applies
 the projection and attempts a ledger append; `enforce` runs gateway validation
-and the ledger-backed write path. The graph write-path validator now reports
+and the ledger-backed write path. Staging runs `shadow` and production `off`.
+History semantics, structure-only erasure and parity are described in
+[GRAPH-HISTORY.md](GRAPH-HISTORY.md). The graph write-path validator now reports
 zero direct writers outside its sanctioned gateway internals. The on-chain
 action recorder uses the gateway, and the legacy resolution repository and
 engine, with their tenantless mutation methods, have been deleted, and so have

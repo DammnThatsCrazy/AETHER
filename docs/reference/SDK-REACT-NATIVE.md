@@ -310,6 +310,15 @@ Aether.ecommerce.trackPurchase({
 });
 ```
 
+
+`Aether.ecommerce` forwards to the native SDK through `NativeModules.AetherNative`:
+`trackProductView` / `productViewed` send `product_viewed`, `trackAddToCart` /
+`addToCart` send `cart_item_added`, `trackPurchase` / `orderCompleted` send
+`order_completed`, with flat properties (`id` is sent as `productId`), the same
+as the Web and native SDKs. Earlier versions called a native `AetherEcommerce`
+module that no bridge registers, so these calls were silently dropped. Certified
+against `packages/shared/contracts/sdk-certification-v1.json`.
+
 ## Feature Flags
 
 ```typescript

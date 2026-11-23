@@ -225,3 +225,292 @@ async def test_an_incomplete_variant_list_retires_nothing():
         variants_complete=False))
     offers, _ = await repo.list_offers_for_product(TENANT, _pid("p-1"))
     assert {o.native_id: o.lifecycle_state for o in offers} == {"v-a": "active", "v-b": "active"}
+
+
+@pytest.mark.asyncio
+async def test_a_later_omission_keeps_a_variant_retired_against_a_delayed_snapshot():
+    """Snapshots: t1 lists v-b, t2 and t4 omit it, a delayed t3 lists it: t4 wins."""
+    from ingestion.ingestion import workers
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    repo = CommerceProductOfferCatalogRepository()
+    await workers.silver_fact_projector(_provider_product_event(variants=["v-a", "v-b"]))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], revision="rev-2", observed_at="2026-11-20T12:00:00Z"))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], revision="rev-4", observed_at="2026-11-20T16:00:00Z"))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a", "v-b"], revision="rev-3", observed_at="2026-11-20T14:00:00Z"))
+    offers, _ = await repo.list_offers_for_product(TENANT, _pid("p-1"))
+    assert {o.native_id: o.lifecycle_state for o in offers}["v-b"] == "retired"
+
+
+@pytest.mark.asyncio
+async def test_an_out_of_order_omission_is_recorded_for_its_own_interval():
+    """Codex #907: snapshots T1 (v-b), T3 (v-b), then a delayed T2 omitting v-b."""
+    from datetime import datetime, timezone
+
+    from ingestion.ingestion import workers
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    repo = CommerceProductOfferCatalogRepository()
+    await workers.silver_fact_projector(_provider_product_event(variants=["v-a", "v-b"]))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a", "v-b"], revision="rev-3", observed_at="2026-11-20T16:00:00Z"))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], revision="rev-2", observed_at="2026-11-20T12:00:00Z"))
+
+    t2 = datetime(2026, 11, 20, 13, 0, tzinfo=timezone.utc)
+    assert (await repo.get_offer(TENANT, _pid("v-b"), as_of=t2)).lifecycle_state == "retired"
+    assert (await repo.get_offer(TENANT, _pid("v-b"))).lifecycle_state == "active"
+
+
+@pytest.mark.asyncio
+async def test_retiring_a_hashed_long_key_offer_keeps_its_native_id():
+    """Codex #907: a long account hashes into the key; retirement keeps native_id."""
+    from ingestion.ingestion import workers
+    from value.commerce.catalog_sources import qualified_catalog_id
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    account = "shop:" + "a" * 195 + ".myshopify.com"
+    variant = "v" * 60
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=[variant, "v-a"], account_id=account))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], account_id=account, revision="rev-2", observed_at="2026-11-21T10:00:00Z"))
+    offer_id = qualified_catalog_id("shopify", account, variant)
+    offer = await CommerceProductOfferCatalogRepository().get_offer(TENANT, offer_id)
+    assert offer.lifecycle_state == "retired" and offer.native_id == variant
+
+
+@pytest.mark.asyncio
+async def test_replaying_a_retiring_snapshot_after_the_variant_changed_is_idempotent():
+    from ingestion.ingestion import workers
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    await workers.silver_fact_projector(_provider_product_event(variants=["v-a", "v-b"]))
+    retiring = _provider_product_event(variants=["v-a"], revision="rev-2", observed_at="2026-11-20T12:00:00Z")
+    await workers.silver_fact_projector(retiring)
+    # v-b comes back later under a new title, then the retiring snapshot replays.
+    back = _provider_product_event(variants=["v-a", "v-b"], revision="rev-3",
+                                   observed_at="2026-11-20T14:00:00Z", title="Renamed Shoe")
+    await workers.silver_fact_projector(back)
+    from value.commerce.catalog_sources import record_provider_product_event
+
+    await record_provider_product_event(retiring.payload)
+    offers, _ = await CommerceProductOfferCatalogRepository().list_offers_for_product(TENANT, _pid("p-1"))
+    assert {o.native_id: o.lifecycle_state for o in offers}["v-b"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_retirement_covers_more_offers_than_one_page():
+    from value.commerce import catalog_sources
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    many = [f"v-{i:04d}" for i in range(7)]
+    original = catalog_sources._RETIRE_PAGE
+    catalog_sources._RETIRE_PAGE = 3
+    try:
+        await catalog_sources.record_provider_product_event(_provider_product_event(variants=many).payload)
+        await catalog_sources.record_provider_product_event(_provider_product_event(
+            variants=[], revision="rev-2", observed_at="2026-11-21T10:00:00Z").payload)
+    finally:
+        catalog_sources._RETIRE_PAGE = original
+    offers, _ = await CommerceProductOfferCatalogRepository().list_offers_for_product(TENANT, _pid("p-1"))
+    assert len(offers) == 7 and {o.lifecycle_state for o in offers} == {"retired"}
+
+
+def test_long_accounts_are_digested_not_truncated():
+    from value.commerce.catalog_sources import qualified_catalog_id
+
+    stem = "site:" + "a" * 240
+    one = qualified_catalog_id("woocommerce", stem + ".one.example", "42")
+    two = qualified_catalog_id("woocommerce", stem + ".two.example", "42")
+    assert one != two and len(one) <= 256 and len(two) <= 256
+    assert qualified_catalog_id("shopify", SHOP, "42") == f"shopify:{SHOP}:42"
+
+
+@pytest.mark.asyncio
+async def test_backfill_rebuilds_qualified_rows_and_drops_legacy_ones():
+    import repositories.repos as repos
+    from value.commerce import product_offer_catalog as cat
+    from value.commerce.catalog_backfill import backfill_provider_catalog
+    from value.commerce.product_offer_catalog import CommerceProductRecord
+    from graph.operational_intelligence.models import EvidenceRef
+
+    # A legacy native-keyed provider row, and the stored canonical event behind it.
+    await cat.CommerceProductOfferCatalogRepository().record_product(CommerceProductRecord(
+        tenant_id=TENANT, product_id="p-1", title="Trail Shoe", lifecycle_state="active",
+        observed_at="2026-11-20T10:00:00Z", source_provider="shopify", source_record_id="raw-p-1-rev-1",
+        source_revision_id="rev-1", evidence_refs=[EvidenceRef(id="raw-p-1-rev-1", type="event", source="shopify")],
+    ))
+    store = repos._IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+    store["backfill-1"] = {"id": "backfill-1", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                           "received_at": "2026-11-20T10:00:01Z", "payload": _provider_product_event().payload}
+    try:
+        dry = await backfill_provider_catalog(TENANT, dry_run=True)
+        assert dry["events_replayed"] == 1 and dry["legacy_rows_removed"] == 0
+        result = await backfill_provider_catalog(TENANT)
+    finally:
+        store.pop("backfill-1", None)
+    assert result["events_replayed"] == 1 and result["legacy_rows_removed"] == 1
+    repo = cat.CommerceProductOfferCatalogRepository()
+    assert await repo.get_product(TENANT, "p-1") is None
+    assert (await repo.get_product(TENANT, _pid("p-1"))).title == "Trail Shoe"
+
+
+@pytest.mark.asyncio
+async def test_backfill_hydrates_compacted_events_and_blocks_cleanup_when_one_is_lost(monkeypatch):
+    """Codex #907: externalized Bronze payloads are hydrated; an unreadable one
+    keeps the tenant's legacy rows (nothing would rebuild them)."""
+    import repositories.repos as repos
+    from value.commerce import catalog_backfill
+    from value.commerce import product_offer_catalog as cat
+    from value.commerce.product_offer_catalog import CommerceProductRecord
+    from graph.operational_intelligence.models import EvidenceRef
+
+    for pid in ("p-1", "p-2"):
+        await cat.CommerceProductOfferCatalogRepository().record_product(CommerceProductRecord(
+            tenant_id=TENANT, product_id=pid, title=pid, lifecycle_state="active",
+            observed_at="2026-11-20T10:00:00Z", source_provider="shopify",
+            source_record_id=f"raw-{pid}", source_revision_id=f"rev-{pid}",
+            evidence_refs=[EvidenceRef(id=f"raw-{pid}", type="event", source="shopify")],
+        ))
+    cold = _provider_product_event(product_id="p-2").payload
+
+    class _Compactor:
+        def __init__(self, recoverable):
+            self.recoverable = recoverable
+
+        async def read_payload(self, row):
+            if not self.recoverable:
+                raise KeyError("descriptor missing")
+            return cold
+
+    store = repos._IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+    store["hot"] = {"id": "hot", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                    "received_at": "2026-11-20T10:00:01Z", "payload": _provider_product_event().payload}
+    store["cold"] = {"id": "cold", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                     "received_at": "2026-11-20T09:00:00Z", "payload": {},
+                     "payload_externalized": True, "payload_descriptor_id": "desc-1"}
+    real = catalog_backfill._stored_product_events
+    try:
+        monkeypatch.setattr(catalog_backfill, "_stored_product_events",
+                            lambda tenant_id: real(tenant_id, compactor=_Compactor(False)))
+        blocked = await catalog_backfill.backfill_provider_catalog(TENANT)
+        assert blocked["tenants_failed"] == [TENANT] and blocked["legacy_rows_removed"] == 0
+        repo = cat.CommerceProductOfferCatalogRepository()
+        assert await repo.get_product(TENANT, "p-2") is not None  # legacy row kept
+
+        monkeypatch.setattr(catalog_backfill, "_stored_product_events",
+                            lambda tenant_id: real(tenant_id, compactor=_Compactor(True)))
+        done = await catalog_backfill.backfill_provider_catalog(TENANT)
+    finally:
+        store.pop("hot", None)
+        store.pop("cold", None)
+    assert done["events_replayed"] == 2 and done["legacy_rows_removed"] == 2
+    assert (await repo.get_product(TENANT, _pid("p-2"))).title == "Trail Shoe"
+
+
+@pytest.mark.asyncio
+async def test_backfill_keeps_legacy_rows_whose_events_expired():
+    """Codex #907: a legacy product with no surviving Bronze event is not dropped."""
+    import repositories.repos as repos
+    from value.commerce import product_offer_catalog as cat
+    from value.commerce.catalog_backfill import backfill_provider_catalog
+    from value.commerce.product_offer_catalog import CommerceProductRecord
+    from graph.operational_intelligence.models import EvidenceRef
+
+    for pid in ("p-1", "p-old"):
+        await cat.CommerceProductOfferCatalogRepository().record_product(CommerceProductRecord(
+            tenant_id=TENANT, product_id=pid, title=pid, lifecycle_state="active",
+            observed_at="2026-11-20T10:00:00Z", source_provider="shopify",
+            source_record_id=f"raw-{pid}", source_revision_id=f"rev-{pid}",
+            evidence_refs=[EvidenceRef(id=f"raw-{pid}", type="event", source="shopify")],
+        ))
+    store = repos._IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+    store["recent"] = {"id": "recent", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                       "received_at": "2026-11-20T10:00:01Z", "payload": _provider_product_event().payload}
+    try:
+        result = await backfill_provider_catalog(TENANT)
+    finally:
+        store.pop("recent", None)
+    repo = cat.CommerceProductOfferCatalogRepository()
+    assert result["legacy_rows_removed"] == 1  # only p-1, which was rebuilt
+    assert await repo.get_product(TENANT, "p-1") is None
+    assert (await repo.get_product(TENANT, "p-old")).title == "p-old"
+
+
+class _SilverRows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    async def query_silver(self, table, filters, limit=None):
+        return [r for r in self.rows if all(r.get(k) == v for k, v in filters.items())][:limit]
+
+
+def _flow_row(subject_id, event_id, kind="product"):
+    return {"tenant_id": TENANT, "subject_kind": kind, "subject_id": subject_id,
+            "source_event_id": event_id, "source_event_type": "cart_item_added",
+            "occurred_at": "2026-11-20T11:00:00Z", "received_at": "2026-11-20T11:00:01Z"}
+
+
+@pytest.mark.asyncio
+async def test_sdk_observations_keyed_by_native_id_reach_the_qualified_product():
+    from ingestion.ingestion import workers
+    from shared.intelligence_projections.contracts import ProjectionSubject
+    from value.commerce.observed_events import RepositoryCommerceObservedEventSource
+
+    await workers.silver_fact_projector(_provider_product_event(product_id="123"))
+    source = RepositoryCommerceObservedEventSource(repository=_SilverRows([_flow_row("123", "sdk-evt-1")]))
+    result = await source.read(TENANT, ProjectionSubject(kind="product", id=_pid("123")),
+                               slot="cart_checkout", as_of="2026-11-22T00:00:00Z", historical=False)
+    assert [r["sourceEventId"] for r in result["records"]] == ["sdk-evt-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_native_id_shared_by_two_shops_is_not_aliased():
+    from ingestion.ingestion import workers
+    from shared.intelligence_projections.contracts import ProjectionSubject
+    from value.commerce.observed_events import RepositoryCommerceObservedEventSource
+
+    await workers.silver_fact_projector(_provider_product_event(product_id="123"))
+    await workers.silver_fact_projector(_provider_product_event(product_id="123", account_id="shop:other.myshopify.com"))
+    source = RepositoryCommerceObservedEventSource(repository=_SilverRows([_flow_row("123", "sdk-evt-1")]))
+    result = await source.read(TENANT, ProjectionSubject(kind="product", id=_pid("123")),
+                               slot="cart_checkout", as_of="2026-11-22T00:00:00Z", historical=False)
+    assert result["records"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_offer_native_id_is_aliased_only_when_unique():
+    """Codex #907: offers get the same uniqueness check as products."""
+    from ingestion.ingestion import workers
+    from shared.intelligence_projections.contracts import ProjectionSubject
+    from value.commerce.observed_events import RepositoryCommerceObservedEventSource
+
+    await workers.silver_fact_projector(_provider_product_event(product_id="p-1", variants=["v-9"]))
+    source = RepositoryCommerceObservedEventSource(repository=_SilverRows([_flow_row("v-9", "sdk-evt-9", kind="offer")]))
+    subject = ProjectionSubject(kind="offer", id=_pid("v-9"))
+    result = await source.read(TENANT, subject, slot="cart_checkout",
+                               as_of="2026-11-22T00:00:00Z", historical=False)
+    assert [r["sourceEventId"] for r in result["records"]] == ["sdk-evt-9"]
+
+    await workers.silver_fact_projector(_provider_product_event(
+        product_id="p-2", variants=["v-9"], account_id="shop:other.myshopify.com"))
+    result = await source.read(TENANT, subject, slot="cart_checkout",
+                               as_of="2026-11-22T00:00:00Z", historical=False)
+    assert result["records"] == []
+
+
+@pytest.mark.asyncio
+async def test_backfill_job_is_tenant_invocable_and_scoped_to_the_caller():
+    from types import SimpleNamespace
+
+    from value.commerce.catalog_backfill import CATALOG_BACKFILL_JOB_TYPE, register_catalog_backfill_handler
+    from workers.jobs.handlers import HANDLER_REGISTRY, TENANT_INVOCABLE
+
+    register_catalog_backfill_handler()
+    assert CATALOG_BACKFILL_JOB_TYPE in TENANT_INVOCABLE
+    outcome = await HANDLER_REGISTRY[CATALOG_BACKFILL_JOB_TYPE]({"dry_run": True}, SimpleNamespace(tenant_id=TENANT))
+    assert outcome.status == "succeeded" and outcome.result["dry_run"] is True

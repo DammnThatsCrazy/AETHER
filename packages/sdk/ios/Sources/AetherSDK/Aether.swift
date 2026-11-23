@@ -2972,29 +2972,35 @@ public final class Aether: NSObject {
 
     // MARK: - Ecommerce
 
+    // Commerce helpers emit the canonical registry types with flat properties,
+    // exactly like the Web SDK (packages/sdk/web/src/modules/ecommerce.ts), so
+    // a product view reaches the catalog and a purchase becomes a revenue fact.
+    // Certified against packages/shared/contracts/sdk-certification-v1.json.
     public func trackProductView(_ product: [String: AnyCodable]) {
-        enqueueEvent(type: .track, properties: [
-            "event": AnyCodable("product_viewed"),
-            "product": AnyCodable(product)
-        ])
+        enqueueEvent(type: .product_viewed, properties: Self.withProductId(product))
     }
 
     public func trackAddToCart(_ item: [String: AnyCodable]) {
-        enqueueEvent(type: .track, properties: [
-            "event": AnyCodable("cart_item_added"),
-            "item": AnyCodable(item)
-        ])
+        enqueueEvent(type: .cart_item_added, properties: Self.withProductId(item))
+    }
+
+    /// Accept `id` or `productId`; the canonical key is `productId`.
+    static func withProductId(_ product: [String: AnyCodable]) -> [String: AnyCodable] {
+        guard product["productId"] == nil, let id = product["id"] else { return product }
+        var mapped = product
+        mapped.removeValue(forKey: "id")
+        mapped["productId"] = id
+        return mapped
     }
 
     public func trackPurchase(orderId: String, total: Double, currency: String = "USD", items: [[String: AnyCodable]]? = nil) {
         var props: [String: AnyCodable] = [
-            "event": AnyCodable("order_completed"),
             "orderId": AnyCodable(orderId),
             "total": AnyCodable(total),
             "currency": AnyCodable(currency)
         ]
         if let items = items { props["items"] = AnyCodable(items) }
-        enqueueEvent(type: .conversion, properties: props)
+        enqueueEvent(type: .order_completed, properties: props)
     }
 
     public func paymentInitiated(paymentId: String, amount: Double, currency: String, properties: [String: AnyCodable] = [:]) {
@@ -3079,9 +3085,9 @@ public final class Aether: NSObject {
 
     // MARK: - Ecommerce Additions
 
-    public func trackRemoveFromCart(_ item: [String: AnyCodable]) { enqueueEvent(type: .track, properties: ["event": AnyCodable("cart_item_removed"), "item": AnyCodable(item)]) }
-    public func trackApplyCoupon(_ couponCode: String, properties: [String: AnyCodable] = [:]) { var p = properties; p["event"] = AnyCodable("coupon_applied"); p["couponCode"] = AnyCodable(couponCode); enqueueEvent(type: .track, properties: p) }
-    public func trackBeginCheckout(cartValue: Double, currency: String = "USD", properties: [String: AnyCodable] = [:]) { var p = properties; p["event"] = AnyCodable("checkout_started"); p["cartValue"] = AnyCodable(cartValue); p["currency"] = AnyCodable(currency); enqueueEvent(type: .conversion, properties: p) }
+    public func trackRemoveFromCart(_ item: [String: AnyCodable]) { enqueueEvent(type: .cart_item_removed, properties: Self.withProductId(item)) }
+    public func trackApplyCoupon(_ couponCode: String, properties: [String: AnyCodable] = [:]) { var p = properties; p["couponCode"] = AnyCodable(couponCode); enqueueEvent(type: .coupon_applied, properties: p) }
+    public func trackBeginCheckout(cartValue: Double, currency: String = "USD", properties: [String: AnyCodable] = [:]) { var p = properties; p["cartValue"] = AnyCodable(cartValue); p["currency"] = AnyCodable(currency); enqueueEvent(type: .checkout_started, properties: p) }
 
     // MARK: - Feature Flags (from server config)
 
@@ -3113,11 +3119,18 @@ public final class Aether: NSObject {
 
     // MARK: - Private
 
+    /// Certification seam (packages/shared/contracts/sdk-certification-v1.json):
+    /// observes the canonical (type, properties) a public call hands to the
+    /// queue, before initialization, consent and sampling gates. Nil in
+    /// production; set only by unit tests.
+    internal var certificationSink: ((AetherEventType, [String: AnyCodable]) -> Void)?
+
     private func enqueueEvent(
         type: AetherEventType,
         properties: [String: AnyCodable],
         eventIdOverride: String? = nil
     ) {
+        certificationSink?(type, properties)
         guard isInitialized else { return }
         guard let purpose = Self.eventConsentPurpose[type] else {
             log("Dropping non-canonical event type: \(type.rawValue). Use track(_:properties:) for custom events.")
