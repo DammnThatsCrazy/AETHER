@@ -64,6 +64,10 @@ KNOWN_NOW alike, then serves those aggregates as structure only:
 - A subject timeline keeps every event and the names of the properties that
   changed. Since-erased values read `[erased]`.
 - `KnownState.redaction` / `SubjectHistory.redaction` count what was hidden.
+- The erasure index (`list_erasure_records`) is always complete. It pages to
+  the end with no row ceiling, so the reconstruction limit never limits privacy.
+- The subject tombstone and erasure edge revocations are ledgered in every
+  gateway mode, and the tombstone row is verified (the plane retries otherwise).
 
 ### Digests
 

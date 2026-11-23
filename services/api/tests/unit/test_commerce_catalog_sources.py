@@ -266,6 +266,24 @@ async def test_an_out_of_order_omission_is_recorded_for_its_own_interval():
 
 
 @pytest.mark.asyncio
+async def test_retiring_a_hashed_long_key_offer_keeps_its_native_id():
+    """Codex #907: a long account hashes into the key; retirement keeps native_id."""
+    from ingestion.ingestion import workers
+    from value.commerce.catalog_sources import qualified_catalog_id
+    from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+    account = "shop:" + "a" * 195 + ".myshopify.com"
+    variant = "v" * 60
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=[variant, "v-a"], account_id=account))
+    await workers.silver_fact_projector(_provider_product_event(
+        variants=["v-a"], account_id=account, revision="rev-2", observed_at="2026-11-21T10:00:00Z"))
+    offer_id = qualified_catalog_id("shopify", account, variant)
+    offer = await CommerceProductOfferCatalogRepository().get_offer(TENANT, offer_id)
+    assert offer.lifecycle_state == "retired" and offer.native_id == variant
+
+
+@pytest.mark.asyncio
 async def test_replaying_a_retiring_snapshot_after_the_variant_changed_is_idempotent():
     from ingestion.ingestion import workers
     from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
@@ -339,6 +357,59 @@ async def test_backfill_rebuilds_qualified_rows_and_drops_legacy_ones():
     repo = cat.CommerceProductOfferCatalogRepository()
     assert await repo.get_product(TENANT, "p-1") is None
     assert (await repo.get_product(TENANT, _pid("p-1"))).title == "Trail Shoe"
+
+
+@pytest.mark.asyncio
+async def test_backfill_hydrates_compacted_events_and_blocks_cleanup_when_one_is_lost(monkeypatch):
+    """Codex #907: externalized Bronze payloads are hydrated; an unreadable one
+    keeps the tenant's legacy rows (nothing would rebuild them)."""
+    import repositories.repos as repos
+    from value.commerce import catalog_backfill
+    from value.commerce import product_offer_catalog as cat
+    from value.commerce.product_offer_catalog import CommerceProductRecord
+    from graph.operational_intelligence.models import EvidenceRef
+
+    for pid in ("p-1", "p-2"):
+        await cat.CommerceProductOfferCatalogRepository().record_product(CommerceProductRecord(
+            tenant_id=TENANT, product_id=pid, title=pid, lifecycle_state="active",
+            observed_at="2026-11-20T10:00:00Z", source_provider="shopify",
+            source_record_id=f"raw-{pid}", source_revision_id=f"rev-{pid}",
+            evidence_refs=[EvidenceRef(id=f"raw-{pid}", type="event", source="shopify")],
+        ))
+    cold = _provider_product_event(product_id="p-2").payload
+
+    class _Compactor:
+        def __init__(self, recoverable):
+            self.recoverable = recoverable
+
+        async def read_payload(self, row):
+            if not self.recoverable:
+                raise KeyError("descriptor missing")
+            return cold
+
+    store = repos._IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+    store["hot"] = {"id": "hot", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                    "received_at": "2026-11-20T10:00:01Z", "payload": _provider_product_event().payload}
+    store["cold"] = {"id": "cold", "tenant_id": TENANT, "event_type": "commerce.product.updated",
+                     "received_at": "2026-11-20T09:00:00Z", "payload": {},
+                     "payload_externalized": True, "payload_descriptor_id": "desc-1"}
+    real = catalog_backfill._stored_product_events
+    try:
+        monkeypatch.setattr(catalog_backfill, "_stored_product_events",
+                            lambda tenant_id: real(tenant_id, compactor=_Compactor(False)))
+        blocked = await catalog_backfill.backfill_provider_catalog(TENANT)
+        assert blocked["tenants_failed"] == [TENANT] and blocked["legacy_rows_removed"] == 0
+        repo = cat.CommerceProductOfferCatalogRepository()
+        assert await repo.get_product(TENANT, "p-2") is not None  # legacy row kept
+
+        monkeypatch.setattr(catalog_backfill, "_stored_product_events",
+                            lambda tenant_id: real(tenant_id, compactor=_Compactor(True)))
+        done = await catalog_backfill.backfill_provider_catalog(TENANT)
+    finally:
+        store.pop("hot", None)
+        store.pop("cold", None)
+    assert done["events_replayed"] == 2 and done["legacy_rows_removed"] == 2
+    assert (await repo.get_product(TENANT, _pid("p-2"))).title == "Trail Shoe"
 
 
 class _SilverRows:

@@ -54,8 +54,40 @@ def _payload(value: Any) -> Optional[dict[str, Any]]:
     return value
 
 
-async def _stored_product_events(tenant_id: Optional[str]) -> AsyncIterator[dict[str, Any]]:
-    """Stored provider product events, oldest first, paged by (received_at, id)."""
+_UNRECOVERABLE = object()
+
+
+async def _row_payload(row: dict, compactor: Any) -> Any:
+    """A row's provider payload, hydrated when compaction externalized it.
+
+    Returns ``None`` for a row that is not a provider event or that a DSR
+    erasure tombstoned (removed on purpose), and ``_UNRECOVERABLE`` when an
+    externalized payload cannot be read back, which blocks that tenant's
+    legacy cleanup.
+    """
+    if row.get("tombstoned"):
+        return None
+    if not row.get("payload_externalized"):
+        return _payload(row.get("payload"))
+    try:
+        if compactor is None:
+            from shared.storage.compaction import BronzeObjectCompactor
+
+            compactor = BronzeObjectCompactor()
+        return _payload(await compactor.read_payload(row))
+    except Exception as exc:  # noqa: BLE001 - any unreadable row blocks cleanup
+        logger.warning(f"catalog backfill could not hydrate a Bronze row: {type(exc).__name__}")
+        return _UNRECOVERABLE
+
+
+async def _stored_product_events(
+    tenant_id: Optional[str], compactor: Any = None,
+) -> AsyncIterator[tuple[str, Any]]:
+    """``(tenant_id, payload)`` for stored provider product events, oldest first.
+
+    Paged by (received_at, id). Payloads compaction moved to object storage are
+    hydrated; ``payload`` is ``_UNRECOVERABLE`` when that fails.
+    """
     from repositories.repos import get_pool
 
     pool = await get_pool()
@@ -67,16 +99,20 @@ async def _stored_product_events(tenant_id: Optional[str]) -> AsyncIterator[dict
             if row.get("event_type") == _EVENT_TYPE and (tenant_id is None or row.get("tenant_id") == tenant_id)
         ]
         for row in sorted(rows, key=lambda r: (str(r.get("received_at") or ""), str(r.get("id") or ""))):
-            payload = _payload(row.get("payload"))
+            payload = await _row_payload(row, compactor)
             if payload is not None:
-                yield payload
+                yield str(row.get("tenant_id") or ""), payload
         return
     cursor: tuple[str, str] = ("", "")
     while True:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, COALESCE(received_at::text, '') AS received_at, payload FROM bronze_sdk_events
+                SELECT id, tenant_id, COALESCE(received_at::text, '') AS received_at, payload,
+                       COALESCE(payload_externalized, FALSE) AS payload_externalized,
+                       payload_descriptor_id,
+                       COALESCE(data->>'tombstoned', 'false') = 'true' AS tombstoned
+                FROM bronze_sdk_events
                 WHERE event_type = $1 AND ($2::text IS NULL OR tenant_id = $2)
                   AND (COALESCE(received_at::text, ''), id) > ($3, $4)
                 ORDER BY COALESCE(received_at::text, ''), id
@@ -87,9 +123,10 @@ async def _stored_product_events(tenant_id: Optional[str]) -> AsyncIterator[dict
         if not rows:
             return
         for row in rows:
-            payload = _payload(row["payload"])
+            record = dict(row)
+            payload = await _row_payload(record, compactor)
             if payload is not None:
-                yield payload
+                yield str(record.get("tenant_id") or ""), payload
         cursor = (rows[-1]["received_at"] or "", rows[-1]["id"])
 
 
@@ -125,8 +162,14 @@ async def backfill_provider_catalog(tenant_id: Optional[str] = None, *, dry_run:
     replayed = written = 0
     failed: dict[str, int] = {}
     tenants: set[str] = set()
-    async for payload in _stored_product_events(tenant_id):
-        tenant = str(payload.get("tenant_id") or "")
+    async for row_tenant, payload in _stored_product_events(tenant_id):
+        if payload is _UNRECOVERABLE:
+            # A product event exists but cannot be read back: its legacy rows
+            # must not be dropped, since nothing would rebuild them.
+            tenants.add(row_tenant)
+            failed[row_tenant] = failed.get(row_tenant, 0) + 1
+            continue
+        tenant = str(payload.get("tenant_id") or row_tenant)
         tenants.add(tenant)
         replayed += 1
         if dry_run:

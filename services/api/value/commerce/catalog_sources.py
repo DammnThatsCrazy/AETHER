@@ -208,7 +208,11 @@ async def _retire_missing_offers(
                     tenant_id, offer.offer_id, as_of=snapshot_at,
                 ) is None:
                     continue
-            native = offer.offer_id[len(prefix):] if offer.offer_id.startswith(prefix) else None
+            # The stored native id is authoritative: a long key hashes the
+            # account, so the unhashed prefix cannot recover it.
+            native = offer.native_id or (
+                offer.offer_id[len(prefix):] if offer.offer_id.startswith(prefix) else None
+            )
             await repo.record_offer(
                 CommerceOfferRecord(
                     tenant_id=tenant_id, offer_id=offer.offer_id, product_id=product_id,
