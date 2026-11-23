@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR campaign routes diff: the additive population-link write endpoint does not change connector freshness or spend reads diagnosed by this runbook."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:1fa4b5a11d2d08a5837ef97de9e8a5f5d75914639efd0a34923c4017afdb5c5a"
+  "services/api/journeys/campaign/routes.py": "sha256:cf77ff6c7a8ce479e66b94bc09eac6312ff00249235c0c770ad0ba417d494ebe"
 ---
 
 # Runbook — Stale Spend Warning (Campaign 360)

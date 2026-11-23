@@ -25,7 +25,7 @@ from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 from shared.observability import trace_request, emit_latency
 from dependencies.providers import get_producer
-from repositories.repos import CampaignRepository
+from journeys.campaign.registry_reader import registry_campaign_view
 from journeys.campaign.repository import CampaignRegistryRepository
 from journeys.campaign.ad_source_links import (
     ad_connect_options,
@@ -58,7 +58,6 @@ from journeys.measurement.repositories.touchpoint_repo import TouchpointReposito
 logger = get_logger("aether.service.campaign")
 router = APIRouter(prefix="/v1/campaigns", tags=["Campaigns"])
 
-_repo = CampaignRepository()
 _registry_repo = CampaignRegistryRepository()
 
 
@@ -81,28 +80,7 @@ def _parse_day(value: Optional[str]) -> Optional[datetime]:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _registry_view(row: dict[str, Any]) -> dict[str, Any]:
-    """Present a canonical registry campaign in the campaign API's shape."""
-    properties = row.get("properties") or {}
-    if isinstance(properties, str):
-        properties = json.loads(properties or "{}")
-    budget = row.get("budget_usd")
-    extra = {k: v for k, v in properties.items() if k != "utm_params"}
-    return {
-        "campaign_id": str(row["campaign_id"]),
-        "tenant_id": row.get("tenant_id"),
-        "name": row.get("display_name_override") or row.get("name"),
-        "channel": row.get("channel"),
-        "status": row.get("status"),
-        "origin": row.get("origin"),
-        "start_date": _date_text(row.get("start_at")),
-        "end_date": _date_text(row.get("end_at")),
-        "budget_usd": float(budget) if budget is not None else None,
-        "utm_params": properties.get("utm_params") or {},
-        "properties": extra,
-        "created_at": _iso(row.get("created_at")),
-        "updated_at": _iso(row.get("updated_at")),
-    }
+_registry_view = registry_campaign_view
 
 
 async def _registry_campaign(campaign_id: str, tenant_id: str) -> Optional[dict[str, Any]]:

@@ -34,11 +34,18 @@ from shared.logger.logger import get_logger
 logger = get_logger("aether.campaign.repository")
 
 # In-memory stores backing the local-development path. Reachable only when
-# _require_pool() has confirmed the environment permits a DB-free run.
-_LOCAL_CAMPAIGNS: dict[str, dict] = {}
-_LOCAL_EXTERNAL_REFS: dict[str, dict] = {}
-_LOCAL_ALIASES: dict[str, dict] = {}
-_LOCAL_REVIEWS: dict[str, dict] = {}
+# _require_pool() has confirmed the environment permits a DB-free run. They are
+# registered in the shared in-memory store map so ``reset_in_memory_stores()``
+# clears them like every other local table (the registry is now the only
+# campaign store every reader uses).
+from repositories.repos import _IN_MEMORY_STORES  # noqa: E402
+
+_LOCAL_CAMPAIGNS: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_registry_local", {})
+_LOCAL_EXTERNAL_REFS: dict[str, dict] = _IN_MEMORY_STORES.setdefault(
+    "campaign_external_refs_local", {}
+)
+_LOCAL_ALIASES: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_aliases_local", {})
+_LOCAL_REVIEWS: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_reviews_local", {})
 
 # Environments permitted to run without a database. Everything else — including
 # integration, which is deliberately production-shaped — must have a real pool.

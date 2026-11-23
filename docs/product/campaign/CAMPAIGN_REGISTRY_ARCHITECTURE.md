@@ -10,7 +10,7 @@ source_files: [services/api/journeys/campaign/registry.py, services/api/journeys
 source_hashes:
   "services/api/alembic/versions/20260627_campaign_registry.py": "sha256:0e241e5ddb71cf5843ae307ee6c3cb5f5bc2d6d10d0a0f268c5e9c9df36af7d1"
   "services/api/journeys/campaign/registry.py": "sha256:265c863bbc9752efb8874c4a34a2c651dbb18d275c29510bb2d52dbeaad908b0"
-  "services/api/journeys/campaign/repository.py": "sha256:9e95d1440ff779d46da40fa6f3973f6dba8ff0bba5dd1264b09b2171884e818a"
+  "services/api/journeys/campaign/repository.py": "sha256:f66286dea75275b736896c46680a3ff7a2b58b4a8d3476e967630ed62b260371"
 ---
 
 # Campaign Registry Architecture
@@ -113,5 +113,13 @@ to copy legacy rows into the registry (origin `custom`, `utm_params` kept, a
 UUID legacy id kept as the canonical id, any other id recorded as
 `properties.legacy_campaign_id`). It is idempotent, never deletes legacy rows,
 and reports `verified: true` only when every legacy row is present afterwards.
-Other readers of the legacy store (command center, Noesis, demo seed,
-analytics, mobile projections) are not migrated by this change.
+The deploy-time migration task runs it after `alembic upgrade head` and fails
+unless the run is verified. Every former reader of the legacy store (campaign
+routes, command center, Noesis, semantic subject resolution, analytics, mobile
+projections, demo seed) now reads the registry through
+`journeys.campaign.registry_reader`: `registry_campaign_view` presents a
+registry row in the campaign API's shape, and `CampaignRegistryReader` keeps the
+small repository contract those readers used. It hides archived campaigns, and
+its `delete` archives rather than removes, so touchpoints, conversions and
+attribution keep resolving the campaign. A lookup by id without a tenant reports
+the owning tenant so the caller enforces scope.

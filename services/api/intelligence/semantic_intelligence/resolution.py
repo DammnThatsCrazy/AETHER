@@ -13,7 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from repositories.repos import CampaignRepository, EntityRepository
+from journeys.campaign.registry_reader import CampaignRegistryReader
+from repositories.repos import EntityRepository
 
 from .models import SubjectType
 
@@ -49,7 +50,7 @@ class SemanticSubjectResolver:
     def __init__(self, threshold: float = DEFAULT_CONFIDENCE_THRESHOLD) -> None:
         self._threshold = threshold
         self._entities = EntityRepository()
-        self._campaigns = CampaignRepository()
+        self._campaigns = CampaignRegistryReader()
 
     async def resolve(self, payload: dict[str, Any], tenant_id: str) -> ResolvedRef:
         props = payload.get("properties") or {}

@@ -13,7 +13,7 @@ source_hashes:
   "services/api/intelligence/noesis/models.py": "sha256:8074780a825f74e9bfbb7de48517e42a9e235ea52a3f68b6d4bddca200795700"
   "services/api/intelligence/noesis/provider.py": "sha256:a391409eba9cc92102f93082ded535354fad7c73ba34f4c7e4c7d7444b930244"
   "services/api/intelligence/noesis/routes.py": "sha256:aab16a72c04293078fb629ed0d15518e19a6a681ae4081293599ec3be3d6ea76"
-  "services/api/intelligence/noesis/service.py": "sha256:81aee501e9730ff10210e3514fa14bf0f25e8193322ba0e43d56f08a5c49cdb2"
+  "services/api/intelligence/noesis/service.py": "sha256:0165390cfb24980d9cae111cfe1e70f4a49ba521d395cb06cf12252b8906e615"
 ---
 
 # Noesis
