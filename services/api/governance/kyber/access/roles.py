@@ -103,6 +103,8 @@ _READ_TENANT = _READ_FLEET | {
     "kyber.tenant.mirror.read_masked",
     "kyber.tenant.mirror.read",
     "kyber.graph.tenant.read",
+    # Cross-tenant entity search (D3): every view is recorded in History.
+    "kyber.graph.entities.cross_tenant.read",
 }
 _READ_EVIDENCE = _READ_TENANT | {
     "kyber.graph.evidence.read",

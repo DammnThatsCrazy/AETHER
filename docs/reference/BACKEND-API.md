@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:3b226e0ef64406fb60dc7cc937dc7a6ee659a373d21bfe6de4a9b41d5f99286a"
-  "services/api/governance/": "sha256:fc968faf84ca5e7676e55e204e81c961a7775dbea650f6c9c605772f88a896a3"
+  "services/api/governance/": "sha256:5501955381d569d91c506c271097a9f15ba79d7819e75395d0479e7bbceddf88"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
   "services/api/identity/": "sha256:5f446bf99d21c7b5816663d32d895315d5dc401fae64e15c719a44e4583b2dab"
   "services/api/ingestion/": "sha256:c82087b21e55176ca0f56ec59609b1e39c9f6d7a210fb6f5a32e186e77a7c0dc"
@@ -3899,6 +3899,17 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 `GET /v1/notifications/inbox` excludes archived rows by default; pass `include_archived=true` to include them.
 
 ---
+
+## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
+
+Operators holding `kyber.graph.entities.cross_tenant.read` (D3, no tenant scope)
+search and open any tenant's entities; every search and view is recorded in
+History (the governance audit ledger).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, scanned, truncated}`. A bounded scan; a cut scan reports `truncated` with `scanned`. |
+| GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
 
 ## Kyber ML Admin (v8.9.0)
 

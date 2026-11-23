@@ -44,7 +44,7 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:2d01381af9228c26b5ed4c24c3ff9cc84af6d08717e771460c9a086491cca760"
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/managed_integrations/": "sha256:ce5f319f27faa25eced6bedd896c1f40d4b99581383c0e7b5ea30602e7dde195"
-  "services/api/governance/kyber/access/": "sha256:074a398f47b6664c2bda334155336de5455a7cfa85217d4f9c296007c3fd9d48"
+  "services/api/governance/kyber/access/": "sha256:babb2a6136fe41d4779e8f4d4c68ec7ef29311eb06c69365b7be118c7a83f2aa"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
 ---

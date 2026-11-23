@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:df11a4f45be4355e90280c71a98b7b2c6140f49a0953bacfbbc8b23a41a8ba14"
-  "apps/kyber-web/src/": "sha256:48a48c91a2a4301bb4d355dcc5b1cb676fa6f9cfdc89451194359258f25646ae"
+  "apps/kyber-web/src/": "sha256:0ffc27186db93074b8fece94ab3a1cd8d98296c41bac3dd9c0a3a731bc7e3f93"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
 
@@ -1069,6 +1069,11 @@ the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
 last tenant viewed. Selecting a tenant is navigation, never a grant: the
 backend's purpose-bound access scope still decides what a tenant read returns.
 The selection is remembered per browser (storage failures fall back to memory).
+
+The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
+search over every tenant's entities (`/v1/kyber/graph/entities/search`), with
+the notice that each search and each entity opened is recorded in History.
+A cut scan reads as "only the first N entities were searched", never as no match.
 
 ## Existing Component Inventory (Kyber)
 
