@@ -723,8 +723,11 @@ public struct EventContext: Codable {
     // Canonical envelope v1 (packages/shared/events.ts::EventContext). With
     // envelope enforcement on, ingestion rejects release-critical events that
     // omit sequence, schemaVersion or surface (envelope_missing:<field>).
-    public var schemaVersion: String = "1.0.0"
-    public var surface: String = "ios"
+    // buildContext stamps both on every event. They are optional so a context
+    // without them (an older payload, the shared wire vector) still decodes:
+    // synthesized Decodable ignores default values and would require the keys.
+    public var schemaVersion: String? = nil
+    public var surface: String? = nil
 
     public struct LibraryInfo: Codable {
         public let name: String
