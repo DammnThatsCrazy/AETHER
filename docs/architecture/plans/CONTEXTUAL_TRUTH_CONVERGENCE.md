@@ -192,6 +192,9 @@ on `LocationFact`.
 | Location sources (C3) | Network egress, commerce addresses, context capsule, declared address; none writes unless the tenant enabled it and the subject consented to `location` |
 | Location in the graph (C3) | Platform-owned `Region` vertices, tenant `LOCATED_AT` edges; supersede, never delete |
 | Location precision (C3) | The graph holds country / region / city only; finer detail stays in the location store, only with tenant opt-in + rights, shown only to `location:fine_read` |
+| Lineage fold (C4) | Checkpoint each tenant's fold state + Silver cursor to object storage (checksummed, structured, never pickle), with a per-root-branch index; erasure or alias change invalidates it |
+| Action trail (C4) | Verified = explicit parent run / child ref from a verified deployment; inferred = shared trace / causation id; unresolved = bare claim; the weakest hop decides a chain |
+| Scale proofs (C4) | 250k end to end locally now; 500k and 1M (one legitimate, one abusive fleet) on staging |
 | Small groups (C3) | Suppress below k: role floor (egress 5, commerce 10, residence/declared 20), rising ~0.1% of tenant subjects, cap 25; tenants may raise, never lower |
 
 ## 5. Do not build

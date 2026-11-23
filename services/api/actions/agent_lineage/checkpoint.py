@@ -1,0 +1,298 @@
+"""Persisted lineage fold: snapshot and restore one tenant's engine state (C4).
+
+The lineage engine folds every execution fact for a tenant. Before this, the
+fold lived only in worker memory, so a restart refolded every fact; at a
+million agents that is tens of millions of facts. A checkpoint stores the fold
+so a restarted worker loads it and folds only what is new.
+
+* **Safe encoding.** A tagged JSON codec rebuilds only an explicit allowlist
+  of engine classes (``Edge``, ``Link``, ``Resolution``, ``_Node``,
+  ``AuthorityRecord``, ``PrincipalBinding``). Nothing is unpickled, so a
+  tampered object can at worst fail to load, never run code.
+* **Checksummed storage.** The payload goes through ``StorageManager``
+  (resource ``agent_lineage_fold_checkpoints``, zstd), whose hydrate verifies the
+  sha256. The latest checkpoint per tenant is indexed in
+  ``agent_lineage_fold_checkpoints``.
+* **Invalidation.** A checkpoint loads only when its projection version,
+  erasure generation and alias key all match the current ones. An erasure
+  bumps the generation and also deletes the tenant's checkpoint objects, since
+  they hold subject references.
+* **Per-branch index.** The manifest records, per lineage root, the number of
+  agents and a digest of the branch, so an operator (or a later partial
+  restore) can see which branches changed between checkpoints.
+
+When storage externalization is disabled, saving is a no-op and every restart
+rebuilds, which is the previous behaviour.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+from collections import defaultdict
+from typing import Any, Optional
+
+from repositories.repos import BaseRepository
+from shared.common.common import utc_now
+from shared.logger.logger import get_logger
+
+from .config import PROJECTION_VERSION
+from .engine import Edge, LineageEngine, Link, Resolution, _Node
+from .evidence import AuthorityRecord, PrincipalBinding
+
+logger = get_logger("aether.agent_lineage.checkpoint")
+
+RESOURCE_TYPE = "agent_lineage_fold_checkpoints"
+CODEC_VERSION = 1
+
+_NAMED_TUPLES = {"Edge": Edge, "Link": Link, "Resolution": Resolution}
+_DATACLASSES = {"AuthorityRecord": AuthorityRecord, "PrincipalBinding": PrincipalBinding}
+_DEFAULT_FACTORIES = {"set": set, "int": int, "list": list, "dict": dict}
+# Engine attributes rebuilt from the constructor, never restored.
+_SKIP_ATTRS = frozenset({"tenant_id", "config"})
+
+
+class CheckpointError(RuntimeError):
+    """A checkpoint could not be encoded or decoded safely."""
+
+
+# ── codec ───────────────────────────────────────────────────────────────────
+
+def _enc(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return {"$f": repr(value)}
+        return value
+    if isinstance(value, _Node):
+        return {"$node": {slot: _enc(getattr(value, slot)) for slot in _Node.__slots__}}
+    name = type(value).__name__
+    if isinstance(value, tuple) and name in _NAMED_TUPLES and hasattr(value, "_fields"):
+        return {"$nt": name, "v": [_enc(item) for item in value]}
+    if dataclasses.is_dataclass(value) and name in _DATACLASSES:
+        return {"$dc": name, "v": {f.name: _enc(getattr(value, f.name))
+                                   for f in dataclasses.fields(value)}}
+    if isinstance(value, defaultdict):
+        factory = value.default_factory
+        factory_name = next((k for k, v in _DEFAULT_FACTORIES.items() if v is factory), None)
+        if factory_name is None:
+            raise CheckpointError(f"unsupported defaultdict factory {factory!r}")
+        return {"$dd": factory_name, "v": [[_enc(k), _enc(v)] for k, v in value.items()]}
+    if isinstance(value, dict):
+        return {"$d": [[_enc(k), _enc(v)] for k, v in value.items()]}
+    if isinstance(value, frozenset):
+        return {"$fs": [_enc(item) for item in value]}
+    if isinstance(value, set):
+        return {"$s": [_enc(item) for item in value]}
+    if isinstance(value, tuple):
+        return {"$t": [_enc(item) for item in value]}
+    if isinstance(value, list):
+        return [_enc(item) for item in value]
+    raise CheckpointError(f"unsupported value type {name!r}")
+
+
+def _dec(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_dec(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    if len(value) == 1:
+        (tag, body), = value.items()
+        if tag == "$f":
+            return float(body)
+        if tag == "$d":
+            return {_dec(k): _dec(v) for k, v in body}
+        if tag == "$s":
+            return {_dec(item) for item in body}
+        if tag == "$fs":
+            return frozenset(_dec(item) for item in body)
+        if tag == "$t":
+            return tuple(_dec(item) for item in body)
+        if tag == "$node":
+            node = _Node(str(body["agent_id"]))
+            for slot in _Node.__slots__:
+                if slot in body:
+                    setattr(node, slot, _dec(body[slot]))
+            return node
+    tag = next(iter(value), None)
+    if tag == "$nt":
+        cls = _NAMED_TUPLES.get(value["$nt"])
+        if cls is None:
+            raise CheckpointError(f"unknown named tuple {value['$nt']!r}")
+        return cls(*[_dec(item) for item in value["v"]])
+    if tag == "$dc":
+        cls = _DATACLASSES.get(value["$dc"])
+        if cls is None:
+            raise CheckpointError(f"unknown dataclass {value['$dc']!r}")
+        return cls(**{k: _dec(v) for k, v in value["v"].items()})
+    if tag == "$dd":
+        factory = _DEFAULT_FACTORIES.get(value["$dd"])
+        if factory is None:
+            raise CheckpointError(f"unknown defaultdict factory {value['$dd']!r}")
+        out: defaultdict = defaultdict(factory)
+        for k, v in value["v"]:
+            out[_dec(k)] = _dec(v)
+        return out
+    raise CheckpointError(f"unrecognised encoded object with keys {sorted(value)[:3]}")
+
+
+def _branch_index(engine: LineageEngine) -> dict[str, dict[str, Any]]:
+    """Agents per lineage root and a digest of each branch's membership."""
+    members: dict[str, list[str]] = defaultdict(list)
+    for agent, resolution in engine._res.items():  # noqa: SLF001 - same package
+        members[resolution.root].append(agent)
+    index = {}
+    for root, agents in members.items():
+        agents.sort()
+        digest = hashlib.sha256("\n".join(agents).encode()).hexdigest()[:16]
+        index[root] = {"agents": len(agents), "digest": digest}
+    return index
+
+
+def snapshot(engine: LineageEngine) -> dict[str, Any]:
+    """The engine's fold as a JSON-safe document."""
+    state = {name: _enc(value) for name, value in vars(engine).items() if name not in _SKIP_ATTRS}
+    return {"codec_version": CODEC_VERSION, "projection_version": PROJECTION_VERSION,
+            "tenant_id": engine.tenant_id, "state": state}
+
+
+def restore(document: dict[str, Any], engine: LineageEngine) -> LineageEngine:
+    """Load a snapshot into a freshly constructed engine for the same tenant."""
+    if document.get("codec_version") != CODEC_VERSION:
+        raise CheckpointError("checkpoint codec version mismatch")
+    if document.get("projection_version") != PROJECTION_VERSION:
+        raise CheckpointError("checkpoint projection version mismatch")
+    if document.get("tenant_id") != engine.tenant_id:
+        raise CheckpointError("checkpoint belongs to another tenant")
+    for name, encoded in (document.get("state") or {}).items():
+        if name in _SKIP_ATTRS or not hasattr(engine, name):
+            continue
+        setattr(engine, name, _dec(encoded))
+    return engine
+
+
+def encode(engine: LineageEngine) -> bytes:
+    """JSON bytes; the storage manager applies the policy codec (zstd)."""
+    return json.dumps(snapshot(engine), separators=(",", ":")).encode()
+
+
+def decode(payload: bytes, engine: LineageEngine) -> LineageEngine:
+    return restore(json.loads(payload), engine)
+
+
+# ── store ───────────────────────────────────────────────────────────────────
+
+class FoldCheckpointIndex(BaseRepository):
+    """Latest checkpoint per tenant (table ``agent_lineage_fold_checkpoints``)."""
+
+    def __init__(self) -> None:
+        super().__init__("agent_lineage_fold_checkpoints")
+
+
+class FoldCheckpointStore:
+    """Save and load tenant fold checkpoints through the storage manager."""
+
+    def __init__(self, manager: Any = None, index: Optional[FoldCheckpointIndex] = None) -> None:
+        self._manager = manager
+        self._index = index or FoldCheckpointIndex()
+
+    def _storage(self) -> Any:
+        if self._manager is None:
+            from shared.storage.manager import StorageManager
+
+            self._manager = StorageManager()
+        return self._manager
+
+    async def save(self, engine: LineageEngine, *, generation: int, alias_key: str,
+                   facts_seen: int) -> Optional[dict[str, Any]]:
+        """Persist the fold; returns the index row, or None when storage is off."""
+        from shared.storage.manager import StoragePolicyViolationError
+
+        payload = encode(engine)
+        try:
+            descriptor = await self._storage().externalize(
+                RESOURCE_TYPE, engine.tenant_id, payload=payload,
+                lineage=(f"generation:{generation}",))
+        except StoragePolicyViolationError:
+            return None  # externalization disabled: keep the in-memory behaviour
+        previous = await self._index.find_by_id(engine.tenant_id)
+        row = {
+            "tenant_id": engine.tenant_id,
+            "generation": generation,
+            "alias_key": alias_key,
+            "projection_version": PROJECTION_VERSION,
+            "codec_version": CODEC_VERSION,
+            "descriptor": descriptor.to_dict(),
+            "facts_seen": facts_seen,
+            "agents": len(engine._nodes),  # noqa: SLF001 - same package
+            "branches": _branch_index(engine),
+            "saved_at": utc_now().isoformat(),
+        }
+        if previous:
+            await self._index.update(engine.tenant_id, row)
+            await self._delete_object(previous)
+        else:
+            await self._index.insert(engine.tenant_id, row)
+        return row
+
+    async def load(self, engine: LineageEngine, *, generation: int,
+                   alias_key: str) -> Optional[LineageEngine]:
+        """The tenant's checkpointed fold, or None when absent or not current."""
+        from shared.storage.descriptor import StorageDescriptor
+
+        row = await self._index.find_by_id(engine.tenant_id)
+        if not row:
+            return None
+        if (row.get("generation") != generation or row.get("alias_key") != alias_key
+                or row.get("projection_version") != PROJECTION_VERSION
+                or row.get("codec_version") != CODEC_VERSION):
+            return None
+        try:
+            payload = await self._storage().hydrate(StorageDescriptor.from_dict(row["descriptor"]))
+            return decode(payload, engine)
+        except Exception as exc:  # noqa: BLE001 - a bad checkpoint means rebuild
+            logger.warning("agent_lineage_checkpoint_unusable", extra={"error": type(exc).__name__})
+            return None
+
+    async def delete_tenant(self, tenant_id: str) -> int:
+        """Remove the tenant's checkpoint (erasure: it holds subject refs)."""
+        row = await self._index.find_by_id(tenant_id)
+        if not row:
+            return 0
+        await self._delete_object(row)
+        await self._index.delete(tenant_id)
+        return 1
+
+    async def status(self, tenant_id: str) -> Optional[dict[str, Any]]:
+        row = await self._index.find_by_id(tenant_id)
+        if not row:
+            return None
+        return {k: row.get(k) for k in ("generation", "projection_version", "facts_seen",
+                                        "agents", "saved_at")} | {
+            "branches": len(row.get("branches") or {})}
+
+    async def _delete_object(self, row: dict[str, Any]) -> None:
+        locator = (row.get("descriptor") or {}).get("locator")
+        if not locator:
+            return
+        try:
+            self._storage().object_store.delete(locator)
+        except Exception as exc:  # noqa: BLE001 - an orphan object is reported, not fatal
+            logger.warning("agent_lineage_checkpoint_delete_failed",
+                           extra={"error": type(exc).__name__})
+
+
+__all__ = [
+    "CheckpointError",
+    "FoldCheckpointIndex",
+    "FoldCheckpointStore",
+    "RESOURCE_TYPE",
+    "decode",
+    "encode",
+    "restore",
+    "snapshot",
+]

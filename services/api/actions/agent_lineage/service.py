@@ -56,6 +56,10 @@ RECONCILE_ATTEMPTS = 3
 STALE_AFTER_SECONDS = 6 * 3600.0
 #: Facts read per reconcile. Hitting it is disclosed on every affected summary.
 MAX_FACTS_PER_RECONCILE = 20_000_000
+#: Persist the fold after this many newly applied facts, or this long after the
+#: last checkpoint when anything changed (C4). Rebuilds always checkpoint.
+CHECKPOINT_EVERY_FACTS = 100_000
+CHECKPOINT_EVERY_SECONDS = 15 * 60
 #: Rows per export part, sized so a part of ``EXPORT_COLUMNS`` stays inside the artifact cap.
 EXPORT_PART_ROWS = 50_000
 EXPORT_COLUMNS = (
@@ -328,6 +332,7 @@ class AgentLineageService:
         adjudication_loader: Callable[[str], Awaitable[dict[str, str]]] = _agent_adjudications,
         config: LineageConfig = DEFAULT_CONFIG,
         stale_after_seconds: float = STALE_AFTER_SECONDS,
+        checkpoint_store: Any = None,
     ) -> None:
         self.repo = repo
         self._silver_reader = silver_reader
@@ -342,6 +347,10 @@ class AgentLineageService:
         self._stale_after = stale_after_seconds
         self._engines: OrderedDict[str, tuple[LineageEngine, str, int]] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
+        # Persisted fold (C4): load on a cold start, save after rebuilds and
+        # every CHECKPOINT_EVERY_FACTS applied facts or CHECKPOINT_EVERY_SECONDS.
+        self._checkpoints = checkpoint_store
+        self._since_checkpoint: dict[str, tuple[int, float]] = {}
 
     # ── reconciliation ────────────────────────────────────────────────────
 
@@ -367,12 +376,44 @@ class AgentLineageService:
         raise AssertionError("unreachable")
 
     async def erase_subject(self, tenant_id: str, refs: Any) -> dict[str, int]:
-        """Erase from the read model under the tenant lock and invalidate every worker's fold."""
+        """Erase from the read model under the tenant lock and invalidate every worker's fold.
+
+        The persisted fold checkpoint holds subject refs, so it is deleted too.
+        """
         lock = self._locks.setdefault(tenant_id, asyncio.Lock())
         async with lock:
             counts = await self.repo.erase_subject(tenant_id, refs)
             self._engines.pop(tenant_id, None)
+            self._since_checkpoint.pop(tenant_id, None)
+            if self._checkpoints is not None:
+                counts = {**counts, "fold_checkpoints": await self._checkpoints.delete_tenant(tenant_id)}
         return counts
+
+    async def _maybe_checkpoint(self, tenant_id: str, engine: LineageEngine, *, generation: int,
+                                alias_key: str, applied: int, force: bool) -> bool:
+        if self._checkpoints is None:
+            return False
+        import time as _time
+
+        facts, since = self._since_checkpoint.get(tenant_id, (0, _time.monotonic()))
+        facts += applied
+        due = force or facts >= CHECKPOINT_EVERY_FACTS or (
+            facts and _time.monotonic() - since >= CHECKPOINT_EVERY_SECONDS)
+        if not due:
+            self._since_checkpoint[tenant_id] = (facts, since)
+            return False
+        try:
+            # An erasure after this read would otherwise persist a stale fold.
+            if await self.repo.erasure_generation(tenant_id) != generation:
+                return False
+            saved = await self._checkpoints.save(
+                engine, generation=generation, alias_key=alias_key,
+                facts_seen=len(engine._seen))  # noqa: SLF001 - same package
+        except Exception as exc:  # noqa: BLE001 - a missed checkpoint only costs a rebuild
+            logger.warning("agent_lineage_checkpoint_failed", extra={"error": type(exc).__name__})
+            return False
+        self._since_checkpoint[tenant_id] = (0, _time.monotonic())
+        return saved is not None
 
     async def _reconcile_locked(self, tenant_id: str, full: bool) -> dict[str, Any]:
         # Read before any evidence: an erasure after this point fails the write below.
@@ -384,6 +425,12 @@ class AgentLineageService:
         cached = self._engines.get(tenant_id)
         rebuild = full or cached is None or cached[1] != alias_key or cached[2] != generation
         engine = LineageEngine(tenant_id, self._config) if rebuild else cached[0]
+        restored = False
+        if rebuild and not full and self._checkpoints is not None:
+            loaded = await self._checkpoints.load(
+                LineageEngine(tenant_id, self._config), generation=generation, alias_key=alias_key)
+            if loaded is not None:
+                engine, rebuild, restored = loaded, False, True
 
         for record in await self._authority_loader(tenant_id):
             engine.upsert_authority(record)
@@ -416,6 +463,9 @@ class AgentLineageService:
             await self._diff_rebuild(tenant_id, engine, result)
         await self.repo.apply(result, expected_generation=generation)
         self._engines[tenant_id] = (engine, alias_key, generation)
+        checkpointed = await self._maybe_checkpoint(
+            tenant_id, engine, generation=generation, alias_key=alias_key,
+            applied=applied, force=rebuild)
         published = await self._publish_fanout_signals(tenant_id, result, generation)
         self._engines.move_to_end(tenant_id)
         while len(self._engines) > MAX_CACHED_ENGINES:
@@ -423,7 +473,8 @@ class AgentLineageService:
         metrics.increment("agent_lineage_reconciled", labels={"mode": "full" if rebuild else "incremental"})
         return {
             "tenant_id": tenant_id,
-            "mode": "full" if rebuild else "incremental",
+            "mode": "full" if rebuild else ("restored" if restored else "incremental"),
+            "checkpointed": checkpointed,
             "facts_read": facts_read,
             "facts_applied": applied,
             "as_of": result.as_of,
@@ -804,7 +855,9 @@ async def get_service() -> AgentLineageService:
 
         pool = await get_pool()
         repo: LineageRepository = PostgresLineageRepository(pool) if pool is not None else InMemoryLineageRepository()
-        _service = AgentLineageService(repo)
+        from .checkpoint import FoldCheckpointStore
+
+        _service = AgentLineageService(repo, checkpoint_store=FoldCheckpointStore())
     return _service
 
 
