@@ -394,9 +394,16 @@ payloads — and are operator-gated.
   are written `retired` (skipped when Shopify marks the variant list
   incomplete), and an archived product's offers are retired with it. The SDK
   `product_viewed` gap fill reports the storefront's native ID and is skipped
-  when a provider product carries that native ID. Migration
-  `20261123_commerce_catalog_qualified_ids` drops legacy native-keyed provider
-  rows (the next sync rebuilds them) and indexes `data->>'native_id'`. Two providers emit
+  when a provider product carries that native ID, and Commerce 360 reads SDK
+  cart/checkout observations keyed by that native ID when exactly one provider
+  product owns it. Every offer of a product is scanned for retirement, and a
+  later omission re-retires an offer so a delayed older snapshot cannot revive
+  it. Migration `20261123_commerce_catalog_qualified_ids` only indexes
+  `data->>'native_id'`. An ordinary sync does not rebuild unchanged products
+  (Bronze deduplicates the re-normalized event), so after deploying run
+  `python -m value.commerce.catalog_backfill` once: it replays the stored
+  `commerce.product.updated` events under qualified IDs and then removes the
+  legacy native-keyed rows per tenant. Two providers emit
   them today, both recorded live and available through staging:
   `stripe.api.products_read` (a product with its prices; one offer per price)
   and `shopify.admin.products_read` (GraphQL products with variants, keyed by

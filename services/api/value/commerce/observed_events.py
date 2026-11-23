@@ -53,6 +53,37 @@ def _identifier(value: Any) -> str | None:
     return value
 
 
+async def _observation_subject_ids(tenant_id: str, subject: ProjectionSubject) -> list[str]:
+    """The catalog id plus, for a provider record, the native id SDK events carry.
+
+    Provider catalog ids are ``{provider}:{account}:{native_id}``; storefront
+    SDK events report the bare native id. The native id is added only when it
+    names exactly one provider product for the tenant, so a native id shared
+    by two shops never mixes their observations.
+    """
+    ids = [subject.id]
+    try:
+        from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+        repo = CommerceProductOfferCatalogRepository()
+        record = (
+            await repo.get_product(tenant_id, subject.id)
+            if subject.kind == "product"
+            else await repo.get_offer(tenant_id, subject.id)
+        )
+        native = getattr(record, "native_id", None) if record is not None else None
+        if not native or native == subject.id or getattr(record, "source_provider", "sdk") == "sdk":
+            return ids
+        if subject.kind == "product":
+            owners = await repo.find_provider_products_by_native_id(tenant_id, native, limit=2)
+            if len(owners) != 1:
+                return ids
+        ids.append(native)
+    except Exception:  # noqa: BLE001 - alias lookup is best-effort; exact id still read
+        return [subject.id]
+    return ids
+
+
 class RepositoryCommerceObservedEventSource:
     """Return exact, time-bounded Silver observations without raw payloads."""
 
@@ -95,15 +126,18 @@ class RepositoryCommerceObservedEventSource:
         anchor = _instant(as_of)
         if subject.kind not in {"product", "offer"} or anchor is None:
             return {**base, "reason": "commerce_observation_subject_or_anchor_invalid"}
-        filters = {"tenant_id": tenant_id}
-        if slot == "exposures":
-            filters.update({"content_type": subject.kind, "content_id": subject.id})
-        else:
-            filters.update({"subject_kind": subject.kind, "subject_id": subject.id})
+        subject_ids = await _observation_subject_ids(tenant_id, subject)
+        rows: list[dict[str, Any]] = []
         try:
-            rows = await self._repository.query_silver(
-                _TABLE_BY_SLOT[slot], filters, limit=_LIMIT + 1
-            )
+            for subject_id in subject_ids:
+                filters = {"tenant_id": tenant_id}
+                if slot == "exposures":
+                    filters.update({"content_type": subject.kind, "content_id": subject_id})
+                else:
+                    filters.update({"subject_kind": subject.kind, "subject_id": subject_id})
+                rows.extend(await self._repository.query_silver(
+                    _TABLE_BY_SLOT[slot], filters, limit=_LIMIT + 1
+                ))
         except Exception:  # noqa: BLE001 - missing table/source is explicit unknown
             return base
 
@@ -114,13 +148,13 @@ class RepositoryCommerceObservedEventSource:
                 row.get("tenant_id") != tenant_id
                 or (
                     slot == "exposures"
-                    and (row.get("content_type"), row.get("content_id"))
-                    != (subject.kind, subject.id)
+                    and (row.get("content_type") != subject.kind
+                         or row.get("content_id") not in subject_ids)
                 )
                 or (
                     slot == "cart_checkout"
-                    and (row.get("subject_kind"), row.get("subject_id"))
-                    != (subject.kind, subject.id)
+                    and (row.get("subject_kind") != subject.kind
+                         or row.get("subject_id") not in subject_ids)
                 )
             ):
                 invalid += 1

@@ -23,6 +23,8 @@ Providers are authoritative; the SDK only fills gaps.
 
 from __future__ import annotations
 
+import hashlib
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from graph.operational_intelligence.models import EvidenceRef
@@ -39,9 +41,45 @@ def is_provider_product_event(payload: dict[str, Any]) -> bool:
     return payload.get("event_type") in PROVIDER_PRODUCT_EVENT_TYPES
 
 
+#: Catalog ids and revision ids are bounded columns (256 / 512 characters).
+_CATALOG_ID_LIMIT = 256
+_REVISION_ID_LIMIT = 512
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:32]
+
+
 def qualified_catalog_id(provider: str, account_id: str, native_id: str) -> str:
-    """Canonical provider catalog key: ``{provider}:{account}:{native_id}``."""
-    return f"{provider}:{account_id or 'default'}:{native_id}"
+    """Canonical provider catalog key: ``{provider}:{account}:{native_id}``.
+
+    The full account always takes part: when the key would exceed the catalog
+    id limit, the account is replaced by a digest of the whole account rather
+    than truncated, so two long accounts never collapse into one.
+    """
+    account = account_id or "default"
+    key = f"{provider}:{account}:{native_id}"
+    if len(key) <= _CATALOG_ID_LIMIT:
+        return key
+    return f"{provider}:acct-{_digest(account)}:{native_id}"
+
+
+def _revision_id(*parts: str) -> str:
+    joined = ":".join(parts)
+    return joined if len(joined) <= _REVISION_ID_LIMIT else f"rev-{hashlib.sha256(joined.encode()).hexdigest()}"
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
 
 
 def _text(value: Any, limit: int) -> Optional[str]:
@@ -64,7 +102,7 @@ async def record_provider_product_event(payload: dict[str, Any]) -> int:
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     tenant_id = _text(payload.get("tenant_id"), 128)
     provider = _text(payload.get("provider"), 96)
-    account_id = _text(payload.get("account_id"), 96) or "default"
+    account_id = _text(payload.get("account_id"), 256) or "default"
     source_record_id = _text(payload.get("source_record_id"), 512)
     native_product_id = _text(str(data.get("product_id") or ""), 120)
     title = _text(data.get("title"), 256)
@@ -103,7 +141,7 @@ async def record_provider_product_event(payload: dict[str, Any]) -> int:
                 tenant_id=tenant_id, offer_id=offer_id, product_id=product_id,
                 title=_text(variant.get("title"), 256) or title, lifecycle_state=lifecycle,
                 observed_at=observed_at, source_provider=provider,
-                source_record_id=source_record_id, source_revision_id=f"{revision}:{offer_id}",
+                source_record_id=source_record_id, source_revision_id=_revision_id(revision, offer_id),
                 evidence_refs=evidence, native_id=native_offer_id, source_account_id=account_id,
             )
         )
@@ -112,8 +150,8 @@ async def record_provider_product_event(payload: dict[str, Any]) -> int:
         return written
     written += await _retire_missing_offers(
         repo, tenant_id=tenant_id, product_id=product_id, provider=provider,
-        keep=seen, revision=revision, observed_at=observed_at,
-        source_record_id=source_record_id, evidence=evidence,
+        account_id=account_id, keep=seen, revision=revision, observed_at=observed_at,
+        title=title, source_record_id=source_record_id, evidence=evidence,
     )
     return written
 
@@ -124,37 +162,62 @@ async def _retire_missing_offers(
     tenant_id: str,
     product_id: str,
     provider: str,
+    account_id: str,
     keep: set[str],
     revision: str,
     observed_at: Any,
+    title: str,
     source_record_id: str,
     evidence: list[EvidenceRef],
 ) -> int:
-    """Retire this provider's live offers that the snapshot no longer lists."""
+    """Retire, as of this snapshot, this provider's offers the snapshot omits.
+
+    * Every offer of the product is scanned (paged), however many there are.
+    * An offer whose latest revision is older than this snapshot gets a
+      retirement revision at this snapshot's time, even if it is already
+      retired, so a delayed older snapshot that still lists it cannot win.
+    * The retirement revision is built only from this snapshot (its product
+      title and the offer id), so replaying the snapshot later writes the same
+      content even if the offer changed in between.
+    """
     from value.commerce.product_offer_catalog import CommerceOfferRecord
 
+    snapshot_at = _instant(observed_at)
+    if snapshot_at is None:
+        return 0
+    prefix = qualified_catalog_id(provider, account_id, "")
     retired = 0
-    offers, _truncated = await repo.list_offers_for_product(tenant_id, product_id, limit=1001)
-    for offer in offers:
-        if offer.offer_id in keep or offer.source_provider != provider:
-            continue
-        if offer.lifecycle_state in ("retired", "expired"):
-            continue
-        await repo.record_offer(
-            CommerceOfferRecord(
-                tenant_id=tenant_id, offer_id=offer.offer_id, product_id=product_id,
-                title=offer.title, description=offer.description, lifecycle_state="retired",
-                observed_at=observed_at, source_provider=provider,
-                source_record_id=source_record_id,
-                source_revision_id=f"{revision}:{offer.offer_id}:retired",
-                evidence_refs=evidence, native_id=offer.native_id,
-                source_account_id=offer.source_account_id,
-            )
+    after: Optional[str] = None
+    while True:
+        offers, truncated = await repo.list_offers_for_product(
+            tenant_id, product_id, limit=_RETIRE_PAGE, after=after,
         )
-        retired += 1
+        for offer in offers:
+            if offer.offer_id in keep or offer.source_provider != provider:
+                continue
+            if offer.observed_at >= snapshot_at:
+                continue
+            native = offer.offer_id[len(prefix):] if offer.offer_id.startswith(prefix) else None
+            await repo.record_offer(
+                CommerceOfferRecord(
+                    tenant_id=tenant_id, offer_id=offer.offer_id, product_id=product_id,
+                    title=title, lifecycle_state="retired",
+                    observed_at=observed_at, source_provider=provider,
+                    source_record_id=source_record_id,
+                    source_revision_id=_revision_id(revision, offer.offer_id, "retired"),
+                    evidence_refs=evidence, native_id=native, source_account_id=account_id,
+                )
+            )
+            retired += 1
+        if not truncated or not offers:
+            break
+        after = offers[-1].offer_id
     if retired:
         metrics.increment("commerce_catalog_offers_retired_total", value=retired)
     return retired
+
+
+_RETIRE_PAGE = 500
 
 
 async def fill_catalog_gap_from_sdk(envelope: dict[str, Any]) -> bool:

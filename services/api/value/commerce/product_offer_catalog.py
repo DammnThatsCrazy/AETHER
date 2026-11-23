@@ -366,12 +366,15 @@ class CommerceProductOfferCatalogRepository:
         *,
         as_of: Optional[datetime] = None,
         limit: int = 501,
+        after: Optional[str] = None,
     ) -> tuple[list[CommerceOfferRecord], bool]:
         """Return latest offer revision per ID, filtered by exact product link.
 
         The boolean indicates that the bounded query found more rows than the
-        requested limit. Historical revisions are deduplicated before the
-        product link filter so a moved offer cannot appear under its old item.
+        requested limit; pass the last returned ``offer_id`` as ``after`` for
+        the next page (offers are ordered by id). Historical revisions are
+        deduplicated before the product link filter so a moved offer cannot
+        appear under its old item.
         """
         limit = min(max(int(limit), 1), 1001)
         as_of = _normalize_as_of(as_of)
@@ -389,7 +392,8 @@ class CommerceProductOfferCatalogRepository:
                 if _prefer_revision(row, latest_by_id.get(offer_id)):
                     latest_by_id[offer_id] = row
             matches = sorted(
-                (row for row in latest_by_id.values() if row.product_id == product_id),
+                (row for row in latest_by_id.values()
+                 if row.product_id == product_id and (after is None or row.offer_id > after)),
                 key=lambda row: row.offer_id,
             )
             return matches[:limit], len(matches) > limit
@@ -399,6 +403,7 @@ class CommerceProductOfferCatalogRepository:
                 SELECT DISTINCT offer_id
                 FROM commerce_catalog_offers
                 WHERE tenant_id=$1 AND product_id=$3
+                  AND ($5::text IS NULL OR offer_id > $5)
             ), latest AS (
                 SELECT candidate.offer_id, revision.data, revision.product_id
                 FROM candidate_offers AS candidate
@@ -415,7 +420,7 @@ class CommerceProductOfferCatalogRepository:
             ORDER BY offer_id LIMIT $4
         """
         async with pool.acquire() as conn:
-            rows = await conn.fetch(query, tenant_id, as_of, product_id, limit + 1)
+            rows = await conn.fetch(query, tenant_id, as_of, product_id, limit + 1, after)
         truncated = len(rows) > limit
         offers = [
             CommerceOfferRecord.model_validate(_json_object(row["data"])) for row in rows[:limit]
