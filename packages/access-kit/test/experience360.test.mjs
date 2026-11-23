@@ -227,9 +227,9 @@ test('the wire request is one POST to the mounted route with only allowlisted bo
   assert.equal(JSON.stringify(call).includes('tenant'), false);
 
   await invokeAccessOperation(OPERATION_ID, {
-    surface: 'profile360', subject: { kind: 'profile', id: 'p-1' },
+    surface: 'profile360', subject: { kind: 'entity', id: 'p-1' },
   }, env);
-  assert.deepEqual(calls[1].body, { surfaceId: 'profile360', subject: { kind: 'profile', id: 'p-1' } });
+  assert.deepEqual(calls[1].body, { surfaceId: 'profile360', subject: { kind: 'entity', id: 'p-1' } });
 });
 
 test('Node client, MCP, and CLI return the same unmodified server frame with partial and unknown preserved', async (t) => {
