@@ -157,7 +157,16 @@ time, with evidence strength shown on each link:
   last. Kyber exposes the trace (source → observation → fact → mutation →
   projection) and historical health.
 
-## 4. Do not build
+## 4. Decisions (2026-11-23)
+
+| Question | Decision |
+|---|---|
+| Packaging | One development → staging PR carries U6b, the ci-check fixes and C1, after a fresh verification disposition |
+| Staging graph history | Gateway in **shadow** on staging (`runtime.flags.task_settings` in the staging manifest, read by the ECS module); production stays `off`; enforce after parity and replay digest are verified |
+| Erasure under KNOWN_THEN | **Structure only**: history shows that a fact, relationship or mutation existed (IDs, times, actor, reason); since-erased personal payloads stay hidden under current erasure and authorization |
+| Order after C1 | All of C2–C6, in plan order, landing on development and validated before each staging PR |
+
+## 5. Do not build
 
 A new temporal contract or `/v1/graph/temporal/query`; another reconstruction
 service or snapshot abstraction; new temporal mode names; another `Place` /
@@ -167,7 +176,7 @@ engine or identity resolver; a `SubjectKey` or generic dimension registry; a
 population membership store; provider-specific 360s; a Snapshot that queries
 subsystems directly; or Agent Access promoted to Agent 360.
 
-## 5. Acceptance scenarios (end-to-end, on staging)
+## 6. Acceptance scenarios (end-to-end, on staging)
 
 1. One person → persistent coding agent → 100 historical ephemeral agents;
    terminated agents are preserved.

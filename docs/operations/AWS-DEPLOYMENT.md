@@ -91,7 +91,7 @@ source_hashes:
   "infra/aws/config/": "sha256:984a0d6c283c0394725f89ed882eb900e2d323345443e7e37036962184e4b5fe"
   "infra/aws/lead-intake/template.yaml": "sha256:f076101dd476c103f32b717444598ea2cbea181b292c61230ca9b02de4feb9a1"
   "infra/aws/main.py": "sha256:d1e1e4c25455ecd6638eb507b18f907193b736b8dfc4ae7f4b4f40fd1c362af1"
-  "infra/aws/terraform/": "sha256:0ff5cc91dfc0980263d78e19104bd55c2d73b929e9a94041614fa1c2bb4a1b52"
+  "infra/aws/terraform/": "sha256:741057fa18140b047c9ef9e6b684a9adacf79562b32af68ca534bdca09b09b5d"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_amplify_app_contract.py": "sha256:b8ce2e914ba4878098b41c3bdfcf1ec5f0163876578610af5a5362004bc7bdfa"
   "scripts/release/check_staging_application_delivery_policy.py": "sha256:6a6cecddd6696ccefe1601335d6cf8eb670f4b3a01109d4f7507fb1367b685e3"
@@ -941,6 +941,16 @@ every non-staging profile; staging gets it from
 `config/release/feature_flags/staging.yaml` `task_environment` instead. Set it to
 `false` to keep the agent deployment registry, its lineage jobs and
 attestation-key registration off.
+
+Staging tasks also carry the named string settings in
+`config/release/feature_flags/staging.yaml` `runtime.flags.task_settings`
+(staging only; production keeps the source defaults). It sets
+`AETHER_MUTATION_GATEWAY_MODE=shadow`, so staging ledgers every graph write
+beside the projection and ledger/projection parity can be measured before
+`enforce`; a ledger failure does not block the write in shadow.
+`scripts/release/check_resolved_feature_flags.py` rejects a non-mapping, a
+non-UPPER_SNAKE name, an empty value, or a gateway mode other than
+`off`/`shadow`/`enforce`.
 
 The image is built from a clean reviewed commit by
 `infra/aws/terraform/scripts/publish_access_mcp_image.sh`; Terraform consumes

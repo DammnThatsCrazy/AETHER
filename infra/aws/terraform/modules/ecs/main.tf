@@ -381,6 +381,15 @@ locals {
     for flag in local.staging_identity_runtime_flags : { name = flag, value = "true" }
   ] : []
 
+  # Named string settings for staging tasks (runtime.flags.task_settings in the
+  # same manifest), e.g. AETHER_MUTATION_GATEWAY_MODE = shadow. Staging only.
+  staging_task_settings = try(yamldecode(
+    file("${path.module}/../../../../../config/release/feature_flags/staging.yaml")
+  ).runtime.flags.task_settings, {})
+  staging_task_settings_environment = var.deployment_profile == "staging" ? [
+    for name, value in local.staging_task_settings : { name = name, value = tostring(value) }
+  ] : []
+
   # The agent deployment registry (signed agent events, attestation-key
   # registration; docs/architecture/AGENT-DETECTION-RELIABILITY.md). Staging
   # already receives it through the manifest's task_environment above, so it is
@@ -644,6 +653,7 @@ resource "aws_ecs_task_definition" "backend" {
         concat(
           local.kyber_runtime_environment,
           local.identity_runtime_environment,
+          local.staging_task_settings_environment,
           local.agent_registry_runtime_environment,
           local.deployment_identity_environment,
           local.stripe_runtime_environment_with_urls,
@@ -873,6 +883,7 @@ resource "aws_ecs_task_definition" "runtime_service" {
       concat(
         local.kyber_runtime_environment,
         local.identity_runtime_environment,
+        local.staging_task_settings_environment,
         local.agent_registry_runtime_environment,
         local.deployment_identity_environment,
         local.stripe_runtime_environment_with_urls,

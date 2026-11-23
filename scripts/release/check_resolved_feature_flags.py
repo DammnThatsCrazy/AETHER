@@ -215,6 +215,19 @@ def validate(path: Path) -> list[str]:
                 errors.append(
                     f"{label}: task_environment must list only default-off flags (the task env is what "
                     f"turns them on): {sorted(task_environment & default_on)}")
+    if "task_settings" in flags:
+        settings_map = flags.get("task_settings")
+        if not isinstance(settings_map, dict):
+            errors.append(f"{label}: runtime.flags.task_settings must be a mapping")
+        else:
+            for name, value in settings_map.items():
+                if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+                    errors.append(f"{label}: task_settings name {name!r} is not an UPPER_SNAKE env name")
+                if not isinstance(value, str) or not value:
+                    errors.append(f"{label}: task_settings {name} must be a non-empty string")
+            gateway = settings_map.get("AETHER_MUTATION_GATEWAY_MODE")
+            if gateway is not None and gateway not in ("off", "shadow", "enforce"):
+                errors.append(f"{label}: AETHER_MUTATION_GATEWAY_MODE must be off, shadow or enforce")
     for key in ("required_on", "required_off"):
         try:
             required = set(_list(flags.get(key), label + f".runtime.flags.{key}"))
