@@ -2,6 +2,7 @@ import { useAuth } from '@kyber/features/auth';
 import { getEnvironment } from '@kyber/lib/env';
 import { Badge, EnvironmentBadge, Icon, StatusIcon, TimeLensControl } from '@aether/ui';
 import { useNotifications } from '@kyber/features/notifications';
+import { TenantSwitcher } from '@kyber/features/tenant-switcher/tenant-switcher';
 
 export function TopBar() {
   const { principal, logout } = useAuth();
@@ -13,6 +14,7 @@ export function TopBar() {
       <div className="flex items-center gap-3">
         <EnvironmentBadge environment={environment} />
         <StatusIcon status="live" size="xs" className="text-info" />
+        <TenantSwitcher />
       </div>
       <div className="flex items-center gap-4">
         <TimeLensControl className="hidden md:flex" />

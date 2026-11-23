@@ -33,7 +33,9 @@
  * recorded decision, and hiding it would let someone re-decide it during an incident.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { getSelectedTenant } from '@kyber/features/tenant-switcher/selected-tenant';
 import {
   Badge,
   Button,
@@ -448,7 +450,13 @@ export function TenantMirrorPage() {
   const options = useMemo(surfaceOptions, []);
   const firstSurface: MirrorSurface | undefined = MIRROR_SURFACES[0];
 
-  const [tenantId, setTenantId] = useState('');
+  // Opens on the tenant picked in the top-bar switcher (or `?tenant=`).
+  const [params] = useSearchParams();
+  const urlTenant = params.get('tenant');
+  const [tenantId, setTenantId] = useState(() => urlTenant ?? getSelectedTenant() ?? '');
+  useEffect(() => {
+    if (urlTenant) setTenantId(urlTenant);
+  }, [urlTenant]);
   const [surfaceId, setSurfaceId] = useState(firstSurface?.feature_id ?? '');
   const [masked, setMasked] = useState(false);
   const [compareDraft, setCompareDraft] = useState('');

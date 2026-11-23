@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:df11a4f45be4355e90280c71a98b7b2c6140f49a0953bacfbbc8b23a41a8ba14"
-  "apps/kyber-web/src/": "sha256:6f221ade2b355146a8a61e2d0645705229a1da75c99cfcab6b4729cdd7bd08d0"
+  "apps/kyber-web/src/": "sha256:48a48c91a2a4301bb4d355dcc5b1cb676fa6f9cfdc89451194359258f25646ae"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
 
@@ -1047,6 +1047,28 @@ Approve triggers human-authorized execution via the backend executor. The card s
 **What to avoid:** Decorative elements, unexplained data, information density without hierarchy, any framing that suggests the system operates on the user's behalf without consent.
 
 ---
+
+## Kyber workspaces and navigation
+
+Kyber's sidebar groups every page into four workspaces, in this order:
+**Fleet** (every customer at once: Fleet health, Combined graph, Waiting on
+you, Customers), **Tenant** (one customer: See it as they do, Fix it, Risk,
+Agents), **Platform** (shared machinery: Providers and sources, Pipeline,
+Models, Intelligence quality, Security and reliability) and **Business**
+(go-to-market tools, collapsed by default). Each `KYBER_NAV_ITEMS` entry in
+`apps/kyber-web/src/components/layout/sidebar.tsx` carries its `workspace` and
+`section`; paths, capability requirements and frontend flags are unchanged.
+Pages are named by what an operator is doing: Mission is **Fleet health** (the
+home page), Kyber Graph **Combined graph**, Review **Waiting on you**,
+Exceptions **Stuck data**, Commands **Fix it**, Tenant Mirror **See it as they
+do**, Ingestion Ops **Data coming in**, Model Entitlements **What they can use**.
+
+A persistent **tenant switcher** in the top bar
+(`features/tenant-switcher`) picks the tenant the operator works in and opens
+the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
+last tenant viewed. Selecting a tenant is navigation, never a grant: the
+backend's purpose-bound access scope still decides what a tenant read returns.
+The selection is remembered per browser (storage failures fall back to memory).
 
 ## Existing Component Inventory (Kyber)
 

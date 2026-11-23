@@ -5,7 +5,7 @@
  * payloads and that the sidebar gates the entry behind the `enableIngestionOps`
  * frontend flag (default OFF, mirroring AETHER_INGESTION_OBSERVABILITY_ENABLED):
  *
- *   · the sidebar lists "Ingestion Ops" → /ingestion-ops when the flag is on;
+ *   · the sidebar lists "Data coming in" (Ingestion Ops) → /ingestion-ops when the flag is on;
  *   · the sidebar hides it when the flag is off;
  *   · the page renders its funnel / recent-traces / tier-manifest / replay cards
  *     from what the backend reports;
@@ -195,13 +195,13 @@ describe('Kyber ingestion control plane', () => {
   it('lists Ingestion Ops in the sidebar when enableIngestionOps is on', () => {
     state.showNav = true;
     renderSidebar();
-    expect(screen.getByRole('link', { name: 'Ingestion Ops' })).toHaveAttribute('href', '/ingestion-ops');
+    expect(screen.getByRole('link', { name: 'Data coming in' })).toHaveAttribute('href', '/ingestion-ops');
   });
 
   it('hides Ingestion Ops from the sidebar when enableIngestionOps is off', () => {
     state.showNav = false;
     renderSidebar();
-    expect(screen.queryByRole('link', { name: 'Ingestion Ops' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Data coming in' })).toBeNull();
   });
 
   it('renders the control plane cards from enabled backend telemetry', async () => {

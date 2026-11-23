@@ -21,6 +21,23 @@ import {
   ErrorState,
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { Link } from 'react-router-dom';
+import { useSelectedTenant } from '@kyber/features/tenant-switcher/selected-tenant';
+
+/** The last tenant viewed, one click from Fleet health. */
+function LastTenantLink() {
+  const [tenant] = useSelectedTenant();
+  if (!tenant) return null;
+  return (
+    <Link
+      to={`/tenant-mirror?tenant=${encodeURIComponent(tenant)}`}
+      className="aether-focus-visible rounded-md border border-border-default px-2 py-1 text-xs text-text-secondary hover:text-text-primary"
+      data-testid="kyber-last-tenant"
+    >
+      Back to {tenant} →
+    </Link>
+  );
+}
 import { cn, formatRelativeTime, formatCompactNumber, formatPercentage } from '@kyber/lib/utils';
 import { getEnvironment } from '@kyber/lib/env';
 import { useMissionData } from '@kyber/features/mission';
@@ -75,15 +92,15 @@ export function MissionPage() {
   const [keyChangeTab, setKeyChangeTab] = useState<'1h' | '24h' | '7d'>('1h');
 
   if (isLoading || healthLoading) {
-    return <PageWrapper title="Mission" subtitle="Executive command brief and system posture overview"><LoadingState lines={5} /></PageWrapper>;
+    return <PageWrapper title="Fleet health" subtitle="Every customer at once, and where to look first"><LoadingState lines={5} /></PageWrapper>;
   }
 
   if (error || healthError) {
-    return <PageWrapper title="Mission" subtitle="Executive command brief and system posture overview"><ErrorState message={error ?? healthError ?? 'Unknown error'} /></PageWrapper>;
+    return <PageWrapper title="Fleet health" subtitle="Every customer at once, and where to look first"><ErrorState message={error ?? healthError ?? 'Unknown error'} /></PageWrapper>;
   }
 
   if (!data || !systemHealth) {
-    return <PageWrapper title="Mission" subtitle="Executive command brief and system posture overview"><EmptyState title="No data available" /></PageWrapper>;
+    return <PageWrapper title="Fleet health" subtitle="Every customer at once, and where to look first"><EmptyState title="No data available" /></PageWrapper>;
   }
 
   const keyChangesMap: Record<string, readonly KeyChange[]> = {
@@ -108,10 +125,11 @@ export function MissionPage() {
 
   return (
     <PageWrapper
-      title="Mission"
-      subtitle="Executive command brief and system posture overview"
+      title="Fleet health"
+      subtitle="Every customer at once, and where to look first"
       actions={
         <div className="flex items-center gap-2">
+          <LastTenantLink />
           <EnvironmentBadge environment={environment} />
           <Badge variant="info">LIVE</Badge>
         </div>
