@@ -13,8 +13,19 @@ import type { FieldMapping } from '@olympuslabs/aether-shared';
 
 // ── Envelope + query helpers ────────────────────────────────────────────────
 
-const wrap = <T extends z.ZodType>(dataSchema: T) =>
-  z.object({ data: dataSchema, status: z.string(), timestamp: z.string() });
+const isEnvelope = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && 'data' in value && 'timestamp' in value;
+
+/**
+ * The `/v1/imports` routes answer with the bare record; an enveloped
+ * `{data, status, timestamp}` answer is accepted too. Either way callers read
+ * `.data`, so a bare body is lifted into the envelope before validation.
+ */
+const wrap = <T extends z.ZodTypeAny>(dataSchema: T) =>
+  z.preprocess(
+    value => (isEnvelope(value) ? value : { data: value, status: 'success', timestamp: '' }),
+    z.object({ data: dataSchema, status: z.string(), timestamp: z.string() }),
+  ) as unknown as z.ZodType<{ data: z.output<T>; status: string; timestamp: string }>;
 
 const buildQS = (params: Record<string, string | number | boolean | undefined>): string => {
   const qs = new URLSearchParams();

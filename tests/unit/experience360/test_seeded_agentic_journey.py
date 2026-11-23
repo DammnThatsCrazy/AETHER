@@ -114,3 +114,14 @@ def test_seeded_frames_have_no_catalog_defects(journey, surface):
         if set(slot["reasonCodes"]) & CATALOG_DEFECTS
     }
     assert not defects, f"{surface} catalog defects: {defects}"
+
+
+def test_visiting_agents_are_detected_and_reported_by_proof(journey):
+    # An assistant acting for a person and a crawler visit the tenant's site
+    # beside a person. A user-agent string is a claim: both report ``declared``
+    # proof, and the person's visit is ``other`` — never asserted human.
+    assert journey["visits_accepted"] == 3
+    visiting = journey["visiting_agents"]
+    assert visiting["totals"] == {"agent": 1, "machine": 1, "other": 1}
+    rows = [(a["actor_type"], a["provider"], a["product"], a["proof_level"]) for a in visiting["agents"]]
+    assert rows == [("agent", "openai", "chatgpt", "declared"), ("machine", "openai", "gptbot", "declared")]

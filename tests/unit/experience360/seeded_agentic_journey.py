@@ -11,7 +11,11 @@ agentic tenant takes:
 4. grant the agent a delegation from its owner;
 5. record consent for the ``agent`` purpose;
 6. send the agent's run through the SDK intake (``POST /v1/batch``);
-7. read Agent 360 and Execution 360 frames over HTTP.
+7. read Agent 360 and Execution 360 frames over HTTP;
+8. agents visit the tenant's site through the Web SDK — an assistant acting
+   for a person (``ChatGPT-User``) and a crawler (``GPTBot``) — beside a
+   person's visit, and the tenant reads who visited
+   (``GET /v1/analytics/visiting-agents``).
 
 It prints one JSON document: per surface, each slot's state and reason codes.
 ``test_seeded_agentic_journey.py`` asserts what those frames must present.
@@ -37,6 +41,13 @@ RUN = "seed-run-1"
 DELEGATION = "seed-delegation-1"
 ANONYMOUS = "seed-anon-1"
 SURFACES = ("agent360", "execution360")
+# Visitors to the tenant's site: (anonymous id, user agent). The user agent is
+# a claim (``declared``), never proof; the person's visit carries no agent claim.
+VISITORS = (
+    ("seed-visit-assistant", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"),
+    ("seed-visit-crawler", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot"),
+    ("seed-visit-person", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"),
+)
 
 
 def _apply_staging_flags() -> None:
@@ -132,6 +143,34 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
 
+        # Visiting agents, as the Web SDK reports each page view.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from seeded_profile_journey import _context
+
+        for anonymous_id, _ in VISITORS:
+            call("POST", "/v1/consent/records", {
+                "anonymous_id": anonymous_id, "purposes": ["analytics"], "granted": True,
+                "source": "seeded_journey", "mode": "opt_in", "idempotency_key": f"consent-{anonymous_id}",
+            })
+        visits = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-21T11:00:05.000Z",
+            "batch": [
+                {"id": f"seed-visit-{index}", "type": "page", "timestamp": f"2026-11-21T11:00:0{index}.000Z",
+                 "sessionId": f"session-{anonymous_id}", "anonymousId": anonymous_id,
+                 "properties": {"url": "https://shop.example/products/1", "path": "/products/1"},
+                 "context": {**_context(index + 1), "userAgent": user_agent,
+                             "page": {"url": "https://shop.example/products/1", "path": "/products/1"}}}
+                for index, (anonymous_id, user_agent) in enumerate(VISITORS)
+            ],
+        })
+        deadline = time.monotonic() + 20
+        visiting: dict = {}
+        while time.monotonic() < deadline:
+            visiting = call("GET", "/v1/analytics/visiting-agents?days=365")
+            if sum(visiting.get("totals", {}).values()) >= len(VISITORS):
+                break
+            time.sleep(0.25)
+
         for surface in SURFACES:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": "agent", "id": AGENT}})
@@ -140,7 +179,8 @@ def _journey() -> dict:
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]
             ]
-    return {"steps": steps, "batch_accepted": batch.get("accepted"), "batch_events": batch.get("events"), "frames": frames}
+    return {"steps": steps, "batch_accepted": batch.get("accepted"), "batch_events": batch.get("events"),
+            "frames": frames, "visits_accepted": visits.get("accepted"), "visiting_agents": visiting}
 
 
 if __name__ == "__main__":

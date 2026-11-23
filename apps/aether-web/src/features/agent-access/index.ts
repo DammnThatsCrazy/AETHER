@@ -1,5 +1,8 @@
 export {
   useAccessInventory,
+  useVisitingAgents,
+  fetchVisitingAgents,
+  proofLevels,
   useCapabilityCatalog,
   useCapabilityRiskFindings,
   useAgentProfiles,
@@ -16,6 +19,8 @@ export {
 } from './use-agent-access';
 
 export type {
+  VisitingAgent,
+  VisitingAgents,
   Capability,
   AccessGraphSummary,
   RiskFinding,

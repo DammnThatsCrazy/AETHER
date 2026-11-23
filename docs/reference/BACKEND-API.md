@@ -1010,6 +1010,14 @@ classifier grades it by what the ingestion server verified
 
 The raw IP is used only for the range check and is never stored.
 
+**Visiting agents.** `GET /v1/analytics/visiting-agents` (`read`; `days`
+1–365, default 30; `limit` 1–200) reports the agents and crawlers that reached
+the tenant's surfaces: `{since, totals: {agent, machine, other}, agents: [{actor_type,
+provider, product, touchpoints, visitors, proof_level, first_seen, last_seen,
+sources}], truncated}`, with the strongest `proof_level` per provider/product.
+Non-agent traffic is `other`, never verified human. See
+`docs/reference/source-of-truth/AI_AGENT_REFERRAL_ATTRIBUTION.md`.
+
 **Web Bot Auth.** A request carrying an RFC 9421 HTTP Message Signature tagged
 `web-bot-auth` is verified on `/v1/batch` and verified-link redirects against
 the reviewed key snapshot `journeys/traffic/web_bot_auth_directories.json`
