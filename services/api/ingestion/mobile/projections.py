@@ -19,7 +19,7 @@ collaborators so unit tests exercise it with fakes (no DB).
 
 Owners reused (prohibited-duplicate ledger, decision-log D12):
 * profile summary  -> ``Profile360Aggregator.summary`` (services/api/identity/profile)
-* campaign summary -> ``CampaignRepository`` + ``CampaignPopulationExplorer``
+* campaign summary -> ``CampaignRegistryReader`` + ``CampaignPopulationExplorer``
   (services/api/journeys/campaign)
 * alerts inbox     -> ``notification_intelligence.inbox`` (single inbox)
 * explore briefing -> ``services/exploration.store`` + ``services/api/intelligence/noesis``
@@ -287,7 +287,7 @@ class MobileProjectionService:
 
     Collaborators are injected for tests; when ``None`` the production defaults
     are lazily resolved to the SAME owning-service components the canonical
-    routes use (Profile360Aggregator, CampaignRepository + explorer, inbox,
+    routes use (Profile360Aggregator, CampaignRegistryReader + explorer, inbox,
     saved-views store, Noesis conversation store). No projection re-calculates
     owning-service truth.
     """
@@ -326,9 +326,9 @@ class MobileProjectionService:
 
     async def _find_campaign(self, campaign_id: str) -> Optional[dict]:
         if self._campaign_repo is None:
-            from repositories.repos import CampaignRepository
+            from journeys.campaign.registry_reader import CampaignRegistryReader
 
-            self._campaign_repo = CampaignRepository()
+            self._campaign_repo = CampaignRegistryReader()
         return await self._campaign_repo.find_by_id(campaign_id)
 
     async def _campaign_overview(

@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:fcfe2d51a7c1cf121cd942a8cc1fb79b0ee630f8de92f5a97e4f0cb6099c79ff"
-  "apps/kyber-web/src/": "sha256:6f221ade2b355146a8a61e2d0645705229a1da75c99cfcab6b4729cdd7bd08d0"
+  "apps/aether-web/src/": "sha256:df11a4f45be4355e90280c71a98b7b2c6140f49a0953bacfbbc8b23a41a8ba14"
+  "apps/kyber-web/src/": "sha256:0ffc27186db93074b8fece94ab3a1cd8d98296c41bac3dd9c0a3a731bc7e3f93"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
 
@@ -167,7 +167,7 @@ the root.
   page shows the non-billable Access Kit interaction count without an included
   quota or price bar.
 - **Notification center** — paginated inbox for notification-intelligence and agent alerts with severity filtering, read/acknowledge state, and quiet-hours/timezone preference persistence (`pages/notifications/notification-center-page.tsx`)
-- **Governed 360 frame slots** — `ExperienceFramePanel` reads one frame from `POST /v1/experience360/frames` through `restClient` and renders each slot's state, requirement, reason codes, limitations, evidence-reference count, and policy disposition exactly as the server sent them. Unknown state words are shown verbatim, and slot `content` is never rendered (`features/experience-frame/`). It is mounted as the Campaign 360 "Frame" tab (surface `campaign360`, subject kind `campaign`). There is no Kyber twin: the route is bound to the authenticated tenant.
+- **Governed 360 frame slots** — `ExperienceFramePanel` reads one frame from `POST /v1/experience360/frames` through `restClient` and renders each slot's state, requirement, reason codes, limitations, evidence-reference count, and policy disposition exactly as the server sent them. Unknown state words are shown verbatim, and slot `content` is never rendered (`features/experience-frame/`). It is mounted as the Campaign 360 "Frame" tab (surface `campaign360`, subject kind `campaign`). `ExperienceFrameGroup` shows several surfaces for one subject id, each with a subject kind its slot bindings serve, loading and failing on its own: Agent 360 page (`agent360`, `execution360` as `agent`), the Profile "360 frames" tab (`profile360`, `risk360`, `value360`, `social360` as `entity` with the profile id, `communications360` as `profile`), the Journey "360 frames" tab (`journey360` as `journey` with the compiled journey id), Episode detail (`episode360`, `execution360` as `episode`), Relationships (`social360`, `risk360` as `entity`) and Cluster 360 (`risk360`, `value360` as `cluster`). Pages keep their own visuals; the group is the shared server-owned slot account. There is no Kyber twin: the route is bound to the authenticated tenant.
 - **Discovered patterns** (gated on the `pattern_discovery_enabled` capability) — Profile 360 overview and Agent 360 pages render the consent-gated pattern sections (`/v1/profile|agent|risk360/.../patterns`), with new / changed badges and mark-seen, the Risk overview shows the surfaced feed with a what's-new link, `/patterns` is the tenant page ("New since you last looked" and "All surfaced" views; pin / hide / rename, optional verdict, pattern graph, "Show on graph"), Explore highlights a pattern's members (`?pattern=`) and lists patterns touching the objects in view, and Campaign 360, Journey detail, Geo (country level) and Communications render the segment lenses (`features/pattern-discovery/`)
 - **Continue-on-phone** — continuation creation, recent mobile activity, and resume surfaces backed by the `/v1/continuations` and `/v1/client-sync` planes (`features/continuation/`)
 
@@ -397,8 +397,13 @@ has four steps over existing endpoints only: **Workspace** (organization name,
 activation intents as goals, tenant temporal-default timezone when that feature
 is enabled), **Sources** (the server's recommended connect plan per experience
 category, connected from a pop-over that follows `POST /v1/activation/connect-action`
-next actions; CSV files go through the imports pipeline and finish on the
-Imports review page; every source is optional and can be skipped), **SDKs and
+next actions; a CSV goes through the imports pipeline and finishes in the
+panel: it shows the suggested mapping — a saved template for those headers,
+else the best starter among Contacts, Orders, Products and Events, switchable —
+with per-column confidence, lets the visitor leave columns out, and accepts in
+one step (`POST /v1/imports/{id}/accept`), which saves the mapping as a
+template and, for an admin, approves and commits; every source is optional and
+can be skipped), **SDKs and
 keys** (optional: nothing is preselected, any or all SDKs can be selected, and
 every selected key must be issued and confirmed stored; one key per SDK, labelled
 `<SDK> · onboarding`. Browser and app SDKs never receive a secret key: Web and
@@ -508,7 +513,12 @@ design elements without a backing read are omitted or empty-stated.
   The Outcomes tab ends with a "Loop and decisions" section: the outcome ledger
   (value variant), the decision intelligence feed with playbooks, and model
   routing when that harness is enabled. Settings → Billing links here.
-- **Agents** (`/agent-access`) is a read-only directory: the list ends after
+- **Agents** (`/agent-access`) opens with **visiting agents**
+  (`GET /v1/analytics/visiting-agents`): the agents and crawlers detected in
+  the tenant's traffic over the last 30 days, each with its proof (a user-agent
+  claim reads "claimed", a signature or provider range "verified"), and the
+  share of agents, crawlers and other traffic — never presented as verified
+  people. Below it, "Your agents and their access" is a read-only directory: the list ends after
   the agent network and the selected-agent card, as in the design. Tenant-wide
   findings, inventory and authorizations open at
   `?view=all&tab=findings|inventory|authorizations`, and an open-agent view
@@ -1038,6 +1048,33 @@ Approve triggers human-authorized execution via the backend executor. The card s
 
 ---
 
+## Kyber workspaces and navigation
+
+Kyber's sidebar groups every page into four workspaces, in this order:
+**Fleet** (every customer at once: Fleet health, Combined graph, Waiting on
+you, Customers), **Tenant** (one customer: See it as they do, Fix it, Risk,
+Agents), **Platform** (shared machinery: Providers and sources, Pipeline,
+Models, Intelligence quality, Security and reliability) and **Business**
+(go-to-market tools, collapsed by default). Each `KYBER_NAV_ITEMS` entry in
+`apps/kyber-web/src/components/layout/sidebar.tsx` carries its `workspace` and
+`section`; paths, capability requirements and frontend flags are unchanged.
+Pages are named by what an operator is doing: Mission is **Fleet health** (the
+home page), Kyber Graph **Combined graph**, Review **Waiting on you**,
+Exceptions **Stuck data**, Commands **Fix it**, Tenant Mirror **See it as they
+do**, Ingestion Ops **Data coming in**, Model Entitlements **What they can use**.
+
+A persistent **tenant switcher** in the top bar
+(`features/tenant-switcher`) picks the tenant the operator works in and opens
+the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
+last tenant viewed. Selecting a tenant is navigation, never a grant: the
+backend's purpose-bound access scope still decides what a tenant read returns.
+The selection is remembered per browser (storage failures fall back to memory).
+
+The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
+search over every tenant's entities (`/v1/kyber/graph/entities/search`), with
+the notice that each search and each entity opened is recorded in History.
+A cut scan reads as "only the first N entities were searched", never as no match.
+
 ## Existing Component Inventory (Kyber)
 
 These components exist and should be extended — not replaced.
@@ -1413,7 +1450,12 @@ The `api.delivery` namespace in `apps/aether-web/src/lib/api/endpoints.ts` and `
 Observation-only surfaces for the stablecoin, derivatives, and
 interoperability domains. Feature-flagged-off backends return 404, which
 both apps render as an honest "not enabled" empty state rather than an
-error. Every page states its no-execution boundary in the header copy.
+error. A route a deployment does not mount at all is refused by the route
+policy (403 `ROUTE_POLICY_UNKNOWN_ROUTE`); the shared REST client reports that
+as a 404 `NOT_ENABLED` ("This feature is not enabled for this workspace.") so
+every page shows its not-enabled state, never the raw code. The client's
+envelope helper also accepts a bare record from routes that do not envelope
+(the imports and automation reads) and lifts it into `{data, status, timestamp}`. Every page states its no-execution boundary in the header copy.
 
 ### Aether (tenant) — `apps/aether-web/src/pages/{stablecoins,derivatives,interop}/`
 

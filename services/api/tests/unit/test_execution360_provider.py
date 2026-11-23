@@ -930,9 +930,11 @@ async def test_failures_keep_server_and_source_reported_boundaries_distinct() ->
     assert unlinked["sourceEventId"] == "silver-event-1"
     assert "executionId" not in unlinked
     assert all(record["externalEffect"] == "unknown" for record in failures["records"])
+    # ADR-012: an observed run's failure also claims the slot, as a distinct
+    # source-reported kind that never merges with the server-recorded one.
     assert {
         claim.kind for claim in result.claims if "failures" in claim.domainSlotIds
-    } == {"server_recorded_execution_failure"}
+    } == {"server_recorded_execution_failure", "source_reported_run_failure"}
     assert any(
         claim.kind == "source_reported_agent_failure_telemetry"
         and claim.domainSlotIds == ["evidence_trace"]
@@ -980,7 +982,9 @@ async def test_source_failure_without_execution_id_is_unlinked_context_only() ->
     assert failures["count"] == 0
     assert failures["unlinkedSourceReportedCount"] == 1
     assert failures["reason"] == "source_reported_failure_unlinked_to_execution"
-    assert not any("failures" in claim.domainSlotIds for claim in result.claims)
+    failure_claims = [c for c in result.claims if "failures" in c.domainSlotIds]
+    assert {c.kind for c in failure_claims} == {"source_reported_run_failure"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in failure_claims)
 
 
 async def test_plan_steps_join_exact_task_decomposition_without_lifecycle_pollution() -> None:
@@ -1853,10 +1857,12 @@ async def test_untrusted_tool_and_risk_ids_do_not_complete_execution_slots() -> 
     request = _request()
     result = await Execution360Provider(source).project(request, await _context(request))
 
-    assert not any(
-        "tool_calls" in claim.domainSlotIds or "risk_events" in claim.domainSlotIds
-        for claim in result.claims
-    )
+    assert not any("risk_events" in claim.domainSlotIds for claim in result.claims)
+    # Spoofed execution ids never join; the observed run's tool call claims the
+    # slot only as a source-reported run fact.
+    tool_claims = [c for c in result.claims if "tool_calls" in c.domainSlotIds]
+    assert {c.kind for c in tool_claims} == {"source_reported_run_tool_call"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in tool_claims)
     interactions = next(section for section in result.sections if section.id == "interactions")
     assert interactions.content["toolInvocationLinkage"]["state"] == "unknown"
     assert interactions.content["toolInvocationLinkage"]["joinedExecutionToolCalls"] == []
@@ -4945,3 +4951,142 @@ async def test_execution_evidence_rejects_foreign_provenance_from_injected_reade
     assert evidence.content["sourceProvenance"]["records"] == []
     assert evidence.content["sourceProvenance"]["reason"] == "source_provenance_response_scope_mismatch"
     assert all(ref["source"] != "bronze_sdk_events" for ref in evidence.content["evidence"])
+
+
+def _run_events() -> list[dict]:
+    """One source-reported run: started, a tool call, then a failure."""
+    base = _observed_row()
+    return [
+        {**base, "sourceEventId": "run-evt-start", "eventName": "agent_execution_started",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-evt-tool", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:01+00:00", "toolName": "search", "reportedStatus": None},
+        {**base, "sourceEventId": "run-evt-end", "eventName": "agent_execution_failed",
+         "occurredAt": "2026-10-16T10:00:05.500000+00:00", "toolName": None,
+         "reportedStatus": "failed"},
+    ]
+
+
+async def test_source_reported_runs_fill_execution_slots_without_server_records() -> None:
+    """ADR-012: observed runs are the execution record; claims stay source-reported."""
+    source = FakeSource(
+        observed=ExecutionRead(
+            rows=_run_events(), available=True, scope_known=True, agent_ids=(AGENT,)
+        ),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    def kinds(slot: str) -> set[str]:
+        return {claim.kind for claim in result.claims if slot in claim.domainSlotIds}
+
+    assert "source_reported_run_state" in kinds("execution_summary")
+    assert "source_reported_run_state" in kinds("execution_history")
+    assert "source_reported_run_span" in kinds("latency_cost")
+    assert "source_reported_run_tool_call" in kinds("tool_calls")
+    assert "source_reported_run_failure" in kinds("failures")
+    for claim in result.claims:
+        if claim.kind.startswith("source_reported_run_"):
+            assert claim.claimState == EpistemicStatus.OBSERVED
+            assert all("not verified" in text for text in claim.claims)
+    state_claim = next(c for c in result.claims if c.kind == "source_reported_run_state")
+    assert "agent_execution_failed" in state_claim.claims[0]
+    span_claim = next(c for c in result.claims if c.kind == "source_reported_run_span")
+    assert "5500" in span_claim.claims[0]
+
+
+async def test_source_reported_run_claims_need_a_run_and_a_resolved_actor() -> None:
+    rows = [
+        {**row, "runId": None} for row in _run_events()[:1]
+    ] + [
+        {**row, "actorIdentityStatus": "unresolved"} for row in _run_events()[1:]
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    assert not [c for c in result.claims if c.kind.startswith("source_reported_run_")]
+
+
+async def test_source_reported_runs_claim_approvals_steps_and_scope_verdicts() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate"}
+    rows = [
+        {**base, "sourceEventId": "run-approval-req", "eventName": "agent_authorization_requested",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-approval-ok", "eventName": "agent_authorization_granted",
+         "occurredAt": "2026-10-16T10:00:01+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-step", "eventName": "agent_task_started",
+         "occurredAt": "2026-10-16T10:00:02+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-in-scope", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:03+00:00", "authorizationStatus": "within_scope"},
+        {**base, "sourceEventId": "run-indeterminate", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:04+00:00", "authorizationStatus": "indeterminate"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    def ids(kind: str) -> set[str]:
+        return {c.id for c in result.claims if c.kind == kind}
+
+    approvals = [c for c in result.claims if c.kind == "source_reported_run_approval_event"]
+    assert {c.id for c in approvals} == {
+        "execution360:run-approval:run-approval-req", "execution360:run-approval:run-approval-ok",
+    }
+    assert all("approval_chain" in c.domainSlotIds for c in approvals)
+    steps = [c for c in result.claims if c.kind == "source_reported_run_step"]
+    assert [c.id for c in steps] == ["execution360:run-step:run-step"]
+    assert steps[0].domainSlotIds[0] == "plan_steps"
+    verdicts = [c for c in result.claims if c.kind == "delegation_scope_evaluated_run_action"]
+    # Only definitive verdicts are claimed; indeterminate stays unclaimed.
+    assert [c.id for c in verdicts] == ["execution360:run-scope:run-in-scope"]
+    assert verdicts[0].claimState == EpistemicStatus.RESOLVED
+    assert "authority_check" in verdicts[0].domainSlotIds
+    assert "within_scope" in verdicts[0].claims[0]
+    assert "source-reported" in verdicts[0].claims[0]
+
+
+async def test_source_reported_runs_claim_input_output_events_without_content() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-ctx", "eventName": "agent_context_received",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "secretPrompt": "must-not-leak"},
+        {**base, "sourceEventId": "run-retrieve", "eventName": "agent_information_retrieved",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    io = [c for c in result.claims if c.kind == "source_reported_run_io_event"]
+    assert {c.id for c in io} == {
+        "execution360:run-io:run-ctx", "execution360:run-io:run-retrieve",
+    }
+    assert all("inputs_outputs" in c.domainSlotIds for c in io)
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in io)
+    assert "must-not-leak" not in result.model_dump_json()
+
+
+async def test_source_reported_run_risk_events_claim_risk_events() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-risk", "eventName": "agent_risk_signal_observed",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "riskLevel": "high", "riskEventId": "spoofed-risk-join"},
+        {**base, "sourceEventId": "run-guard", "eventName": "agent_guardrail_observed",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    risk = [c for c in result.claims if "risk_events" in c.domainSlotIds]
+    assert {c.kind for c in risk} == {"source_reported_run_risk_event"}
+    assert {c.id for c in risk} == {"execution360:run-risk:run-risk", "execution360:run-risk:run-guard"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in risk)
+    assert all("not a Risk360 assessment" in c.claims[0] for c in risk)
+    assert "spoofed-risk-join" not in result.model_dump_json()

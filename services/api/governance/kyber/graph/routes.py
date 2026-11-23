@@ -32,8 +32,10 @@ from .blast_radius import DELEGATED_SUBJECTS, kyber_blast_radius_service
 from .cohorts import CohortDefinition, cohort_service
 from .contracts import now_iso
 from .fleet import DEFAULT_READ_LIMIT, fleet_projection_service
+from .cross_tenant import CROSS_TENANT_CAPABILITY, entity_view, record_history, search_entities
 from .scoped_gateway import (
     MAX_RESULT_BUDGET,
+    get_tenant_graph,
     MAX_TRAVERSAL_DEPTH,
     get_store,
     scoped_tenant_graph_gateway,
@@ -427,6 +429,61 @@ async def read_tenant_entity_neighborhood(
     return APIResponse(
         data=data, meta={"granted_disclosure": _disclosure_token(context)}
     ).to_dict()
+
+
+# ── D3 — cross-tenant entities (every view in History) ───────────────────────
+
+
+@router.get("/entities/search")
+async def search_cross_tenant_entities(
+    request: Request,
+    q: str = Query(min_length=2, max_length=200),
+    limit: int = Query(default=25, ge=1, le=100),
+    context: Any = Depends(
+        _require(
+            CROSS_TENANT_CAPABILITY,
+            disclosure=DisclosureLevel.D3_TENANT_VISIBLE,
+            action_class=ACTION_CLASS_READ,
+            tenant_scope="none",
+        )
+    ),
+) -> dict[str, Any]:
+    """Entities matching ``q`` across every tenant, for operators.
+
+    No stated reason is asked; the search itself is recorded in History.
+    """
+    graph = get_tenant_graph()
+    if graph is None:
+        raise ForbiddenError("The tenant graph is unavailable")
+    data = await search_entities(graph, q, limit=limit)
+    await record_history(request, action="search", tenant_id=None, resource_id=None,
+                         metadata={"query": q, "result_count": data["result_count"],
+                                   "tenant_count": data["tenant_count"]})
+    return APIResponse(data=data, meta={"granted_disclosure": _disclosure_token(context)}).to_dict()
+
+
+@router.get("/entities/{tenant_id}/{vertex_id}")
+async def read_cross_tenant_entity(
+    request: Request,
+    tenant_id: str = Path(min_length=1, max_length=128),
+    vertex_id: str = Path(min_length=1, max_length=512),
+    context: Any = Depends(
+        _require(
+            CROSS_TENANT_CAPABILITY,
+            disclosure=DisclosureLevel.D3_TENANT_VISIBLE,
+            action_class=ACTION_CLASS_READ,
+            tenant_scope="none",
+        )
+    ),
+) -> dict[str, Any]:
+    """One tenant's entity and its neighbours; the view is recorded in History."""
+    graph = get_tenant_graph()
+    if graph is None:
+        raise ForbiddenError("The tenant graph is unavailable")
+    data = await entity_view(graph, tenant_id, vertex_id)
+    await record_history(request, action="view", tenant_id=tenant_id, resource_id=vertex_id,
+                         metadata={"found": data["found"]})
+    return APIResponse(data=data, meta={"granted_disclosure": _disclosure_token(context)}).to_dict()
 
 
 # ── D0 — blast radius ────────────────────────────────────────────────────────

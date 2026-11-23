@@ -89,8 +89,21 @@ def require_permission(
     """
 
     async def _dependency(
-        x_api_key: str = Header(..., alias="X-API-Key"),
+        request: Request,
+        x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     ) -> TenantContext:
+        # The auth middleware already authenticated the request (session token
+        # or API key) and resolved its tenant: use that, so signed-in users of
+        # the web app reach these routes too. Only a request the middleware did
+        # not resolve falls back to validating the header itself.
+        resolved = getattr(request.state, "tenant", None)
+        if isinstance(resolved, TenantContext):
+            if scope is not None:
+                try:
+                    resolved.require_permission(scope)
+                except AetherError as exc:
+                    raise HTTPException(status_code=exc.code.value, detail=exc.message)
+            return resolved
         if not x_api_key:
             raise HTTPException(status_code=401, detail="Missing API key")
 

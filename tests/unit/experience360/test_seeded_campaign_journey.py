@@ -1,0 +1,125 @@
+"""CI check: a seeded campaign's data actually presents on Campaign/Value 360.
+
+``seeded_campaign_journey.py`` creates a campaign through ``POST /v1/campaigns``,
+sends a consented, campaign-attributed web session ending in ``order_completed``
+and a generic ``conversion`` through ``POST /v1/batch`` (full Web SDK envelope),
+waits for attribution to run automatically for each canonical conversion
+(no ``POST /v1/attribution/runs``), and reads Campaign 360 and Value 360 over HTTP with the
+staging release flag set. It runs in a subprocess so the staging flags apply
+before settings import.
+
+The tables are a ratchet: add a slot when a change makes it present data; never
+remove one to get a green run. Slots that depend on scheduled materialization
+(Value 360 ``value_summary``, Campaign 360 ``performance`` and ``journeys``) are
+deliberately absent until the journey drives those jobs.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+PRESENTING = {"available", "degraded"}
+CATALOG_DEFECTS = {
+    "projection_section_authority_refs_invalid",
+    "invalid_projection_section_binding",
+    "section_binding_unresolved",
+    "freshness_threshold_not_configured",
+}
+
+MUST_BE_AVAILABLE = {
+    "campaign360": {"attribution", "campaign_identity", "evidence_trace"},
+    "value360": {"campaign_and_attribution_context"},
+}
+MUST_PRESENT = {
+    "campaign360": {
+        "anomalies",
+        "attribution",
+        "campaign_identity",
+        "conversions",
+        "evidence_trace",
+        "signal_sources",
+        "source_classification",
+        "touchpoints",
+    },
+    "value360": {
+        "attribution_credits",
+        "campaign_and_attribution_context",
+        "confidence",
+        "conversion_inventory",
+        "economic_facts_and_state",
+        "evidence_trace",
+        "ltv",
+        "measured_outcomes",
+        "payments_and_commerce_evidence",
+        "reconciliation",
+        "revenue_events",
+        "web2_value",
+        "web3_value",
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def journey() -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-W", "ignore", str(HERE / "seeded_campaign_journey.py")],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    marker = "SEEDED_JOURNEY_RESULT "
+    for line in completed.stdout.splitlines():
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    pytest.fail(
+        "seeded campaign journey produced no result\n"
+        f"exit={completed.returncode}\nstdout tail:\n{completed.stdout[-3000:]}\n"
+        f"stderr tail:\n{completed.stderr[-3000:]}"
+    )
+
+
+def _states(journey: dict, surface: str) -> dict[str, dict]:
+    return {slot["id"]: slot for slot in journey["frames"][surface]}
+
+
+def test_every_step_succeeds_and_the_session_converts_and_attributes(journey):
+    assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
+    assert journey["batch_accepted"] == 5, journey["batch_events"]
+    # order_completed and the generic conversion are both canonical, and each
+    # was attributed automatically (no POST /v1/attribution/runs).
+    assert journey["conversions"] == 2
+    assert journey["attribution_runs"] == ["complete", "complete"]
+
+
+@pytest.mark.parametrize("surface", sorted(MUST_PRESENT))
+def test_seeded_slots_present_data(journey, surface):
+    slots = _states(journey, surface)
+    not_presenting = {
+        slot_id: (slots[slot_id]["state"], slots[slot_id]["reasonCodes"])
+        for slot_id in MUST_PRESENT[surface]
+        if slots[slot_id]["state"] not in PRESENTING
+    }
+    assert not not_presenting, f"{surface} slots stopped presenting: {not_presenting}"
+    not_available = {
+        slot_id: slots[slot_id]["state"]
+        for slot_id in MUST_BE_AVAILABLE[surface]
+        if slots[slot_id]["state"] != "available"
+    }
+    assert not not_available, f"{surface} slots no longer available: {not_available}"
+
+
+@pytest.mark.parametrize("surface", sorted(MUST_PRESENT))
+def test_seeded_frames_have_no_catalog_defects(journey, surface):
+    defects = {
+        slot["id"]: sorted(set(slot["reasonCodes"]) & CATALOG_DEFECTS)
+        for slot in journey["frames"][surface]
+        if set(slot["reasonCodes"]) & CATALOG_DEFECTS
+    }
+    assert not defects, f"{surface} catalog defects: {defects}"

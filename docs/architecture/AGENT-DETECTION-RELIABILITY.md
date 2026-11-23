@@ -12,8 +12,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "config/release/feature_flags/production.yaml": "sha256:11cfe531416ce07c52f402811e6719d036efcd88a0cab458194c78712855a03d"
-  "config/release/feature_flags/staging.yaml": "sha256:7578d37520a983f7c6a5117cfc9e6a624c2e2a533ea0e1346049cf7a189f5056"
+  "config/release/feature_flags/production.yaml": "sha256:03c32001a7b9af77b7b2fccdb99bd3354e82a51e848a939fb949777f27380cce"
+  "config/release/feature_flags/staging.yaml": "sha256:ff4a3052103a8f20857c7dc0b43f3641d23ced09e608d0bc1791436d79f0bd86"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:867cc96ca6b3b0020680e4b9402ed3462a0e4191b61b2fc374d03d44a606fc08"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -30,7 +30,7 @@ source_hashes:
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:da90a532b17db5e7359823c15ad44b7c45583038c5f40cf8edbcf6eda2fc3f04"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
-  "services/api/config/settings.py": "sha256:c736e4b21d24dd3221980002b0959ce7319f377d0166dd58e81a7ce7076fb2bc"
+  "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"
@@ -73,7 +73,7 @@ engineering assessment, not a readiness claim; see `scripts/production_status.py
 
 | Path | Before Phase 1 | Now | Why |
 |---|---|---|---|
-| Server SDK events, signed (Ed25519) | High, registry off by default | **High**, registry on in staging and production | `attestation.py` verifies signatures; registry enabled in the release flag files (§4.5) |
+| Server SDK events, signed (Ed25519) | High, registry off by default | **High** in staging (registry and external agent telemetry on); production rejects deployment-scoped events until external agent telemetry is enabled | `attestation.py` verifies signatures; release flag files (§4.5) |
 | Server SDK events, unsigned | Medium | **Medium** | Fields are source-reported; recorded as such |
 | Delegation / authority records | High | **High** | Lineage resolver separates verified from declared, owner-only grants |
 | Declared AI user-agents (GPTBot, ChatGPT-User, PerplexityBot, …) | Low–medium, overclaimed | **High** where the provider publishes IP ranges; **medium** otherwise | Server checks the real header + client IP against published ranges; unverifiable claims are labelled `declared` |
@@ -346,6 +346,16 @@ profile the ECS module sets it on the API and worker tasks
 (`local.agent_registry_runtime_environment`, controlled by the root variable
 `enable_agent_deployment_registry`, default `true`); staging gets it from the
 manifest only, so it is never set twice.
+
+The registry alone does not admit deployment-scoped telemetry: ingestion rejects
+an SDK event that carries `agentDeployment` with
+`deployment_context_invalid:external_agent_telemetry_disabled` unless
+`AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED` is on, and the agent REST observation
+routes reach Bronze and Silver only with `AGENTIC_OBS_CANONICAL_SPINE_ENABLED`.
+Staging turns both on (its `on` list and `task_environment`) so agent runs reach
+Agent 360 and Execution 360 in the staging proof run. Production keeps both off
+until staging passes, so production does not yet accept deployment-scoped or
+signed agent events.
 
 ### 4.6 Execution verification in Agent 360
 

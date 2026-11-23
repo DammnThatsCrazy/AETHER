@@ -26,7 +26,7 @@ Projectors in EXACT dispatcher order (ADR-C3). Activity ownership is ADR-C4: one
 | 15 | `StablecoinProjector` | `silver_stablecoin_facts` | no_activity | `stablecoin` | 26 | 0 |
 | 16 | `DerivativesProjector` | `silver_derivatives_facts` | no_activity | `derivatives` | 33 | 0 |
 | 17 | `InteropProjector` | `silver_interop_facts` | no_activity | `interop` | 31 | 0 |
-| 18 | `ConversionProjector` | `canonical_conversions` | fact_emitter | `ecommerce`, `identity_lc` | 10 | 6 |
+| 18 | `ConversionProjector` | `canonical_conversions` | fact_emitter | `commerce`, `ecommerce`, `identity_lc` | 11 | 7 |
 | 19 | `CardLinkedProjector` | `card_linked_flow_facts` | no_activity | `commerce`, `reward`, `wallet` | 6 | 0 |
 | 20 | `SocialIdentityProjector` | `silver_social_identity_facts` | no_activity | — | 1 | 0 |
 | 21 | `SocialConnectionProjector` | `silver_social_connection_facts` | no_activity | — | 1 | 0 |
@@ -75,3 +75,4 @@ These projectors also emit canonical activity for the listed event types but con
 ## Out-of-band stages
 
 - `SilverGraphProjector` (graph_emission): Fire-and-forget Silver->graph mutation emission invoked by the dispatcher after each successful fact projection; evidence-backed (provenance_class=silver, source_event_id required) and never a canonical-activity owner.
+- `ProviderCommerceOrderProjector` (provider_fact_projection): Governed Silver path for provider commerce.order.* deliveries (AetherEvent dumps marked source_type=provider), invoked by the Silver fact worker before the provider deferral. Writes the authoritative order row with the provider's explicit commerce_order_ref; never a canonical-activity owner (the SDK order event owns the activity, ADR-C4).

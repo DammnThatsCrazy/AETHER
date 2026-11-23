@@ -1,0 +1,258 @@
+"""Seeded Web SDK tenant journey, driven only through public routes.
+
+Run as a script (``python seeded_profile_journey.py``). It boots ``main.app``
+with the staging release flag set on local in-memory storage (the same setup
+as ``seeded_agentic_journey.py``), then walks the core tenant data flow:
+
+1. sign in (loopback development session);
+2. record the visitor's consent receipt;
+3. send identify / page / track events through the SDK intake
+   (``POST /v1/batch``) with the envelope the Web SDK stamps on every event
+   (``surface``, ``schemaVersion``, monotonic ``sequence``, consent, library);
+4. read Profile 360 (subject ``entity`` = the profile id), Journey 360 and
+   Identity 360 frames over HTTP.
+
+It prints one JSON document with each slot's state and reason codes, the
+batch result, and diagnostics. ``test_seeded_profile_journey.py`` asserts what
+those frames must present.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
+
+USER = "seed-user-1"
+ANONYMOUS = "seed-anon-p1"
+SESSION = "seed-session-p1"
+LIBRARY = {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"}
+CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
+EVENTS = [
+    ("identify", "2026-11-21T10:00:00.000Z",
+     {"traits": {"email": "seed-user@example.com", "name": "Seed User"}}),
+    ("page", "2026-11-21T10:00:05.000Z",
+     {"url": "https://shop.example/", "path": "/", "title": "Home"}),
+    ("track", "2026-11-21T10:01:00.000Z",
+     {"event": "product_viewed", "sku": "sku-1"}),
+    ("page", "2026-11-21T10:02:00.000Z",
+     {"url": "https://shop.example/checkout", "path": "/checkout", "title": "Checkout"}),
+]
+
+
+def _context(sequence: int) -> dict:
+    """The envelope the Web SDK stamps on every event (packages/sdk/web)."""
+    return {
+        "library": LIBRARY,
+        "surface": "web",
+        "schemaVersion": "1.0.0",
+        "sequence": {"event": sequence},
+        "consent": {"purposes": CONSENT_PURPOSES},
+        "locale": "en-US",
+        "timezone": "UTC",
+        "utcOffsetMinutes": 0,
+        "timeZoneSource": "device",
+        "clockSource": "device",
+    }
+
+
+def _journey() -> dict:
+    from fastapi.testclient import TestClient
+
+    import main
+    from repositories.repos import AdminRepository
+
+    steps: list[dict] = []
+    frames: dict[str, list[dict]] = {}
+    diagnostics: dict = {}
+    with TestClient(main.app, base_url="https://testserver") as client:
+
+        def call(method: str, path: str, body: dict | None = None) -> dict:
+            response = client.request(method, path, json=body)
+            steps.append({"step": f"{method} {path}", "status": response.status_code})
+            if response.status_code >= 300:
+                raise SystemExit(json.dumps({
+                    "failed_step": f"{method} {path}", "status": response.status_code,
+                    "body": response.text[:500], "steps": steps,
+                }))
+            return response.json() if response.content else {}
+
+        call("POST", "/v1/auth/development-session")
+        client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": CONSENT_PURPOSES,
+            "granted": True, "source": "seeded_profile_journey", "mode": "opt_in",
+            "idempotency_key": "seed-consent-p1",
+        })
+        batch = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-21T10:02:30.000Z",
+            "batch": [
+                {"id": f"seed-web-evt-{index}", "type": kind, "timestamp": at,
+                 "sessionId": SESSION, "anonymousId": ANONYMOUS, "userId": USER,
+                 "properties": properties, "context": _context(index)}
+                for index, (kind, at, properties) in enumerate(EVENTS)
+            ],
+        })
+        # The outbox relay projects Bronze to Silver and identity asynchronously.
+        from repositories.repos import _IN_MEMORY_STORES
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+            if outbox and all(row.get("status") == "published" for row in outbox.values()):
+                break
+            time.sleep(0.25)
+        time.sleep(3.0)
+        diagnostics["stores"] = sorted(
+            name for name, rows in _IN_MEMORY_STORES.items() if rows
+        )
+        from journeys.measurement.repositories import activity_repo, journey_repo, touchpoint_repo
+
+        diagnostics["touchpoints"] = len(touchpoint_repo._local_store)
+        diagnostics["journey_versions"] = [
+            {k: v.get(k) for k in ("journey_id", "journey_version_id", "identity_type", "identity_id",
+                                   "profile_id", "cluster_id", "anonymous_id", "journey_type", "is_current", "step_count")}
+            for v in journey_repo._local_store.values()
+        ]
+        diagnostics["activity_identity"] = [
+            {k: v.get(k) for k in ("profile_id", "canonical_entity_id", "anonymous_id", "user_id", "cluster_id", "identity_type")}
+            for v in list(activity_repo._local_store.values())[:2]
+        ]
+        diagnostics["activity_attrs"] = [n for n in dir(activity_repo) if n.startswith("_local")]
+        diagnostics["activities"] = sum(
+            len(v) if isinstance(v, (dict, list)) else 0
+            for n in diagnostics["activity_attrs"] for v in [getattr(activity_repo, n)]
+        )
+        profile_id = _resolve_profile_id(client, diagnostics)
+        # Journeys are compiled per activity profile id, which canonical activity
+        # carries as the SDK user id (not the canonical entity id); read the
+        # compiled journey under that id, as the Journey page does.
+        journey_id = _compiled_journey_id(client, USER, diagnostics)
+
+        stored = next(
+            (row.get("canonical_entity_id")
+             for row in _IN_MEMORY_STORES.get("source_identities", {}).values()
+             if row.get("user_id") == USER),
+            None,
+        )
+        diagnostics["resolution_matches_store"] = bool(profile_id) and profile_id == stored
+        reads = [("profile360", "entity", profile_id), ("identity360", "entity", profile_id)] if profile_id else []
+        if journey_id:
+            reads.append(("journey360", "journey", journey_id))
+        if journey_id and __import__("os").environ.get("SEEDED_DIAG_SECTION_REFS"):
+            diagnostics["section_ref_mismatches"] = client.portal.call(
+                _section_ref_mismatches, journey_id)
+        for surface, kind, subject_id in reads:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            frames[surface] = [
+                {"id": slot["id"], "state": slot["state"],
+                 "reasonCodes": slot.get("reasonCodes", [])}
+                for slot in frame["slots"]
+            ]
+    return {
+        "steps": steps,
+        "section_ref_mismatches": diagnostics.pop("section_ref_mismatches", None),
+        "batch_accepted": batch.get("accepted"),
+        "batch_events": batch.get("events"),
+        "profile_id": profile_id,
+        "journey_id": journey_id,
+        "frames": frames,
+        "diagnostics": diagnostics,
+    }
+
+
+async def _section_ref_mismatches(journey_id: str) -> list[dict]:
+    """Diagnostic: section refs a bound section cites outside the catalog."""
+    from shared.intelligence_projections.contracts import ProjectionRequest, ProjectionSubject
+    from shared.intelligence_projections.generated_registry import (
+        INTELLIGENCE_PROJECTION_DEFINITIONS, PRODUCT_360_SURFACE_DEFINITIONS,
+    )
+    from shared.intelligence_projections.registry import projection_registry
+
+    results = {}
+    out = []
+    for slot in PRODUCT_360_SURFACE_DEFINITIONS["journey360"]["domainSlots"]:
+        slot_refs = set(slot.get("canonicalAuthorityRefs") or ())
+        for binding in slot["projectionBindings"]:
+            pid = binding["projectionId"]
+            if "journey" not in (binding.get("subjectKinds") or ()):
+                continue
+            if pid not in results:
+                request = ProjectionRequest(projectionId=pid, tenantId=TENANT,
+                                            subject=ProjectionSubject(kind="journey", id=journey_id))
+                context = await projection_registry.build_context(pid, request)
+                results[pid] = await projection_registry.require(pid).project(request, context)
+            projection_refs = set(INTELLIGENCE_PROJECTION_DEFINITIONS[pid].get("canonicalAuthorities") or ())
+            for section in results[pid].sections:
+                if section.id in binding["sectionIds"] and section.canonicalAuthorityRefs is not None:
+                    refs = set(section.canonicalAuthorityRefs)
+                    if not refs <= slot_refs or not refs <= projection_refs:
+                        out.append({"slot": slot["id"], "projection": pid, "section": section.id,
+                                    "missing_from_slot": sorted(refs - slot_refs),
+                                    "missing_from_projection": sorted(refs - projection_refs)})
+    return out
+
+
+def _resolve_profile_id(client, diagnostics: dict) -> str | None:
+    """Find the canonical entity the ingestion worker resolved for the SDK user.
+
+    Nothing calls ``POST /v1/identity/resolve``: the identify event sent through
+    ``/v1/batch`` is resolved by the identity ingestion worker. The profile
+    resolve route must answer that canonical id, and it must be the entity the
+    worker owns the user id alias with (no second person minted elsewhere).
+    """
+    from repositories.repos import _IN_MEMORY_STORES
+
+    profile_resolve = client.post("/v1/profile/resolve", json={"user_id": USER})
+    diagnostics["profile_resolve_status"] = profile_resolve.status_code
+    if profile_resolve.status_code != 200:
+        diagnostics["profile_resolve_body"] = profile_resolve.text[:300]
+        return None
+    resolved = profile_resolve.json().get("data") or {}
+    canonical = resolved.get("canonical_entity_id")
+    alias_owners = {
+        row.get("canonical_entity_id")
+        for row in _IN_MEMORY_STORES.get("identity_aliases", {}).values()
+        if row.get("alias_type") == "user_id"
+    }
+    diagnostics["profile_resolve_matches_canonical"] = bool(canonical) and alias_owners == {canonical}
+    diagnostics["human_entities"] = sum(
+        1 for row in _IN_MEMORY_STORES.get("entities", {}).values()
+        if row.get("entity_type") == "human"
+    )
+    return canonical if isinstance(canonical, str) and canonical else None
+
+
+def _compiled_journey_id(client, profile_id: str, diagnostics: dict) -> str | None:
+    """The profile's compiled journey id, read the way the Journey page reads it."""
+    response = client.get(f"/v1/profile/{profile_id}/unified-journey")
+    diagnostics["unified_journey_status"] = response.status_code
+    if response.status_code != 200:
+        diagnostics["unified_journey_body"] = response.text[:300]
+        return None
+    body = response.json()
+    data = body.get("data", body) if isinstance(body, dict) else {}
+    summary = data.get("summary") or {}
+    meta = data.get("meta") or {}
+    journey_id = summary.get("journey_id") or meta.get("journey_id")
+    diagnostics["unified_journey_steps"] = len(data.get("steps") or [])
+    return journey_id if isinstance(journey_id, str) and journey_id else None
+
+
+if __name__ == "__main__":
+    _apply_staging_flags()
+    # Journey rebuilds are debounced per identity (30 s by default); a short
+    # window lets the fixture observe the compiled journey without waiting.
+    import os
+
+    os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
+    logging.disable(logging.WARNING)
+    print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

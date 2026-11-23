@@ -379,3 +379,52 @@ export function useCapabilityAuthorizations(params?: { agent_id?: string; state?
     staleTime: STALE,
   });
 }
+
+// ── Visiting agents (traffic classification) ────────────────────────────────
+
+/** Strongest proof first; a user-agent string is at most ``declared``. */
+export const proofLevels = [
+  'cryptographic', 'platform_verified', 'server_observed', 'domain_verified', 'declared', 'inferred', 'none',
+] as const;
+
+const visitingAgentSchema = z.object({
+  actor_type: z.enum(['agent', 'machine']),
+  provider: z.string().nullish(),
+  product: z.string().nullish(),
+  touchpoints: z.number(),
+  visitors: z.number(),
+  proof_level: z.string(),
+  first_seen: z.string().nullish(),
+  last_seen: z.string().nullish(),
+  sources: z.array(z.string()),
+}).passthrough();
+
+export type VisitingAgent = z.infer<typeof visitingAgentSchema>;
+
+const visitingAgentsSchema = z.object({
+  since: z.string(),
+  totals: z.object({ agent: z.number(), machine: z.number(), other: z.number() }),
+  agents: z.array(visitingAgentSchema),
+  truncated: z.boolean(),
+}).passthrough();
+
+export type VisitingAgents = z.infer<typeof visitingAgentsSchema>;
+
+/** Accepts the response enveloped (``{data}``) or bare. */
+const visitingAgentsResponse = z.preprocess(
+  value => (value && typeof value === 'object' && 'data' in value && 'timestamp' in value
+    ? (value as { data: unknown }).data : value),
+  visitingAgentsSchema,
+) as unknown as z.ZodType<VisitingAgents>;
+
+export function fetchVisitingAgents(days = 30): Promise<VisitingAgents> {
+  return restClient.get(`/v1/analytics/visiting-agents${buildQS({ days })}`, visitingAgentsResponse);
+}
+
+export function useVisitingAgents(days = 30) {
+  return useQuery({
+    key: `${KEY}:visiting:${days}`,
+    fetcher: () => fetchVisitingAgents(days),
+    staleTime: STALE,
+  });
+}

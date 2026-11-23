@@ -282,12 +282,12 @@ class CommerceProductOfferCatalogRepository:
         if as_of is None:
             query = """SELECT data FROM commerce_catalog_products
                        WHERE tenant_id=$1 AND product_id=$2
-                       ORDER BY observed_at DESC, revision_id DESC LIMIT 1"""
+                       ORDER BY (source_provider <> 'sdk') DESC, observed_at DESC, revision_id DESC LIMIT 1"""
             args: tuple[Any, ...] = (tenant_id, product_id)
         else:
             query = """SELECT data FROM commerce_catalog_products
                        WHERE tenant_id=$1 AND product_id=$2 AND observed_at <= $3
-                       ORDER BY observed_at DESC, revision_id DESC LIMIT 1"""
+                       ORDER BY (source_provider <> 'sdk') DESC, observed_at DESC, revision_id DESC LIMIT 1"""
             args = (tenant_id, product_id, as_of)
         async with pool.acquire() as conn:
             row = await conn.fetchrow(query, *args)
@@ -312,12 +312,12 @@ class CommerceProductOfferCatalogRepository:
         if as_of is None:
             query = """SELECT data FROM commerce_catalog_offers
                        WHERE tenant_id=$1 AND offer_id=$2
-                       ORDER BY observed_at DESC, revision_id DESC LIMIT 1"""
+                       ORDER BY (source_provider <> 'sdk') DESC, observed_at DESC, revision_id DESC LIMIT 1"""
             args: tuple[Any, ...] = (tenant_id, offer_id)
         else:
             query = """SELECT data FROM commerce_catalog_offers
                        WHERE tenant_id=$1 AND offer_id=$2 AND observed_at <= $3
-                       ORDER BY observed_at DESC, revision_id DESC LIMIT 1"""
+                       ORDER BY (source_provider <> 'sdk') DESC, observed_at DESC, revision_id DESC LIMIT 1"""
             args = (tenant_id, offer_id, as_of)
         async with pool.acquire() as conn:
             row = await conn.fetchrow(query, *args)
@@ -371,7 +371,7 @@ class CommerceProductOfferCatalogRepository:
                     FROM commerce_catalog_offers
                     WHERE tenant_id=$1 AND offer_id=candidate.offer_id
                       AND ($2::timestamptz IS NULL OR observed_at <= $2)
-                    ORDER BY observed_at DESC, revision_id DESC
+                    ORDER BY (source_provider <> 'sdk') DESC, observed_at DESC, revision_id DESC
                     LIMIT 1
                 ) AS revision
             )
@@ -396,19 +396,28 @@ def _json_object(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+#: SDK revisions only fill catalog gaps; any provider revision outranks them.
+SDK_SOURCE_PROVIDER = "sdk"
+
+
+def _rank(record: _CatalogRecord) -> tuple[bool, datetime, str]:
+    return (
+        record.source_provider != SDK_SOURCE_PROVIDER,
+        record.observed_at,
+        record.model_dump().get("source_revision_id", ""),
+    )
+
+
 def _prefer_revision(candidate: _CatalogRecord, current: Optional[_CatalogRecord]) -> bool:
     if current is None:
         return True
-    return (candidate.observed_at, candidate.model_dump().get("source_revision_id", "")) > (
-        current.observed_at,
-        current.model_dump().get("source_revision_id", ""),
-    )
+    return _rank(candidate) > _rank(current)
 
 
 def _latest(rows: list[Any], revision_field: str) -> Any:
     if not rows:
         return None
-    return max(rows, key=lambda row: (row.observed_at, getattr(row, revision_field)))
+    return max(rows, key=lambda row: (row.source_provider != SDK_SOURCE_PROVIDER, row.observed_at, getattr(row, revision_field)))
 
 
 __all__ = [

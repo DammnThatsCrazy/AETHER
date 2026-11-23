@@ -572,7 +572,7 @@ async def test_account360_composes_only_canonical_tenant_scoped_projection_resul
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("subject_kind", ["account", "workspace"])
-async def test_non_entity_account_aliases_return_typed_unknown_without_source_reads(
+async def test_non_entity_account_aliases_are_refused_without_source_reads(
     subject_kind: str,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -592,25 +592,20 @@ async def test_non_entity_account_aliases_return_typed_unknown_without_source_re
         ),
     )
 
-    frame = await Account360Provider(source).compose(
-        _request(subject=subject),
-        _results(),
-        frame_policy=Experience360PolicyDisposition(state="allowed"),
-        policy_by_slot=_allowed_slots(),
-    )
+    # Account 360 no longer accepts account/workspace aliases (its provider
+    # serves only entity subjects), so they are refused before any read.
+    from shared.intelligence_projections.errors import ProjectionError
 
-    reason = f"account_{subject_kind}_identity_resolution_unavailable"
+    with pytest.raises(ProjectionError, match="does not support the requested subject kind"):
+        await Account360Provider(source).compose(
+            _request(subject=subject),
+            _results(),
+            frame_policy=Experience360PolicyDisposition(state="allowed"),
+            policy_by_slot=_allowed_slots(),
+        )
+
     assert source.calls == []
     assert source.member_calls == []
-    assert frame.subject == subject
-    assert frame.state == "unknown"
-    assert reason in frame.warnings
-    assert all(slot.state == "unknown" for slot in frame.slots)
-    assert all(reason in slot.reasonCodes for slot in frame.slots)
-    assert all(slot.content is None for slot in frame.slots)
-    assert all(slot.evidenceRefs == [] for slot in frame.slots)
-    assert all(slot.provenance == [] for slot in frame.slots)
-    assert "agent-private" not in str(frame.model_dump(mode="json", by_alias=True))
 
 
 @pytest.mark.asyncio

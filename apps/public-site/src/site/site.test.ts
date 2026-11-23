@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { manualChunks } from '../../chunks';
-import { querySelectedSite, resolveSite, retiredHostRedirect, siteHref, siteOrigins } from './site';
+import { querySelectedSite, resolveSite, retiredHostRedirect, siteHref, siteOrigins, canHydrateQuery } from './site';
 
 describe('resolveSite', () => {
   it('serves Olympus on the company hosts', () => {
@@ -150,5 +150,15 @@ describe('retiredHostRedirect', () => {
     for (const host of ['aether.staging.olympuslabsml.com', 'www.staging.olympuslabsml.com', 'olympuslabsml.com', 'pr-7.d39k0b8z1d75nj.amplifyapp.com', 'localhost']) {
       expect(retiredHostRedirect(host, '/docs', '', '', staging)).toBeNull();
     }
+  });
+});
+
+describe('canHydrateQuery', () => {
+  it('hydrates prerendered markup only when the URL has no query the prerender never saw', () => {
+    expect(canHydrateQuery('')).toBe(true);
+    expect(canHydrateQuery('?site=olympus')).toBe(true);
+    // Contact reads type and plan: hydrating would mismatch (React #418).
+    expect(canHydrateQuery('?type=pilot&plan=alpha')).toBe(false);
+    expect(canHydrateQuery('?site=aether&type=developer')).toBe(false);
   });
 });

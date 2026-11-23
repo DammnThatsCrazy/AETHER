@@ -92,3 +92,23 @@ describe('RestClientError', () => {
     expect(err.name).toBe('RestClientError');
   });
 });
+
+describe('restClient — a route this deployment does not serve', () => {
+  it('reports the route-policy refusal as not enabled (404), not a permission failure', async () => {
+    mockFetch(403, { status: 403, code: 'FORBIDDEN', detail: 'ROUTE_POLICY_UNKNOWN_ROUTE', title: 'Forbidden' });
+    try {
+      await restClient.get('/v1/data-quality/overview', schema);
+      throw new Error('expected a rejection');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RestClientError);
+      expect((err as RestClientError).status).toBe(404);
+      expect((err as RestClientError).code).toBe('NOT_ENABLED');
+      expect((err as RestClientError).message).toMatch(/not enabled/);
+    }
+  });
+
+  it('leaves a real permission refusal as 403', async () => {
+    mockFetch(403, { status: 403, code: 'FORBIDDEN', detail: 'Missing permission: admin', title: 'Forbidden' });
+    await expect(restClient.get('/v1/x', schema)).rejects.toMatchObject({ status: 403 });
+  });
+});

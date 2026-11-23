@@ -112,7 +112,7 @@ PROJECTOR_EVENT_FAMILIES: dict[str, tuple[str, ...]] = {
     "StablecoinProjector": ("stablecoin",),
     "DerivativesProjector": ("derivatives",),
     "InteropProjector": ("interop",),
-    "ConversionProjector": ("ecommerce", "identity_lc"),
+    "ConversionProjector": ("commerce", "ecommerce", "identity_lc"),
     "CardLinkedProjector": ("commerce", "reward", "wallet"),
     "SocialIdentityProjector": (),
     "SocialConnectionProjector": (),
@@ -514,6 +514,7 @@ PROJECTOR_EVENT_TYPES: dict[str, tuple[str, ...]] = {
     ),
     "ConversionProjector": (
         "checkout_completed",
+        "conversion",
         "lead_created",
         "opportunity_closed_won",
         "order_completed",
@@ -670,6 +671,7 @@ ACTIVITY_OWNER_BY_EVENT_TYPE: dict[str, str] = {
     "click": "TouchpointProjector",
     "content_impression": "ExposureProjector",
     "contract_action": "Web3TransactionProjector",
+    "conversion": "ConversionProjector",
     "decision_observed": "ExposureProjector",
     "deep_link_opened": "TouchpointProjector",
     "deferred_attribution_resolved": "TouchpointProjector",
@@ -803,7 +805,7 @@ NO_PROJECTION_FAMILIES: dict[str, str] = {
 }
 
 # Dispatcher stages outside the fact-projector list.
-OUT_OF_BAND_PROJECTORS: tuple[str, ...] = ("SilverGraphProjector",)
+OUT_OF_BAND_PROJECTORS: tuple[str, ...] = ("SilverGraphProjector", "ProviderCommerceOrderProjector")
 
 __all__ = [
     "PROJECTOR_OWNERSHIP_CONTRACT_VERSION",

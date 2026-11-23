@@ -2560,6 +2560,224 @@ def _safe_observed_fact(
     }
 
 
+_RUN_START_EVENTS = frozenset({"agent_execution_started"})
+_RUN_TERMINAL_EVENTS = frozenset(
+    {"agent_execution_succeeded", "agent_execution_failed", "agent_execution_aborted"}
+)
+_RUN_FAILURE_EVENTS = frozenset({"agent_execution_failed", "agent_execution_aborted"})
+_RUN_APPROVAL_EVENTS = frozenset(
+    {
+        "agent_authorization_requested",
+        "agent_authorization_granted",
+        "agent_authorization_denied",
+        "agent_escalated_to_human",
+        "agent_human_override_observed",
+    }
+)
+_RUN_STEP_EVENTS = frozenset(
+    {
+        "agent_task_created",
+        "agent_task_started",
+        "agent_task_completed",
+        "agent_task_failed",
+        "agent_task_decomposed",
+        "agent_task_returned",
+        "agent_step_observed",
+        "agent_delegated_task",
+    }
+)
+_RUN_IO_EVENTS = frozenset(
+    {
+        "agent_context_received",
+        "agent_information_retrieved",
+        "agent_memory_retrieved",
+        "agent_grounding_observed",
+    }
+)
+_RUN_RISK_EVENTS = frozenset(
+    {"agent_risk_signal_observed", "agent_guardrail_observed", "agent_policy_evaluated"}
+)
+_DEFINITIVE_SCOPE_VERDICTS = frozenset({"within_scope", "out_of_scope"})
+_RUN_NOT_VERIFIED = (
+    "it is source-reported and not verified by an independent execution receipt."
+)
+
+
+def _source_reported_run_claims(
+    external: list[dict[str, Any]], subject: ProjectionSubject
+) -> list[ClaimEnvelope]:
+    """Claim execution slots from observed runs (ADR-012).
+
+    Aether no longer writes its own execution records; the Silver agent
+    execution facts are the run record. Only facts that carry a source run
+    reference and whose actor resolved to the canonical agent are grouped, and
+    every claim stays ``observed`` and says it is source-reported. These kinds
+    are distinct from the ``server_recorded_*`` claims so the two never merge.
+    """
+    runs: dict[str, list[tuple[dict[str, Any], EvidenceRef]]] = {}
+    for row in external:
+        run_id = row.get("runId")
+        if not run_id or row.get("actorIdentityStatus") != "matched" or not row.get(
+            "actorAgentId"
+        ):
+            continue
+        evidence = _fact_evidence(row)
+        if evidence is None:
+            continue
+        runs.setdefault(run_id, []).append((row, evidence))
+
+    claims: list[ClaimEnvelope] = []
+    for run_id, items in sorted(runs.items()):
+        timed = sorted(
+            (
+                (instant, row, evidence)
+                for row, evidence in items
+                if (instant := _parse_aware_instant(row.get("occurredAt"))) is not None
+            ),
+            key=lambda item: item[0],
+        )
+        lifecycle = [
+            item for item in timed if item[1].get("eventName") in _RUN_START_EVENTS | _RUN_TERMINAL_EVENTS
+        ]
+        if lifecycle:
+            _, latest, _ = lifecycle[-1]
+            claims.append(
+                ClaimEnvelope(
+                    id=f"execution360:run-state:{run_id}",
+                    kind="source_reported_run_state",
+                    subject=subject,
+                    evidenceRefs=[evidence for _, _, evidence in lifecycle],
+                    claims=[
+                        f"The latest lifecycle event reported for run {run_id} is {latest.get('eventName')} at {latest.get('occurredAt')}; {_RUN_NOT_VERIFIED}"
+                    ],
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=[SLOT_EXECUTION_STATE, SLOT_AGENT_EXECUTION_HISTORY, SLOT_EVIDENCE],
+                )
+            )
+        starts = [item for item in lifecycle if item[1].get("eventName") in _RUN_START_EVENTS]
+        ends = [item for item in lifecycle if item[1].get("eventName") in _RUN_TERMINAL_EVENTS]
+        if starts and ends and ends[-1][0] >= starts[0][0]:
+            elapsed_ms = (ends[-1][0] - starts[0][0]).total_seconds() * 1000
+            claims.append(
+                ClaimEnvelope(
+                    id=f"execution360:run-span:{run_id}",
+                    kind="source_reported_run_span",
+                    subject=subject,
+                    evidenceRefs=[starts[0][2], ends[-1][2]],
+                    claims=[
+                        f"Source-reported timestamps for run {run_id} span {elapsed_ms:g} milliseconds from start to {ends[-1][1].get('eventName')}; this is not a provider or tool latency measurement and {_RUN_NOT_VERIFIED}"
+                    ],
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=[SLOT_LATENCY_COST, SLOT_EVIDENCE],
+                )
+            )
+        for row, evidence in items:
+            if row.get("toolName"):
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-tool:{row['sourceEventId']}",
+                        kind="source_reported_run_tool_call",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported a call to tool {row['toolName']} in event {row['sourceEventId']}; external effects are unknown and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_TOOL_CALLS, SLOT_EVIDENCE],
+                    )
+                )
+            event_name = row.get("eventName")
+            if event_name in _RUN_APPROVAL_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-approval:{row['sourceEventId']}",
+                        kind="source_reported_run_approval_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported approval event {event_name} in event {row['sourceEventId']}; the approver and decision are as reported by the source, and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_APPROVAL_CHAIN, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_STEP_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-step:{row['sourceEventId']}",
+                        kind="source_reported_run_step",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported plan step event {event_name} at {row.get('occurredAt')}; the full plan is not known and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_TEMPORAL_EPISODE, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_IO_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-io:{row['sourceEventId']}",
+                        kind="source_reported_run_io_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported input/output event {event_name} at {row.get('occurredAt')}; content is not exposed and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_INPUTS_OUTPUTS, SLOT_EVIDENCE],
+                    )
+                )
+            if event_name in _RUN_RISK_EVENTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-risk:{row['sourceEventId']}",
+                        kind="source_reported_run_risk_event",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported risk event {event_name} at {row.get('occurredAt')}; it is not a Risk360 assessment and {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_RISK_EVENTS, SLOT_EVIDENCE],
+                    )
+                )
+            verdict = row.get("authorizationStatus")
+            if verdict in _DEFINITIVE_SCOPE_VERDICTS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-scope:{row['sourceEventId']}",
+                        kind="delegation_scope_evaluated_run_action",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Evaluated against the tenant's canonical delegation record, the source-reported action in event {row['sourceEventId']} of run {run_id} is {verdict}; this is not standing authority and does not verify that the action occurred."
+                        ],
+                        claimState=EpistemicStatus.RESOLVED,
+                        domainSlotIds=[SLOT_AUTHORITY_CHECK, SLOT_AGENT_AUTHORITY_ENVELOPE, SLOT_EVIDENCE],
+                    )
+                )
+            if (
+                event_name in _RUN_FAILURE_EVENTS
+                or row.get("reportedStatus") in _SOURCE_REPORTED_FAILURE_STATUSES
+            ):
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:run-failure:{row['sourceEventId']}",
+                        kind="source_reported_run_failure",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"Run {run_id} reported {row.get('eventName') or row.get('reportedStatus')} in event {row['sourceEventId']}; {_RUN_NOT_VERIFIED}"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_FAILURES, SLOT_EVIDENCE],
+                    )
+                )
+    return claims
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -4289,6 +4507,7 @@ class Execution360Provider:
                         domainSlotIds=[SLOT_ACTOR_ATTRIBUTION],
                     )
                 )
+        claims.extend(_source_reported_run_claims(external, subject))
         lifecycle_evidence_by_id = {
             row["executionId"]: ref
             for row in internal

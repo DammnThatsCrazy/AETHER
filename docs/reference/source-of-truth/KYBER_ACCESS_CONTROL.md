@@ -55,7 +55,7 @@ an unknown id fails at load (see §5).
 | Group | Capability ids |
 |---|---|
 | Platform / fleet | `kyber.platform.health.read`, `kyber.platform.cost.read`, `kyber.platform.release.read` |
-| Graph | `kyber.graph.platform.read`, `kyber.graph.fleet.read`, `kyber.graph.cohort.read`, `kyber.graph.tenant.read`, `kyber.graph.evidence.read` |
+| Graph | `kyber.graph.platform.read`, `kyber.graph.fleet.read`, `kyber.graph.cohort.read`, `kyber.graph.tenant.read`, `kyber.graph.entities.cross_tenant.read`, `kyber.graph.evidence.read` |
 | Tenant inspection | `kyber.tenant.mirror.read_masked`, `kyber.tenant.mirror.read`, `kyber.tenant.raw.read` |
 | Incidents | `kyber.incident.read`, `kyber.incident.manage`, `kyber.incident.close` |
 | Command plane | `kyber.command.retry`, `kyber.command.requeue`, `kyber.command.replay`, `kyber.command.recompute`, `kyber.command.rebuild`, `kyber.command.pause`, `kyber.command.rollback`, `kyber.command.kill_switch` |
@@ -64,6 +64,17 @@ an unknown id fails at load (see §5).
 
 Workforce administration is separated from every read capability on purpose: an
 operator who can see everything still cannot grant themselves more.
+
+`kyber.graph.entities.cross_tenant.read` (scope `all_tenants_admin`, D3, not
+tenant-scoped) lets an operator search and open any tenant's entities without
+a purpose-bound scope or a stated reason, as decided for the Kyber console. It
+rides with the tenant read set (every role that holds `kyber.graph.tenant.read`
+holds it, subject to the role's disclosure ceiling). The access decision is
+recorded like every Kyber route, and each search (`kyber.cross_tenant_entity.search`,
+with the query) and each entity opened (`kyber.cross_tenant_entity.view`, with
+tenant and entity) is also written to the governance audit ledger — History.
+Results are served only under `/v1/kyber/graph/entities/*`: never on a tenant
+surface, never exported, never written into tenant data.
 
 ### Action classes
 

@@ -227,6 +227,38 @@ def masked_metadata(cred: "StructuredCredential") -> dict[str, Any]:
     return md
 
 
+
+def provider_fields(plain: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    """Read a provider's named credential fields from a revealed credential.
+
+    The platform stores a multi-field provider secret as a ``MultiCredential``
+    whose components are ``ApiKeyCredential`` entries named by field (there is
+    no provider-specific secret bag). Unwrap exactly those named components;
+    any other shape is read as flat keys. Only ``names`` are returned, and a
+    component of an unexpected type is ignored rather than guessed at.
+    """
+    out: dict[str, Any] = {}
+    if plain.get("type") == "multi":
+        components = plain.get("credentials")
+        if not isinstance(components, dict):
+            return out
+        for name in names:
+            component = components.get(name)
+            if (
+                isinstance(component, dict)
+                and component.get("type") == "api_key"
+                and isinstance(component.get("api_key"), str)
+                and component["api_key"]
+            ):
+                out[name] = component["api_key"]
+        return out
+    for name in names:
+        value = plain.get(name)
+        if value is not None:
+            out[name] = value
+    return out
+
+
 __all__ = [
     "ApiKeyCredential",
     "ApiKeyWebhookSecretCredential",
@@ -243,6 +275,7 @@ __all__ = [
     "from_plaintext_json",
     "masked_identifier",
     "masked_metadata",
+    "provider_fields",
     "to_plaintext_dict",
     "to_plaintext_json",
 ]

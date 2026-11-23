@@ -34,11 +34,18 @@ from shared.logger.logger import get_logger
 logger = get_logger("aether.campaign.repository")
 
 # In-memory stores backing the local-development path. Reachable only when
-# _require_pool() has confirmed the environment permits a DB-free run.
-_LOCAL_CAMPAIGNS: dict[str, dict] = {}
-_LOCAL_EXTERNAL_REFS: dict[str, dict] = {}
-_LOCAL_ALIASES: dict[str, dict] = {}
-_LOCAL_REVIEWS: dict[str, dict] = {}
+# _require_pool() has confirmed the environment permits a DB-free run. They are
+# registered in the shared in-memory store map so ``reset_in_memory_stores()``
+# clears them like every other local table (the registry is now the only
+# campaign store every reader uses).
+from repositories.repos import _IN_MEMORY_STORES  # noqa: E402
+
+_LOCAL_CAMPAIGNS: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_registry_local", {})
+_LOCAL_EXTERNAL_REFS: dict[str, dict] = _IN_MEMORY_STORES.setdefault(
+    "campaign_external_refs_local", {}
+)
+_LOCAL_ALIASES: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_aliases_local", {})
+_LOCAL_REVIEWS: dict[str, dict] = _IN_MEMORY_STORES.setdefault("campaign_reviews_local", {})
 
 # Environments permitted to run without a database. Everything else — including
 # integration, which is deliberately production-shaped — must have a real pool.
@@ -163,15 +170,22 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         first_seen_at: Optional[datetime] = None,
         last_seen_at: Optional[datetime] = None,
         properties: Optional[dict] = None,
+        campaign_id: Optional[UUID] = None,
     ) -> dict:
+        """Create a registry campaign.
+
+        ``campaign_id`` is normally generated; the legacy-store migration passes
+        an existing UUID so touchpoints and conversions keep resolving.
+        """
         pool = await self._acquire_pool()
         now = _now()
         if pool is None:
             record = {
-                "campaign_id": uuid.uuid4(),
+                "campaign_id": campaign_id or uuid.uuid4(),
                 "tenant_id": tenant_id, "name": name, "status": status,
                 "channel": channel, "origin": origin, "primary_platform": primary_platform,
                 "source_connector_id": source_connector_id,
+                "start_at": start_at, "end_at": end_at, "budget_usd": budget_usd,
                 "sync_status": "not_synced" if origin == "custom" else "pending",
                 "first_seen_at": first_seen_at or now, "last_seen_at": last_seen_at or now,
                 "archived_at": None, "display_name_override": None, "properties": properties or {},
@@ -182,10 +196,11 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         row = await pool.fetchrow(
             """
             INSERT INTO campaigns (
-                tenant_id, name, channel, origin, primary_platform, source_connector_id,
-                status, start_at, end_at, budget_usd, first_seen_at, last_seen_at,
-                sync_status, properties, created_at, updated_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
+                campaign_id, tenant_id, name, channel, origin, primary_platform,
+                source_connector_id, status, start_at, end_at, budget_usd,
+                first_seen_at, last_seen_at, sync_status, properties, created_at, updated_at
+            ) VALUES (COALESCE($16::uuid, gen_random_uuid()),
+                      $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
             RETURNING *
             """,
             tenant_id, name, channel, origin, primary_platform, source_connector_id,
@@ -194,6 +209,7 @@ class CampaignRegistryRepository(_PoolBackedRepository):
             "not_synced" if origin == "custom" else "pending",
             json.dumps(properties or {}),
             now,
+            campaign_id,
         )
         return _row_to_dict(row)
 
@@ -207,20 +223,32 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         sync_status: Optional[str] = None,
         last_seen_at: Optional[datetime] = None,
         archived_at: Optional[datetime] = None,
+        status: Optional[str] = None,
+        end_at: Optional[datetime] = None,
+        budget_usd: Optional[Decimal] = None,
     ) -> Optional[dict]:
-        pool = await self._acquire_pool()
-        if pool is None:
-            return None
-        sets: list[str] = ["updated_at = NOW()"]
-        params: list[Any] = [tenant_id, campaign_id]
-        idx = 3
-        for col, val in [
+        changes = [
             ("name", name),
             ("provider_status", provider_status),
             ("sync_status", sync_status),
             ("last_seen_at", last_seen_at),
             ("archived_at", archived_at),
-        ]:
+            ("status", status),
+            ("end_at", end_at),
+            ("budget_usd", budget_usd),
+        ]
+        pool = await self._acquire_pool()
+        if pool is None:
+            record = _LOCAL_CAMPAIGNS.get(str(campaign_id))
+            if not record or record.get("tenant_id") != tenant_id:
+                return None
+            record.update({col: val for col, val in changes if val is not None})
+            record["updated_at"] = _now()
+            return record
+        sets: list[str] = ["updated_at = NOW()"]
+        params: list[Any] = [tenant_id, campaign_id]
+        idx = 3
+        for col, val in changes:
             if val is not None:
                 sets.append(f"{col} = ${idx}")
                 params.append(val)
@@ -228,6 +256,25 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         row = await pool.fetchrow(
             f"UPDATE campaigns SET {', '.join(sets)} WHERE tenant_id = $1 AND campaign_id = $2 RETURNING *",
             *params,
+        )
+        return _row_to_dict(row) if row else None
+
+    async def restore(self, tenant_id: str, campaign_id: UUID) -> Optional[dict]:
+        """Clear ``archived_at`` on one of the tenant's campaigns (``None`` when
+        it is not the tenant's). ``update_metadata`` cannot: ``None`` there
+        means "unchanged"."""
+        pool = await self._acquire_pool()
+        if pool is None:
+            record = _LOCAL_CAMPAIGNS.get(str(campaign_id))
+            if not record or record.get("tenant_id") != tenant_id:
+                return None
+            record["archived_at"] = None
+            record["updated_at"] = _now()
+            return record
+        row = await pool.fetchrow(
+            "UPDATE campaigns SET archived_at = NULL, updated_at = NOW() "
+            "WHERE tenant_id = $1 AND campaign_id = $2 RETURNING *",
+            tenant_id, campaign_id,
         )
         return _row_to_dict(row) if row else None
 
@@ -243,7 +290,16 @@ class CampaignRegistryRepository(_PoolBackedRepository):
     ) -> list[dict]:
         pool = await self._acquire_pool()
         if pool is None:
-            return []
+            rows = [
+                record for record in _LOCAL_CAMPAIGNS.values()
+                if record.get("tenant_id") == tenant_id
+                and record.get("archived_at") is None
+                and (not status or record.get("status") == status)
+                and (not origin or record.get("origin") == origin)
+                and (not platform or record.get("primary_platform") == platform)
+            ]
+            rows.sort(key=lambda record: record.get("created_at") or _now(), reverse=True)
+            return rows[offset:offset + limit]
         conditions = ["tenant_id = $1", "archived_at IS NULL"]
         params: list[Any] = [tenant_id]
         idx = 2

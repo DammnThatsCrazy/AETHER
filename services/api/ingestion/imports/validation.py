@@ -206,6 +206,8 @@ def validate_mapping(
     for index, row in enumerate(rows):
         row_ok = True
         for fm in fields:
+            if fm.is_constant:
+                continue  # a fixed value is the same, valid value on every row
             if fm.source_column not in row:
                 _record(
                     ValidationError(

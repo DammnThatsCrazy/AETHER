@@ -643,13 +643,14 @@
         "events",
         "evidence",
         "graph",
+        "journey_steps",
         "journeys",
         "outcome_facts",
+        "risk_outputs",
         "risk_signals",
         "silver_semantic_observations",
         "temporal",
-        "touchpoints",
-        "risk_outputs"
+        "touchpoints"
       ],
       "hardDependencies": [
         "contract_spine",
@@ -3192,6 +3193,7 @@
           "description": "Required Agent 360 blueprint slot: tool usage.",
           "canonicalAuthorityRefs": [
             "actions",
+            "execution_facts",
             "resources",
             "tools"
           ],
@@ -3581,7 +3583,77 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "owner_delegator": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "authority_envelope": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "delegation_chain": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "capabilities": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "execution_history": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "spawned_agents": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "policy_boundary": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "risk_summary": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "communications": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "economic_cost_and_settlement": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "tool_usage": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -3784,6 +3856,7 @@
           "description": "Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown.",
           "canonicalAuthorityRefs": [
             "actions",
+            "execution_facts",
             "resources",
             "tools"
           ],
@@ -4080,7 +4153,78 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "execution_summary": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "execution_facts"
+            ]
+          },
+          "actor_attribution": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "plan_steps": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "approval_chain": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "authority_check": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "inputs_outputs": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "latency_cost": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts",
+              "execution_facts"
+            ]
+          },
+          "failures": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "risk_events": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "tool_calls": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -4162,9 +4306,6 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "episode",
-        "session",
-        "conversation",
-        "activity_window",
         "entity",
         "campaign"
       ],
@@ -4559,7 +4700,33 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "touchpoints": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          },
+          "communications": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "risk_flags": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          },
+          "entity_and_relationship_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -4647,12 +4814,8 @@
       "description": "Governed entity-level contextual frame combining identity, observations, relationships, evidence, and optional risk and value context.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "profile",
         "entity",
-        "agent",
-        "anonymous_subject",
-        "account_member",
-        "cluster"
+        "agent"
       ],
       "domainSlots": [
         {
@@ -5305,6 +5468,18 @@
             "watermarkAuthorities": [
               "geo_observations"
             ]
+          },
+          "likely_next_states": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "analytics_events"
+            ]
+          },
+          "observed_state_and_activity": {
+            "maxAgeSeconds": 3600,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
           }
         }
       },
@@ -5731,7 +5906,21 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "relationship_identity_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "actor_and_agent_binding": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -5813,9 +6002,6 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "journey",
-        "profile",
-        "account",
-        "campaign",
         "episode",
         "entity"
       ],
@@ -5890,8 +6076,10 @@
           "requirement": "required",
           "description": "Exact tenant touchpoints named by current JourneyVersion references.",
           "canonicalAuthorityRefs": [
-            "journeys",
-            "campaign_touchpoints"
+            "campaign_touchpoints",
+            "episode_journey_authority_records",
+            "journey_steps",
+            "journeys"
           ],
           "projectionBindings": [
             {
@@ -5912,7 +6100,9 @@
           "requirement": "required",
           "description": "Explicit current-journey references to agent-family JourneySteps, with exact step evidence; actor identity, authority, and intervention outcome remain unjoined.",
           "canonicalAuthorityRefs": [
+            "episode_journey_authority_records",
             "evidence",
+            "journey_steps",
             "journeys"
           ],
           "projectionBindings": [
@@ -5957,9 +6147,10 @@
           "description": "Exact current-version journey abandonment records with evidence-backed journey-step events; missing history does not imply no dropoff.",
           "canonicalAuthorityRefs": [
             "episode_journey_authority_records",
-            "journeys",
             "events",
-            "evidence"
+            "evidence",
+            "journey_steps",
+            "journeys"
           ],
           "projectionBindings": [
             {
@@ -6031,6 +6222,7 @@
           "canonicalAuthorityRefs": [
             "actions",
             "episode_journey_authority_records",
+            "journey_steps",
             "journeys"
           ],
           "projectionBindings": [
@@ -6054,9 +6246,11 @@
           "requirement": "required",
           "description": "Journey version, step, and exact touchpoint record refs.",
           "canonicalAuthorityRefs": [
-            "journeys",
             "campaign_touchpoints",
-            "evidence"
+            "episode_journey_authority_records",
+            "evidence",
+            "journey_steps",
+            "journeys"
           ],
           "projectionBindings": [
             {
@@ -6076,8 +6270,11 @@
           "requirement": "optional",
           "description": "Events and episode facts associated with the journey.",
           "canonicalAuthorityRefs": [
+            "episode_facts",
+            "episode_journey_authority_records",
             "events",
-            "episode_facts"
+            "journey_steps",
+            "journeys"
           ],
           "projectionBindings": [
             {
@@ -6154,17 +6351,18 @@
           "campaign_touchpoints",
           "canonical_conversions",
           "communication_facts",
+          "entity_registry",
           "episode_facts",
           "episode_journey_authority_records",
           "events",
           "evidence",
           "graph",
           "identity",
+          "journey_steps",
           "journeys",
-          "touchpoints",
-          "entity_registry",
           "observations",
-          "temporal"
+          "temporal",
+          "touchpoints"
         ],
         "ownsCanonicalTruth": false,
         "prohibitedOwnership": [
@@ -6183,7 +6381,27 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "touchpoints": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          },
+          "communications": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -6648,7 +6866,77 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "thread_summary": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "message_inventory": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "participants": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "campaign_links": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "campaign_touchpoints",
+              "communication_facts"
+            ]
+          },
+          "profile_links": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "journey_links": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "response_events": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "agent_authorship": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "policy_state": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "risk_flags": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts",
+              "risk_outputs"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -6727,13 +7015,9 @@
       "description": "Governed view of risk findings, evidence, relationship and economic exposure, with explicit coverage and uncertainty.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "risk",
         "entity",
-        "profile",
         "agent",
-        "account",
         "source",
-        "campaign",
         "contagion_path",
         "relationship",
         "cluster"
@@ -7472,7 +7756,120 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "risk_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "anomaly_events": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "policy_flags": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "poisoning_evidence": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "source_trust": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "propagation_paths": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "financial_contagion": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "social_contagion": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "agent_amplification": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "interventions": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "audit_history": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "risk_assessment_state": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "risk_evidence_and_limitations": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "relationship_network_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "economic_exposure": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "execution_exposure": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -7568,7 +7965,6 @@
       "description": "Governed view of economic facts, payment and commerce evidence, attribution, and measured outcomes; missing values remain explicit.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "value",
         "profile",
         "account",
         "conversion",
@@ -8125,7 +8521,95 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "value_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "web2_value": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "web3_value": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "conversion_inventory": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "attribution_credits": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "campaign_touchpoints"
+            ]
+          },
+          "revenue_events": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "ltv": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "reconciliation": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "financial_risk": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts",
+              "risk_outputs"
+            ]
+          },
+          "confidence": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "economic_facts_and_state": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "payments_and_commerce_evidence": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -8216,10 +8700,7 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "entity",
-        "profile",
         "relationship",
-        "community",
-        "syndicate",
         "source",
         "population"
       ],
@@ -8691,7 +9172,59 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "multi_hop_paths": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "influence_paths": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "propagation": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "social_contagion": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "trust_edges": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "risk_edges": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "relationship_graph": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "geographic_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "geo_observations"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -9151,7 +9684,47 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "source_classification": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          },
+          "touchpoints": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints",
+              "communication_facts"
+            ]
+          },
+          "cohorts_syndicates": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "performance": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "anomalies": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -9512,7 +10085,21 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "campaign_links": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "campaign_touchpoints"
+            ]
+          },
+          "risk_flags": {
+            "maxAgeSeconds": 900,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -9589,9 +10176,7 @@
       "description": "Governed account-level view composed from canonical entity, relationship, economic, and evidence authorities.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "account",
-        "entity",
-        "workspace"
+        "entity"
       ],
       "domainSlots": [
         {
@@ -9952,7 +10537,47 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "relationships": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "communications": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "value": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          },
+          "risk": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          },
+          "account_relationships": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts"
+            ]
+          },
+          "economic_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts",
+              "economic_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -10038,11 +10663,6 @@
       "description": "Governed view of locations and geographic observations linked to entities, populations, and temporal context.",
       "contractStatus": "source_aligned",
       "subjectKinds": [
-        "location",
-        "place",
-        "geohash",
-        "timezone",
-        "region",
         "entity",
         "population",
         "source"
@@ -10498,7 +11118,45 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "place_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "geo_observations"
+            ]
+          },
+          "geo_hierarchy": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "geo_observations"
+            ]
+          },
+          "activity_density": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "geo_observations"
+            ]
+          },
+          "value": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "economic_facts"
+            ]
+          },
+          "risk": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          },
+          "geographic_observations": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "geo_observations"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -10585,7 +11243,6 @@
       "subjectKinds": [
         "workflow",
         "automation",
-        "trigger",
         "run",
         "workflow_run"
       ],
@@ -10894,7 +11551,51 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "workflow_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "execution_facts"
+            ]
+          },
+          "runs": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "actors": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "approvals": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "agent_access"
+            ]
+          },
+          "failures": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "outcomes": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "ai_execution_facts"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -10974,10 +11675,7 @@
       "contractStatus": "source_aligned",
       "subjectKinds": [
         "entity",
-        "semantic_entity",
-        "memory",
-        "card",
-        "topic"
+        "semantic_entity"
       ],
       "domainSlots": [
         {
@@ -11319,11 +12017,8 @@
         "entity",
         "campaign",
         "journey",
-        "commerce",
         "product",
-        "offer",
-        "sku",
-        "checkout"
+        "offer"
       ],
       "domainSlots": [
         {
@@ -11632,7 +12327,15 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "risk": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "risk_outputs"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,
@@ -12282,7 +12985,53 @@
         "sourceTimestamps": "preserve",
         "missingTimestamp": "unknown",
         "onStale": "mark_affected_slots_stale",
-        "requirementStatus": "contract_requirement_not_provider_attestation"
+        "requirementStatus": "contract_requirement_not_provider_attestation",
+        "slots": {
+          "conversation_history": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "participants": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "agents": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "risk": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          },
+          "evidence_trace": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "support_communications": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "communication_facts"
+            ]
+          },
+          "risk_context": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "relationship_facts",
+              "risk_outputs"
+            ]
+          }
+        }
       },
       "policyBehavior": {
         "tenantScopeRequired": true,

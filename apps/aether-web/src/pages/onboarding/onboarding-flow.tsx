@@ -472,7 +472,7 @@ export function OnboardingFlow() {
                   sendingTestEvent={sendTest.isLoading}
                   onSendTestEvent={() =>
                     void sendTest
-                      .mutate({ event_type: 'onboarding_test_event', properties: { source: 'onboarding' } })
+                      .mutate({ event_type: 'track', properties: { event: 'onboarding_test_event', source: 'onboarding' } })
                       .then(() => firstValue.refetch())
                   }
                 />

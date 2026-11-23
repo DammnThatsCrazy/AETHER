@@ -10,7 +10,7 @@ source_files: [services/api/journeys/campaign/registry.py, services/api/journeys
 source_hashes:
   "services/api/alembic/versions/20260627_campaign_registry.py": "sha256:0e241e5ddb71cf5843ae307ee6c3cb5f5bc2d6d10d0a0f268c5e9c9df36af7d1"
   "services/api/journeys/campaign/registry.py": "sha256:265c863bbc9752efb8874c4a34a2c651dbb18d275c29510bb2d52dbeaad908b0"
-  "services/api/journeys/campaign/repository.py": "sha256:73c71a55e10b19e9ddf40cec726e93d226b35269c863fe500564e8705bccce5d"
+  "services/api/journeys/campaign/repository.py": "sha256:4f6da3b153b4bda2225e90bb1cfef575e2e03e17f6363128798fb267e03baa9f"
 ---
 
 # Campaign Registry Architecture
@@ -20,6 +20,11 @@ source_hashes:
 ### `campaigns`
 
 Primary registry of all known campaigns. One row per canonical campaign regardless of how many external platforms reference it.
+
+Tenant-created campaigns (`POST /v1/campaigns`) are written here as Custom
+Campaigns (`origin = custom`, UTM parameters under `properties.utm_params`), so
+Campaign 360, Value 360, Signals 360 and attribution resolve them like provider
+campaigns. Deleting one archives the row (`archived_at`) instead of removing it.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -98,3 +103,26 @@ Unique constraint: `(tenant_id, evidence_hash, status='open')` prevents duplicat
 8. Every manual mapping mutation is permission-gated and audited.
 9. External campaign rename retains the Aether UUID.
 10. External archive retains all historical measurement data.
+
+## Legacy campaign store
+
+Tenant-created campaigns are canonical registry rows; the campaign routes no
+longer read the legacy JSONB `CampaignRepository` store. Run
+`cd services/api && python -m journeys.campaign.legacy_migration [--tenant T]`
+to copy legacy rows into the registry (origin `custom`, `utm_params` kept, a
+UUID legacy id kept as the canonical id, any other id recorded as
+`properties.legacy_campaign_id`). It is idempotent, never deletes legacy rows,
+and reports `verified: true` only when every legacy row is present afterwards.
+The deploy-time migration task runs it after `alembic upgrade head` and fails
+unless the run is verified. Every former reader of the legacy store (campaign
+routes, command center, Noesis, semantic subject resolution, analytics, mobile
+projections, demo seed) now reads the registry through
+`journeys.campaign.registry_reader`: `registry_campaign_view` presents a
+registry row in the campaign API's shape, and `CampaignRegistryReader` keeps the
+small repository contract those readers used. It hides archived campaigns, and
+its `delete` archives rather than removes, so touchpoints, conversions and
+attribution keep resolving the campaign. Re-inserting an archived campaign's id
+for the same tenant (the demo seed's seed → reset → seed) restores the row
+(`CampaignRegistryRepository.restore` clears `archived_at`) instead of inserting
+over its primary key; another tenant's id is refused. A lookup by id without a tenant reports
+the owning tenant so the caller enforces scope.

@@ -76,6 +76,12 @@ def reset_local_tables() -> None:
     _local_tables.clear()
 
 
+#: Silver tables that are the owning record of a watermarked authority. The
+#: writer advances that authority for each tenant after a successful write.
+#: Observed agent runs are the execution record since ADR-012.
+_WATERMARK_BY_TABLE = {"silver_agent_execution_facts": "execution_facts"}
+
+
 class SilverFactWriter:
     """Persists projector output rows idempotently."""
 
@@ -96,6 +102,18 @@ class SilverFactWriter:
         return written
 
     async def _persist_result(self, result: ProjectionResult) -> int:
+        written = await self._persist_rows(result)
+        authority = _WATERMARK_BY_TABLE.get(result.table)
+        if authority and written:
+            from shared.freshness.source_watermarks import advance_source_watermark
+
+            for tenant_id in sorted(
+                {row.get("tenant_id") for row in result.rows if isinstance(row.get("tenant_id"), str)}
+            ):
+                await advance_source_watermark(tenant_id, authority, source=result.table)
+        return written
+
+    async def _persist_rows(self, result: ProjectionResult) -> int:
         if result.table == "silver_comms_facts":
             from journeys.comms.repository import CommsFactsRepository
             repo = CommsFactsRepository()
@@ -118,9 +136,12 @@ class SilverFactWriter:
             from journeys.measurement.repositories.conversion_repo import (
                 ConversionRepository,
             )
+            from journeys.measurement.attribution_jobs import queue_conversion_attribution
+
             repo = ConversionRepository()
             for row in result.rows:
-                await repo.upsert(dict(row))
+                stored = await repo.upsert(dict(row))
+                await queue_conversion_attribution(stored)
             return len(result.rows)
 
         if result.table in _SOCIAL_FACT_TABLES:

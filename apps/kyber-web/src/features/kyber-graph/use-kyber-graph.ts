@@ -649,3 +649,43 @@ export function useTenantEntity(query: TenantEntityQuery | null): QueryState<Gua
   });
   return { data, loading: isLoading, error, refresh: refetch };
 }
+
+// ── Cross-tenant entities (Fleet; every search and view is in History) ───────
+
+const crossTenantEntitySchema = z.object({
+  tenant_id: z.string().nullable(),
+  vertex_id: z.string().nullable(),
+  vertex_type: z.string().nullable(),
+  display: z.string().nullable(),
+  matched_on: z.string().nullable().optional(),
+}).passthrough();
+
+export type CrossTenantEntity = z.infer<typeof crossTenantEntitySchema>;
+
+const crossTenantSearchSchema = z.object({
+  query: z.string(),
+  results: z.array(crossTenantEntitySchema),
+  result_count: z.number(),
+  tenant_count: z.number(),
+  scanned: z.number(),
+  truncated: z.boolean(),
+}).passthrough();
+
+export type CrossTenantSearch = z.infer<typeof crossTenantSearchSchema>;
+
+export function fetchCrossTenantEntities(q: string, limit = 25): Promise<CrossTenantSearch> {
+  return restClient
+    .get(`/v1/kyber/graph/entities/search${buildQS({ q, limit })}`, wrap(crossTenantSearchSchema))
+    .then(r => r.data);
+}
+
+/** Runs only for a query of 2+ characters; each search is recorded in History. */
+export function useCrossTenantEntitySearch(q: string) {
+  const query = q.trim();
+  return useQuery({
+    key: `${KEY_PREFIX}:cross-tenant:${query}`,
+    fetcher: () => fetchCrossTenantEntities(query),
+    staleTime: STALE,
+    enabled: query.length >= 2,
+  });
+}

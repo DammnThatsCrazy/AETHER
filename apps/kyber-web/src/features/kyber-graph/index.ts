@@ -44,3 +44,5 @@ export type {
   TenantGraphQuery,
   TenantVertex,
 } from './use-kyber-graph';
+export { useCrossTenantEntitySearch, fetchCrossTenantEntities } from './use-kyber-graph';
+export type { CrossTenantEntity, CrossTenantSearch } from './use-kyber-graph';

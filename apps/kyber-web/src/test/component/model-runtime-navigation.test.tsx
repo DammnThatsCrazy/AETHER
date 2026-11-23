@@ -46,7 +46,7 @@ vi.mock('@aether/ui', async (importOriginal) => {
 const NAV_LINKS = [
   { path: '/model-runtime/registry', label: 'Model Registry' },
   { path: '/model-runtime/health', label: 'Model Health' },
-  { path: '/model-runtime/entitlements', label: 'Model Entitlements' },
+  { path: '/model-runtime/entitlements', label: 'What they can use' },
   { path: '/model-runtime/usage', label: 'Model Usage' },
   { path: '/model-runtime/traces', label: 'Model Traces' },
 ] as const;

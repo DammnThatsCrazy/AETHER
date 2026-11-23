@@ -15,8 +15,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:f3f6063e945f011d8c68b42dd1835ed6e41aeebe8ecb18d029ef794244d6a41e"
-  "services/api/connectors/providers/routes.py": "sha256:49308bb682d1347fb244676eaf438349c42b961d87561900ba24f20549cee523"
+  "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
+  "services/api/connectors/providers/routes.py": "sha256:e932f5e18377d1c7b2f213fa288042abf26b554d318d8adceb89c70909386b18"
   "services/api/shared/certification/readiness.py": "sha256:313478219b358e356847b4468b6e174620950dd12b90eeb68ab03856556bda6d"
   "services/api/shared/integration_contracts/certification.py": "sha256:2969b5f1176212f462882a7361fcdeebdaf13a390148eba0626c459451fdf101"
 ---
@@ -26,9 +26,11 @@ source_hashes:
 Certification is the honesty harness of the Universal Provider Runtime (UPR).
 A failed `CertificationReport` marks that report as not passed; it does not by
 itself disable a plugin or block runtime operations. Registration separately
-rejects identity, manifest, and capability-honesty violations, while
-environment availability and readiness remain manifest/evidence declarations
-and tenant data rights are a separate raw-data admission gate. This
+rejects identity, manifest, and capability-honesty violations. Environment
+availability is enforced when a tenant creates a connection (a provider not
+marked available in the current environment is refused); readiness remains a
+manifest/evidence declaration, and tenant data rights are a separate raw-data
+admission gate. This
 spec documents the harness, its checks, and how to read its output.
 
 Experience360's `Source360Provider` and `Connection360Provider` are separate,
@@ -67,13 +69,15 @@ between the certification surface and the credential platform.
 | 7 | **Auth contract** | a present auth adapter returns `AdapterResult` for a no-credential probe without raising |
 | 8 | **Pull contract** | a present pull adapter returns `AdapterResult` for a no-credential probe without raising |
 | 9 | **Outputs claimed** | output and destination names, if declared, are non-empty strings without surrounding/control whitespace |
-| 10 | **Readiness not overclaimed** | the manifest's level does not exceed its readiness state's fixed ceiling; the harness does not inspect live sandbox evidence |
+| 10 | **Readiness not overclaimed** | the manifest's level does not exceed its readiness state's fixed ceiling |
+| 11 | **Live evidence supports claim** | a `sandbox_validated` or `partner_live` claim has a committed record in `config/provider_live_certification.json`: passing, for this plugin version, in the claimed realm (`test` / `live`), with passing validation, connection test, account discovery, pull page and normalization checks, and no older than 90 days |
 
 The manifest and capability checks validate explicit stream declarations
 against aggregate sync/webhook claims and present pull/report/stream adapters.
-This is structural honesty only. The harness does not run every declared
-stream, verify cursor durability, replay a fixture corpus, inspect a provider
-sandbox, or prove graph/source-authority behavior. Those require separate
+Checks 1 to 10 are structural honesty. Check 11 reads committed live evidence
+but makes no network call itself. The harness does not run every declared
+stream, verify cursor durability, replay a fixture corpus, or prove
+graph/source-authority behavior. Those require separate
 evidence before changing environment availability or readiness.
 
 ## 3. "Never upgrades readiness"
@@ -109,7 +113,10 @@ pass. Examples:
 - Manifest claims `oauth2` but the auth adapter accessor returns `None` →
   capability-honesty violation (check 3).
 - Manifest declares `credential_waiting` at level 3 → state-ceiling violation
-  (check 10). The harness does not independently inspect sandbox fixtures.
+  (check 10).
+- Manifest declares `sandbox_validated` with no passing live record, a record
+  for another plugin version, or a record older than 90 days → live-evidence
+  violation (check 11). Re-run the recorder; never edit the record by hand.
 - A normalizer raises on the opaque probe → normalizer-roundtrip violation
   (check 6). Other dropped-record behavior needs fixture tests.
 - An optional secret is not covered by a complete profile for every allowed
@@ -145,8 +152,33 @@ pass. Examples:
 
 A report with `passed=True` at level 3 means the structural checks passed and
 the manifest claimed a level compatible with its state token. It does not by
-itself prove replay or sandbox behavior. Promotion to a higher level requires
-the appropriate external evidence and a new certification run.
+itself prove replay behavior. At level 4 or 5 a passing report also means a
+committed live record backs the claim.
+
+### Recording live evidence
+
+```bash
+STRIPE_SANDBOX_SECRET_KEY=... STRIPE_SANDBOX_ACCOUNT_ID=acct_... \
+  python scripts/certify_provider_live.py record --provider stripe.api.charges_read
+python scripts/certify_provider_live.py check
+```
+
+`record` calls `run_live_certification`
+(`services/api/connectors/provider_runtime/certification.py`), which runs the
+plugin's own adapters against the provider sandbox with a credential read from
+the environment, and writes only check names, results,
+safe error codes, counts, event types, drop reason codes, the realm and the API
+host. A failing run is printed and not written. `check` fails when any
+registered plugin claims sandbox or live readiness the committed evidence does
+not support. Records expire after 90 days, so a provider stays at level 4 only
+while it is re-recorded.
+
+| Provider | Record | Notes |
+|---|---|---|
+| `stripe.api.charges_read` | test realm, passing | restricted key with Balance, Charges and Events read; account verified via `Stripe-Account` |
+| `stripe.api.products_read` | test realm, passing | restricted key with Balance, Products, Prices and Events read |
+| `shopify.admin.products_read` | test realm, passing | `graphql_app` profile; needs `read_products` |
+| `shopify.admin.orders_read` | test realm, passing | `graphql_app` profile, 30-day window; needs protected customer data access (Shopify refuses the Order object without it) and `read_orders`; a full backfill also needs `read_all_orders` |
 
 ## Related docs
 

@@ -149,6 +149,23 @@ def _safe_json(response) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _json_items(response, key: str) -> list[dict[str, Any]]:
+    """The item list of a WooCommerce collection response; never raises.
+
+    WooCommerce returns collections (``/orders``, ``/products``, variations) as
+    a bare JSON array; a ``{key: [...]}`` wrapper is also accepted.
+    """
+    if not getattr(response, "content", None):
+        return []
+    try:
+        parsed = response.json()
+    except Exception:  # noqa: BLE001 - malformed body degrades to no items
+        return []
+    if isinstance(parsed, dict):
+        parsed = parsed.get(key)
+    return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+
+
 def _retry_after_ms(headers) -> Optional[float]:
     raw = headers.get("Retry-After") or headers.get("retry-after")
     if not raw:
@@ -288,6 +305,7 @@ __all__ = [
     "_base_url",
     "_credential_dict",
     "_get",
+    "_json_items",
     "_destination_refused",
     "_raw_site_url",
     "_site_host",

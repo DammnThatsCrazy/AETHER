@@ -768,8 +768,14 @@ async def slack_oauth_connect(request: Request):
     user_id = request.state.tenant.user_id or ""
     client_id = os.getenv("SLACK_CLIENT_ID", "")
     if not client_id:
-        from shared.common.common import APIError
-        raise APIError("SLACK_CLIENT_ID not configured")
+        # Not configured is an honest 503 with a stable reason, not a crash.
+        from shared.common.common import AetherError, ErrorCode
+        raise AetherError(
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "Slack is not set up for this deployment",
+            details={"reason": "slack_client_id_not_configured"},
+            retryable=False,
+        )
 
     state = secrets.token_urlsafe(32)
     redirect_uri = os.getenv("SLACK_REDIRECT_URI", "/v1/notifications/channels/slack/callback")

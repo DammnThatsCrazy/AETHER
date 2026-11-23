@@ -522,7 +522,10 @@ async def test_durable_journey_outcomes_match_exact_tenant_kind_and_id(
     # claiming fresh or stale.
     assert slot.freshness.state == "unknown"
     assert slot.freshness.sourceAsOf is None
-    assert "freshness_threshold_not_configured" in slot.reasonCodes
+    # The catalog configures a threshold for every slot; unknown freshness
+    # is now attributed to the missing source timestamp.
+    assert "freshness_threshold_not_configured" not in slot.reasonCodes
+    assert "freshness_source_timestamp_missing" in slot.reasonCodes
 
     unrelated_result = await provider.project(
         _request("tenant-a", "journey-missing", subject_kind="journey"),

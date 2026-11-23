@@ -1094,6 +1094,19 @@ class IdentityResolutionService:
                 tenant_id, event_id, canonical_entity_id
             )
 
+        # ── 8c. Register identified canonical entities ────────────────────
+        # Identity360 joins an identity only when the entity registry and the
+        # identity subject both hold the canonical entity, and Profile360 reads
+        # the registry by that id. Identified people, agents and organizations
+        # are registered (also when an anonymous entity becomes identified);
+        # anonymous visitors, devices and wallets are not registry entities.
+        if canonical_entity_id:
+            await _ensure_registered_entity(
+                tenant_id,
+                canonical_entity_id,
+                _infer_entity_type_from_types(_signal_types_for_type_infer),
+            )
+
         # ── 9. Link aliases ───────────────────────────────────────────────
         linked_aliases: list[str] = []
         # First-seen deterministic identifiers can anchor a new profile even
@@ -2853,6 +2866,72 @@ def _has_strong_signal(types: list[IdentitySignalType]) -> bool:
 
 def _infer_entity_type(signals: list) -> EntityType:
     return _infer_entity_type_from_types([sig.type for sig in signals])
+
+
+_REGISTRY_ENTITY_TYPES = {
+    EntityType.HUMAN: "human",
+    EntityType.AGENT: "agent",
+    EntityType.ORGANIZATION: "organization",
+}
+
+
+async def _ensure_registered_entity(
+    tenant_id: str, canonical_entity_id: str, entity_type: EntityType
+) -> None:
+    """Register an identified canonical entity once; never overwrite or fail.
+
+    An existing row is left as is (its type and display data belong to the
+    registry). A row held by another tenant is never touched. Failures are
+    logged and never fail resolution.
+    """
+    registry_type = _REGISTRY_ENTITY_TYPES.get(entity_type)
+    if registry_type is None:
+        return
+    try:
+        from repositories.repos import EntityRepository
+
+        registry = EntityRepository()
+        existing = await registry.find_by_id(canonical_entity_id)
+        if existing is not None and existing.get("tenant_id") != tenant_id:
+            logger.warning(
+                "canonical entity id already registered for another tenant",
+                extra={"tenant_id": tenant_id},
+            )
+            return
+        if existing is None:
+            await registry.create_entity(
+                entity_id=canonical_entity_id,
+                tenant_id=tenant_id,
+                entity_type=registry_type,
+                metadata={"registered_by": "identity_resolution"},
+            )
+        if registry_type == "human":
+            await _ensure_canonical_profile(tenant_id, canonical_entity_id)
+    except Exception:  # noqa: BLE001 - registration never fails resolution
+        logger.warning(
+            "canonical entity registration failed", extra={"tenant_id": tenant_id}
+        )
+
+
+async def _ensure_canonical_profile(tenant_id: str, canonical_entity_id: str) -> None:
+    """Create the profile record Profile360 joins on, keyed by the canonical id.
+
+    Profile360 requires a profile whose ``user_id`` is the canonical entity id
+    (an SDK user id is only an alias). Insert-only: an existing profile, such
+    as one written through the profile route, is never changed.
+    """
+    from repositories.repos import _ProfileStore, tenant_record_id
+
+    store = _ProfileStore()
+    record_id = tenant_record_id(tenant_id, canonical_entity_id)
+    if await store.find_by_id(record_id) is not None:
+        return
+    await store.insert(record_id, {
+        "tenant_id": tenant_id,
+        "user_id": canonical_entity_id,
+        "entity_type": "human",
+        "created_by": "identity_resolution",
+    })
 
 
 def _infer_entity_type_from_types(signal_types: list[IdentitySignalType]) -> EntityType:

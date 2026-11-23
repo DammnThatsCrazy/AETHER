@@ -15,9 +15,9 @@ reviewed_source_commits:
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:41a95d6b8aa593ddad2fea21b0316335affe7d7f0777ef95da6dc6c7d884771c"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:8aa8c61581143598d44ff1ab1e9e4d74fb77e029624541d7ab414aa86130ad68"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
+  "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
 ---
 
@@ -256,6 +256,9 @@ val recorded = Aether.recordConsentReceipt(input)
 
 `tenantId` is required and must match the tenant resolved from the configured
 API key; `subjectId` or `anonymousId` and at least one purpose are required.
+The install's site-bound publishable key may record receipts: the request
+carries `X-Aether-Site` like event batches, and the backend refuses a
+site-bound key without it.
 
 ## Ecommerce
 
@@ -456,10 +459,11 @@ not establish Android device or customer-tenant graph behavior.
   never overwritten during normalization, and `parentObservationId` is carried
   end-to-end into `parent_observation_id`.
 
-> Note: unlike the web/server SDKs, the Android SDK does not yet stamp the
-> canonical envelope `context.surface` / `context.schemaVersion` fields;
-> envelope population parity is limited to `sequence`, `os`, and journey
-> context.
+- The canonical envelope fields ingestion requires (`ENVELOPE_REQUIRED_FIELDS`):
+  `sequence`, `schemaVersion: "1.0.0"` and `surface: "android"`. With envelope
+  enforcement on (staging), an event missing any of them is rejected
+  (`envelope_missing:<field>`); `tests/unit/test_sdk_envelope_fields.py` fails
+  when an SDK stops stamping one.
 
 ### What the backend derives:
 - IP geolocation (MaxMind GeoLite2)

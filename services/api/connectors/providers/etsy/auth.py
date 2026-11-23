@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from shared.credentials.types import to_plaintext_dict
+from shared.credentials.types import provider_fields, to_plaintext_dict
 from shared.integration_contracts.acquisition import AcquisitionContext
 from shared.integration_contracts.results import AdapterResult, AdapterStatus
 from shared.security.ssrf import validated_https_host
@@ -40,11 +40,8 @@ def _credential_dict(context: AcquisitionContext) -> dict[str, Any]:
         plain: dict[str, Any] = to_plaintext_dict(cred)  # type: ignore[arg-type]
     except Exception:  # pragma: no cover - defensive: unknown credential object
         plain = getattr(cred, "model_dump", lambda: {})()
-    out: dict[str, Any] = {}
-    for key in ("shop_id", "client_id", "access_token", "refresh_token"):
-        value = plain.get(key)
-        if value is not None:
-            out[key] = value
+    # A stored MultiCredential nests each field as a named ApiKeyCredential.
+    out: dict[str, Any] = provider_fields(plain, ("shop_id", "client_id", "access_token", "refresh_token"))
     if "access_token" not in out and plain.get("token") is not None:
         out["access_token"] = plain["token"]
     return out

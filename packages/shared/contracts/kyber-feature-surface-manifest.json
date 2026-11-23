@@ -19,6 +19,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "signin",
+      "aether_route": "/signin",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "pre-authentication (website-matching sign-in entry; same class as /login)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "signup",
       "aether_route": "/signup",
       "tenant_parity_required": false,
@@ -1045,6 +1053,22 @@
         "health",
         "recomputeOptions"
       ]
+    },
+    {
+      "feature_id": "derivatives-propagation",
+      "aether_route": "/derivatives/propagation",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "propagation runs are tenant-requested computations kept in the saved propagation run store, not projected into the tenant graph; there is no tenant-mirror store reader for them, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "derivatives-oauth-return",
+      "aether_route": "/derivatives/oauth/return",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "OAuth redirect landing that completes the tenant's own venue link and renders no tenant data; the linked accounts surface under /derivatives",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
     },
     {
       "feature_id": "agent-access",

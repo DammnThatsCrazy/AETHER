@@ -51,6 +51,14 @@ sensitive_domains:
   # binding is the only thing confining it, so `sdk` is a credential domain
   # like `me`, not a configuration one.
   - sdk
+  # Tenant provider management stores provider credentials and selects the
+  # accounts a tenant's sources come from; decisions are audited. The signed
+  # webhook path stays public (feature_gate.PUBLIC_PATH_PREFIXES). /v1/integrations
+  # is deliberately NOT classified: it is the payments domain's gated prefix
+  # (shared/certification/capability_records.py), so classifying it would ungate
+  # payment rails along with the generic connector routes that share it.
+  - provider-connections
+  - tenant-integrations
   - tenant
   - tenants
   - traffic
@@ -62,6 +70,9 @@ sensitive_domains:
 # staging identity proof routes write durable proof evidence; they left
 # /v1/admin (operator-only) for tenant-admin access but stay audited.
 sensitive_path_prefixes:
+  - /v1/integrations/connectors
+  - /v1/integrations/data-rights
+  - /v1/integrations/slack-notify
   - /v1/identity/staging-proof-
 
 # Domains classified high risk.
@@ -102,6 +113,18 @@ platform_operator_exempt_routes:
 
 # Every mounted route's 2-segment path prefix must appear here. Adding a new
 # route under a NEW prefix requires classifying it here first (default-deny).
+# Longer prefixes under an unclassified 2-segment prefix. /v1/integrations is
+# the payments domain's gated prefix, so only the connector surfaces are
+# classified; payment-rails sub-paths are listed as gated and stay refused
+# under enforcement (the longest match wins; validate_sub_prefixes checks it).
+known_sub_prefixes:
+  - /v1/integrations/connectors
+  - /v1/integrations/webhooks
+  - /v1/integrations/data-rights
+  - /v1/integrations/slack-notify
+gated_sub_prefixes:
+  - /v1/integrations/providers
+  - /v1/integrations/webhooks/payment-rails
 known_prefixes:
   - "/"
   - /health
@@ -189,6 +212,8 @@ known_prefixes:
   - /v1/imports
   - /v1/infrastructure
   - /v1/ingest
+  - /v1/integration-catalog
+  - /v1/integration-readiness
   - /v1/intelligence
   - /v1/investigations
   - /v1/jobs
@@ -216,6 +241,8 @@ known_prefixes:
   - /v1/product-catalog
   - /v1/profile
   - /v1/profile360
+  - /v1/provider-connections
+  - /v1/provider-webhooks
   - /v1/providers
   - /v1/r
   - /v1/ready
@@ -238,6 +265,7 @@ known_prefixes:
   - /v1/status
   - /v1/support
   - /v1/tenant
+  - /v1/tenant-integrations
   - /v1/tenants
   - /v1/track
   - /v1/traffic

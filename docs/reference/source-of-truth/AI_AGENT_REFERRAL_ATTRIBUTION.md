@@ -122,6 +122,17 @@ Aether's Campaign 360 and Profile 360 journey views expose provider, product,
 mediation, actor, journey role, verification, eligibility, and attributed net
 revenue on the existing drill-downs. No third frontend is introduced.
 
+The Agents page leads with **visiting agents**: `GET /v1/analytics/visiting-agents`
+(`read`; `days` 1–365, default 30; `limit` up to 200) groups the tenant's
+touchpoints classified `actor_type` `agent` (an assistant acting for a person)
+or `machine` (crawlers, automation) by `ai_provider` / `ai_product`, with
+touchpoints, distinct visitors, first/last seen and the strongest `proof_level`
+observed. A user-agent claim stays `declared` (shown as "claimed"); a Web Bot
+Auth signature, provider IP range or protocol identity shows as verified.
+Every other touchpoint is counted as `other` — people or unclassified traffic,
+never asserted human. Agents sort before crawlers, then by activity; a cut list
+reports `truncated`.
+
 Kyber exposes:
 
 | Method | Route | Purpose |

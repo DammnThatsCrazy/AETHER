@@ -38,6 +38,7 @@ from shared.integration_contracts.results import (
     RateLimitInfo,
 )
 
+from connectors.providers.shopify.app_token import GRAPHQL_STREAM_BY_MODE, is_graphql_mode
 from connectors.providers.shopify.auth import (
     _api_version,
     _credential_dict,
@@ -171,8 +172,8 @@ class ShopifyPullAdapter:
         limit: Optional[int] = None,
     ) -> AdapterResult[ReadBatch]:
         orders_api = str(context.config.get("orders_api") or "rest").lower()
-        if orders_api == "graphql":
-            if context.stream_id not in (None, "orders"):
+        if is_graphql_mode(orders_api):
+            if context.stream_id not in (None, GRAPHQL_STREAM_BY_MODE[orders_api]):
                 return AdapterResult(
                     success=False,
                     status=AdapterStatus.PERMANENT_ERROR,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from repositories.repos import CampaignRepository
+from journeys.campaign.repository import CampaignRegistryRepository
 from governance.command_center.models import SectionState
 from intelligence.intelligence.repositories import (
     OutcomeRepository,
@@ -18,15 +18,8 @@ from intelligence.intelligence.repositories import (
 
 
 async def _seed_tenant(tenant_id: str, campaign_name: str) -> None:
-    await CampaignRepository().insert(
-        f"{tenant_id}-camp",
-        {
-            "tenant_id": tenant_id,
-            "name": campaign_name,
-            "status": "active",
-            "created_at": "2026-01-01T00:00:00Z",
-        },
-    )
+    # Campaigns live in the canonical registry (the legacy store is retired).
+    await CampaignRegistryRepository().create(tenant_id, campaign_name, status="active")
     await RecommendationRepository().insert(
         f"{tenant_id}-rec",
         {

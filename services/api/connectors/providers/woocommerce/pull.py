@@ -44,8 +44,8 @@ from connectors.providers.woocommerce.auth import (
     _credential_dict,
     _get,
     _destination_refused,
+    _json_items,
     _raw_site_url,
-    _safe_json,
     _site_host,
 )
 
@@ -235,11 +235,8 @@ class WooCommercePullAdapter:
                 data={"detail": f"woocommerce returned HTTP {response.status_code}"},
             )
 
-        body = _safe_json(response)
-        orders = body.get("orders") if isinstance(body, dict) else None
-        if orders is None:
-            # WooCommerce returns a bare JSON array for /orders.
-            orders = body if isinstance(body, list) else []
+        # WooCommerce returns a bare JSON array for /orders.
+        orders = _json_items(response, "orders")
         records = [
             make_raw_record(
                 provider_identity=self.provider_identity,

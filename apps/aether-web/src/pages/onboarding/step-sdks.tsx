@@ -368,7 +368,7 @@ export function SdksStep({ status, selected, onToggle, onSelectAll, fleet }: Sdk
             pipelineLive={fleet.live}
             testLabel={sendTest.isLoading ? 'Sending…' : 'Send test event'}
             testResult={testResult ? `test event ${testResult.status}${testResult.reason ? ` · ${testResult.reason}` : ''}` : null}
-            onTest={() => void sendTest.mutate({ event_type: 'onboarding_test_event', properties: { source: 'onboarding', sdk: row.sdk.id } })}
+            onTest={() => void sendTest.mutate({ event_type: 'track', properties: { event: 'onboarding_test_event', source: 'onboarding', sdk: row.sdk.id } })}
           />
         ))}
       </div>

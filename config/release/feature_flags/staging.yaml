@@ -17,9 +17,13 @@ runtime:
     unlisted_default: 'off'
     "on":
       - BRONZE_OBJECT_COMPACTION_ENABLED
+      - DUNE_SOURCE_GRANT_REQUIRED
+      - FEED_SOURCE_GRANT_REQUIRED
+      - ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED
       - INGESTION_V2_ENABLED
       - OUTBOX_RELAY_ENABLED
       - ROUTE_REGISTRY_ENFORCED
+      - SSO_SIGNUP_EMAIL_CODE_REQUIRED
       - SSO_SELF_SIGNUP_ENABLED
       - STORAGE_EXTERNALIZATION_ENABLED
       - STORAGE_LIFECYCLE_RETENTION_ENABLED
@@ -76,6 +80,10 @@ runtime:
       # The block below also carries AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED: signed
       # agent events need the registry for attestation-key registration
       # (docs/architecture/AGENT-DETECTION-RELIABILITY.md).
+      # It also carries AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED and
+      # AGENTIC_OBS_CANONICAL_SPINE_ENABLED so agent telemetry reaches
+      # Bronze -> Silver -> Agent360/Execution360 for the staging proof run
+      # (production keeps both off until staging passes).
       # ── Identity Continuity runtime (blueprint §15) — staging ON for proof ──
       - IDENTITY_RESOLUTION_ENABLED
       - IDENTITY_AUTO_MERGE_ENABLED
@@ -99,6 +107,9 @@ runtime:
       - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
       - AETHER_VENUE_ACCOUNT_LINKS_ENABLED
       - AETHER_PROPAGATION_LENS_ENABLED
+      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
+      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
+      - AETHER_ACTIVATION_ENABLED
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -125,8 +136,12 @@ runtime:
       - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
       - AETHER_VENUE_ACCOUNT_LINKS_ENABLED
       - AETHER_PROPAGATION_LENS_ENABLED
-    "off":
+      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
+      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
+      # Self-serve onboarding (/v1/activation, the web onboarding page);
+      # production stays off until the staging proof passes.
       - AETHER_ACTIVATION_ENABLED
+    "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED
@@ -170,7 +185,6 @@ runtime:
       - AETHER_DERIVATIVES_RUNTIME_ENABLED
       - AETHER_EVIDENCE_DEDUPE_ENABLED
       - AETHER_EXPLORATION_ENABLED
-      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AETHER_EXTERNAL_BILLING_ENABLED
       - AETHER_FRAUD360_ENABLED
       - AETHER_INGESTION_OBSERVABILITY_ENABLED
@@ -244,7 +258,6 @@ runtime:
       - AETHER_VALUATION_API_ENABLED
       - AETHER_VALUATION_INGESTION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
-      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
       - CIS_ENABLED
       - DATA_EXCHANGE_ENABLED
       - DATA_EXCHANGE_OBJECT_STORE_ENABLED

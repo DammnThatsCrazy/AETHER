@@ -21,7 +21,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from intelligence.analytics_automation.pipeline import AnalyticsPipeline
-from shared.decorators import require_api_key_raw
+from shared.auth.auth import TenantContext
+from shared.decorators import require_api_key_raw, require_permission
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.analytics_automation.routes")
@@ -171,7 +172,7 @@ async def get_campaign_metrics(
     campaign_id: str,
     request: Request,
     hours: int = Query(default=24, ge=1, le=720, description="Lookback period in hours"),
-    api_key: str = Depends(require_api_key_raw),
+    _tenant: TenantContext = Depends(require_permission("read")),
 ) -> CampaignMetricsResponse:
     """Retrieve aggregated metrics for a specific campaign."""
     metrics = await _pipeline_for(request).get_campaign_metrics(campaign_id, hours=hours)
@@ -192,7 +193,7 @@ async def get_campaign_metrics(
 async def get_platform_overview(
     request: Request,
     hours: int = Query(default=24, ge=1, le=720, description="Lookback period in hours"),
-    api_key: str = Depends(require_api_key_raw),
+    _tenant: TenantContext = Depends(require_permission("read")),
 ) -> PlatformOverviewResponse:
     """Retrieve a cross-platform analytics overview combining Web2 and Web3 data."""
     overview = await _pipeline_for(request).get_platform_overview(hours=hours)
@@ -203,7 +204,7 @@ async def get_platform_overview(
 @router.get("/insights", response_model=list[InsightResponse])
 async def get_insights(
     request: Request,
-    api_key: str = Depends(require_api_key_raw),
+    _tenant: TenantContext = Depends(require_permission("read")),
 ) -> list[InsightResponse]:
     """Retrieve automated insights including anomaly detection results.
 

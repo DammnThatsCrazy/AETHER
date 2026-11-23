@@ -10,6 +10,7 @@ import {
   AgentLineagePanel,
   useAgent360,
 } from '@aether-app/features/agent360';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 import { PatternSectionPanel } from '@aether-app/features/pattern-discovery';
 
 type RecordValue = Record<string, unknown>;
@@ -174,6 +175,8 @@ export function Agent360Page() {
           </ul> : <p className="text-sm text-text-secondary">No active delegation records are available.</p>}
         </CardContent>
       </Card>
+
+      <ExperienceFrameGroup frames={[{ surfaceId: 'agent360', kind: 'agent' }, { surfaceId: 'execution360', kind: 'agent' }]} subjectId={agentId} />
 
       <AgentLineagePanel agentId={agentId} />
       <PatternSectionPanel surface="agent360" entityId={agentId} />

@@ -2574,6 +2574,11 @@ object Aether : DefaultLifecycleObserver {
         put("sequence", JSONObject().apply {
             put("event", eventSequence)
         })
+        // Canonical envelope v1 (packages/shared/events.ts::EventContext). With
+        // envelope enforcement on, ingestion rejects release-critical events
+        // that omit sequence, schemaVersion or surface (envelope_missing:<field>).
+        put("schemaVersion", "1.0.0")
+        put("surface", "android")
         // Source-native correlation rides on every event (WS-C / #12).
         sourceCorrelation?.let { put("correlation", it.toJson()) }
     }

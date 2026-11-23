@@ -28,6 +28,12 @@ const mocks = vi.hoisted(() => ({
   createTargetingExport: vi.fn(),
 }));
 
+vi.mock('@aether-app/features/experience-frame', () => ({
+  // Frames read through their own tested hook; record what this page asks for.
+  ExperienceFrameGroup: (props: { frames: readonly { surfaceId: string; kind: string }[]; subjectId: string }) => (
+    <div data-testid="experience-frame-group" data-frames={props.frames.map(f => `${f.surfaceId}:${f.kind}`).join(',')} data-subject={props.subjectId} />
+  ),
+}));
 vi.mock('@aether-app/features/targeting-intelligence/api', () => mocks);
 
 // Normative execution-boundary copy — asserted verbatim.

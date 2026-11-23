@@ -559,7 +559,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "implementationBlueprint": "docs/blueprints/episode360.md",
         "ownsCanonicalTruth": False,
         "subjectKinds": ("campaign", "entity", "episode", "journey"),
-        "canonicalAuthorities": ("actions", "agent_executions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "delegations", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "journeys", "outcome_facts", "risk_outputs", "risk_signals", "silver_semantic_observations", "temporal", "touchpoints"),
+        "canonicalAuthorities": ("actions", "agent_executions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "delegations", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "journey_steps", "journeys", "outcome_facts", "risk_outputs", "risk_signals", "silver_semantic_observations", "temporal", "touchpoints"),
         "hardDependencies": ("contract_spine", "journey_continuity", "temporal_kernel"),
         "projectionDependencies": ("profile360", "relationship360"),
         "optionalProjectionDependencies": [],
@@ -1908,7 +1908,33 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "account_relationships": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "communications": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "economic_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "relationships": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "risk": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("risk_outputs",)
+                },
+                "value": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                }
+            }
         },
         "id": "account360",
         "lensContract": {
@@ -1955,7 +1981,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "entity", "workspace")
+        "subjectKinds": ("entity",)
     },
     "agent360": {
         "backendCapabilities": {
@@ -2230,7 +2256,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("actions", "resources", "tools"),
+                "canonicalAuthorityRefs": ("actions", "execution_facts", "resources", "tools"),
                 "description": "Required Agent 360 blueprint slot: tool usage.",
                 "id": "tool_usage",
                 "implementationCrosswalk": ("actions_tools_resources",),
@@ -2251,7 +2277,53 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "authority_envelope": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "capabilities": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "communications": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "delegation_chain": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "economic_cost_and_settlement": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "execution_history": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "owner_delegator": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "policy_boundary": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "risk_summary": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "spawned_agents": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "tool_usage": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                }
+            }
         },
         "id": "agent360",
         "lensContract": {
@@ -2522,7 +2594,33 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "anomalies": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("risk_outputs",)
+                },
+                "cohorts_syndicates": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                },
+                "performance": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "source_classification": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                },
+                "touchpoints": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints", "communication_facts")
+                }
+            }
         },
         "id": "campaign360",
         "lensContract": {
@@ -2758,7 +2856,13 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "risk": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("risk_outputs",)
+                }
+            }
         },
         "id": "commerce360",
         "lensContract": {
@@ -2787,7 +2891,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("campaign", "checkout", "commerce", "entity", "journey", "offer", "product", "sku")
+        "subjectKinds": ("campaign", "entity", "journey", "offer", "product")
     },
     "communications360": {
         "backendCapabilities": {
@@ -2978,7 +3082,53 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "agent_authorship": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "campaign_links": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("campaign_touchpoints", "communication_facts")
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "journey_links": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "message_inventory": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "participants": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "policy_state": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "profile_links": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "response_events": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "risk_flags": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts", "risk_outputs")
+                },
+                "thread_summary": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("communication_facts",)
+                }
+            }
         },
         "id": "communications360",
         "lensContract": {
@@ -3228,7 +3378,25 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "communications": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "entity_and_relationship_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "risk_flags": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("risk_outputs",)
+                },
+                "touchpoints": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                }
+            }
         },
         "id": "episode360",
         "lensContract": {
@@ -3281,7 +3449,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("activity_window", "campaign", "conversation", "entity", "episode", "session")
+        "subjectKinds": ("campaign", "entity", "episode")
     },
     "execution360": {
         "backendCapabilities": {
@@ -3462,7 +3630,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("actions", "resources", "tools"),
+                "canonicalAuthorityRefs": ("actions", "execution_facts", "resources", "tools"),
                 "description": "Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown.",
                 "id": "tool_calls",
                 "implementationCrosswalk": ("action_tool_resource_trace",),
@@ -3484,7 +3652,53 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "actor_attribution": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "approval_chain": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "authority_check": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "execution_summary": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("ai_execution_facts", "execution_facts")
+                },
+                "failures": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "inputs_outputs": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "latency_cost": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts", "execution_facts")
+                },
+                "plan_steps": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "risk_events": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "tool_calls": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("execution_facts",)
+                }
+            }
         },
         "id": "execution360",
         "lensContract": {
@@ -3686,7 +3900,17 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "actor_and_agent_binding": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "relationship_identity_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                }
+            }
         },
         "id": "identity360",
         "lensContract": {
@@ -3755,7 +3979,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "displayName": "Journey 360",
         "domainSlots": [
             {
-                "canonicalAuthorityRefs": ("evidence", "journeys"),
+                "canonicalAuthorityRefs": ("episode_journey_authority_records", "evidence", "journey_steps", "journeys"),
                 "description": "Explicit current-journey references to agent-family JourneySteps, with exact step evidence; actor identity, authority, and intervention outcome remain unjoined.",
                 "id": "agent_interventions",
                 "partialImplementationReason": "Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown.",
@@ -3815,7 +4039,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("episode_journey_authority_records", "events", "evidence", "journeys"),
+                "canonicalAuthorityRefs": ("episode_journey_authority_records", "events", "evidence", "journey_steps", "journeys"),
                 "description": "Exact current-version journey abandonment records with evidence-backed journey-step events; missing history does not imply no dropoff.",
                 "id": "dropoffs",
                 "partialImplementationReason": "Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown.",
@@ -3862,7 +4086,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "events_and_episode_context",
                 "requirement": "optional",
                 "description": "Events and episode facts associated with the journey.",
-                "canonicalAuthorityRefs": ("episode_facts", "events"),
+                "canonicalAuthorityRefs": ("episode_facts", "episode_journey_authority_records", "events", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -3876,7 +4100,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "evidence_trace",
                 "requirement": "required",
                 "description": "Journey version, step, and exact touchpoint record refs.",
-                "canonicalAuthorityRefs": ("campaign_touchpoints", "evidence", "journeys"),
+                "canonicalAuthorityRefs": ("campaign_touchpoints", "episode_journey_authority_records", "evidence", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -3902,7 +4126,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("actions", "episode_journey_authority_records", "journeys"),
+                "canonicalAuthorityRefs": ("actions", "episode_journey_authority_records", "journey_steps", "journeys"),
                 "description": "Exact current-journey-version non-executable action intent records validated against canonical journey and step evidence.",
                 "id": "recommended_actions",
                 "partialImplementationReason": "Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown.",
@@ -3935,7 +4159,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "touchpoints",
                 "requirement": "required",
                 "description": "Exact tenant touchpoints named by current JourneyVersion references.",
-                "canonicalAuthorityRefs": ("campaign_touchpoints", "journeys"),
+                "canonicalAuthorityRefs": ("campaign_touchpoints", "episode_journey_authority_records", "journey_steps", "journeys"),
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -3952,7 +4176,21 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "communications": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                },
+                "touchpoints": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                }
+            }
         },
         "id": "journey360",
         "lensContract": {
@@ -3989,11 +4227,11 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("actions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "communication_facts", "entity_registry", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "identity", "journeys", "observations", "temporal", "touchpoints"),
+            "canonicalAuthorities": ("actions", "attribution_credits", "attribution_runs", "campaign_touchpoints", "canonical_conversions", "communication_facts", "entity_registry", "episode_facts", "episode_journey_authority_records", "events", "evidence", "graph", "identity", "journey_steps", "journeys", "observations", "temporal", "touchpoints"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "campaign", "entity", "episode", "journey", "profile")
+        "subjectKinds": ("entity", "episode", "journey")
     },
     "location360": {
         "backendCapabilities": {
@@ -4245,7 +4483,33 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "activity_density": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("geo_observations",)
+                },
+                "geo_hierarchy": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("geo_observations",)
+                },
+                "geographic_observations": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("geo_observations",)
+                },
+                "place_summary": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("geo_observations",)
+                },
+                "risk": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("risk_outputs",)
+                },
+                "value": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("economic_facts",)
+                }
+            }
         },
         "id": "location360",
         "lensContract": {
@@ -4286,7 +4550,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("entity", "geohash", "location", "place", "population", "region", "source", "timezone")
+        "subjectKinds": ("entity", "population", "source")
     },
     "memory360": {
         "backendCapabilities": {
@@ -4487,7 +4751,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("card", "entity", "memory", "semantic_entity", "topic")
+        "subjectKinds": ("entity", "semantic_entity")
     },
     "profile360": {
         "backendCapabilities": {
@@ -4816,9 +5080,17 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                     "maxAgeSeconds": 86400,
                     "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
                 },
+                "likely_next_states": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("analytics_events",)
+                },
                 "location_temporal": {
                     "maxAgeSeconds": 604800,
                     "watermarkAuthorities": ("geo_observations",)
+                },
+                "observed_state_and_activity": {
+                    "maxAgeSeconds": 3600,
+                    "watermarkAuthorities": ("communication_facts",)
                 },
                 "relationship_context": {
                     "maxAgeSeconds": 86400,
@@ -4897,7 +5169,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account_member", "agent", "anonymous_subject", "cluster", "entity", "profile")
+        "subjectKinds": ("agent", "entity")
     },
     "risk360": {
         "backendCapabilities": {
@@ -5198,7 +5470,77 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "agent_amplification": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "anomaly_events": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "audit_history": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "economic_exposure": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "execution_exposure": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("execution_facts",)
+                },
+                "financial_contagion": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "interventions": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "poisoning_evidence": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "policy_flags": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "propagation_paths": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "relationship_network_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "risk_assessment_state": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "risk_evidence_and_limitations": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "risk_summary": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "social_contagion": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "source_trust": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                }
+            }
         },
         "id": "risk360",
         "lensContract": {
@@ -5257,7 +5599,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "agent", "campaign", "cluster", "contagion_path", "entity", "profile", "relationship", "risk", "source")
+        "subjectKinds": ("agent", "cluster", "contagion_path", "entity", "relationship", "source")
     },
     "signals360": {
         "backendCapabilities": {
@@ -5432,7 +5774,17 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "campaign_links": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("campaign_touchpoints",)
+                },
+                "risk_flags": {
+                    "maxAgeSeconds": 900,
+                    "watermarkAuthorities": ("risk_outputs",)
+                }
+            }
         },
         "id": "signals360",
         "lensContract": {
@@ -5712,7 +6064,41 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "geographic_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("geo_observations",)
+                },
+                "influence_paths": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "multi_hop_paths": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "propagation": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "relationship_graph": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                },
+                "risk_edges": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "social_contagion": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "trust_edges": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts",)
+                }
+            }
         },
         "id": "social360",
         "lensContract": {
@@ -5765,7 +6151,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("community", "entity", "population", "profile", "relationship", "source", "syndicate")
+        "subjectKinds": ("entity", "population", "relationship", "source")
     },
     "support360": {
         "backendCapabilities": {
@@ -6034,7 +6420,37 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "agents": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "conversation_history": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "participants": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                },
+                "risk": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "risk_context": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("relationship_facts", "risk_outputs")
+                },
+                "support_communications": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("communication_facts",)
+                }
+            }
         },
         "id": "support360",
         "lensContract": {
@@ -6368,7 +6784,61 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "attribution_credits": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "campaign_touchpoints")
+                },
+                "confidence": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "conversion_inventory": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "economic_facts_and_state": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "financial_risk": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts", "risk_outputs")
+                },
+                "ltv": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "payments_and_commerce_evidence": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "reconciliation": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "revenue_events": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "value_summary": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
+                },
+                "web2_value": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "web3_value": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                }
+            }
         },
         "id": "value360",
         "lensContract": {
@@ -6421,7 +6891,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source", "value")
+        "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source")
     },
     "workflow360": {
         "backendCapabilities": {
@@ -6611,7 +7081,37 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "sourceTimestamps": "preserve",
             "missingTimestamp": "unknown",
             "onStale": "mark_affected_slots_stale",
-            "requirementStatus": "contract_requirement_not_provider_attestation"
+            "requirementStatus": "contract_requirement_not_provider_attestation",
+            "slots": {
+                "actors": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "approvals": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("agent_access",)
+                },
+                "evidence_trace": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "failures": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "outcomes": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "runs": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("ai_execution_facts",)
+                },
+                "workflow_summary": {
+                    "maxAgeSeconds": 86400,
+                    "watermarkAuthorities": ("execution_facts",)
+                }
+            }
         },
         "id": "workflow360",
         "lensContract": {
@@ -6640,7 +7140,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
-        "subjectKinds": ("automation", "run", "trigger", "workflow", "workflow_run")
+        "subjectKinds": ("automation", "run", "workflow", "workflow_run")
     },
 }
 

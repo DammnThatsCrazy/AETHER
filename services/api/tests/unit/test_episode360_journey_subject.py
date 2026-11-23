@@ -726,7 +726,7 @@ async def test_entity_relationship_context_composition_is_graph_scoped_and_degra
         item for item in slot.provenance if item.projectionId == "episode360"
     )
     assert episode_provenance.sectionId == "episode_context"
-    assert episode_provenance.canonicalAuthorityRefs == ["episode_facts", "graph"]
+    assert episode_provenance.canonicalAuthorityRefs == ["episode_facts", "graph", "temporal"]
     assert [ref.id for ref in episode_provenance.evidenceRefs] == ["graph-mutation-19"]
 
 

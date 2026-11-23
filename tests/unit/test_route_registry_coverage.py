@@ -267,3 +267,113 @@ def test_referral_link_routes_are_tenant_scoped_sensitive_and_audited():
     assert policy.sensitive is True
     assert policy.audit_required is True
     assert policy.risk_class == "medium"
+
+
+
+def _credential_gated_provider_routers():
+    """Provider runtime routers main.py mounts only behind credential-gated flags.
+
+    The default app import never mounts them, so test_every_mounted_route_is_
+    classified cannot see them. Staging and production list
+    AETHER_PROVIDER_RUNTIME_ENABLED as credential_gated; once credentials exist
+    and it is switched on, an unclassified route fails startup.
+    """
+    from connectors.integrations.connectors.catalog_endpoints import catalog_router
+    from connectors.provider_runtime import router as provider_router
+    from connectors.provider_runtime import webhook_public_router as provider_webhooks
+
+    return [provider_router, provider_webhooks, catalog_router]
+
+
+def test_credential_gated_provider_routes_are_classified():
+    from fastapi import FastAPI
+
+    from governance.security.route_registry import validate_mounted_routes
+
+    app = FastAPI()
+    for router in _credential_gated_provider_routers():
+        app.include_router(router)
+    validate_mounted_routes(app.routes)  # raises ROUTE_POLICY_UNCLASSIFIED
+
+
+def test_provider_credential_and_connection_routes_are_audited_tenant_routes():
+    from governance.security.route_registry import classify
+
+    for path, method in (
+        ("/v1/provider-connections", "POST"),
+        ("/v1/provider-connections/{connection_id}/credentials", "POST"),
+        ("/v1/provider-connections/{connection_id}/accounts/select", "POST"),
+        ("/v1/tenant-integrations", "GET"),
+    ):
+        policy = classify(path, method=method)
+        assert policy is not None, path
+        assert policy.audit_required is True, path
+        assert policy.kyber_operator_required is False, path
+        assert policy.public is False, path
+    policy = classify("/v1/provider-webhooks/{identity_key}", method="POST")
+    assert policy is not None and policy.public is True
+
+
+def test_integrations_prefix_stays_unclassified_while_payments_is_gated():
+    """/v1/integrations is the payments domain's gated prefix. The 2-segment
+    prefix stays unclassified, and payment-rails sub-paths are listed as gated
+    sub-prefixes, so classifying connector sub-prefixes never ungates them."""
+    from governance.security.route_registry import classify
+    from shared.certification.capability_records import FINANCIAL_DOMAIN_SURFACES
+
+    assert "/v1/integrations" in FINANCIAL_DOMAIN_SURFACES["payments"].gated_route_prefixes
+    assert classify("/v1/integrations", method="GET") is None
+    assert classify("/v1/integrations/providers/stripe/connect", method="POST") is None
+    assert classify("/v1/integrations/providers/payment-rails/card-linked/x", method="GET") is None
+    assert classify("/v1/integrations/webhooks/payment-rails/stripe", method="POST") is None
+    assert classify("/v1/integrations/unlisted-surface", method="GET") is None
+
+
+def test_connector_sub_prefixes_classify_without_ungating_payments():
+    from governance.security.route_registry import classify
+
+    for path in (
+        "/v1/integrations/connectors",
+        "/v1/integrations/connectors/hubspot/sync",
+        "/v1/integrations/data-rights/grants",
+        "/v1/integrations/slack-notify/test",
+    ):
+        policy = classify(path, method="POST")
+        assert policy is not None, path
+        assert policy.sensitive is True and policy.audit_required is True, path
+        assert policy.public is False, path
+    webhook = classify("/v1/integrations/webhooks/hubspot", method="POST")
+    assert webhook is not None and webhook.public is True
+    # A sub-prefix must sit on a segment boundary.
+    assert classify("/v1/integrations/connectorsx", method="GET") is None
+
+
+def test_registry_rejects_a_sub_prefix_that_covers_a_gated_path():
+    from governance.security.route_registry import validate_sub_prefixes
+
+    assert validate_sub_prefixes(
+        ["/v1/integrations/connectors", "/v1/integrations/webhooks"],
+        ["/v1/integrations/webhooks/payment-rails"],
+    ) == []
+    errors = validate_sub_prefixes(["/v1/integrations/providers"], ["/v1/integrations/providers"])
+    assert errors and "gated" in errors[0]
+    errors = validate_sub_prefixes(["/v1/integrations"], ["/v1/integrations/providers"])
+    assert errors
+
+
+
+def test_connector_routes_mounted_behind_their_flags_are_classified():
+    """AETHER_CONNECTORS_ENABLED and AETHER_CONNECTOR_DATA_RIGHTS_ENABLED mount
+    /v1/integrations sub-routes; under route enforcement they must classify
+    through the connector sub-prefixes, never through payment rails."""
+    from fastapi import FastAPI
+
+    from connectors.integrations.connectors import router as connectors_router
+    from connectors.integrations.connectors.routes import slack_notify_router, webhook_public_router
+    from connectors.integrations.data_rights.routes import router as data_rights_router
+    from governance.security.route_registry import validate_mounted_routes
+
+    app = FastAPI()
+    for router in (connectors_router, webhook_public_router, slack_notify_router, data_rights_router):
+        app.include_router(router)
+    validate_mounted_routes(app.routes)  # raises ROUTE_POLICY_UNCLASSIFIED

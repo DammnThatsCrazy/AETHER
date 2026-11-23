@@ -417,9 +417,8 @@ def test_episode360_legacy_identity_context_only_binds_supported_subject_kinds()
     }
 
     assert supported == {"episode", "entity", "campaign"}
-    assert {"session", "conversation", "activity_window"}.issubset(
-        set(surface["subjectKinds"]) - supported
-    )
+    # No slot serves these kinds, so the surface no longer accepts them.
+    assert not {"session", "conversation", "activity_window"} & set(surface["subjectKinds"])
     assert {"episode_facts", "campaign_facts"}.issubset(
         set(slot["canonicalAuthorityRefs"])
     )
@@ -608,3 +607,17 @@ def test_direct_provider_catalog_rejects_unwired_or_unapproved_paths() -> None:
 
     assert any("direct provider status" in violation.message for violation in violations)
     assert any("registered runtime-wired surface paths" in violation.message for violation in violations)
+
+
+def test_surfaces_accept_only_subject_kinds_a_slot_serves() -> None:
+    registry = _registry()
+    assert not [
+        v for v in validate_product_surface_catalog(registry)
+        if "no slot binding serves" in v.message
+    ]
+    profile = next(s for s in registry["productSurfaces"] if s["id"] == "profile360")
+    profile["subjectKinds"] = [*profile["subjectKinds"], "anonymous_subject"]
+    assert any(
+        "no slot binding serves" in v.message and "anonymous_subject" in v.message
+        for v in validate_product_surface_catalog(registry)
+    )

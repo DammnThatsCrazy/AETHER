@@ -1881,8 +1881,10 @@ WATERMARKED_AUTHORITIES = frozenset(
         "agent_access",
         "ai_execution_facts",
         "analytics_events",
+        "campaign_touchpoints",
         "communication_facts",
         "economic_facts",
+        "execution_facts",
         "geo_observations",
         "relationship_facts",
         "risk_outputs",
@@ -2669,7 +2671,45 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                 Violation("product_surface_catalog", "error", "unverified non-Agent lens counts must remain unset", sid)
             )
 
+    violations.extend(_validate_surface_subject_kinds_served(surfaces))
     return violations
+
+
+def _validate_surface_subject_kinds_served(surfaces: object) -> list[Violation]:
+    """A surface may only accept subject kinds a slot or direct provider serves.
+
+    A kind the surface lists but no binding serves passes the frames route's
+    422 check and then returns a frame where every slot is unknown, which
+    reads like missing data rather than an unsupported subject.
+    """
+    out: list[Violation] = []
+    if not isinstance(surfaces, list):
+        return out
+    for surface in surfaces:
+        if not isinstance(surface, dict):
+            continue
+        served: set[str] = set()
+        for slot in surface.get("domainSlots") or []:
+            if not isinstance(slot, dict):
+                continue
+            for binding in slot.get("projectionBindings") or []:
+                if isinstance(binding, dict):
+                    served.update(k for k in binding.get("subjectKinds") or [] if isinstance(k, str))
+        for binding in surface.get("directProviderBindings") or []:
+            if isinstance(binding, dict):
+                served.update(k for k in binding.get("subjectKinds") or [] if isinstance(k, str))
+        accepted = surface.get("subjectKinds") if isinstance(surface.get("subjectKinds"), list) else []
+        unserved = sorted(k for k in accepted if isinstance(k, str) and k not in served)
+        if unserved:
+            out.append(
+                Violation(
+                    "product_surface_catalog",
+                    "error",
+                    f"subjectKinds {unserved} are accepted but no slot binding serves them",
+                    str(surface.get("id")),
+                )
+            )
+    return out
 
 
 def validate_all(reg: dict, ctx: Optional[dict] = None) -> list[Violation]:

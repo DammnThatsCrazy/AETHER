@@ -66,6 +66,13 @@ class ApplyTemplateBody(BaseModel):
     template_id: str
 
 
+class AcceptBody(BaseModel):
+    fields: list[FieldMapping] = Field(default_factory=list)
+    save_template: bool = True
+    template_name: Optional[str] = None
+    commit: bool = True
+
+
 class RollbackBody(BaseModel):
     commit_id: Optional[str] = None
     reason: str = "operator rollback"
@@ -184,6 +191,55 @@ async def apply_template(import_id: str, body: ApplyTemplateBody, request: Reque
     return await svc.apply_template(tenant.tenant_id, import_id, body.template_id)
 
 
+@router.get("/{import_id}/mapping/suggested")
+async def suggested_mapping(
+    import_id: str, request: Request, template: Optional[str] = Query(default=None, max_length=64),
+):
+    """The proposed mapping: a saved template for these headers, else the
+    best-fitting starter (contacts, orders, products, events), or the one
+    named by ``template``."""
+    tenant = _tenant(request, "read")
+    return await svc.suggested_mapping(tenant.tenant_id, import_id, template=template)
+
+
+@router.post("/{import_id}/accept")
+async def accept_mapping(import_id: str, body: AcceptBody, request: Request):
+    """Accept a mapping in one step: map, save as a template, validate, and —
+    for a caller who may approve — approve and enqueue the commit."""
+    tenant = _tenant(request, "write")
+    can_approve = _has_permission(tenant, "admin")
+    result = await svc.accept_mapping(
+        tenant.tenant_id,
+        import_id,
+        [f.model_dump(mode="json") for f in body.fields],
+        save_template=body.save_template,
+        template_name=body.template_name,
+        approver=getattr(tenant, "user_id", None),
+        can_approve=can_approve,
+    )
+    if result.get("status") == "approved" and body.commit:
+        result["job"] = await _enqueue_commit(tenant, import_id, request)
+        result["status"] = "committing"
+    return result
+
+
+def _has_permission(tenant, permission: str) -> bool:
+    return bool(tenant.has_permission(permission))
+
+
+async def _enqueue_commit(tenant, import_id: str, request: Request) -> dict:
+    from workers.jobs.service import get_jobs_service
+
+    return await get_jobs_service().enqueue(
+        tenant.tenant_id,
+        "import.commit",
+        {"import_id": import_id},
+        idempotency_key=f"import-commit:{import_id}",
+        correlation_id=_correlation_id(request),
+        requested_by=getattr(tenant, "user_id", None),
+    )
+
+
 @router.post("/{import_id}/validate")
 async def validate_import(import_id: str, request: Request):
     tenant = _tenant(request, "write")
@@ -219,8 +275,6 @@ async def graph_preview(import_id: str, request: Request):
 @router.post("/{import_id}/commit")
 async def commit_import(import_id: str, request: Request):
     """Enqueue a durable commit job (Bronze + graph). The import must be approved."""
-    from workers.jobs.service import get_jobs_service
-
     tenant = _tenant(request, "write")
     # Fail fast if not approved, rather than enqueueing a job doomed to fail.
     session = await svc.get_import(tenant.tenant_id, import_id)
@@ -229,14 +283,7 @@ async def commit_import(import_id: str, request: Request):
         from shared.common.common import ConflictError
 
         raise ConflictError(f"import must be approved before commit (current: {status!r})")
-    job = await get_jobs_service().enqueue(
-        tenant.tenant_id,
-        "import.commit",
-        {"import_id": import_id},
-        idempotency_key=f"import-commit:{import_id}",
-        correlation_id=_correlation_id(request),
-        requested_by=getattr(tenant, "user_id", None),
-    )
+    job = await _enqueue_commit(tenant, import_id, request)
     return {"import_id": import_id, "job": job}
 
 

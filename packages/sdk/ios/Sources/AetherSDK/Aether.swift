@@ -720,6 +720,14 @@ public struct EventContext: Codable {
     // are never overwritten during normalization, and the optional
     // parentObservationId is carried end-to-end into parent_observation_id.
     public var correlation: CorrelationContext? = nil
+    // Canonical envelope v1 (packages/shared/events.ts::EventContext). With
+    // envelope enforcement on, ingestion rejects release-critical events that
+    // omit sequence, schemaVersion or surface (envelope_missing:<field>).
+    // buildContext stamps both on every event. They are optional so a context
+    // without them (an older payload, the shared wire vector) still decodes:
+    // synthesized Decodable ignores default values and would require the keys.
+    public var schemaVersion: String? = nil
+    public var surface: String? = nil
 
     public struct LibraryInfo: Codable {
         public let name: String
@@ -3425,7 +3433,9 @@ public final class Aether: NSObject {
             timeZoneSource: "device",
             clockSource: "device",
             // Source-native correlation rides on every event (WS-C / #12).
-            correlation: self.sourceCorrelation
+            correlation: self.sourceCorrelation,
+            schemaVersion: "1.0.0",
+            surface: osName == "iOS" ? "ios" : "macos"
         )
     }
 

@@ -796,6 +796,8 @@ class AetherSDK implements AetherSDKInterface {
         headers: {
           'Authorization': `Bearer ${this.config.apiKey}`,
           'Content-Type': 'application/json',
+          // A publishable key must declare its site, as on event batches.
+          ...(this.config.siteId ? { 'X-Aether-Site': this.config.siteId } : {}),
         },
         body: JSON.stringify({
           user_id: receipt.subject_id,

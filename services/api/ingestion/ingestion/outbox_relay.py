@@ -243,6 +243,7 @@ class EventOutboxRelay:
             source_service=RELAY_SOURCE_SERVICE,
             correlation_id=str(payload.get("batch_id", "")),
             payload=payload,
+            outbox_id=str(row.get("id") or ""),
         )
         await producer.publish(event)
 

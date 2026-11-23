@@ -57,6 +57,7 @@ LOCAL_PLUGIN_MODULES: list[str] = [
     "connectors.providers.ebay",
     "connectors.providers.walmart",
     "connectors.providers.tiktok",
+    "connectors.providers.stripe_payments",
 ]
 
 

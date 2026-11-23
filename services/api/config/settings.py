@@ -2110,6 +2110,14 @@ class Social360Config:
     noesis_enabled: bool = _env_bool("AETHER_RELATIONSHIP_SPINE_NOESIS_ENABLED", False)
 
 @dataclass(frozen=True)
+class MeasurementAttributionConfig:
+    # Queue an attribution run on the durable jobs plane whenever a canonical
+    # conversion is written (journeys.measurement.attribution_jobs). On by
+    # default; the kill switch stops new automatic runs only.
+    auto_on_conversion_enabled: bool = _env_bool("ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED", True)
+
+
+@dataclass(frozen=True)
 class IdentityContinuityConfig:
     resolution_enabled: bool = _env_bool("IDENTITY_RESOLUTION_ENABLED", False)
     auto_merge_enabled: bool = _env_bool("IDENTITY_AUTO_MERGE_ENABLED", False)
@@ -2334,6 +2342,7 @@ class Settings:
 
     # Identity Continuity runtime (blueprint §15)
     identity_continuity: IdentityContinuityConfig = field(default_factory=IdentityContinuityConfig)
+    measurement_attribution: MeasurementAttributionConfig = field(default_factory=MeasurementAttributionConfig)
 
     # Social360 + Relationship Fidelity product-surface rollout flags
     social360: Social360Config = field(default_factory=Social360Config)

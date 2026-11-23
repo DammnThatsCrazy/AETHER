@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from journeys.traffic.generated_registry import canonical_source_class
@@ -93,6 +94,7 @@ class TouchpointRepository:
 
     # ── Write ────────────────────────────────────────────────────────────────
 
+    @advances_watermark("campaign_touchpoints")
     async def upsert(self, row: dict[str, Any]) -> dict[str, Any]:
         """Insert or ignore on idempotency_key conflict (safe replay)."""
         key = row.get("idempotency_key") or _derive_key(row)
@@ -460,6 +462,102 @@ class TouchpointRepository:
                 "resolved": row["resolved"] or 0,
                 "engaged": row["engaged"] or 0,
             }
+
+    async def visiting_agents(
+        self,
+        tenant_id: str,
+        *,
+        since: datetime,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Agents and automated clients that reached the tenant's surfaces.
+
+        Groups the tenant's touchpoints classified ``actor_type`` ``agent`` or
+        ``machine`` (crawlers, automation) by provider and product, with the
+        strongest proof observed for each (``cryptographic`` and
+        ``platform_verified`` are signatures and protocol identity; a user-agent
+        claim is ``declared`` at most). Every other touchpoint counts as
+        ``other`` — people or unclassified traffic, never asserted human.
+        """
+        rank = {"none": 0, "inferred": 1, "declared": 2, "domain_verified": 3,
+                "server_observed": 4, "platform_verified": 5, "cryptographic": 6}
+        pool = await self._pool()
+        if pool is None:
+            groups: dict[tuple, dict[str, Any]] = {}
+            totals = {"agent": 0, "machine": 0, "other": 0}
+            since_iso = since.isoformat()
+            for r in _local_store.values():
+                if r.get("tenant_id") != tenant_id or r.get("privacy_class") == "deleted":
+                    continue
+                occurred = str(r.get("occurred_at") or "")
+                if occurred and occurred < since_iso:
+                    continue
+                actor = r.get("actor_type")
+                if actor not in ("agent", "machine"):
+                    totals["other"] += 1
+                    continue
+                totals[actor] += 1
+                key = (actor, r.get("ai_provider"), r.get("ai_product"))
+                g = groups.setdefault(key, {"visitors": set(), "touchpoints": 0, "proof": "none",
+                                            "first": occurred, "last": occurred, "sources": set()})
+                g["touchpoints"] += 1
+                visitor = r.get("profile_id") or r.get("cluster_id") or r.get("anonymous_id")
+                if visitor:
+                    g["visitors"].add(visitor)
+                proof = r.get("proof_level") or "none"
+                if rank.get(proof, 0) > rank.get(g["proof"], 0):
+                    g["proof"] = proof
+                g["first"] = min(g["first"] or occurred, occurred) if occurred else g["first"]
+                g["last"] = max(g["last"] or occurred, occurred)
+                if r.get("source"):
+                    g["sources"].add(r["source"])
+            rows = [
+                {"actor_type": k[0], "provider": k[1], "product": k[2], "touchpoints": g["touchpoints"],
+                 "visitors": len(g["visitors"]), "proof_level": g["proof"],
+                 "first_seen": g["first"] or None, "last_seen": g["last"] or None,
+                 "sources": sorted(g["sources"])[:5]}
+                for k, g in groups.items()
+            ]
+        else:
+            sql = """
+                SELECT actor_type, ai_provider, ai_product,
+                       COUNT(*) AS touchpoints,
+                       COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS visitors,
+                       MAX(CASE proof_level WHEN 'cryptographic' THEN 6 WHEN 'platform_verified' THEN 5
+                           WHEN 'server_observed' THEN 4 WHEN 'domain_verified' THEN 3
+                           WHEN 'declared' THEN 2 WHEN 'inferred' THEN 1 ELSE 0 END) AS proof_rank,
+                       MIN(occurred_at) AS first_seen, MAX(occurred_at) AS last_seen,
+                       (ARRAY_AGG(DISTINCT source) FILTER (WHERE source IS NOT NULL))[1:5] AS sources
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+                  AND actor_type IN ('agent', 'machine')
+                GROUP BY actor_type, ai_provider, ai_product
+            """
+            totals_sql = """
+                SELECT COUNT(*) FILTER (WHERE actor_type = 'agent') AS agent,
+                       COUNT(*) FILTER (WHERE actor_type = 'machine') AS machine,
+                       COUNT(*) FILTER (WHERE actor_type IS NULL OR actor_type NOT IN ('agent', 'machine')) AS other
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+            """
+            by_rank = {v: k for k, v in rank.items()}
+            async with pool.acquire() as conn:
+                found = await conn.fetch(sql, tenant_id, since)
+                t = await conn.fetchrow(totals_sql, tenant_id, since)
+            totals = {"agent": t["agent"] or 0, "machine": t["machine"] or 0, "other": t["other"] or 0}
+            rows = [
+                {"actor_type": r["actor_type"], "provider": r["ai_provider"], "product": r["ai_product"],
+                 "touchpoints": r["touchpoints"], "visitors": r["visitors"],
+                 "proof_level": by_rank.get(r["proof_rank"] or 0, "none"),
+                 "first_seen": r["first_seen"].isoformat() if r["first_seen"] else None,
+                 "last_seen": r["last_seen"].isoformat() if r["last_seen"] else None,
+                 "sources": list(r["sources"] or [])}
+                for r in found
+            ]
+        # Agents before crawlers, then the most active.
+        rows.sort(key=lambda r: (r["actor_type"] != "agent", -r["touchpoints"]))
+        return {"since": since.isoformat(), "totals": totals, "agents": rows[:limit],
+                "truncated": len(rows) > limit}
 
     async def get(self, tenant_id: str, touchpoint_id: str) -> Optional[dict[str, Any]]:
         pool = await self._pool()

@@ -19,8 +19,9 @@ import {
 import { useUserProfile } from '@aether-app/features/users/use-user-profile';
 import { profileIdentity } from '@aether-app/pages/user-profile/profile-model';
 import { PatternLensPanel } from '@aether-app/features/pattern-discovery';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
-type Tab = 'overview' | 'timeline' | 'participants' | 'episodes' | 'outcome' | 'evidence';
+type Tab = 'overview' | 'timeline' | 'participants' | 'episodes' | 'outcome' | 'evidence' | 'frames';
 
 const TABS: ReadonlyArray<readonly [Tab, string]> = [
   ['overview', 'Overview'],
@@ -29,6 +30,7 @@ const TABS: ReadonlyArray<readonly [Tab, string]> = [
   ['episodes', 'Episodes'],
   ['outcome', 'Outcome'],
   ['evidence', 'Evidence'],
+  ['frames', '360 frames'],
 ];
 
 const enc = encodeURIComponent;
@@ -506,6 +508,11 @@ export function JourneyDetailPage() {
             {tab === 'episodes' && <Episodes episodes={episodes} profileId={profileId} />}
             {tab === 'outcome' && <Outcome journey={data} profileId={profileId} />}
             {tab === 'evidence' && <Evidence steps={steps} focus={focus} />}
+            {tab === 'frames' && (
+              <div className="ae-legacy">
+                <ExperienceFrameGroup frames={[{ surfaceId: 'journey360', kind: 'journey' }]} subjectId={data.summary?.journeyId ?? data.meta?.journey_id ?? ''} />
+              </div>
+            )}
             {tab === 'overview' && profileId && <PatternLensPanel lens="journey360" subject={profileId} />}
           </>
         )}

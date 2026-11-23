@@ -717,6 +717,46 @@ async def test_current_journey_participation_uses_exact_typed_profile_versions_o
 
 
 @pytest.mark.asyncio
+async def test_journey_participation_accepts_only_verified_sdk_alias_rows():
+    """Rows keyed by an SDK user id present only when the source verified that
+    id resolves to this canonical entity; any other profile id is refused."""
+    def _row(profile_id):
+        return {
+            "tenant_id": TENANT, "profile_id": profile_id, "journey_type": "profile",
+            "is_current": True, "journey_id": f"journey-{profile_id}",
+            "journey_version_id": f"version-{profile_id}", "journey_state": "open",
+            "computed_at": "2026-05-30T00:00:00Z",
+        }
+
+    class _AliasSource(_FakeProfileSource):
+        def __init__(self, rows, verified):
+            super().__init__()
+            self._rows, self._verified = rows, verified
+
+        async def current_journeys(self, tenant_id, subject, *, limit):
+            return JourneyRead(
+                rows=self._rows, available=True, scope_known=True,
+                profile_ids=self._verified,
+            )
+
+    ok = await _project(
+        Profile360Provider(_AliasSource([_row("sdk-user-1")], ("sdk-user-1",))),
+        _request(include_sections=["journeys"]),
+    )
+    section = _section(ok, "journeys")
+    assert section.state == "available"
+    assert section.content["items"][0]["journeyId"] == "journey-sdk-user-1"
+    assert "resolved user_id alias" in ok.claims[0].claims[0]
+
+    refused = await _project(
+        Profile360Provider(_AliasSource([_row("sdk-user-other")], ("sdk-user-1",))),
+        _request(include_sections=["journeys"]),
+    )
+    assert _section(refused, "journeys").state == "unknown"
+    assert not refused.claims
+
+
+@pytest.mark.asyncio
 async def test_current_journey_participation_rejects_cross_tenant_source_row():
     class _JourneySource(_FakeProfileSource):
         async def current_journeys(self, tenant_id, subject, *, limit):
@@ -761,6 +801,74 @@ async def test_bounded_journey_request_never_reads_current_journey_versions():
     )
     assert _section(result, "journeys").state == "unknown"
     assert not any(call[0] in {"journeys", "events", "history"} for call in source.calls)
+
+
+@pytest.mark.asyncio
+async def test_repository_profile_journeys_join_resolved_sdk_user_ids(monkeypatch):
+    """Canonical entity id is the profile id; journeys keyed by the SDK user id
+    join through identity resolution's live user_id alias evidence."""
+    from identity.identity.profile_identity import SdkUserIdsRead
+
+    calls = []
+
+    class _Journeys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            calls.append(profile_id)
+            assert tenant_id == TENANT and identity_type == "profile"
+            return [
+                {
+                    "tenant_id": TENANT,
+                    "profile_id": profile_id,
+                    "journey_type": "profile",
+                    "is_current": True,
+                    "journey_id": f"journey-{profile_id}",
+                    "journey_version_id": f"version-{profile_id}",
+                }
+            ] if profile_id == "sdk-user-1" else []
+
+    async def _resolved(tenant_id, canonical_entity_id, **_kwargs):
+        assert (tenant_id, canonical_entity_id) == (TENANT, "canonical-ent-1")
+        return SdkUserIdsRead(user_ids=("sdk-user-1",))
+
+    monkeypatch.setattr(
+        "journeys.measurement.repositories.journey_repo.JourneyRepository",
+        lambda: _Journeys(),
+    )
+    monkeypatch.setattr(
+        "identity.identity.profile_identity.resolved_sdk_user_ids", _resolved
+    )
+    read = await RepositoryProfile360Source().current_journeys(
+        TENANT, ProjectionSubject(kind="entity", id="canonical-ent-1"), limit=5
+    )
+    assert read.available is True and read.scope_known is True
+    assert [row["journey_id"] for row in read.rows] == ["journey-sdk-user-1"]
+    assert read.profile_ids == ("sdk-user-1",)
+    assert calls == ["canonical-ent-1", "sdk-user-1"]
+
+
+@pytest.mark.asyncio
+async def test_repository_profile_journeys_unknown_scope_when_alias_read_fails(monkeypatch):
+    from identity.identity.profile_identity import SdkUserIdsRead
+
+    class _Journeys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            return []
+
+    async def _unavailable(tenant_id, canonical_entity_id, **_kwargs):
+        return SdkUserIdsRead(available=False, reason="source_identities_RuntimeError")
+
+    monkeypatch.setattr(
+        "journeys.measurement.repositories.journey_repo.JourneyRepository",
+        lambda: _Journeys(),
+    )
+    monkeypatch.setattr(
+        "identity.identity.profile_identity.resolved_sdk_user_ids", _unavailable
+    )
+    read = await RepositoryProfile360Source().current_journeys(
+        TENANT, ProjectionSubject(kind="entity", id="canonical-ent-1"), limit=5
+    )
+    # An empty result is not proof of no journeys when the alias join failed.
+    assert read.scope_known is False
 
 
 @pytest.mark.asyncio

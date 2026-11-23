@@ -33,20 +33,20 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:d1cf7b1487cb20463f07f8d2b7c029eb2e2d250da256b5a3391e0a22f768c28b"
+  "services/api/actions/": "sha256:74a67e60e345a405e8b9f84b78e6990ebedda1521b4e1a32102605b89eb896d5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:b83212032d068eef35ad56769baf27cecb74e5437d5c68c23addd40785ff2ee7"
-  "services/api/governance/": "sha256:1408c51df7207d823d3904affb8b81ef42eaf67666c1891e29a3e2376098f16c"
+  "services/api/connectors/": "sha256:2471668d056fe4806e997eaebdf060eadc337b6ebff21a00ac2a7cd4631a3721"
+  "services/api/governance/": "sha256:5501955381d569d91c506c271097a9f15ba79d7819e75395d0479e7bbceddf88"
   "services/api/graph/": "sha256:604faceff1664eb2b4ac68ca5743594e8d6908edc6a8ac8f29309c7cc84e77e5"
-  "services/api/identity/": "sha256:c54fe130e4198fd6b3fb99b0a288d3c5e2b61f6dadfd11737c4a4fdf8c266036"
-  "services/api/ingestion/": "sha256:9cc7271d7d7dbc5acab34395065c3a83408b891b06de8cc473aa97d2b6f3685e"
-  "services/api/intelligence/": "sha256:9f190544f622b8b6b0d4c3a0de8053a4e12ee53cda51833c86cb4095bdd3d348"
-  "services/api/journeys/": "sha256:6756ca00222eb9966e475e2a0ca43e50f0f0f3055cb129917616329ff756d19f"
+  "services/api/identity/": "sha256:56ae6ad89eaba85e0716e2e0b06d78031535d93f9f33ce1fbc3cb731e80adf4f"
+  "services/api/ingestion/": "sha256:c82087b21e55176ca0f56ec59609b1e39c9f6d7a210fb6f5a32e186e77a7c0dc"
+  "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
+  "services/api/journeys/": "sha256:668e6d92b77928d0a57b08e126d3ac4bbfb314cb64516bd9dee2b4cfb514a08e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:2839e0b6d17efef288432d6956be9453d3f60a48a8595405396412096309b4c9"
-  "services/api/value/": "sha256:000220c291567fc2fc4dfabb735f69947d1dd6f4c030be874e1a903ccb8bf44a"
-  "services/api/workers/": "sha256:946ad924210e7bbba8e77f94160e677a00c81eb356671583d7c4131edb332e89"
+  "services/api/tenancy/": "sha256:ce8e729ea9e273ce4d5a5f3d7c80c53bfd236e5409a17759e80ef4f3b07b90ed"
+  "services/api/value/": "sha256:597362be8ce0c0814dd91b4f68e130d219190626f7b829536c250ac0ad17a9c2"
+  "services/api/workers/": "sha256:e2eae665fe821bc0d7b5a31ec551389975af58afb8f59d647eaf7c7725529243"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -457,7 +457,9 @@ only thing confining it to one property.
 A publishable key reaches `POST /v1/batch`, `/v1/track`, `/v1/ingest*`,
 `GET /v1/config/sdk/manifest` (its only read, and nothing else under
 `/v1/config`), the two journey-handoff POSTs, the two device-integrity POSTs
-(`/sdk/device-integrity/challenge` and `/verify`), and three native SDK POSTs:
+(`/sdk/device-integrity/challenge` and `/verify`), the visitor's consent
+receipt (`POST /v1/consent/records`, which every SDK's `recordReceipt` sends),
+and three native SDK POSTs:
 `/v1/diagnostics/sdk/heartbeat`, `/v1/attribution/deferred/resolve` and
 `/v1/attribution/apple-ads/resolve`. Every request except the manifest read
 must declare a site it is bound to in `X-Aether-Site`
@@ -615,7 +617,7 @@ overage counts.
 ## Activation (self-serve onboarding, flag-gated)
 
 Mounted at `/v1/activation` only when `AETHER_ACTIVATION_ENABLED=true` (default
-OFF). Drives a new tenant from plan selection to first proven value; additive to
+OFF; on in staging, off in production). Drives a new tenant from plan selection to first proven value; additive to
 the CS-driven onboarding subsystem. Tenant scope comes from the authenticated API
 key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 `docs/reference/source-of-truth/ACTIVATION.md`.
@@ -625,8 +627,8 @@ key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 | `GET`  | `/v1/activation/status` | read | Current activation record + derived billing state, and `first_sdk_event`: the first event an installed SDK sent, excluding dashboard test events (null until one arrives). |
 | `POST` | `/v1/activation/select-plan` | write | Body `{ "plan_tier": "alpha".."omega" }`. Records the tier; does not start checkout. |
 | `POST` | `/v1/activation/sdk-selection` | write | Body `{ "platforms": ["web", …] }`. |
-| `POST` | `/v1/activation/create-sdk-keys` | write | Body `{ "count": 1, "label": "…" }`. Returns raw key(s) **once**. |
-| `POST` | `/v1/activation/test-event` | write | Sends a canonical event through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. |
+| `POST` | `/v1/activation/create-sdk-keys` | write | Body `{ "count": 1, "label": "…" }`. Returns raw key(s) **once**. Keys carry the tenant's billed plan, not the plan selected here. |
+| `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
 
@@ -1007,6 +1009,14 @@ classifier grades it by what the ingestion server verified
 | Header, client IP inside the provider's published range | `platform_verified` | `provider_ip_range` | 0.95–0.98 |
 
 The raw IP is used only for the range check and is never stored.
+
+**Visiting agents.** `GET /v1/analytics/visiting-agents` (`read`; `days`
+1–365, default 30; `limit` 1–200) reports the agents and crawlers that reached
+the tenant's surfaces: `{since, totals: {agent, machine, other}, agents: [{actor_type,
+provider, product, touchpoints, visitors, proof_level, first_seen, last_seen,
+sources}], truncated}`, with the strongest `proof_level` per provider/product.
+Non-agent traffic is `other`, never verified human. See
+`docs/reference/source-of-truth/AI_AGENT_REFERRAL_ATTRIBUTION.md`.
 
 **Web Bot Auth.** A request carrying an RFC 9421 HTTP Message Signature tagged
 `web-bot-auth` is verified on `/v1/batch` and verified-link redirects against
@@ -1634,6 +1644,8 @@ providers slot `facilitator_api_key`).
 | GET | `/v1/providers/usage/summary` | Tenant-wide usage summary across all providers |
 | GET | `/v1/providers/health` | All providers with health status, circuit breaker states, last_successful_sync, error_count, and staleness_label (live/recent/stale) |
 | GET | `/v1/providers/categories` | List all provider categories and supported provider names |
+
+The `/v1/providers` routes stay mounted when the provider gateway is off or did not start; they then answer 503 `provider_gateway_not_initialised` rather than failing.
 | POST | `/v1/providers/test` | Test a provider call (verifies BYOK key works) |
 
 **Permissions:**
@@ -1912,8 +1924,8 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | GET | `/v1/profile/{user_id}/intelligence` | Risk scores + Gold-tier features + model outputs |
 | GET | `/v1/profile/{user_id}/identifiers` | All linked wallets, emails, devices, sessions, social handles |
 | GET | `/v1/profile/{user_id}/provenance` | Source attribution across identity, onchain, social data |
-| GET | `/v1/profile/resolve` | Resolve any identifier to canonical profile_id (query params: `wallet`, `email`, `device`, `session`, `social`, `customer`) |
-| POST | `/v1/profile/resolve` | Same resolution with exactly one identifier in the JSON body (`wallet`, `email`, `device`, `session`, `social` or `customer`), so the identifier never appears in a URL; a read (`read` permission), on the delegated-MCP read allowlist |
+| GET | `/v1/profile/resolve` | Resolve any identifier to canonical profile_id (query params: `wallet`, `email`, `device`, `session`, `social`, `customer`, `user_id`). An SDK `user_id` or `customer` resolves first through identity resolution's tenant-scoped `user_id` alias and returns the canonical entity id with `canonical_entity_id` and `resolution_source: identity_resolution`; `customer` then falls back to the legacy graph, `user_id` answers 404 |
+| POST | `/v1/profile/resolve` | Same resolution with exactly one identifier in the JSON body (`wallet`, `email`, `device`, `session`, `social`, `customer` or `user_id`), so the identifier never appears in a URL; a read (`read` permission), on the delegated-MCP read allowlist |
 | GET | `/v1/profile/{user_id}/lake/{domain}` | Domain-specific Gold data (identity, market, onchain, social) |
 | GET | `/v1/profile/{user_id}/campaigns` | Campaign attribution derived from analytics event stream |
 | GET | `/v1/profile/{user_id}/tier` | Entity tier (Whale/Shark/Dolphin/Fish/Shrimp) + percentile rank |
@@ -2230,6 +2242,9 @@ exact `OWNS` or `OWNS_AGENT` edge. The 2,000-edge scan reports truncation and
 scope uncertainty. Claims cite graph-edge, configuration, and identity
 evidence; a stored edge does not establish legal or effective ownership,
 historical validity, freshness, or action authorization.
+`POST /v1/agents` stamps the edge's `idempotency_key` (the claim's evidence
+id) itself, so the join works in every mutation-gateway mode, including the
+default `off`.
 Account360's required `communications` slot now consumes Communication360
 evidence, interactions, and timeline for exact tenant-owned entity subjects
 whose communication endpoints have matching tenant identity bindings. It does
@@ -2345,6 +2360,30 @@ operation-time policy and timestamp validation. Canonical receipt evidence is
 included in interactions and evidence; lifecycle observations remain separate.
 External effects, mutations, historical replay, freshness and full producer
 coverage remain unknown.
+
+Since ADR-012 retired Aether-authored execution records, Execution360 also
+claims `execution_summary`, `latency_cost`, `tool_calls` and `failures` from
+observed runs in `silver_agent_execution_facts`. Only facts that carry a source
+run reference and whose actor resolved through deployment binding and
+delegation to the canonical agent are grouped by run. The claims
+(`source_reported_run_state`, `source_reported_run_span`,
+`source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
+say they are source-reported and not verified by an independent receipt, and
+never merge with `server_recorded_*` claims. The span is source-reported
+start-to-terminal time, not provider or tool latency.
+Approval events (authorization requested, granted or denied, escalations and
+human overrides) claim `approval_chain` and task or step events claim
+`plan_steps`, both as source-reported. A definitive delegation-scope verdict
+(`within_scope` or `out_of_scope`) from the tenant's canonical delegation
+record claims `authority_check` as `resolved`; indeterminate verdicts are not
+claimed. Context-received, information- and memory-retrieved and grounding
+events claim `inputs_outputs` as source-reported metadata only; their content
+is never exposed. Risk-signal, guardrail and policy-evaluation events claim
+`risk_events` as source-reported, never as Risk360 assessments, and spoofed risk
+ids never join. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
+paths through public routes with the staging flag set and fails if they stop
+presenting.
 
 The 2026-10-23 provider wave adds Episode360 `timeline` resolution for exact
 episode-recorded observation IDs against tenant-scoped active semantic Silver
@@ -3558,11 +3597,11 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/v1/campaigns` | List campaigns for the tenant |
-| POST | `/v1/campaigns` | Create a campaign |
-| GET | `/v1/campaigns/{id}` | Get campaign details |
-| PATCH | `/v1/campaigns/{id}` | Update campaign fields |
-| DELETE | `/v1/campaigns/{id}` | Delete a campaign |
+| GET | `/v1/campaigns` | List the tenant's canonical registry campaigns (legacy JSONB rows are no longer read; `python -m journeys.campaign.legacy_migration`, which the deploy-time migration task runs after `alembic upgrade head`, moves them into the registry and fails the task unless every row is verified) |
+| POST | `/v1/campaigns` | Create a canonical Custom Campaign (`origin: custom`) in the campaign registry; UTM parameters are kept in its properties |
+| GET | `/v1/campaigns/{id}` | Get canonical registry campaign details |
+| PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
+| DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it) |
 | GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution for a campaign |
 | POST | `/v1/campaigns/{id}/touchpoints` | Record a campaign touchpoint (publishes `aether.campaign.touchpoint.recorded`) |
 | GET | `/v1/campaigns/{id}/journeys` | List current journey versions that include steps from this campaign (keyset-paginated by `started_at`) |
@@ -3861,6 +3900,17 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 
 ---
 
+## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
+
+Operators holding `kyber.graph.entities.cross_tenant.read` (D3, no tenant scope)
+search and open any tenant's entities; every search and view is recorded in
+History (the governance audit ledger).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, scanned, truncated}`. A bounded scan; a cut scan reports `truncated` with `scanned`. |
+| GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
+
 ## Kyber ML Admin (v8.9.0)
 
 Operator command center for ML model registry, artifact management, feature contracts, drift monitoring, and readiness gating. All endpoints require `admin` permission.
@@ -3982,7 +4032,7 @@ Redacted tenant-safe feed — no internal scoring or suppression metadata expose
 | PATCH | `/v1/notifications/channels/{id}` | Update severity filter or name |
 | DELETE | `/v1/notifications/channels/{id}` | Remove channel |
 | POST | `/v1/notifications/channels/{id}/test` | Send test message; sets `verified_at` on success |
-| GET | `/v1/notifications/channels/slack/connect` | Initiate Slack OAuth (returns redirect URL) |
+| GET | `/v1/notifications/channels/slack/connect` | Initiate Slack OAuth (returns redirect URL); 503 `slack_client_id_not_configured` when the deployment has no Slack app |
 | GET | `/v1/notifications/channels/slack/callback` | Slack OAuth callback; only the tenant and user session that started the flow can complete it, and a Slack workspace already actively connected to another tenant is rejected |
 
 ### Webhook Endpoint Configuration
@@ -4694,10 +4744,15 @@ Tenant connection lifecycle (`/v1/provider-connections/*`, API key + tenant requ
   reports `credential_deleted: true` for both a newly removed and already absent
   tenant-scoped ref. Secret material is never returned.
 - `POST /v1/provider-connections/{connection_id}/test` — live connectivity test
-  through the provider's auth adapter.
+  through the provider's auth adapter. For Stripe charges it reads balance and
+  the first charge page; a restricted key needs Balance, Charges and Events
+  read, and its account is verified at discovery (`stripe_account_id` when the
+  key cannot read the Account object).
 - `GET /v1/provider-connections/{connection_id}/accounts` — account discovery.
-  For Shopify GraphQL mode, the server reveals the connection's credential to
-  the adapter in memory, verifies the immutable Shop ID and live/test realm,
+  For Shopify GraphQL mode (`orders_api` `graphql` or `graphql_app`), the
+  server reveals the connection's credential to the adapter in memory (for
+  `graphql_app`, a short-lived token is minted from the stored client pair),
+  verifies the immutable Shop ID and live/test realm,
   and persists only non-secret account evidence. A domain-only account is not
   sufficient for v2 source-object mapping.
 - `POST /v1/provider-connections/{connection_id}/accounts/select` — select an
@@ -5363,6 +5418,14 @@ keep working; the `admin` role short-circuits as always. Import mutations gate
 on `write`-equivalence, import approve/rollback and all egress
 (export/transfer-download/report) gate on `admin`-equivalence — matching the
 canonical `/v1/imports` and `/v1/exports` seams.
+
+The canonical `/v1/imports` seam also offers the suggested mapping
+(`GET /v1/imports/{id}/mapping/suggested`, `read`: a saved template for the
+file's headers, else the best starter — contacts, orders, products, events)
+and a one-step accept (`POST /v1/imports/{id}/accept`, `write`: map, save as a
+template, validate; for an `admin` caller it also approves and enqueues
+`import.commit`, otherwise it returns `awaiting_approval`). See
+`docs/reference/source-of-truth/IMPORTS.md`.
 
 ### Settings, capabilities & usage (read)
 

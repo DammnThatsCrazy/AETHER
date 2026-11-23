@@ -6,7 +6,7 @@ visibility: I
 audience: [dev-senior]
 status: stable
 since_version: 0.1.0
-source_files: [services/api/ingestion/imports/contracts.py, services/api/ingestion/imports/analyzer.py, services/api/ingestion/imports/mapping.py, services/api/ingestion/imports/validation.py, services/api/ingestion/imports/service.py, services/api/ingestion/imports/routes.py, services/api/ingestion/imports/storage.py, services/api/ingestion/imports/commit.py, services/api/repositories/import_files.py, services/api/repositories/imports_repo.py]
+source_files: [services/api/ingestion/imports/contracts.py, services/api/ingestion/imports/analyzer.py, services/api/ingestion/imports/mapping.py, services/api/ingestion/imports/validation.py, services/api/ingestion/imports/service.py, services/api/ingestion/imports/routes.py, services/api/ingestion/imports/storage.py, services/api/ingestion/imports/commit.py, services/api/ingestion/imports/suggest.py, services/api/repositories/import_files.py, services/api/repositories/imports_repo.py]
 last_synced_commit: pending
 ---
 
@@ -67,6 +67,45 @@ duplicate targets, empty mapping) and computes template drift. A tenant can
 save a mapping as a **template** keyed by header signature; a new file with a
 matching signature surfaces the template (`GET /{id}/templates/suggest`) with
 per-template drift (missing / new columns) so it can be applied or adapted.
+
+A rule maps either a `source_column` or a fixed `constant` (never both, never
+an empty constant): constants carry the values a file never holds, such as
+`entity.entity_type = person` or `identifier.identifier_type = email`. Unmapped
+column detection and governance review ignore constants; validation and commit
+write the constant on every row.
+
+### Suggested mapping and one-step accept
+
+`suggest.py` turns the analyzer's column profile into a mapping the tenant can
+accept as-is (`GET /{id}/mapping/suggested`):
+
+1. a saved tenant template whose header signature matches wins
+   (`source: saved`);
+2. otherwise the best-fitting **starter template** — `starter:contacts`,
+   `starter:orders`, `starter:products`, `starter:events` — matched by column
+   name (exact beats suffix) and confirmed by inferred type
+   (`source: starter`); `?template=starter:<id>` picks one explicitly;
+3. columns no template claims stay unmapped and are listed; nothing is guessed
+   into a field it might not belong to (`source: none` when no starter fits).
+
+Each column carries a confidence (`high`: exact name with a confirming type;
+`medium`: a suffix or untyped match; `low`: unmapped) so the onboarding panel
+can show what is certain. `POST /{id}/accept` sets the mapping, saves it as a
+tenant template for these headers once (deduplicated by header signature),
+validates it, and — only for a caller with `admin` — approves and enqueues the
+commit (`status: committing`). A caller with `write` alone stops at
+`awaiting_approval`; an invalid mapping returns `invalid` with the validation.
+The governance gate is unchanged: the accept route approves only where
+`POST /{id}/approve` would.
+
+### File-imports source
+
+A file a tenant uploads is the tenant's own data. When `POST /v1/imports` names
+no `source_id`, the import uses the tenant's file-imports source
+(`tenant_file_imports:<tenant>`), governed by an `organization_system` grant
+(contract basis, tenant-owned raw data) created once under the same per-source
+claim the provider-account grants use. A tenant that revoked that grant is not
+re-granted: its commits are denied by the Rights Authority.
 
 ## Validate & governance gate
 
@@ -146,6 +185,8 @@ staged, with lineage, into two durable places:
 | `POST /v1/imports/{id}/validate` | dry-run validate the latest mapping |
 | `POST /v1/imports/{id}/approve` | approve for commit (admin; needs passing validation) |
 | `POST /v1/imports/{id}/cancel` | cancel (terminal) |
+| `GET /v1/imports/{id}/mapping/suggested?template=` | saved template or best starter mapping, per-column confidence |
+| `POST /v1/imports/{id}/accept` | map + save template + validate; approve and commit for an admin |
 | `GET /v1/imports/{id}/templates/suggest` | matching templates + drift |
 | `POST /v1/imports/{id}/apply-template` | apply a template as the mapping |
 | `GET/POST /v1/imports/templates`, `DELETE /v1/imports/templates/{id}` | template CRUD |

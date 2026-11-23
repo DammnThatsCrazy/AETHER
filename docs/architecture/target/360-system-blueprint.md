@@ -8,7 +8,7 @@ status: experimental
 since_version: "0.1.0"
 source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a724e282e98893b5c3781277fd43b6087a15ce9ed5d1aca3b746f59d5cf8e945"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a75d05cbcf97756e512a812e3132756edfc4303ca621d464a1e77fbb3e534457"
 ---
 
 # 360 System Blueprint
@@ -28,6 +28,22 @@ truth store or mutate graph state. Agent and execution views must distinguish
 observed activity from event-time authority to act, and attributed value from
 independently verified outcomes.
 
+## Accepted subject kinds
+
+A surface accepts only subject kinds that at least one slot binding or direct
+provider serves; the validator rejects any other kind. A kind no slot serves
+used to pass the frames route and return a frame where every slot was unknown.
+Kinds such as Profile 360 `profile`/`cluster`, Location 360 `region`/`place`,
+Account 360 `account`/`workspace` and Episode 360 `session` were removed on that
+basis and return when a provider serves them. Profile 360's `entity` subject is
+the profile id: the canonical entity id identity resolution assigns (found
+through `POST /v1/identity/resolve` or `/v1/profile/resolve` with `user_id`), not
+the SDK user id; journeys keyed by an SDK user id join to it through the live
+resolved `user_id` alias. A seeded Web SDK
+journey (`tests/unit/experience360/test_seeded_profile_journey.py`) drives
+consent and identify/page/track events through `/v1/batch` with the Web SDK
+envelope and pins the Profile, Identity and Journey 360 slots that present.
+
 ## Slot freshness from source watermarks
 
 Freshness is measured against per-tenant pipeline watermarks, not against
@@ -37,14 +53,20 @@ watermark per (tenant, canonical authority). The owning writers advance it
 monotonically after each successful write: analytics events, delegation
 grants (`agent_access`), Silver comms facts, the graph mutation ledger
 (`relationship_facts`), location facts, computed economic results
-(`economic_facts`), AI execution facts (`ai_execution_facts`), and Risk360
-assessments. The value slots depend on both economic sources, matching what
+(`economic_facts`), AI execution facts (`ai_execution_facts`), Risk360
+assessments, observed agent runs (`execution_facts`, advanced by the Silver
+writer for `silver_agent_execution_facts`), and campaign touchpoints
+(`campaign_touchpoints`). The value slots depend on both economic sources, matching what
 Economic360 reads for entity and Agent subjects; a tenant with no AI execution
 facts therefore reads `unknown`, never fresh. A surface's `freshnessPolicy.slots` names each slot's
 `maxAgeSeconds` and the watermarked authorities it depends on; the oldest of
-those watermarks decides the slot. Profile360 declares ten slots: sessions
-and communications 1 hour, risk 6 hours, relationships, agent delegations and
-value 24 hours, and location 7 days. Every surface also declares a
+those watermarks decides the slot. Profile360 declares twelve slots: sessions,
+communications and observed state 1 hour, risk 6 hours, relationships, agent
+delegations, value and likely next states 24 hours, and location 7 days. Every
+slot on every surface that reads a watermarked authority declares a slot entry
+naming those authorities (at the surface default unless tiered), so the
+validator-checked catalog, not the provider, decides what a slot's freshness
+depends on. Every surface also declares a
 `freshnessPolicy.maxAgeSeconds` default by surface type, used by slots without
 a slot-specific entry: 900 seconds for Agent360, Execution360, Signals360 and
 Communications360, and 86,400 seconds for every other surface. Operators override a threshold with
@@ -53,7 +75,15 @@ Communications360, and 86,400 seconds for every other surface. Operators overrid
 Current frame reads carry `fresh` or `stale` with `sourceAsOf`, `ageSeconds`
 and `maxAgeSeconds`; a stale slot keeps its content and adds
 `slot_freshness_stale`. A source no writer has advanced leaves the slot
-`unknown` with `freshness_source_timestamp_missing`. Point-in-time reads
+`unknown` with `freshness_source_timestamp_missing`. For Silver-fed authorities
+(`execution_facts`, `campaign_touchpoints`) the read watermark is the later of
+the last write and the instant through which the tenant has no unprojected
+events: the relay carries the `event_outbox` row id on the bus event, the
+Silver fact projector stamps `silver_projected_at` once it has handled the
+event, and the tenant is current through its oldest unstamped deliverable row
+(or now). An idle tenant therefore stays fresh while its pipeline is healthy,
+a backlog or a projection that raised holds it back, and a source never
+written stays unknown. Point-in-time reads
 (`asOf` set) are not judged against now. A watermark shows that the owning
 writer handled data for the tenant; it does not prove upstream completeness.
 

@@ -556,12 +556,48 @@ async def list_migration_candidates(request: Request):
 # ── Connection lifecycle ────────────────────────────────────────────────────
 
 
+def _current_environment() -> str:
+    """The provider-availability environment name for this deployment."""
+    from config.settings import settings
+
+    env = str(getattr(settings.env, "value", settings.env) or "local").lower()
+    if env in {"staging", "production", "integration"}:
+        return env
+    return "local"
+
+
+def _provider_available_here(plugin: Any) -> bool:
+    """Whether the provider's manifest marks the current environment available.
+
+    Reads a manifest model or a plain dict; a manifest without availability
+    information fails closed.
+    """
+    try:
+        manifest = plugin.manifest()
+    except Exception:  # noqa: BLE001 - an unreadable manifest is not available
+        return False
+    if isinstance(manifest, dict):
+        environments = (manifest.get("availability") or {}).get("environments") or {}
+        return bool(environments.get(_current_environment(), False))
+    availability = getattr(manifest, "availability", None)
+    environments = getattr(availability, "environments", None)
+    return bool(getattr(environments, _current_environment(), False))
+
+
 @router.post("")
 async def create_connection(body: ConnectionCreateBody, request: Request):
     tenant_id = _tenant_id(request, "write")
     # Fail fast: a connection for a provider that is not installed is unusable.
-    if _get_registry().get(body.provider_identity) is None:
+    plugin = _get_registry().get(body.provider_identity)
+    if plugin is None:
         raise NotFoundError("provider")
+    # Availability per environment is enforced for new connections only;
+    # existing connections keep running.
+    if not _provider_available_here(plugin):
+        raise ForbiddenError(
+            f"provider_not_available_in_environment: {body.provider_identity} is not "
+            f"available in {_current_environment()}"
+        )
     connection = await _await_or_error(
         _get_orchestrator().create_connection(
             tenant_id=tenant_id,
@@ -656,23 +692,31 @@ async def test_connection(connection_id: str, request: Request):
 # ── Accounts (discovery + selection) ────────────────────────────────────────
 
 
+async def _stored_credential(orchestrator: Any, connection: Any) -> Any:
+    """Reveal the connection's stored credential for adapter calls (never returned)."""
+    if connection.credential_ref and getattr(orchestrator, "broker", None):
+        return await _await_or_error(
+            orchestrator.broker.reveal(connection.tenant_id, connection.credential_ref)
+        )
+    return None
+
+
 @router.get("/{connection_id}/accounts")
 async def list_accounts(connection_id: str, request: Request):
     tenant_id = _tenant_id(request)
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     plugin = _get_registry().get(connection.provider_identity)
-    credential = None
+    # Discovery resolves accounts from the stored credential whenever there is
+    # one (e.g. TikTok Shop's shop_id, Shopify's live shop identity).
+    credential = await _stored_credential(orchestrator, connection)
     if connection.provider_identity == "shopify.admin.orders_read":
-        # Selection needs live shop identity in every mode, so discovery uses
-        # the stored credential whenever there is one; GraphQL requires it.
         from connectors.provider_runtime.errors import CredentialMissing
 
-        graphql = str((connection.config or {}).get("orders_api") or "rest").lower() == "graphql"
-        if connection.credential_ref and getattr(orchestrator, "broker", None):
-            credential = await _await_or_error(
-                orchestrator.broker.reveal(connection.tenant_id, connection.credential_ref)
-            )
+        graphql = str((connection.config or {}).get("orders_api") or "rest").lower() in (
+            "graphql",
+            "graphql_app",
+        )
         if graphql and credential is None:
             _raise_runtime_error(
                 CredentialMissing("Shopify GraphQL account discovery requires a stored credential")
@@ -695,8 +739,11 @@ async def select_account(connection_id: str, body: AccountSelectBody, request: R
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     plugin = _get_registry().get(connection.provider_identity)
+    credential = await _stored_credential(orchestrator, connection)
     connection = await _await_or_error(
-        _get_coordinator().select_account(connection, account_id=body.account_id, plugin=plugin)
+        _get_coordinator().select_account(
+            connection, account_id=body.account_id, plugin=plugin, credential=credential
+        )
     )
     await _await_or_error(orchestrator.connections.upsert(connection))
     data = _as_dict(connection)

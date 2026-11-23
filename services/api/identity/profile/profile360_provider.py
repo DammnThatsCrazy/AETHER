@@ -315,6 +315,9 @@ class JourneyRead:
     scope_known: bool
     truncated: bool = False
     reason: Optional[str] = None
+    # SDK user ids the source verified resolve to the canonical subject through
+    # identity resolution's live user_id alias; their journeys belong to it.
+    profile_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -672,30 +675,54 @@ class RepositoryProfile360Source:
         if subject.kind != "entity" or not tenant_id or not subject.id:
             return JourneyRead([], available=True, scope_known=False,
                                reason="profile_journey_subject_kind_unsupported")
+        # The canonical entity id is the profile id. Journeys are compiled per
+        # SDK user id, so also read the journeys of SDK user ids that identity
+        # resolution currently resolves to this entity (live alias evidence).
+        from identity.identity import profile_identity
+
+        alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject.id)
+        profile_ids = [subject.id] + [
+            user_id for user_id in alias_read.user_ids if user_id != subject.id
+        ]
+        rows: list = []
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
 
-            rows = await JourneyRepository().find_current_for_profile(
-                tenant_id, subject.id, identity_type="profile", limit=limit + 1
-            )
+            repository = JourneyRepository()
+            for profile_id in profile_ids:
+                found = await repository.find_current_for_profile(
+                    tenant_id, profile_id, identity_type="profile", limit=limit + 1
+                )
+                if not isinstance(found, list):
+                    return JourneyRead([], available=False, scope_known=False,
+                                       reason="profile_journey_source_invalid_response")
+                rows.extend(found)
         except Exception as exc:  # noqa: BLE001 - typed authority degradation
             return JourneyRead([], available=False, scope_known=False,
                                reason=f"profile_journey_source_{type(exc).__name__}")
-        if not isinstance(rows, list):
-            return JourneyRead([], available=False, scope_known=False,
-                               reason="profile_journey_source_invalid_response")
+        allowed = set(profile_ids)
         if any(
             not isinstance(row, dict)
             or row.get("tenant_id") != tenant_id
-            or row.get("profile_id") != subject.id
+            or row.get("profile_id") not in allowed
             or row.get("journey_type") == "anonymous"
             or row.get("is_current") is not True
             for row in rows
         ):
             return JourneyRead([], available=True, scope_known=False,
                                reason="profile_journey_source_scope_mismatch")
-        return JourneyRead(rows[:limit], available=True, scope_known=True,
-                           truncated=len(rows) > limit)
+        unique: dict = {}
+        for row in rows:
+            unique.setdefault(row.get("journey_version_id") or row.get("journey_id"), row)
+        rows = sorted(unique.values(), key=lambda row: str(row.get("computed_at") or ""), reverse=True)
+        if not alias_read.available:
+            return JourneyRead(rows[:limit], available=True, scope_known=False,
+                               truncated=len(rows) > limit,
+                               reason=alias_read.reason or "profile_sdk_alias_join_unavailable")
+        return JourneyRead(rows[:limit], available=True,
+                           scope_known=not alias_read.truncated,
+                           truncated=len(rows) > limit or alias_read.truncated,
+                           profile_ids=tuple(profile_ids[1:]))
 
     async def resolved_session_identities(
         self, tenant_id: str, subject: ProjectionSubject, *, limit: int
@@ -4209,11 +4236,15 @@ class Profile360Provider:
         items: list[dict[str, Any]] = []
         claims: list[ClaimEnvelope] = []
         missing_timestamp = False
+        alias_profile_ids = {
+            value for value in (read.profile_ids or ()) if isinstance(value, str) and value
+        }
+        accepted_profile_ids = {request.subject.id} | alias_profile_ids
         for row in read.rows:
             if (
                 not isinstance(row, dict)
                 or row.get("tenant_id") != request.tenantId
-                or row.get("profile_id") != request.subject.id
+                or row.get("profile_id") not in accepted_profile_ids
                 or row.get("journey_type") == "anonymous"
                 or row.get("is_current") is not True
             ):
@@ -4260,6 +4291,10 @@ class Profile360Provider:
                     evidenceRefs=[evidence_ref],
                     claims=[
                         "A current tenant-scoped journey version records this exact typed profile ID."
+                        if row.get("profile_id") == request.subject.id
+                        else "A current tenant-scoped journey version records an SDK user ID that "
+                        "identity resolution's resolved user_id alias currently assigns to this "
+                        "canonical entity."
                     ],
                     claimState=EpistemicStatus.OBSERVED,
                     domainSlotIds=["journey_participation"],

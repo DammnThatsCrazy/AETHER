@@ -29,30 +29,30 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 
 | Product surface | Contract status | Subject kinds | Required slots | Declared required bindings | Explicit partial required slots | Unbound required slots | Optional slots | Projection providers | Direct surface providers |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| [Account 360](#account-360) | source_aligned | `account`, `entity`, `workspace` | 11 | 11/11 | 6 | 0 | 4 | `communication360`, `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
+| [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 6 | 0 | 4 | `communication360`, `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
 | [Agent 360](#agent-360) | source_aligned | `agent`, `entity` | 11 | 11/11 | 6 | 0 | 5 | `agent360`, `communication360`, `economic360`, `execution360`, `outcome360`, `relationship360`, `risk360` | — |
 | [Campaign 360](#campaign-360) | source_aligned | `campaign` | 11 | 11/11 | 6 | 0 | 0 | `campaign360`, `communication360`, `economic360`, `outcome360` | — |
-| [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `commerce`, `product`, `offer`, `sku`, `checkout` | 11 | 11/11 | 7 | 0 | 0 | `commerce360` | — |
+| [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `product`, `offer` | 11 | 11/11 | 7 | 0 | 0 | `commerce360` | — |
 | [Communications 360](#communications-360) | source_aligned | `message`, `thread`, `profile`, `campaign`, `episode`, `agent`, `journey`, `source` | 11 | 11/11 | 8 | 0 | 0 | `communication360` | — |
-| [Episode 360](#episode-360) | source_aligned | `episode`, `session`, `conversation`, `activity_window`, `entity`, `campaign` | 11 | 11/11 | 7 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
+| [Episode 360](#episode-360) | source_aligned | `episode`, `entity`, `campaign` | 11 | 11/11 | 7 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
 | [Execution 360](#execution-360) | source_aligned | `agent`, `entity`, `episode`, `execution`, `workflow_run` | 11 | 11/11 | 7 | 0 | 0 | `execution360` | — |
 | [Identity 360](#identity-360) | source_aligned | `entity`, `agent`, `source` | 10 | 10/10 | 2 | 0 | 3 | `agent360`, `execution360`, `profile360`, `relationship360` | `Identity360Provider` (runtime_wired) |
-| [Journey 360](#journey-360) | source_aligned | `journey`, `profile`, `account`, `campaign`, `episode`, `entity` | 11 | 11/11 | 9 | 0 | 2 | `episode360`, `profile360`, `communication360` | — |
-| [Location 360](#location-360) | source_aligned | `location`, `place`, `geohash`, `timezone`, `region`, `entity`, `population`, `source` | 11 | 11/11 | 8 | 0 | 4 | `geographic360`, `population360`, `profile360` | — |
-| [Memory 360](#memory-360) | source_aligned | `entity`, `semantic_entity`, `memory`, `card`, `topic` | 10 | 10/10 | 4 | 0 | 0 | `memory360` | — |
-| [Profile 360](#profile-360) | source_aligned | `profile`, `entity`, `agent`, `anonymous_subject`, `account_member`, `cluster` | 13 | 13/13 | 9 | 0 | 6 | `economic360`, `outcome360`, `profile360`, `geographic360`, `risk360` | — |
-| [Risk 360](#risk-360) | source_aligned | `risk`, `entity`, `profile`, `agent`, `account`, `source`, `campaign`, `contagion_path`, `relationship`, `cluster` | 12 | 12/12 | 8 | 0 | 6 | `economic360`, `execution360`, `fraud360`, `relationship360`, `risk360`, `social360` | — |
+| [Journey 360](#journey-360) | source_aligned | `journey`, `episode`, `entity` | 11 | 11/11 | 9 | 0 | 2 | `episode360`, `profile360`, `communication360` | — |
+| [Location 360](#location-360) | source_aligned | `entity`, `population`, `source` | 11 | 11/11 | 8 | 0 | 4 | `geographic360`, `population360`, `profile360` | — |
+| [Memory 360](#memory-360) | source_aligned | `entity`, `semantic_entity` | 10 | 10/10 | 4 | 0 | 0 | `memory360` | — |
+| [Profile 360](#profile-360) | source_aligned | `entity`, `agent` | 13 | 13/13 | 9 | 0 | 6 | `economic360`, `outcome360`, `profile360`, `geographic360`, `risk360` | — |
+| [Risk 360](#risk-360) | source_aligned | `entity`, `agent`, `source`, `contagion_path`, `relationship`, `cluster` | 12 | 12/12 | 8 | 0 | 6 | `economic360`, `execution360`, `fraud360`, `relationship360`, `risk360`, `social360` | — |
 | [Signals 360](#signals-360) | source_aligned | `entity`, `signal`, `source`, `event`, `observation`, `stream` | 10 | 10/10 | 7 | 0 | 0 | `signals360` | — |
-| [Social 360](#social-360) | source_aligned | `entity`, `profile`, `relationship`, `community`, `syndicate`, `source`, `population` | 10 | 10/10 | 7 | 0 | 5 | `geographic360`, `population360`, `relationship360`, `social360`, `source360` | — |
+| [Social 360](#social-360) | source_aligned | `entity`, `relationship`, `source`, `population` | 10 | 10/10 | 7 | 0 | 5 | `geographic360`, `population360`, `relationship360`, `social360`, `source360` | — |
 | [Support 360](#support-360) | source_aligned | `support_case`, `callback`, `conversation`, `ticket`, `entity`, `agent`, `episode`, `source` | 10 | 10/10 | 10 | 0 | 6 | `agent360`, `episode360`, `outcome360`, `profile360`, `risk360`, `source360`, `support360` | — |
-| [Value 360](#value-360) | source_aligned | `value`, `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source` | 11 | 11/11 | 9 | 0 | 5 | `campaign360`, `economic360`, `outcome360`, `temporal360`, `risk360` | — |
-| [Workflow 360](#workflow-360) | source_aligned | `workflow`, `automation`, `trigger`, `run`, `workflow_run` | 11 | 11/11 | 8 | 0 | 0 | `workflow360` | — |
+| [Value 360](#value-360) | source_aligned | `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source` | 11 | 11/11 | 9 | 0 | 5 | `campaign360`, `economic360`, `outcome360`, `temporal360`, `risk360` | — |
+| [Workflow 360](#workflow-360) | source_aligned | `workflow`, `automation`, `run`, `workflow_run` | 11 | 11/11 | 8 | 0 | 0 | `workflow360` | — |
 
 ## Account 360
 
 Product surface id: `account360`
 Contract status: `source_aligned`
-Subject kinds: `account`, `entity`, `workspace`
+Subject kinds: `entity`
 
 Governed account-level view composed from canonical entity, relationship, economic, and evidence authorities.
 
@@ -97,7 +97,7 @@ Canonical authorities: `ai_execution_facts`, `commerce`, `communication_facts`, 
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `account_relationships` 86400s (relationship_facts), `communications` 86400s (communication_facts), `economic_context` 86400s (ai_execution_facts, economic_facts), `relationships` 86400s (relationship_facts), `risk` 86400s (risk_outputs), `value` 86400s (ai_execution_facts, economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -134,7 +134,7 @@ Governed view of an agent identity, actor attribution, authority and delegation,
 | `policy_boundary` | required |  | `agent_access`, `agent_executions`, `delegations`, `entities`, `identity` | `agent360` (primary): subjects `agent`, `entity`; `policy_boundary` | — | Partial: `current_repository_active_delegation_scopes_are_bounded_and_may_lag_revocation; non_delegation_policy_historical_replay_and_new_action_authorization_remain_unknown` | Exact stored active delegation scopes and recorded execution-scoped policy decisions; complete standing agent policy and a new action decision remain unknown. |
 | `risk_summary` | required |  | `agent_entities`, `identity`, `relationship_facts`, `risk_outputs`, `social_observations`, `bronze_sdk_events`, `computation`, `entity_graph`, `flow_trace_paths`, `flow_traces`, `graph`, `risk_assessments`, `risk_intervention_records`, `risk_signals`, `social_relationship_evidence_events`, `transfers` | `risk360` (primary): subjects `agent`, `entity`; `evidence`, `findings`; `agent360` (supporting): subjects `agent`, `entity`; `state` | — | Partial: `The Agent360 supporting path resolves exact tenant canonical Agent identity before policy-authorized Risk360 and Social360 reads. Social risk-context edges require consent and shared risk-signal evidence and are correlated context only. Agent-specific freshness, historical replay, social observation coverage, and causal contagion remain unknown.` | Required Agent 360 blueprint slot: risk summary. |
 | `spawned_agents` | required |  | `graph`, `relationship_facts`, `temporal` | `relationship360` (primary): subjects `agent`, `entity`; `agent_spawned_agents` | — | — | Required Agent 360 blueprint slot: spawned agents. |
-| `tool_usage` | required |  | `actions`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`; `evidence`, `interactions` | — | — | Required Agent 360 blueprint slot: tool usage. |
+| `tool_usage` | required |  | `actions`, `execution_facts`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`; `evidence`, `interactions` | — | — | Required Agent 360 blueprint slot: tool usage. |
 
 ### Projection provider bindings
 
@@ -160,7 +160,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_entit
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `authority_envelope` 900s (agent_access), `capabilities` 900s (agent_access), `communications` 900s (communication_facts), `delegation_chain` 900s (agent_access), `economic_cost_and_settlement` 900s (ai_execution_facts, economic_facts), `execution_history` 900s (execution_facts), `owner_delegator` 900s (agent_access), `policy_boundary` 900s (agent_access), `risk_summary` 900s (relationship_facts, risk_outputs), `spawned_agents` 900s (relationship_facts), `tool_usage` 900s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -215,7 +215,7 @@ Canonical authorities: `ai_execution_facts`, `attribution_credits`, `campaign_fa
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `anomalies` 86400s (risk_outputs), `cohorts_syndicates` 86400s (relationship_facts), `evidence_trace` 86400s (campaign_touchpoints), `performance` 86400s (ai_execution_facts, economic_facts), `source_classification` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints, communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -229,7 +229,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `campaign`, `sig
 
 Product surface id: `commerce360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `campaign`, `journey`, `commerce`, `product`, `offer`, `sku`, `checkout`
+Subject kinds: `entity`, `campaign`, `journey`, `product`, `offer`
 
 Governed view of commerce and payment facts, economic value, attributed outcomes, and supporting evidence.
 
@@ -267,7 +267,7 @@ Canonical authorities: `campaign_facts`, `commerce`, `commerce_intent_authority`
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `risk` 86400s (risk_outputs).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -319,7 +319,7 @@ Canonical authorities: `campaign_touchpoints`, `communication`, `communication_f
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_authorship` 900s (communication_facts), `campaign_links` 900s (campaign_touchpoints, communication_facts), `evidence_trace` 900s (communication_facts), `journey_links` 900s (communication_facts), `message_inventory` 900s (communication_facts), `participants` 900s (communication_facts), `policy_state` 900s (communication_facts), `profile_links` 900s (communication_facts), `response_events` 900s (communication_facts), `risk_flags` 900s (communication_facts, risk_outputs), `thread_summary` 900s (communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -333,7 +333,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `communications`
 
 Product surface id: `episode360`
 Contract status: `source_aligned`
-Subject kinds: `episode`, `session`, `conversation`, `activity_window`, `entity`, `campaign`
+Subject kinds: `episode`, `entity`, `campaign`
 
 Governed time-bounded view of related events and journey activity, with entity context, evidence, and optional outcomes.
 
@@ -376,7 +376,7 @@ Canonical authorities: `agent_executions`, `attribution_credits`, `attribution_r
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `communications` 86400s (communication_facts), `entity_and_relationship_context` 86400s (relationship_facts), `risk_flags` 86400s (risk_outputs), `touchpoints` 86400s (campaign_touchpoints).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -408,7 +408,7 @@ Governed view of one execution lifecycle, attributed actors and delegation, acti
 | `latency_cost` | required |  | `agent_executions`, `ai_execution_facts`, `economic_facts`, `execution_facts`, `outcome_facts` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `state`, `summary` | — | Partial: `AI invocation facts are joined only when tenant, execution action_id, and canonical agent match; selected cost is exposed only with a valid known cost basis. This is not provider/tool execution cost or business value. Other cost authorities, historical replay, complete coverage, and a freshness SLA remain unknown.` | Server lifecycle duration and exact action-linked AI invocation latency and selected-cost evidence by currency. |
 | `plan_steps` | required |  | `agent_executions`, `episode_facts`, `events`, `execution_facts`, `temporal_kernel` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `episode_context`, `evidence`, `state`, `summary`, `timeline` | — | — | Required Execution 360 blueprint slot: plan steps. |
 | `risk_events` | required |  | `agent_executions`, `execution_facts`, `risk_signals`, `risk_assessments` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `interactions` | — | Partial: `bounded_execution_subject_risk_signals_and_assessment_snapshots_joined_to_admitted_lifecycle_executions_producer_coverage_history_freshness_and_causality_unknown` | Bounded current RiskSignals and RiskAssessment snapshots joined by exact tenant/execution subject to lifecycle-admitted executions; producer coverage, assessment history, freshness, and causal attribution remain unknown. |
-| `tool_calls` | required |  | `actions`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `evidence`, `interactions` | — | Partial: `Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown.` | Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown. |
+| `tool_calls` | required |  | `actions`, `execution_facts`, `resources`, `tools` | `execution360` (primary): subjects `agent`, `entity`, `episode`, `execution`; `evidence`, `interactions` | — | Partial: `Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown.` | Tenant-scoped CALLED_TOOL lifecycle observations and separately validated server-owned MCP invocation receipts joined to admitted executions and canonical agent identity; general external effects and producer coverage remain unknown. |
 
 ### Projection provider bindings
 
@@ -428,7 +428,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_execu
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actor_attribution` 900s (agent_access), `approval_chain` 900s (agent_access), `authority_check` 900s (agent_access), `evidence_trace` 900s (ai_execution_facts), `execution_summary` 900s (ai_execution_facts, execution_facts), `failures` 900s (execution_facts), `inputs_outputs` 900s (execution_facts), `latency_cost` 900s (ai_execution_facts, economic_facts, execution_facts), `plan_steps` 900s (execution_facts), `risk_events` 900s (execution_facts), `tool_calls` 900s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -485,7 +485,7 @@ Canonical authorities: `agent_access`, `agent_entities`, `agent_entity`, `entiti
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actor_and_agent_binding` 86400s (agent_access), `relationship_identity_context` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -499,7 +499,7 @@ Lens alignment: `source_aligned`; expected count `5`; lens ids: `identity`, `pro
 
 Product surface id: `journey360`
 Contract status: `source_aligned`
-Subject kinds: `journey`, `profile`, `account`, `campaign`, `episode`, `entity`
+Subject kinds: `journey`, `episode`, `entity`
 
 Governed temporal view of journey state, stages, events, handoffs, and measured outcomes.
 
@@ -507,19 +507,19 @@ Governed temporal view of journey state, stages, events, handoffs, and measured 
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
 |---|---|---|---|---|---|---|---|
-| `agent_interventions` | required |  | `evidence`, `journeys` | `episode360` (primary): subjects `journey`; `interactions` | — | Partial: `Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown.` | Explicit current-journey references to agent-family JourneySteps, with exact step evidence; actor identity, authority, and intervention outcome remain unjoined. |
+| `agent_interventions` | required |  | `episode_journey_authority_records`, `evidence`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`; `interactions` | — | Partial: `Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown.` | Explicit current-journey references to agent-family JourneySteps, with exact step evidence; actor identity, authority, and intervention outcome remain unjoined. |
 | `attribution` | required |  | `journeys`, `attribution_runs`, `attribution_credits`, `canonical_conversions`, `touchpoints` | `episode360` (primary): subjects `journey`; `journey_attribution` | — | Partial: `Only active completed credits from exact same-tenant attribution runs for the current journey version are joined. Recorded conversion and touchpoint IDs resolve only to eligible current exact-tenant rows when their event times do not follow run completion; missing or conflicting rows stay unknown. Inactive and historical runs, subject state at run time, policy, freshness, complete coverage, and causal validity remain unknown.` | Active completed attribution credits linked through a same-tenant run for the exact current JourneyVersion. |
 | `communications` | required |  | `communication_facts` | `communication360` (primary): subjects `journey`; `evidence`, `interactions` | — | Partial: `Only exact typed journey-linked canonical communication facts are joined. Message-spine coverage, completeness, freshness, and historical replay remain unestablished.` | Bounded tenant-scoped canonical communication facts carrying this exact typed journey_id or journey_ids reference. |
 | `conversions` | required |  | `canonical_conversions`, `journeys` | `episode360` (primary): subjects `journey`; `outcomes` | — | Partial: `Only the current journey version's explicit conversion IDs are resolved; wider conversion inventory and historical versions are not established.` | Canonical conversions explicitly referenced by the current JourneyVersion. |
-| `dropoffs` | required |  | `episode_journey_authority_records`, `journeys`, `events`, `evidence` | `episode360` (primary): subjects `journey`; `summary`, `interactions`, `evidence` | — | Partial: `Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown.` | Exact current-version journey abandonment records with evidence-backed journey-step events; missing history does not imply no dropoff. |
+| `dropoffs` | required |  | `episode_journey_authority_records`, `events`, `evidence`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`; `summary`, `interactions`, `evidence` | — | Partial: `Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown.` | Exact current-version journey abandonment records with evidence-backed journey-step events; missing history does not imply no dropoff. |
 | `entity_context` | optional |  | `episode_facts`, `graph`, `identity`, `journeys`, `entity_registry`, `observations`, `temporal` | `profile360` (primary): subjects `entity`, `episode`, `journey`; `summary`, `state`, `evidence` | — | — | Resolved linked user-profile context for entity, journey, or episode subjects; parent identity is not substituted for the requested subject. |
 | `episodes` | required |  | `episode_facts` | `episode360` (primary): subjects `journey`; `episode_context` | — | Partial: `Only EpisodeRecords with an explicit journey_id are joined through the tenant-scoped episode store. Legacy or unlinked records, association-population completeness, store freshness, policy, and historical replay remain unknown.` | Tenant-scoped episodes that explicitly record the exact journey ID. |
-| `events_and_episode_context` | optional |  | `events`, `episode_facts` | `episode360` (primary): subjects `journey`, `entity`, `episode`; `timeline`, `evidence` | — | — | Events and episode facts associated with the journey. |
-| `evidence_trace` | required |  | `journeys`, `campaign_touchpoints`, `evidence` | `episode360` (primary): subjects `journey`; `evidence` | — | — | Journey version, step, and exact touchpoint record refs. |
+| `events_and_episode_context` | optional |  | `episode_facts`, `episode_journey_authority_records`, `events`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`, `entity`, `episode`; `timeline`, `evidence` | — | — | Events and episode facts associated with the journey. |
+| `evidence_trace` | required |  | `campaign_touchpoints`, `episode_journey_authority_records`, `evidence`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`; `evidence` | — | — | Journey version, step, and exact touchpoint record refs. |
 | `journey_summary` | required |  | `journeys` | `episode360` (primary): subjects `journey`; `summary` | — | Partial: `current_version_only_and_source_freshness_threshold_is_unconfigured` | Exact current JourneyVersion record and version evidence. |
-| `recommended_actions` | required |  | `actions`, `episode_journey_authority_records`, `journeys` | `episode360` (primary): subjects `journey`; `summary`, `interactions`, `evidence` | — | Partial: `Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown.` | Exact current-journey-version non-executable action intent records validated against canonical journey and step evidence. |
+| `recommended_actions` | required |  | `actions`, `episode_journey_authority_records`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`; `summary`, `interactions`, `evidence` | — | Partial: `Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown.` | Exact current-journey-version non-executable action intent records validated against canonical journey and step evidence. |
 | `stages` | required |  | `events`, `evidence`, `journeys` | `episode360` (primary): subjects `journey`; `stages` | — | Partial: `Exact v3.0 role markers and a bounded, fully evidenced current-version marker inventory are available. No canonical business-stage definition or boundary authority exists, so stage taxonomy and stage completeness remain unknown.` | Versioned source-role markers on exact current-version journey steps, with typed v3.0 role and event evidence; business stages remain distinct. |
-| `touchpoints` | required |  | `journeys`, `campaign_touchpoints` | `episode360` (primary): subjects `journey`; `timeline`, `evidence` | — | — | Exact tenant touchpoints named by current JourneyVersion references. |
+| `touchpoints` | required |  | `campaign_touchpoints`, `episode_journey_authority_records`, `journey_steps`, `journeys` | `episode360` (primary): subjects `journey`; `timeline`, `evidence` | — | — | Exact tenant touchpoints named by current JourneyVersion references. |
 
 ### Projection provider bindings
 
@@ -537,11 +537,11 @@ Governed temporal view of journey state, stages, events, handoffs, and measured 
 
 ### Authority and governance contract
 
-Canonical authorities: `actions`, `attribution_credits`, `attribution_runs`, `campaign_touchpoints`, `canonical_conversions`, `communication_facts`, `episode_facts`, `episode_journey_authority_records`, `events`, `evidence`, `graph`, `identity`, `journeys`, `touchpoints`, `entity_registry`, `observations`, `temporal`.
+Canonical authorities: `actions`, `attribution_credits`, `attribution_runs`, `campaign_touchpoints`, `canonical_conversions`, `communication_facts`, `entity_registry`, `episode_facts`, `episode_journey_authority_records`, `events`, `evidence`, `graph`, `identity`, `journey_steps`, `journeys`, `observations`, `temporal`, `touchpoints`.
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `communications` 86400s (communication_facts), `evidence_trace` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -555,7 +555,7 @@ Lens alignment: `source_aligned`; expected count `9`; lens ids: `journey`, `acti
 
 Product surface id: `location360`
 Contract status: `source_aligned`
-Subject kinds: `location`, `place`, `geohash`, `timezone`, `region`, `entity`, `population`, `source`
+Subject kinds: `entity`, `population`, `source`
 
 Governed view of locations and geographic observations linked to entities, populations, and temporal context.
 
@@ -599,7 +599,7 @@ Canonical authorities: `campaign_facts`, `cohort_membership`, `context_capsules`
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `activity_density` 86400s (geo_observations), `geo_hierarchy` 86400s (geo_observations), `geographic_observations` 86400s (geo_observations), `place_summary` 86400s (geo_observations), `risk` 86400s (risk_outputs), `value` 86400s (economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -613,7 +613,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `location`, `ide
 
 Product surface id: `memory360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `semantic_entity`, `memory`, `card`, `topic`
+Subject kinds: `entity`, `semantic_entity`
 
 Governed temporal and evidentiary view of entity and agent history, episodes, and observed state; it does not own memory truth.
 
@@ -664,7 +664,7 @@ Lens alignment: `source_aligned`; expected count `6`; lens ids: `semantic-memory
 
 Product surface id: `profile360`
 Contract status: `source_aligned`
-Subject kinds: `profile`, `entity`, `agent`, `anonymous_subject`, `account_member`, `cluster`
+Subject kinds: `entity`, `agent`
 
 Governed entity-level contextual frame combining identity, observations, relationships, evidence, and optional risk and value context.
 
@@ -714,7 +714,7 @@ Canonical authorities: `agent_access`, `agent_executions`, `ai_execution_facts`,
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_delegations` 86400s (agent_access), `communications` 3600s (communication_facts), `economic_value_context` 86400s (ai_execution_facts, economic_facts), `location_temporal` 604800s (geo_observations), `relationship_context` 86400s (relationship_facts), `relationships` 86400s (relationship_facts), `risk_context` 21600s (risk_outputs), `risk_summary` 21600s (risk_outputs), `session_history` 3600s (analytics_events), `value_summary` 86400s (ai_execution_facts, economic_facts).
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_delegations` 86400s (agent_access), `communications` 3600s (communication_facts), `economic_value_context` 86400s (ai_execution_facts, economic_facts), `likely_next_states` 86400s (analytics_events), `location_temporal` 604800s (geo_observations), `observed_state_and_activity` 3600s (communication_facts), `relationship_context` 86400s (relationship_facts), `relationships` 86400s (relationship_facts), `risk_context` 21600s (risk_outputs), `risk_summary` 21600s (risk_outputs), `session_history` 3600s (analytics_events), `value_summary` 86400s (ai_execution_facts, economic_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -728,7 +728,7 @@ Lens alignment: `source_aligned`; expected count `10`; lens ids: `identity`, `jo
 
 Product surface id: `risk360`
 Contract status: `source_aligned`
-Subject kinds: `risk`, `entity`, `profile`, `agent`, `account`, `source`, `campaign`, `contagion_path`, `relationship`, `cluster`
+Subject kinds: `entity`, `agent`, `source`, `contagion_path`, `relationship`, `cluster`
 
 Governed view of risk findings, evidence, relationship and economic exposure, with explicit coverage and uncertainty.
 
@@ -778,7 +778,7 @@ Canonical authorities: `actions`, `ai_execution_facts`, `bronze_sdk_events`, `co
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agent_amplification` 86400s (relationship_facts, risk_outputs), `anomaly_events` 86400s (relationship_facts, risk_outputs), `audit_history` 86400s (relationship_facts), `economic_exposure` 86400s (ai_execution_facts, economic_facts), `evidence_trace` 86400s (relationship_facts, risk_outputs), `execution_exposure` 86400s (execution_facts), `financial_contagion` 86400s (relationship_facts), `interventions` 86400s (relationship_facts, risk_outputs), `poisoning_evidence` 86400s (relationship_facts, risk_outputs), `policy_flags` 86400s (relationship_facts, risk_outputs), `propagation_paths` 86400s (relationship_facts), `relationship_network_context` 86400s (relationship_facts), `risk_assessment_state` 86400s (relationship_facts, risk_outputs), `risk_evidence_and_limitations` 86400s (relationship_facts), `risk_summary` 86400s (relationship_facts, risk_outputs), `social_contagion` 86400s (relationship_facts), `source_trust` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -829,7 +829,7 @@ Canonical authorities: `behavioral_signals`, `campaign_facts`, `campaign_touchpo
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `campaign_links` 900s (campaign_touchpoints), `risk_flags` 900s (risk_outputs).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -843,7 +843,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `event-signal`, 
 
 Product surface id: `social360`
 Contract status: `source_aligned`
-Subject kinds: `entity`, `profile`, `relationship`, `community`, `syndicate`, `source`, `population`
+Subject kinds: `entity`, `relationship`, `source`, `population`
 
 Governed view of social observations, source-backed relationships, evidence, and optional population or geographic context.
 
@@ -889,7 +889,7 @@ Canonical authorities: `authenticated_tenant_permission`, `cohort_membership`, `
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `geographic_context` 86400s (geo_observations), `influence_paths` 86400s (relationship_facts), `multi_hop_paths` 86400s (relationship_facts), `propagation` 86400s (relationship_facts), `relationship_graph` 86400s (relationship_facts), `risk_edges` 86400s (relationship_facts, risk_outputs), `social_contagion` 86400s (relationship_facts, risk_outputs), `trust_edges` 86400s (relationship_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -952,7 +952,7 @@ Canonical authorities: `agent_entities`, `agent_entity`, `communication_facts`, 
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `agents` 86400s (communication_facts), `conversation_history` 86400s (communication_facts), `evidence_trace` 86400s (communication_facts), `participants` 86400s (communication_facts), `risk` 86400s (relationship_facts, risk_outputs), `risk_context` 86400s (relationship_facts, risk_outputs), `support_communications` 86400s (communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -966,7 +966,7 @@ Lens alignment: `source_aligned`; expected count `7`; lens ids: `support`, `comm
 
 Product surface id: `value360`
 Contract status: `source_aligned`
-Subject kinds: `value`, `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source`
+Subject kinds: `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source`
 
 Governed view of economic facts, payment and commerce evidence, attribution, and measured outcomes; missing values remain explicit.
 
@@ -1013,7 +1013,7 @@ Canonical authorities: `ai_execution_facts`, `attribution_credits`, `attribution
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `attribution_credits` 86400s (ai_execution_facts, campaign_touchpoints), `confidence` 86400s (ai_execution_facts), `conversion_inventory` 86400s (ai_execution_facts), `economic_facts_and_state` 86400s (ai_execution_facts, economic_facts), `evidence_trace` 86400s (ai_execution_facts, economic_facts), `financial_risk` 86400s (ai_execution_facts, economic_facts, risk_outputs), `ltv` 86400s (ai_execution_facts), `payments_and_commerce_evidence` 86400s (ai_execution_facts), `reconciliation` 86400s (ai_execution_facts, economic_facts), `revenue_events` 86400s (ai_execution_facts, economic_facts), `value_summary` 86400s (ai_execution_facts, economic_facts), `web2_value` 86400s (ai_execution_facts), `web3_value` 86400s (ai_execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 
@@ -1027,7 +1027,7 @@ Lens alignment: `source_aligned`; expected count `8`; lens ids: `value`, `attrib
 
 Product surface id: `workflow360`
 Contract status: `source_aligned`
-Subject kinds: `workflow`, `automation`, `trigger`, `run`, `workflow_run`
+Subject kinds: `workflow`, `automation`, `run`, `workflow_run`
 
 Governed operational view of agent executions, actions and tools, integration lifecycle, evidence, and optional outcomes.
 
@@ -1065,7 +1065,7 @@ Canonical authorities: `actions`, `agent_access`, `agent_entities`, `agent_execu
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `actors` 86400s (ai_execution_facts), `approvals` 86400s (agent_access), `evidence_trace` 86400s (ai_execution_facts), `failures` 86400s (ai_execution_facts), `outcomes` 86400s (ai_execution_facts), `runs` 86400s (ai_execution_facts), `workflow_summary` 86400s (execution_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 

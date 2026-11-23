@@ -134,6 +134,12 @@ CAPABILITIES: dict[str, Capability] = {
              ACTION_CLASS_READ, _D.D3_TENANT_VISIBLE,
              "One tenant's graph, through the scoped tenant gateway.",
              tenant_scoped=True),
+        # Cross-tenant entity search and inspection: every tenant's entities,
+        # no stated reason, every search and view recorded in History. Kyber
+        # only — never exported to a tenant surface.
+        _cap("kyber.graph.entities.cross_tenant.read", "graph", "read", "all_tenants_admin",
+             ACTION_CLASS_READ, _D.D3_TENANT_VISIBLE,
+             "Search and view any tenant's entities across the fleet (each view in History)."),
         _cap("kyber.graph.evidence.read", "graph", "read", "assigned_tenant",
              ACTION_CLASS_READ, _D.D4_EVENT_EVIDENCE,
              "Graph lineage and evidence references for one tenant.",

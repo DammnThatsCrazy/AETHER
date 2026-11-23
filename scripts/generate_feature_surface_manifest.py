@@ -54,6 +54,11 @@ MIRROR_PARAMS: dict[str, list[str]] = {
 NON_SURFACE: dict[str, str] = {
     "/callback": "pre-authentication OIDC landing",
     "/login": "pre-authentication",
+    "/signin": "pre-authentication (website-matching sign-in entry; same class as /login)",
+    "/derivatives/oauth/return": (
+        "OAuth redirect landing that completes the tenant's own venue link and "
+        "renders no tenant data; the linked accounts surface under /derivatives"
+    ),
     "/signup": "pre-authentication tenant creation",
     "/legal/data-retention": "static legal copy, no tenant data",
     "/": "redirect only",
@@ -126,6 +131,19 @@ NON_SURFACE: dict[str, str] = {
     "/compare": (
         "comparison definitions and runs are not projected into the tenant graph; "
         "operator comparison parity is not implemented"
+    ),
+    "/derivatives/propagation": (
+        "propagation runs are tenant-requested computations kept in the saved "
+        "propagation run store, not projected into the tenant graph; there is no "
+        "tenant-mirror store reader for them, so it is not a byte-parity Tenant "
+        "Mirror surface (same class as /compare)"
+    ),
+    "/patterns": (
+        "Kyber operators work a tenant's surfaced patterns on the dedicated operator "
+        "page (/intelligence/patterns with a tenant_id query, backed by "
+        "/v1/kyber/patterns/*), which adds the operator's own what's-new state, "
+        "curation and review history; there is no tenant-mirror store reader for the "
+        "pattern store, so it is not a byte-parity Tenant Mirror surface."
     ),
     "/agents/:agentId": (
         "Agent 360 combines a tenant-scoped profile with deployment run evidence "

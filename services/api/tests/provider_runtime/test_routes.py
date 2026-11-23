@@ -213,7 +213,11 @@ def registry() -> FakeRegistry:
     # A registered provider so create/connection routes see a real plugin.
     reg = FakeRegistry()
     reg._plugins["shopify.products.read"] = _ManifestPlugin(
-        {"identity_key": "shopify.products.read", "display_name": "Shop"}
+        {
+            "identity_key": "shopify.products.read",
+            "display_name": "Shop",
+            "availability": {"environments": {"local": True}},
+        }
     )
     return reg
 
@@ -1107,3 +1111,84 @@ def test_system_sources_show_olympus_in_full_and_tenants_in_aggregate(client, or
     assert sum(tenant_view["connections"].values()) == 1
     assert data["tenants"]["tenant_count"] == 1
     assert "tenant_abc" not in response.text and "secret-ref" not in response.text and "t-ref" not in response.text
+
+
+def test_non_shopify_account_routes_use_the_stored_credential(client, orchestrator, registry, monkeypatch):
+    """Discovery and selection give every plugin its stored credential.
+
+    TikTok Shop resolves its shop from the credential's shop_id; without the
+    credential discovery returned nothing and selection silently failed.
+    """
+    import asyncio
+    from pydantic import SecretStr
+
+    from repositories.repos import reset_in_memory_stores
+    from connectors.provider_runtime.acquisition import AcquisitionCoordinator, ProviderAccountRepository
+    from connectors.providers.tiktok.plugin import TikTokOrdersPlugin
+    from shared.credentials.types import ApiKeyCredential, MultiCredential
+
+    reset_in_memory_stores()
+    connection = ProviderConnection(
+        connection_id="conn_test", tenant_id="tenant_abc",
+        provider_identity="tiktok.shop.orders_read", config={},
+        credential_ref="provider:tenant_abc:tiktok.shop.orders_read",
+    )
+    asyncio.run(orchestrator.connections.upsert(connection))
+    credential = MultiCredential(credentials={
+        "app_key": ApiKeyCredential(api_key=SecretStr("k")),
+        "app_secret": ApiKeyCredential(api_key=SecretStr("tiktok-secret")),
+        "shop_id": ApiKeyCredential(api_key=SecretStr("shop-9")),
+    })
+
+    class Broker:
+        calls = []
+
+        async def reveal(self, tenant_id, ref):
+            self.calls.append((tenant_id, ref))
+            return credential
+
+    orchestrator.broker = Broker()
+    registry._plugins["tiktok.shop.orders_read"] = TikTokOrdersPlugin()
+    monkeypatch.setattr(routes_mod, "_COORDINATOR", AcquisitionCoordinator(accounts=ProviderAccountRepository()))
+
+    listed = client.get("/v1/provider-connections/conn_test/accounts")
+    assert listed.status_code == 200
+    assert [a["account_id"] for a in listed.json()["data"]["items"]] == ["shop:shop-9"]
+    selected = client.post(
+        "/v1/provider-connections/conn_test/accounts/select", json={"account_id": "shop:shop-9"},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["data"]["selected_accounts"] == ["shop:shop-9"]
+    assert "tiktok-secret" not in listed.text + selected.text
+    assert len(orchestrator.broker.calls) == 2
+
+
+def test_create_connection_refuses_provider_unavailable_in_this_environment(
+    client, registry, monkeypatch
+):
+    """Availability per environment is enforced on connect (staging-only and
+    unmarked providers are refused locally); the refusal names the reason."""
+    registry._plugins["stripe.payments.read"] = _ManifestPlugin(
+        {
+            "identity_key": "stripe.payments.read",
+            "display_name": "Stripe",
+            "availability": {"environments": {"staging": True}},
+        }
+    )
+    registry._plugins["unmarked.read"] = _ManifestPlugin(
+        {"identity_key": "unmarked.read", "display_name": "Unmarked"}
+    )
+    for identity in ("stripe.payments.read", "unmarked.read"):
+        response = client.post(
+            "/v1/provider-connections",
+            json={"provider_identity": identity, "display_name": "x", "config": {}},
+        )
+        assert response.status_code == 403, identity
+        assert "provider_not_available_in_environment" in response.text
+
+    monkeypatch.setattr(routes_mod, "_current_environment", lambda: "staging")
+    response = client.post(
+        "/v1/provider-connections",
+        json={"provider_identity": "stripe.payments.read", "display_name": "x", "config": {}},
+    )
+    assert response.status_code == 200
