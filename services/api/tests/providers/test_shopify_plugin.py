@@ -230,7 +230,7 @@ def test_manifest_declares_webhook_secret(plugin: ShopifyOrdersPlugin) -> None:
 
 def test_install_shopify_providers_matches_runtime_registry(plugin: ShopifyOrdersPlugin) -> None:
     """install_shopify_providers must satisfy Team C's registry.register(plugin,
-    *, source=...) signature and register exactly the one capability."""
+    *, source=...) signature and register exactly the declared capabilities."""
     from connectors.provider_runtime.plugin import clear_registered_providers
     from connectors.provider_runtime.registry import ProviderRegistry
 
@@ -238,7 +238,10 @@ def test_install_shopify_providers_matches_runtime_registry(plugin: ShopifyOrder
         registry = ProviderRegistry(entry_points_enabled=False, auto_install_legacy=False)
         install_shopify_providers(registry)
         assert "shopify.admin.orders_read" in registry
-        assert registry.sources() == {"shopify.admin.orders_read": "shopify"}
+        assert registry.sources() == {
+            "shopify.admin.orders_read": "shopify",
+            "shopify.admin.products_read": "shopify",
+        }
         assert registry.get("shopify.admin.orders_read").identity().key == (
             "shopify.admin.orders_read"
         )

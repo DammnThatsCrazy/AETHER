@@ -41,6 +41,10 @@ from connectors.provider_runtime.plugin import BaseProviderPlugin
 from connectors.providers.stripe_payments.account import StripeAccountAdapter
 from connectors.providers.stripe_payments.auth import StripeAuthAdapter
 from connectors.providers.stripe_payments.normalizer import StripeChargeNormalizer
+from connectors.providers.stripe_payments.products import (
+    StripeProductNormalizer,
+    StripeProductsPullAdapter,
+)
 from connectors.providers.stripe_payments.pull import StripeChargesPullAdapter
 
 
@@ -113,4 +117,52 @@ class StripeChargesPlugin(BaseProviderPlugin):
         return StripeChargesPullAdapter(provider_identity=self.identity().key)
 
 
-__all__ = ["StripeChargesPlugin"]
+class StripeProductsPlugin(StripeChargesPlugin):
+    """Stripe products and prices (api, products_read) for the Commerce 360 catalog.
+
+    Same key, account verification and two-phase cursor as charges; a
+    restricted key needs Products, Prices and Events read. Each record is a
+    product with its prices, normalized to ``commerce.product.updated``.
+    """
+
+    version = "1.0.0"
+
+    def identity(self) -> ProviderIdentity:
+        return ProviderIdentity(family="stripe", product="api", capability="products_read")
+
+    def manifest(self) -> ProviderManifest:
+        base = super().manifest()
+        return base.model_copy(
+            update={
+                "capability_id": "products_read",
+                "display_name": "Stripe Products",
+                # Backed by its own committed live record.
+                "readiness": ManifestReadiness(
+                    state=CredentialReadiness.SANDBOX_VALIDATED, level=4
+                ),
+                "availability": Availability(
+                    tenant_self_service=False,
+                    environments=EnvironmentAvailability(
+                        local=True, integration=True, staging=True, production=False
+                    ),
+                ),
+                "sync": Sync(
+                    initial_backfill=True,
+                    incremental=True,
+                    reconciliation=False,
+                    cursor="stripe-products-v1",
+                ),
+            }
+        )
+
+    def normalizer(self) -> EventNormalizer:
+        return StripeProductNormalizer()
+
+    def auth(self) -> Optional[AuthAdapter]:
+        return StripeAuthAdapter(probe="products")
+
+    def pull(self) -> Optional[PullAdapter]:
+        return StripeProductsPullAdapter(provider_identity=self.identity().key)
+
+
+__all__ = ["StripeChargesPlugin", "StripeProductsPlugin"]

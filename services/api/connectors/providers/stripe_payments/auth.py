@@ -3,8 +3,9 @@
 ``validate_credentials`` is structural: a well-formed ``sk_``/``rk_`` key whose
 realm matches the configured ``source_account_realm`` when one is set. ``test``
 reads ``/v1/balance`` (available to secret keys and any restricted key with
-balance read) and then the first charge page, so a passing test proves the key
-authenticates and can read the stream this capability pulls.
+balance read) and then the first page of the capability's own stream (charges
+or products), so a passing test proves the key authenticates and can read what
+the capability pulls.
 """
 
 from __future__ import annotations
@@ -56,6 +57,12 @@ def _structural_failure(context: AcquisitionContext) -> AdapterResult[Any] | Non
 
 
 class StripeAuthAdapter:
+    """``probe`` is the list endpoint the capability pulls; the test reads its
+    first page so a pass proves the key can read that stream."""
+
+    def __init__(self, probe: str = "charges") -> None:
+        self._probe = probe
+
     async def validate_credentials(self, context: AcquisitionContext) -> AdapterResult[Any]:
         return _structural_failure(context) or AdapterResult.ok({})
 
@@ -68,13 +75,13 @@ class StripeAuthAdapter:
         try:
             async with _transport.http_client() as client:
                 balance = await get(client, key, "balance")
-                await get(client, key, "charges", {"limit": 1})
+                await get(client, key, self._probe, {"limit": 1})
         except StripeFailure as exc:
             return exc.result((time.perf_counter() - start) * 1000.0)
         livemode = bool(balance.get("livemode"))
         return AdapterResult.ok(
             {
-                "detail": "Stripe reachable; charges readable",
+                "detail": f"Stripe reachable; {self._probe} readable",
                 "status": "ok",
                 "source_account_realm": "live" if livemode else "test",
             },

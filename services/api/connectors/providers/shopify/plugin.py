@@ -50,6 +50,13 @@ from shared.privacy.classification import DataClassification
 from connectors.providers.shopify.account import ShopifyAccountAdapter
 from connectors.providers.shopify.auth import ShopifyAuthAdapter
 from connectors.providers.shopify.normalizer import ShopifyOrderNormalizer
+from connectors.providers.shopify.products import (
+    MODE_FIELD as PRODUCTS_MODE_FIELD,
+    ShopifyProductNormalizer,
+    ShopifyProductsAccountAdapter,
+    ShopifyProductsAuthAdapter,
+    ShopifyProductsPullAdapter,
+)
 from connectors.providers.shopify.pull import ShopifyPullAdapter
 from connectors.providers.shopify.webhook import ShopifyWebhookAdapter
 from connectors.providers.shopify.webhook import SHOPIFY_ORDER_WEBHOOK_TOPICS
@@ -326,4 +333,106 @@ class ShopifyOrdersPlugin(_PluginBase):
     # report() / stream() / reconciliation() -> None (inherited from the base).
 
 
-__all__ = ["ShopifyOrdersPlugin"]
+class ShopifyProductsPlugin(_PluginBase):
+    """Shopify products (admin, products_read) for the Commerce 360 catalog.
+
+    GraphQL only, pull only. The ``admin_api`` config selects the credential
+    profile: ``graphql`` (stored Admin API token) or ``graphql_app`` (client pair
+    minting short-lived tokens). Needs the ``read_products`` scope.
+    """
+
+    version = "1.0.0"
+    certification_state = "uncertified"
+
+    def identity(self) -> ProviderIdentity:
+        return ProviderIdentity(family="shopify", product="admin", capability="products_read")
+
+    def manifest(self) -> ProviderManifest:
+        return ProviderManifest(
+            provider_family="shopify",
+            product_id="admin",
+            capability_id="products_read",
+            display_name="Shopify Products",
+            category="commerce",
+            # Backed by its committed live record (graphql_app profile against
+            # a development store); certify_provider fails it without one.
+            readiness=ManifestReadiness(state=CredentialReadiness.SANDBOX_VALIDATED, level=4),
+            availability=Availability(
+                tenant_self_service=False,
+                environments=EnvironmentAvailability(
+                    local=True, integration=True, staging=True, production=False
+                ),
+            ),
+            authentication=Authentication(
+                type="api_key",
+                credential_schema=[
+                    CredentialFieldSpec(
+                        name="shop_access_token", type="secret", required=False, secret=True
+                    ),
+                    CredentialFieldSpec(
+                        name="client_id", type="string", required=False, secret=False
+                    ),
+                    CredentialFieldSpec(
+                        name="client_secret", type="secret", required=False, secret=True
+                    ),
+                ],
+                credential_profiles=[
+                    CredentialProfileSpec(
+                        name="graphql_token",
+                        mode_field=PRODUCTS_MODE_FIELD,
+                        mode_value="graphql",
+                        required_fields=["shop_access_token"],
+                    ),
+                    CredentialProfileSpec(
+                        name="graphql_app_client_credentials",
+                        mode_field=PRODUCTS_MODE_FIELD,
+                        mode_value="graphql_app",
+                        required_fields=["client_id", "client_secret"],
+                    ),
+                ],
+            ),
+            configuration=Configuration(
+                fields=[
+                    ConfigFieldSpec(name="shop_domain", type="string", required=True),
+                    ConfigFieldSpec(
+                        name=PRODUCTS_MODE_FIELD,
+                        type="enum",
+                        required=False,
+                        allowed_values=["graphql", "graphql_app"],
+                        default_value="graphql",
+                    ),
+                    ConfigFieldSpec(
+                        name="source_account_realm",
+                        type="enum",
+                        required=True,
+                        allowed_values=["live", "test"],
+                    ),
+                ]
+            ),
+            accounts=Accounts(discovery_supported=True, selection_required=True),
+            webhooks=Webhooks(supported=False, registration_supported=False),
+            sync=Sync(
+                initial_backfill=True,
+                incremental=True,
+                reconciliation=False,
+                cursor="shopify-products-gql-v1",
+            ),
+            data_outputs=["bronze.provider_events"],
+            product_destinations=[],
+            deployment=Deployment(),
+        )
+
+    def normalizer(self) -> EventNormalizer:
+        return ShopifyProductNormalizer()
+
+    def auth(self) -> Optional[AuthAdapter]:
+        return ShopifyProductsAuthAdapter()
+
+    def account(self) -> Optional[AccountAdapter]:
+        return ShopifyProductsAccountAdapter()
+
+    def pull(self) -> Optional[PullAdapter]:
+        return ShopifyProductsPullAdapter(provider_identity=self.identity().key)
+
+
+__all__ = ["ShopifyOrdersPlugin", "ShopifyProductsPlugin"]

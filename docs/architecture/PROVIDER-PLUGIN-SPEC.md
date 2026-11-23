@@ -20,7 +20,7 @@ estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/shopify/": "sha256:1d5aa0a6dfc73ec0bdeb75450fa10917e6e4b819f7accc0fc6010ce72b91af8d"
+  "services/api/connectors/providers/shopify/": "sha256:451eee9352308a40b3390ee756355db969bf09e108c16270e7edeafc4a09490e"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
   "services/api/shared/integration_contracts/identity.py": "sha256:8264880ababfa1eb2c6be6cbc099478d3e140e7caf1afcb52b664921b6b2871b"
@@ -313,6 +313,11 @@ Registration is additive and does not touch central type unions:
   cached in memory only until a minute before expiry; `graphql` keeps a stored
   `shop_access_token`. Each profile activates its own orders stream (`orders`,
   `orders_app`).
+- `products.py` — a second capability in the same package,
+  `shopify.admin.products_read`: its own auth/account adapters (they require
+  `read_products`, not `read_orders`), an `updatedAt`-ordered products pull and a
+  `commerce.product.updated` normalizer. A family may ship several capability
+  plugins; list each in the package's `*_PLUGINS`.
 - `graphql_pull.py` — opt-in, version-pinned GraphQL Admin order snapshots with
   scoped updated-at cursors, complete line items, explicit realm and scope
   checks, and separate raw acquisition and economic fact revisions. This

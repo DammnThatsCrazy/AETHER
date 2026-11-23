@@ -176,6 +176,8 @@ while it is re-recorded.
 | Provider | Record | Notes |
 |---|---|---|
 | `stripe.api.charges_read` | test realm, passing | restricted key with Balance, Charges and Events read; account verified via `Stripe-Account` |
+| `stripe.api.products_read` | test realm, passing | restricted key with Balance, Products, Prices and Events read |
+| `shopify.admin.products_read` | test realm, passing | `graphql_app` profile; needs `read_products` |
 | `shopify.admin.orders_read` | none | `graphql_app` connection test and shop identity pass live; order read needs the app's protected customer data access |
 
 ## Related docs

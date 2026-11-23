@@ -11,9 +11,10 @@ credential from the environment and writes the summary into
 
 Credentials (environment only, never arguments):
 
-* ``stripe.api.charges_read``: ``STRIPE_SANDBOX_SECRET_KEY`` (an ``sk_test_`` or
-  ``rk_test_`` key) and ``STRIPE_SANDBOX_ACCOUNT_ID``.
-* ``shopify.admin.orders_read``: ``SHOPIFY_SANDBOX_SHOP``,
+* ``stripe.api.charges_read`` and ``stripe.api.products_read``:
+  ``STRIPE_SANDBOX_SECRET_KEY`` (an ``sk_test_`` or ``rk_test_`` key) and
+  ``STRIPE_SANDBOX_ACCOUNT_ID``.
+* ``shopify.admin.orders_read`` and ``shopify.admin.products_read``: ``SHOPIFY_SANDBOX_SHOP``,
   ``SHOPIFY_SANDBOX_CLIENT_ID`` and ``SHOPIFY_SANDBOX_CLIENT_SECRET``
   (``graphql_app`` profile).
 
@@ -77,7 +78,30 @@ def _shopify():
     )
 
 
-PROFILES = {"stripe.api.charges_read": _stripe, "shopify.admin.orders_read": _shopify}
+def _stripe_products():
+    from connectors.providers.stripe_payments.plugin import StripeProductsPlugin
+
+    profile = _stripe()
+    profile.update(plugin=StripeProductsPlugin(), stream_id="products")
+    return profile
+
+
+def _shopify_products():
+    from connectors.providers.shopify.plugin import ShopifyProductsPlugin
+
+    profile = _shopify()
+    config = dict(profile["config"])
+    config["admin_api"] = config.pop("orders_api")
+    profile.update(plugin=ShopifyProductsPlugin(), config=config, stream_id="products")
+    return profile
+
+
+PROFILES = {
+    "stripe.api.charges_read": _stripe,
+    "stripe.api.products_read": _stripe_products,
+    "shopify.admin.orders_read": _shopify,
+    "shopify.admin.products_read": _shopify_products,
+}
 
 
 async def _record(identities: list[str]) -> int:

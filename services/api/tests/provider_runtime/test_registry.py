@@ -148,12 +148,20 @@ def test_load_all_installs_local_and_legacy() -> None:
     from connectors.integrations.connectors.registry import CONNECTORS
     from connectors.provider_runtime.plugin import LOCAL_PLUGIN_MODULES
 
+    import importlib
+
     r = ProviderRegistry()  # auto_install_legacy=True by default
     n = r.load_all()
-    # Every local/native plugin in LOCAL_PLUGIN_MODULES (Shopify + the six
-    # UPR follow-on providers) + every connector in the live registry —
-    # asserted against the real lists, never a hardcoded number.
-    assert n == len(LOCAL_PLUGIN_MODULES) + len(CONNECTORS)
+    # Every plugin each local module declares (a module may ship several
+    # capabilities, e.g. Shopify orders + products) + every connector in the
+    # live registry — asserted against the real lists, never a hardcoded number.
+    local = 0
+    for name in LOCAL_PLUGIN_MODULES:
+        module = importlib.import_module(name)
+        declared = [v for k, v in vars(module).items() if k.endswith("_PLUGINS") and isinstance(v, list)]
+        local += len(declared[0]) if declared else 1
+    assert n == local + len(CONNECTORS)
+    assert local > len(LOCAL_PLUGIN_MODULES)
     assert "shopify.admin.orders_read" in r
     assert "klaviyo.ingestion.connector" in r
     assert r.sources()["shopify.admin.orders_read"] == "local"

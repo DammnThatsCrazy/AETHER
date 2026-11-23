@@ -25,11 +25,11 @@ source_hashes:
   "services/api/connectors/integrations/connectors/base.py": "sha256:f3de7cbfb6f60ba8866ea567090df4a59b8546b494106b3ef58b5792b5b48269"
   "services/api/connectors/integrations/connectors/registry.py": "sha256:6930e4008db461965dc9c6e0888b7ce204095872d3a7f038cf65eb75fa89fa17"
   "services/api/connectors/providers/amazon/": "sha256:96d3a75625cab54ea0f8e395c3bfc9c72a15b6b98a8a8fd0cc9880e4413ee185"
-  "services/api/connectors/providers/ebay/": "sha256:7596f8b9c516ae389f508bc8bad7404839dc1297249bdf7da9280734dea0f5b2"
-  "services/api/connectors/providers/etsy/": "sha256:f4bc4633c778787060215a46a10a5333c9cd8a998d7028243f75f8ec22add3dc"
-  "services/api/connectors/providers/shopify/": "sha256:1d5aa0a6dfc73ec0bdeb75450fa10917e6e4b819f7accc0fc6010ce72b91af8d"
+  "services/api/connectors/providers/ebay/": "sha256:f249887d950b65cea2dbe0b329a02f0402e435c2131c7d9857ae74c40f670579"
+  "services/api/connectors/providers/etsy/": "sha256:de87e3aad3825d541c99af2b6a83e48bd13db59b924ca41362292bc293109fa2"
+  "services/api/connectors/providers/shopify/": "sha256:451eee9352308a40b3390ee756355db969bf09e108c16270e7edeafc4a09490e"
   "services/api/connectors/providers/tiktok/": "sha256:1b4b3616d18d492686238f62ff12ecf2becffbcdbbd2e22175649d1068e2ebb7"
-  "services/api/connectors/providers/walmart/": "sha256:09426499055d250d2ceea2a5ed8053dac7d8b68b5445bcfae1b8b2837d3879ed"
+  "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
   "services/api/connectors/providers/woocommerce/": "sha256:79331a89953129dc9ee4f54f5f6c2cc41f8f75788924831f26ac12930821fd6f"
   "services/api/shared/integration_contracts/catalog.py": "sha256:f07531dd715a96608d7d6f71949e8625f2554bb9e8e31417ab8e1a4787d7c904"
   "services/api/shared/integration_contracts/migration.py": "sha256:1254c727afc3841b7803a4cecaa9a528049ff6df29086e10246c50844c293df7"
@@ -161,7 +161,7 @@ per-provider decommission, plus the config/secret projection engine (WS6).
 | eBay | none | native plugin only — no legacy decommission |
 | Walmart | none | native plugin only — no legacy decommission |
 | TikTok | none | native plugin only — no legacy decommission |
-| Stripe | none | native plugin only (`stripe.api.charges_read`); sandbox-validated by a committed live record, available through staging |
+| Stripe | none | native plugins only (`stripe.api.charges_read`, `stripe.api.products_read`); sandbox-validated by committed live records, available through staging |
 | Shopify | legacy `shopify.ingestion.connector` | Native UPR stream foundation and opt-in GraphQL reader exist alongside the legacy path; no tenant cutover or environment enablement is claimed. |
 
 Because these six ship **no legacy `BaseConnector`**, there is no legacy path
@@ -184,7 +184,14 @@ and opt-in GraphQL modes. REST remains the default compatibility path;
 GraphQL uses API version `2026-07` and remains credential-waiting with every
 environment disabled. GraphQL has two credential profiles: `graphql` (a stored
 Admin API token) and `graphql_app` (the app's client ID and secret, from which
-short-lived tokens are minted per call). Shopify REST/webhook revision parity, sandbox evidence,
+short-lived tokens are minted per call). A separate `shopify.admin.products_read`
+capability feeds the Commerce 360 catalog over the same two GraphQL profiles
+(config field `admin_api`); it is sandbox-validated and available through
+staging, while orders stay credential-waiting.
+
+eBay, Etsy and Walmart read their credential fields from the MultiCredential
+the platform stores (named ApiKeyCredential components, unwrapped by
+`shared.credentials.types.provider_fields`) as well as from flat shapes. Shopify REST/webhook revision parity, sandbox evidence,
 source authority, graph projection, durable tenant writer routing, and rollback
 are not complete, so no tenant has cut over. The decommission procedure uses the retire helper in
 `services/api/connectors/integrations/connectors/registry.py`:

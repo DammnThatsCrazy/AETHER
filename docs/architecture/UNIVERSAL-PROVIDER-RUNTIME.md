@@ -24,8 +24,8 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:1062bf2fefa74868382b2b680db2c856e1b382e2d1fb1d984e8a434c1a809401"
-  "services/api/connectors/providers/shopify/": "sha256:1d5aa0a6dfc73ec0bdeb75450fa10917e6e4b819f7accc0fc6010ce72b91af8d"
+  "services/api/connectors/providers/": "sha256:c5df7be35527f9fb530742721cc94bc3804347c4b9bb33f467e41eeab6272461"
+  "services/api/connectors/providers/shopify/": "sha256:451eee9352308a40b3390ee756355db969bf09e108c16270e7edeafc4a09490e"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
@@ -171,6 +171,7 @@ services/api/
 │   │   │   ├── pull.py                 #   PullAdapter (page_info / since_id cursors)
 │   │   │   ├── graphql_pull.py         #   opt-in version-pinned GraphQL orders
 │   │   │   ├── app_token.py            #   graphql_app: Admin tokens from the client pair
+│   │   │   ├── products.py             #   shopify.admin.products_read (catalog)
 │   │   │   ├── webhook.py              #   WebhookAdapter (HMAC-SHA256 verify + parse)
 │   │   │   ├── normalizer.py           #   Shopify order → commerce.order.*
 │   │   │   └── payloads.py             #   strict Shopify REST payload models
@@ -178,7 +179,8 @@ services/api/
 │   │   │   ├── client.py               #   pinned-version API access, account verification
 │   │   │   ├── auth.py / account.py    #   key checks, connection test, verified account
 │   │   │   ├── pull.py                 #   charges backfill, then charge.* events
-│   │   │   └── normalizer.py           #   charge → commerce.order.*
+│   │   │   ├── normalizer.py           #   charge → commerce.order.*
+│   │   │   └── products.py             #   products + prices → commerce.product.updated
 │   │   └── ...                         #   future native plugins
 │   └── integrations/connectors/        # LEGACY — untouched, still working
 └── config/settings.py                  # AETHER_PROVIDER_RUNTIME_ENABLED=False
@@ -368,9 +370,9 @@ payloads — and are operator-gated.
   plugin's own adapters against the provider sandbox with a credential from the
   environment (validation, connection test, account discovery and selection, one
   pull page, normalization), keeping only check results, counts, event types and
-  the API host. Stripe charges (`stripe.api.charges_read`) is the first provider
-  recorded, so it is connectable in staging; production stays off until a
-  live-mode record exists.
+  the API host. Stripe charges and products and Shopify products are recorded,
+  so they are connectable in staging; production stays off until a live-mode
+  record exists.
   `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
   with staging's flags and drives a TikTok Shop connection (a provider marked
   available in the local environment; connection creation enforces availability)
@@ -384,7 +386,11 @@ payloads — and are operator-gated.
   idempotent per order; cancelled; refunded). They emit no canonical activity:
   the storefront SDK order carrying the same `commerceOrderRef` owns it
   (ADR-C4). Provider `commerce.product.updated` deliveries write immutable
-  Commerce 360 catalog revisions (one offer per variant). Other provider events
+  Commerce 360 catalog revisions (one offer per variant). Two providers emit
+  them today, both recorded live and available through staging:
+  `stripe.api.products_read` (a product with its prices; one offer per price)
+  and `shopify.admin.products_read` (GraphQL products with variants, keyed by
+  numeric id, `graphql` or `graphql_app` credential profile). Other provider events
   stay deferred from SDK-only projections.
 - **One sanctioned feature-gate change**: `/v1/provider-webhooks/` is added to
   `PUBLIC_PATH_PREFIXES` in `shared/rate_limit/feature_gate.py`. Like the
