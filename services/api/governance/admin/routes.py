@@ -776,7 +776,6 @@ async def kyber_revenue_opportunities(request: Request, window: Window = "30d"):
 # KYBER OPERATOR — AGENTIC OBSERVABILITY
 # ═══════════════════════════════════════════════════════════════════════════
 
-from collections import Counter, defaultdict  # noqa: E402
 
 from repositories.repos import (  # noqa: E402
     AgentConfigRepository,
@@ -793,129 +792,118 @@ _op_payment_intents = PaymentIntentRepository()
 _op_settlements = SettlementEventRepository()
 _op_delegations = DelegationRepository()
 
-_LIMIT = 10000
+_SETTLED = ("settled", "paid", "success")
+_PAGE_MAX = 500
+
+
+def _page_args(limit: int, offset: int) -> tuple[int, int]:
+    return max(1, min(int(limit), _PAGE_MAX)), max(0, int(offset))
+
+
+def _paged(key: str, rows: list, total: int, limit: int, offset: int) -> dict:
+    """List payload: ``count`` is the true total, never the page size (C4)."""
+    return {key: rows, "count": total, "limit": limit, "offset": offset,
+            "has_more": offset + len(rows) < total}
+
+
+async def _page(repo, key: str, limit: int, offset: int, filters: Optional[dict] = None) -> dict:
+    limit, offset = _page_args(limit, offset)
+    rows = await repo.find_many(filters=filters, limit=limit, offset=offset)
+    total = await repo.count(filters)
+    return _paged(key, rows, total, limit, offset)
 
 
 @router.get("/operator/agentic/overview")
 async def operator_agentic_overview(request: Request):
-    """Aggregate agentic + x402 metrics across all tenants."""
+    """Aggregate agentic + x402 metrics across all tenants.
+
+    Every number is computed in the database (C4): the previous version read at
+    most 10,000 rows per table, so every count above that was silently wrong.
+    """
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-
-    agents = await _op_agent_configs.find_many(limit=_LIMIT)
-    behavior_profiles = await _op_behavior_profiles.find_many(limit=_LIMIT)
-    intents = await _op_payment_intents.find_many(limit=_LIMIT)
-    settlements = await _op_settlements.find_many(limit=_LIMIT)
-    delegations = await _op_delegations.find_many(limit=_LIMIT)
-
-    agent_ids = {a.get("agent_id") for a in agents if a.get("agent_id")}
-    tenant_ids = {a.get("tenant_id") for a in agents if a.get("tenant_id")}
-    settled_count = sum(1 for s in settlements if s.get("status") in {"settled", "paid", "success"})
-    failed_count = sum(1 for s in settlements if s.get("status") in {"failed"})
-    timeout_count = sum(1 for s in settlements if s.get("status") == "timeout")
-    abandoned_count = sum(1 for i in intents if i.get("abandoned_reason"))
-    total = len(settlements)
-
-    # Subagent count: delegations where grantee is a known agent
-    subagent_count = sum(1 for d in delegations if d.get("grantee_entity_id") in agent_ids and not d.get("revoked_at"))
-
-    # High-risk: agents whose behavior_profile risk_score > 0.7
-    high_risk = sum(1 for bp in behavior_profiles if float((bp.get("risk_score") or 0)) > 0.7)
-
-    # Top protocols, providers, capabilities from intents
-    protocol_counts: Counter = Counter(i.get("protocol", "") for i in intents if i.get("protocol"))
-    provider_counts: Counter = Counter(i.get("provider", "") for i in intents if i.get("provider"))
-    capability_counts: Counter = Counter(i.get("capability_requested", "") for i in intents if i.get("capability_requested"))
-
-    # Recent failures (last 10)
-    recent_failures = sorted(
-        [s for s in settlements if s.get("status") in {"failed", "timeout"}],
-        key=lambda s: s.get("occurred_at", ""),
-        reverse=True,
-    )[:10]
-
+    settlement_total = await agg.count(_op_settlements)
+    settled_count = await agg.count_in(_op_settlements, "status", _SETTLED)
+    intent_count = await agg.count(_op_payment_intents)
     return APIResponse(data={
-        "tenant_count": len(tenant_ids),
-        "active_agent_count": len(agents),
-        "active_subagent_count": subagent_count,
-        "x402_flow_count": len(intents),
-        "payment_intent_count": len(intents),
-        "settlement_event_count": total,
-        "settlement_success_rate": round(settled_count / total, 4) if total else 0.0,
-        "failed_settlement_count": failed_count,
-        "timeout_count": timeout_count,
-        "abandoned_payment_count": abandoned_count,
+        "tenant_count": await agg.count_distinct(_op_agent_configs, "tenant_id"),
+        "active_agent_count": await agg.count(_op_agent_configs),
+        "active_subagent_count": await agg.count_live_delegations_to_agents(
+            _op_delegations, _op_agent_configs),
+        "x402_flow_count": intent_count,
+        "payment_intent_count": intent_count,
+        "settlement_event_count": settlement_total,
+        "settlement_success_rate": round(settled_count / settlement_total, 4) if settlement_total else 0.0,
+        "failed_settlement_count": await agg.count_in(_op_settlements, "status", ("failed",)),
+        "timeout_count": await agg.count_in(_op_settlements, "status", ("timeout",)),
+        "abandoned_payment_count": await agg.count_present(_op_payment_intents, "abandoned_reason"),
         "authorization_violation_count": 0,
         "spend_limit_violation_count": 0,
-        "high_risk_agent_count": high_risk,
-        "top_protocols": [{"id": k, "count": v} for k, v in protocol_counts.most_common(10)],
-        "top_providers": [{"id": k, "count": v} for k, v in provider_counts.most_common(10)],
-        "top_capabilities": [{"id": k, "count": v} for k, v in capability_counts.most_common(10)],
-        "recent_failures": recent_failures,
+        "high_risk_agent_count": await agg.count_above(_op_behavior_profiles, "risk_score", 0.7),
+        "top_protocols": await agg.top_values(_op_payment_intents, "protocol"),
+        "top_providers": await agg.top_values(_op_payment_intents, "provider"),
+        "top_capabilities": await agg.top_values(_op_payment_intents, "capability_requested"),
+        "recent_failures": await agg.latest_in(
+            _op_settlements, "status", ("failed", "timeout"), order_field="occurred_at"),
+        "computed": "database_aggregate",
     }).to_dict()
 
 
 @router.get("/operator/agentic/agents")
-async def operator_agentic_agents(request: Request):
-    """List all agents across tenants."""
+async def operator_agentic_agents(request: Request, limit: int = 100, offset: int = 0):
+    """List agents across tenants, paged; ``count`` is the true total."""
     _require_kyber_operator(request)
-    agents = await _op_agent_configs.find_many(limit=_LIMIT)
-    return APIResponse(data={"agents": agents, "count": len(agents)}).to_dict()
+    return APIResponse(data=await _page(_op_agent_configs, "agents", limit, offset)).to_dict()
 
 
 @router.get("/operator/agentic/x402/flows")
-async def operator_x402_flows(request: Request):
-    """x402 payment intent explorer across all tenants."""
+async def operator_x402_flows(request: Request, limit: int = 100, offset: int = 0):
+    """x402 payment intent explorer across all tenants, paged."""
     _require_kyber_operator(request)
-    intents = await _op_payment_intents.find_many(limit=_LIMIT)
-    return APIResponse(data={"flows": intents, "count": len(intents)}).to_dict()
+    return APIResponse(data=await _page(_op_payment_intents, "flows", limit, offset)).to_dict()
 
 
 @router.get("/operator/agentic/x402/failures")
-async def operator_x402_failures(request: Request):
-    """Failed settlement events across all tenants."""
+async def operator_x402_failures(request: Request, limit: int = 100, offset: int = 0):
+    """Failed settlement events across all tenants, paged."""
     _require_kyber_operator(request)
-    settlements = await _op_settlements.find_many(limit=_LIMIT)
-    failures = [s for s in settlements if s.get("status") in {"failed"}]
-    return APIResponse(data={"failures": failures, "count": len(failures)}).to_dict()
+    return APIResponse(data=await _page(
+        _op_settlements, "failures", limit, offset, {"status": "failed"})).to_dict()
 
 
 @router.get("/operator/agentic/x402/timeouts")
-async def operator_x402_timeouts(request: Request):
-    """Timeout settlement events across all tenants."""
+async def operator_x402_timeouts(request: Request, limit: int = 100, offset: int = 0):
+    """Timeout settlement events across all tenants, paged."""
     _require_kyber_operator(request)
-    settlements = await _op_settlements.find_many(limit=_LIMIT)
-    timeouts = [s for s in settlements if s.get("status") == "timeout"]
-    return APIResponse(data={"timeouts": timeouts, "count": len(timeouts)}).to_dict()
+    return APIResponse(data=await _page(
+        _op_settlements, "timeouts", limit, offset, {"status": "timeout"})).to_dict()
 
 
 @router.get("/operator/agentic/settlements")
-async def operator_agentic_settlements(request: Request):
-    """All settlement events across all tenants."""
+async def operator_agentic_settlements(request: Request, limit: int = 100, offset: int = 0):
+    """Settlement events across all tenants, paged."""
     _require_kyber_operator(request)
-    settlements = await _op_settlements.find_many(limit=_LIMIT)
-    return APIResponse(data={"settlements": settlements, "count": len(settlements)}).to_dict()
+    return APIResponse(data=await _page(_op_settlements, "settlements", limit, offset)).to_dict()
 
 
 @router.get("/operator/agentic/delegations")
-async def operator_agentic_delegations(request: Request):
-    """All delegations across all tenants."""
+async def operator_agentic_delegations(request: Request, limit: int = 100, offset: int = 0):
+    """Delegations across all tenants, paged."""
     _require_kyber_operator(request)
-    delegations = await _op_delegations.find_many(limit=_LIMIT)
-    return APIResponse(data={"delegations": delegations, "count": len(delegations)}).to_dict()
+    return APIResponse(data=await _page(_op_delegations, "delegations", limit, offset)).to_dict()
 
 
 @router.get("/operator/agentic/subagents")
-async def operator_agentic_subagents(request: Request):
-    """Subagent relationships (delegations where grantee is a known agent)."""
+async def operator_agentic_subagents(request: Request, limit: int = 100, offset: int = 0):
+    """Subagent relationships (delegations touching a registered agent), paged."""
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-    delegations = await _op_delegations.find_many(limit=_LIMIT)
-    agents = await _op_agent_configs.find_many(limit=_LIMIT)
-    agent_ids = {a.get("agent_id") for a in agents if a.get("agent_id")}
-    subagent_links = [
-        d for d in delegations
-        if d.get("grantee_entity_id") in agent_ids or d.get("grantor_entity_id") in agent_ids
-    ]
-    return APIResponse(data={"subagent_relationships": subagent_links, "count": len(subagent_links)}).to_dict()
+    limit, offset = _page_args(limit, offset)
+    total, rows = await agg.page_delegations_touching_agents(
+        _op_delegations, _op_agent_configs, limit=limit, offset=offset)
+    return APIResponse(data=_paged("subagent_relationships", rows, total, limit, offset)).to_dict()
 
 
 @router.get("/kyber/identity-health")
@@ -1039,65 +1027,22 @@ async def kyber_resolution_health(request: Request):
 
 @router.get("/operator/agentic/anomalies")
 async def operator_agentic_anomalies(request: Request):
-    """Rule-based anomaly flags across all tenants."""
+    """Rule-based anomaly flags across all tenants, grouped in the database."""
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-
-    settlements = await _op_settlements.find_many(limit=_LIMIT)
-    intents = await _op_payment_intents.find_many(limit=_LIMIT)
-
-    # Count per agent
-    failed_by_agent: Counter = Counter()
-    timeout_by_agent: Counter = Counter()
-    spend_by_agent: dict[str, float] = defaultdict(float)
-
-    for s in settlements:
-        agent_id = s.get("agent_id", "")
-        if s.get("status") in {"failed"}:
-            failed_by_agent[agent_id] += 1
-        if s.get("status") == "timeout":
-            timeout_by_agent[agent_id] += 1
-
-    for i in intents:
-        agent_id = i.get("agent_id", "")
-        try:
-            spend_by_agent[agent_id] += float(i.get("amount") or 0)
-        except (TypeError, ValueError):
-            pass
-
-    # Compute average spend for spike detection
-    spend_values = list(spend_by_agent.values())
-    avg_spend = sum(spend_values) / len(spend_values) if spend_values else 0.0
-
     anomalies: list[dict] = []
-
-    for agent_id, count in failed_by_agent.items():
-        if count > 3:
-            anomalies.append({
-                "type": "repeated_payment_failure",
-                "agent_id": agent_id,
-                "failed_count": count,
-                "threshold": 3,
-            })
-
-    for agent_id, count in timeout_by_agent.items():
-        if count > 5:
-            anomalies.append({
-                "type": "payment_timeout_spike",
-                "agent_id": agent_id,
-                "timeout_count": count,
-                "threshold": 5,
-            })
-
-    for agent_id, total_spend in spend_by_agent.items():
-        if avg_spend > 0 and total_spend > avg_spend * 5:
-            anomalies.append({
-                "type": "agent_spend_limit_exceeded",
-                "agent_id": agent_id,
-                "total_spend": total_spend,
-                "avg_spend": avg_spend,
-                "ratio": round(total_spend / avg_spend, 2),
-            })
-
+    for row in await agg.group_count_where(_op_settlements, "agent_id", "status", "failed", min_count=4):
+        anomalies.append({"type": "repeated_payment_failure", "agent_id": row["id"],
+                          "failed_count": row["count"], "threshold": 3})
+    for row in await agg.group_count_where(_op_settlements, "agent_id", "status", "timeout", min_count=6):
+        anomalies.append({"type": "payment_timeout_spike", "agent_id": row["id"],
+                          "timeout_count": row["count"], "threshold": 5})
+    avg_spend, spikes = await agg.groups_above_average(_op_payment_intents, "agent_id", "amount", 5)
+    for row in spikes:
+        anomalies.append({"type": "agent_spend_limit_exceeded", "agent_id": row["id"],
+                          "total_spend": row["total"], "avg_spend": avg_spend,
+                          "ratio": round(row["total"] / avg_spend, 2)})
     return APIResponse(data={"anomalies": anomalies, "count": len(anomalies)}).to_dict()
 
 
@@ -1130,46 +1075,43 @@ async def operator_agentic_agent_detail(agent_id: str, request: Request):
 
 
 @router.get("/operator/agentic/authorization-violations")
-async def operator_agentic_authorization_violations(request: Request):
-    """Delegations or authorization events that exceeded their scope (rule-based)."""
+async def operator_agentic_authorization_violations(request: Request, limit: int = 100,
+                                                    offset: int = 0):
+    """Revoked delegations (an authorization violation signal), paged."""
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-    delegations = await _op_delegations.find_many(limit=_LIMIT)
-    # Flag delegations that were revoked (potential scope violation signal)
-    revoked = [d for d in delegations if d.get("revoked_at")]
-    return APIResponse(data={
-        "violations": revoked,
-        "count": len(revoked),
-        "note": "Shows revoked delegations as an authorization violation signal.",
-    }).to_dict()
+    limit, offset = _page_args(limit, offset)
+    total = await agg.count_present(_op_delegations, "revoked_at")
+    rows = await agg.page_present(_op_delegations, "revoked_at", limit=limit, offset=offset)
+    payload = _paged("violations", rows, total, limit, offset)
+    payload["note"] = "Shows revoked delegations as an authorization violation signal."
+    return APIResponse(data=payload).to_dict()
 
 
 @router.get("/operator/agentic/spend-limits")
 async def operator_agentic_spend_limits(request: Request):
-    """Agents near or over estimated spend thresholds."""
+    """Agents whose total spend exceeds 3x the per-agent average (database grouped)."""
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-    intents = await _op_payment_intents.find_many(limit=_LIMIT)
-    spend_by_agent: dict[str, float] = defaultdict(float)
-    for i in intents:
-        agent_id = i.get("agent_id", "")
-        try:
-            spend_by_agent[agent_id] += float(i.get("amount") or 0)
-        except (TypeError, ValueError):
-            pass
-    spend_values = list(spend_by_agent.values())
-    avg = sum(spend_values) / len(spend_values) if spend_values else 0.0
-    over_limit = [
-        {"agent_id": aid, "total_spend": spend, "ratio_vs_avg": round(spend / avg, 2) if avg else None}
-        for aid, spend in spend_by_agent.items()
-        if avg > 0 and spend > avg * 3
-    ]
+    avg, rows = await agg.groups_above_average(_op_payment_intents, "agent_id", "amount", 3)
+    over_limit = [{"agent_id": r["id"], "total_spend": r["total"],
+                   "ratio_vs_avg": round(r["total"] / avg, 2) if avg else None} for r in rows]
     return APIResponse(data={"over_limit": over_limit, "count": len(over_limit), "avg_spend": avg}).to_dict()
 
 
 @router.get("/operator/agentic/trust")
-async def operator_agentic_trust(request: Request):
-    """Trust score overview for agents across all tenants."""
+async def operator_agentic_trust(request: Request, limit: int = 100, offset: int = 0):
+    """Agent trust profiles across tenants, riskiest first, paged."""
+    from governance.admin import operator_aggregates as agg
+
     _require_kyber_operator(request)
-    profiles = await _op_behavior_profiles.find_many(limit=_LIMIT)
+    limit, offset = _page_args(limit, offset)
+    keys = ("entity_id", "agent_id")
+    profiles = await agg.page_by_numeric(_op_behavior_profiles, "risk_score", limit=limit,
+                                         offset=offset, require_any=keys)
+    total = await agg.count_any_present(_op_behavior_profiles, keys)
     rows = [
         {
             "agent_id": p.get("entity_id") or p.get("agent_id"),
@@ -1179,7 +1121,5 @@ async def operator_agentic_trust(request: Request):
             "anomaly_score": p.get("anomaly_score"),
         }
         for p in profiles
-        if p.get("entity_id") or p.get("agent_id")
     ]
-    rows.sort(key=lambda r: float(r.get("risk_score") or 0), reverse=True)
-    return APIResponse(data={"trust_profiles": rows, "count": len(rows)}).to_dict()
+    return APIResponse(data=_paged("trust_profiles", rows, total, limit, offset)).to_dict()
