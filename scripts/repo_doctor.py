@@ -767,6 +767,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                     "services/api/shared/social_provider/generated_social_provider_capability_vocabulary.py",
                     "packages/shared/spine-registry.ts",
                     "services/api/shared/spine/generated_spine_registry.py",
+                    "packages/shared/semantic-core.ts",
+                    "services/api/shared/semantic/generated_registry.py",
                 ],
                 name="Unified-platform generated contracts — no uncommitted diff",
                 results=results,

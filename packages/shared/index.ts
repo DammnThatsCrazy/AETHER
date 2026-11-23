@@ -200,6 +200,11 @@ export * from './data-rights';
 // (packages/shared/contracts/spine-registry.json → scripts/generate_platform_contracts.py).
 export * from './spine-registry';
 
+// Semantic core (U4 / Semantic Spine 1) — generated twin of
+// packages/shared/contracts/semantic-core-registry.json; SemanticFact mirrors
+// services/api/shared/semantic/fact.py (parity: tests/unit/test_semantic_core.py).
+export * from './semantic-core';
+
 // Pattern Discovery & Unstructured Evidence Intelligence — frontend-safe twin of
 // services/api/intelligence/pattern_discovery/contracts.py (vocabulary parity
 // asserted by tests/unit/test_pattern_discovery_contract_parity.py).

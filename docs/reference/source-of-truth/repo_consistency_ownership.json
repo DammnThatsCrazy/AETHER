@@ -576,6 +576,28 @@
       "remediation": "Regenerate the relationship predicate/motif registry twins and tables (python scripts/generate_platform_contracts.py), keep the packages/shared/index.ts barrel in sync, and update the relationship predicate/motif parity tests."
     },
     {
+      "id": "semantic_core_registry",
+      "name": "semantic core registry changed",
+      "source_globs": [
+        "packages/shared/contracts/semantic-core-registry.json",
+        "services/api/shared/semantic/**"
+      ],
+      "required_changed_globs": [
+        "packages/shared/semantic-core.ts",
+        "services/api/shared/semantic/**",
+        "docs/_generated/semantic-core-table.md",
+        "docs/_generated/**",
+        "packages/shared/index.ts",
+        "services/api/tests/unit/test_semantic_core.py",
+        "tests/**"
+      ],
+      "required_commands": [
+        "python scripts/generate_platform_contracts.py --check",
+        "python -m pytest services/api/tests/unit/test_semantic_core.py -q"
+      ],
+      "remediation": "Regenerate the semantic core twins and table (python scripts/generate_platform_contracts.py), keep SemanticFact in services/api/shared/semantic/fact.py and its TS twin in packages/shared/semantic-core.ts aligned, and update test_semantic_core.py when bindings or the fact shape change."
+    },
+    {
       "id": "universal_asset_registry",
       "name": "universal asset registry changed",
       "source_globs": [
