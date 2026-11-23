@@ -1,0 +1,25 @@
+{
+  "_note": "Hand-built in the TikTok Shop 202309 product search response shape (no live capture).",
+  "code": 0,
+  "message": "Success",
+  "data": {
+    "total_count": 2,
+    "next_page_token": "",
+    "products": [
+      {"id": "1729592969712207008", "title": "Synthetic Sneaker", "status": "ACTIVATE", "update_time": 1763700000,
+       "sales_regions": ["US"],
+       "skus": [
+         {"id": "1729592969712207234", "seller_sku": "SNK-9",
+          "price": {"currency": "USD", "tax_exclusive_price": "89.00", "sale_price": "79.00"},
+          "inventory": [{"quantity": 4, "warehouse_id": "w1"}],
+          "sales_attributes": [{"name": "Size", "value_name": "9"}]},
+         {"id": "1729592969712207235", "seller_sku": "SNK-10",
+          "price": {"currency": "USD", "tax_exclusive_price": "89.00"},
+          "inventory": [{"quantity": 0, "warehouse_id": "w1"}],
+          "sales_attributes": [{"name": "Size", "value_name": "10"}]}
+       ]},
+      {"id": "1729592969712207999", "title": "Synthetic Retired Cap", "status": "SELLER_DEACTIVATED",
+       "update_time": 1763800000, "skus": []}
+    ]
+  }
+}

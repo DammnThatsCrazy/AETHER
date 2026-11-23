@@ -47,6 +47,7 @@ MUST_BE_AVAILABLE = {"account360": {"evidence_trace", "evidence_and_limitations"
 MUST_PRESENT_WITH_EVIDENCE = {
     "account360": {"account_summary"},
     "commerce360_product": {"availability_price", "product_offer_summary"},
+    "commerce360_providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
 }
 MUST_PRESENT = {
     "account360": {
@@ -60,6 +61,7 @@ MUST_PRESENT = {
         "value",
     },
     "commerce360_product": {"availability_price", "product_offer_summary"},
+    "commerce360_providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
 }
 
 
@@ -100,7 +102,8 @@ def test_signed_order_webhook_reaches_bronze_outbox_and_silver_revenue(journey):
     webhook = journey["webhook"]
     assert webhook["accepted"] is True and webhook["verified"] is True
     assert webhook["record_count"] == 1 and webhook["event_count"] == 1
-    assert journey["stores"]["bronze_provider_records"] == 1
+    # The signed order webhook plus the one synced provider product.
+    assert journey["stores"]["bronze_provider_records"] == 2
     assert journey["stores"]["rights_decisions"] >= 1
     assert {"status": "published", "event_type": "commerce.order.paid"} in journey["outbox"]
     by_surface = {row["surface"]: row for row in journey["revenue"]}
@@ -111,8 +114,17 @@ def test_signed_order_webhook_reaches_bronze_outbox_and_silver_revenue(journey):
 
 
 def test_sdk_product_view_fills_the_catalog_gap(journey):
-    assert journey["sdk_accepted"] == 2, journey["sdk_rejected"]
+    assert journey["sdk_accepted"] == 3, journey["sdk_rejected"]
     assert journey["catalog_product"] == {"source_provider": "sdk", "title": "Seed Mug"}
+
+
+def test_provider_product_sync_reaches_the_catalog_and_outranks_the_sdk(journey):
+    sync = journey["product_sync"]
+    assert sync["status"] == "completed" and sync["provider"] == "tiktok.shop.products_read"
+    assert sync["cursor_after"] == "update_time:1763805000"
+    # The SDK later viewed the same product under another name; the provider
+    # revision keeps the catalog entry.
+    assert journey["provider_product"] == {"source_provider": "tiktok", "title": "Seed Kettle"}
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))
@@ -137,7 +149,9 @@ def test_seeded_slots_present_data(journey, surface):
     assert not no_evidence, f"{surface} slots lost their evidence: {no_evidence}"
 
 
-@pytest.mark.parametrize("surface", ["account360", "commerce360", "commerce360_product"])
+@pytest.mark.parametrize(
+    "surface", ["account360", "commerce360", "commerce360_product", "commerce360_providerproduct"]
+)
 def test_seeded_frames_have_no_catalog_defects(journey, surface):
     defects = {
         slot["id"]: sorted(set(slot["reasonCodes"]) & CATALOG_DEFECTS)

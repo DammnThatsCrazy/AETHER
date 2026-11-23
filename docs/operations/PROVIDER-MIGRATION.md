@@ -28,9 +28,9 @@ source_hashes:
   "services/api/connectors/providers/ebay/": "sha256:f249887d950b65cea2dbe0b329a02f0402e435c2131c7d9857ae74c40f670579"
   "services/api/connectors/providers/etsy/": "sha256:de87e3aad3825d541c99af2b6a83e48bd13db59b924ca41362292bc293109fa2"
   "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
-  "services/api/connectors/providers/tiktok/": "sha256:1b4b3616d18d492686238f62ff12ecf2becffbcdbbd2e22175649d1068e2ebb7"
+  "services/api/connectors/providers/tiktok/": "sha256:6d8f7133587593f1bbb4ba6d42378d34b8e44a3fc04515dce1287bf6e650e969"
   "services/api/connectors/providers/walmart/": "sha256:abfff58fb49fba20140bd197f621c9dee54ed6100d8059539739ea25c1390c51"
-  "services/api/connectors/providers/woocommerce/": "sha256:79331a89953129dc9ee4f54f5f6c2cc41f8f75788924831f26ac12930821fd6f"
+  "services/api/connectors/providers/woocommerce/": "sha256:1752edc2484d52b09843c7b72339e13ba78ab534d4797ca98464b981bf656865"
   "services/api/shared/integration_contracts/catalog.py": "sha256:f07531dd715a96608d7d6f71949e8625f2554bb9e8e31417ab8e1a4787d7c904"
   "services/api/shared/integration_contracts/migration.py": "sha256:1254c727afc3841b7803a4cecaa9a528049ff6df29086e10246c50844c293df7"
 ---
@@ -155,12 +155,12 @@ per-provider decommission, plus the config/secret projection engine (WS6).
 
 | Provider | Legacy connector | Path (shipped) |
 |---|---|---|
-| WooCommerce | none | native plugin only — no legacy decommission |
+| WooCommerce | none | native plugins only (orders; products replay-validated) — no legacy decommission |
 | Etsy | none | native plugin only — no legacy decommission |
 | Amazon | none | native plugin only — no legacy decommission |
 | eBay | none | native plugin only — no legacy decommission |
 | Walmart | none | native plugin only — no legacy decommission |
-| TikTok | none | native plugin only — no legacy decommission |
+| TikTok | none | native plugins only (orders; products replay-validated) — no legacy decommission |
 | Stripe | none | native plugins only (`stripe.api.charges_read`, `stripe.api.products_read`); sandbox-validated by committed live records, available through staging |
 | Shopify | legacy `shopify.ingestion.connector` | Native UPR stream foundation and opt-in GraphQL reader exist alongside the legacy path; no tenant cutover or environment enablement is claimed. |
 

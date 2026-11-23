@@ -24,7 +24,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:75426d944e11039d3bb423d619b4afc883463ea9678fc640d48ff2ef0561a70c"
+  "services/api/connectors/providers/": "sha256:cf12cb8d1f1191c90b3cd047868586ff6ca1c345d44067976c99f1b46a290a1a"
   "services/api/connectors/providers/shopify/": "sha256:c5c6f2dda3478b7f1e5995051fd058ea81fa2934af5a099267bb58ad79808473"
   "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
@@ -390,7 +390,16 @@ payloads — and are operator-gated.
   them today, both recorded live and available through staging:
   `stripe.api.products_read` (a product with its prices; one offer per price)
   and `shopify.admin.products_read` (GraphQL products with variants, keyed by
-  numeric id, `graphql` or `graphql_app` credential profile). Other provider events
+  numeric id, `graphql` or `graphql_app` credential profile). Two more are
+  replay-validated from recorded fixtures and stay local/integration only:
+  `woocommerce.admin.products_read` (`modified_after` window, variations read
+  per variable product) and `tiktok.shop.products_read` (signed product search,
+  one offer per SKU). `tests/unit/experience360/seeded_provider_journey.py`
+  syncs TikTok Shop products through `POST /v1/provider-connections/{id}/sync`
+  against a locally served response and asserts the provider revision keeps the
+  catalog entry after a later SDK view of the same product. WooCommerce
+  collection responses are bare JSON arrays; the orders pull now reads them
+  (it previously parsed only objects and synced nothing). Other provider events
   stay deferred from SDK-only projections.
 - **One sanctioned feature-gate change**: `/v1/provider-webhooks/` is added to
   `PUBLIC_PATH_PREFIXES` in `shared/rate_limit/feature_gate.py`. Like the

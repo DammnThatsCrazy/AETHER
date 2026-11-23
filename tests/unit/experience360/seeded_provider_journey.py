@@ -12,10 +12,14 @@ staging's credential-gated provider flags on local in-memory storage, then:
    organization_system source grant;
 4. delivers a TikTok-signed order webhook to
    ``POST /v1/provider-webhooks/{identity_key}``;
-5. records storefront consent and sends the SDK ``product_viewed`` and
+5. connects TikTok Shop products and runs a sync (``POST
+   /v1/provider-connections/{id}/sync``) against a locally served product
+   search response, so the provider's product reaches the catalog;
+6. records storefront consent and sends the SDK ``product_viewed`` events (one
+   for a product no provider owns, one for the provider's product) and
    ``order_completed`` (with the same ``commerceOrderRef``) through
    ``POST /v1/batch``;
-6. reads Account 360 and Commerce 360 (organization entity and product).
+7. reads Account 360 and Commerce 360 (organization entity and both products).
 
 No outbound network request is made: TikTok discovery resolves the shop from
 the stored ``shop_id`` and the webhook is delivered locally.
@@ -44,6 +48,21 @@ IDENTITY_KEY = "tiktok.shop.orders_read"
 ORDER_ID = "5770001"
 COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
 PRODUCT_ID = "seed-product-1"
+# A product the provider owns: synced from TikTok Shop's product search (served
+# locally, no network), then also viewed through the SDK, which must not
+# displace the provider revision.
+PROVIDER_PRODUCT_ID = "seed-product-2"
+PRODUCTS_IDENTITY_KEY = "tiktok.shop.products_read"
+PRODUCT_SEARCH_RESPONSE = {
+    "code": 0, "message": "Success",
+    "data": {"next_page_token": "", "products": [{
+        "id": PROVIDER_PRODUCT_ID, "title": "Seed Kettle", "status": "ACTIVATE",
+        "update_time": 1763805000,
+        "skus": [{"id": "seed-sku-21", "seller_sku": "KET-1",
+                  "price": {"currency": "USD", "sale_price": "39.00"},
+                  "inventory": [{"quantity": 3}]}],
+    }]},
+}
 USER = "seed-buyer-1"
 ANONYMOUS = "seed-buyer-anon-1"
 ORDER = {
@@ -146,6 +165,33 @@ def _journey() -> dict:
             raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
                                          "body": delivery.text[:500], "steps": steps}))
 
+        # Provider product sync: TikTok Shop products, same shop and credential.
+        # The product search is served locally (no outbound request).
+        import httpx
+        from connectors.providers.tiktok import pull as tiktok_pull
+
+        tiktok_pull._http_client = lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, json=PRODUCT_SEARCH_RESPONSE))
+        )
+        products_connection = call("POST", "/v1/provider-connections", {
+            "provider_identity": PRODUCTS_IDENTITY_KEY, "display_name": "Seed TikTok products",
+            "config": {"source_account_realm": "test"},
+        })["data"]["connection_id"]
+        call("POST", f"/v1/provider-connections/{products_connection}/credentials", {
+            "type": "multi", "credentials": {
+                "app_key": {"type": "api_key", "api_key": "seed-app-key"},
+                "app_secret": {"type": "api_key", "api_key": "seed-app-secret"},
+                "shop_id": {"type": "api_key", "api_key": SHOP_ID},
+            },
+        })
+        # The lifecycle a tenant follows: the connection test (offline for
+        # TikTok) verifies it, choosing the shop moves it to initial sync.
+        call("POST", f"/v1/provider-connections/{products_connection}/test", {})
+        call("GET", f"/v1/provider-connections/{products_connection}/accounts")
+        call("POST", f"/v1/provider-connections/{products_connection}/accounts/select",
+             {"account_id": ACCOUNT_ID})
+        product_sync = call("POST", f"/v1/provider-connections/{products_connection}/sync", {})["data"]
+
         # The storefront's SDK reports the same order (owning the activity) and
         # a product view that fills the catalog gap for a product no provider owns.
         purposes = sorted({*CONSENT_PURPOSES, "commerce"})
@@ -157,6 +203,8 @@ def _journey() -> dict:
         sdk_events = [
             ("product_viewed", "2026-11-22T10:00:00.000Z",
              {"productId": PRODUCT_ID, "name": "Seed Mug", "price": 50, "currency": "USD"}),
+            ("product_viewed", "2026-11-22T10:00:30.000Z",
+             {"productId": PROVIDER_PRODUCT_ID, "name": "SDK Kettle Name", "price": 41, "currency": "USD"}),
             ("order_completed", "2026-11-22T10:01:00.000Z",
              {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
               "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),
@@ -193,6 +241,9 @@ def _journey() -> dict:
         catalog_product = client.portal.call(
             lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, PRODUCT_ID)
         )
+        provider_product = client.portal.call(
+            lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, PROVIDER_PRODUCT_ID)
+        )
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
@@ -200,7 +251,8 @@ def _journey() -> dict:
         }
         for surface, kind, subject_id in (("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
-                                          ("commerce360_product", "product", PRODUCT_ID)):
+                                          ("commerce360_product", "product", PRODUCT_ID),
+                                          ("commerce360_providerproduct", "product", PROVIDER_PRODUCT_ID)):
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface.split("_")[0], "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
@@ -223,6 +275,11 @@ def _journey() -> dict:
         "catalog_product": (
             {"source_provider": catalog_product.source_provider, "title": catalog_product.title}
             if catalog_product else None
+        ),
+        "product_sync": product_sync,
+        "provider_product": (
+            {"source_provider": provider_product.source_provider, "title": provider_product.title}
+            if provider_product else None
         ),
         "frames": frames,
     }
