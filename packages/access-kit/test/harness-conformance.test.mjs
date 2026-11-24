@@ -35,14 +35,15 @@ function installApi(t) {
 
 const MODERN = '2026-07-28';
 
-function request(method, params, id, version, token = API_KEY) {
+function request(method, params, id, version, token = API_KEY, auth = 'bearer') {
   const modern = version === MODERN;
   const headers = new Headers({
     host: HOST,
     accept: modern ? 'application/json' : 'application/json, text/event-stream',
     'content-type': 'application/json',
   });
-  if (token) headers.set('authorization', `Bearer ${token}`);
+  if (token && auth === 'header_api_key') headers.set('x-api-key', token);
+  else if (token) headers.set('authorization', `Bearer ${token}`);
   if (modern) {
     headers.set('mcp-protocol-version', MODERN);
     headers.set('mcp-method', method);
@@ -67,19 +68,20 @@ async function rpc(response) {
   return body.result;
 }
 
-async function replayBearer(handle, version) {
+async function replayBearer(handle, version, auth = 'bearer') {
   if (version !== MODERN) {
     const init = await rpc(await handle(request('initialize', {
       protocolVersion: version, capabilities: {}, clientInfo: { name: 'conformance', version: '1' },
-    }, 1, version)));
+    }, 1, version, API_KEY, auth)));
     assert.equal(init.protocolVersion, version);
   }
-  const { tools } = await rpc(await handle(request('tools/list', {}, 2, version)));
+  const { tools } = await rpc(await handle(request('tools/list', {}, 2, version, API_KEY, auth)));
   const names = tools.map((tool) => tool.name);
   for (const required of ['account_context', 'entities_list', 'access_invoke_read', 'profile360_get']) {
     assert.ok(names.includes(required), `${required} missing at ${version}`);
   }
-  const call = await rpc(await handle(request('tools/call', { name: 'account_context', arguments: {} }, 3, version)));
+  const call = await rpc(await handle(request('tools/call', { name: 'account_context', arguments: {} }, 3, version,
+    API_KEY, auth)));
   assert.notEqual(call.isError, true);
 }
 
@@ -89,7 +91,7 @@ test('every conformant harness has a replayable hosted profile', () => {
   assert.ok(conformant.length > 0);
   for (const harness of conformant) {
     assert.equal(harness.profile.transport, 'hosted', `${harness.id} profile transport`);
-    assert.ok(['bearer', 'oauth'].includes(harness.profile.auth), `${harness.id} profile auth`);
+    assert.ok(['bearer', 'header_api_key', 'oauth'].includes(harness.profile.auth), `${harness.id} profile auth`);
     assert.ok(harness.profile.protocol_versions.length > 0);
   }
 });
@@ -99,6 +101,15 @@ for (const harness of conformant.filter((h) => h.profile.auth === 'bearer')) {
     test(`${harness.id} conforms with a bearer at ${version}`, async (t) => {
       installApi(t);
       await replayBearer(createRemoteMcpFetchHandler({ env: BASE_ENV }), version);
+    });
+  }
+}
+
+for (const harness of conformant.filter((h) => h.profile.auth === 'header_api_key')) {
+  for (const version of harness.profile.protocol_versions) {
+    test(`${harness.id} conforms with the API key in X-API-Key at ${version}`, async (t) => {
+      installApi(t);
+      await replayBearer(createRemoteMcpFetchHandler({ env: BASE_ENV }), version, 'header_api_key');
     });
   }
 }

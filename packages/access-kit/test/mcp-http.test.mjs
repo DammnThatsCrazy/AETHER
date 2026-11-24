@@ -159,6 +159,29 @@ test('remote MCP requires supported Aether bearer credentials and exact host/ori
   assert.equal(requests.length, 0);
 });
 
+function keyHeaderRequest(value, extra = {}) {
+  const request = mcpRequest(mcpBody('tools/list'));
+  request.headers.delete('authorization');
+  request.headers.set('x-api-key', value);
+  for (const [name, headerValue] of Object.entries(extra)) request.headers.set(name, headerValue);
+  return request;
+}
+
+test('a host that cannot set Authorization may send the raw API key in X-API-Key', async (t) => {
+  const requests = installApiFetch(t);
+  const handler = createRemoteMcpFetchHandler({ env });
+  const ok = await handler(keyHeaderRequest(API_KEY));
+  assert.equal(ok.status, 200);
+  assert.ok(requests.length >= 1);
+  // Only an API key is read there: never a session token, publishable key or a Bearer value.
+  for (const value of [SESSION_TOKEN, PUBLISHABLE_KEY, `Bearer ${API_KEY}`]) {
+    assert.equal((await handler(keyHeaderRequest(value))).status, 401, value);
+  }
+  // An Authorization header always takes precedence, even when it is unusable.
+  const both = await handler(keyHeaderRequest(API_KEY, { authorization: 'Bearer pk_publishable' }));
+  assert.equal(both.status, 401);
+});
+
 test('remote list validates caller session on every request and omits observe without site credentials', async (t) => {
   const requests = installApiFetch(t);
   const handler = createRemoteMcpFetchHandler({ env });

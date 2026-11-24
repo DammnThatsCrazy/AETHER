@@ -39,6 +39,12 @@ describe('Connect an AI agent', () => {
     expect(gemini.status).toBe('conformant');
 
     await userEvent.click(screen.getByRole('radio', { name: 'Cursor' }));
+    expect(screen.getByText('Conformant')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-agent-snippet]')[0]?.textContent)
+      .toContain('Bearer ${env:AETHER_API_KEY}');
+
+    // A harness without confirmed vendor docs is never shown as conformant.
+    await userEvent.click(screen.getByRole('radio', { name: 'Muse agent harness' }));
     expect(screen.getByText('Unverified')).toBeInTheDocument();
   });
 

@@ -105,8 +105,8 @@
       }
     }
   }
-- Microsoft Copilot Studio [documented (unverified)]: hosted MCP, bearer. Vendor docs: https://learn.microsoft.com/en-us/microsoft-copilot-studio/agent-extend-action-mcp
-  Agent → Tools → Add a tool → New tool → Model Context Protocol → Server URL https://api.olympuslabsml.com/v1/access/mcp. Authentication: OAuth 2.0 (dynamic discovery), or API key of type Header named Authorization. Whether the key field accepts a Bearer prefix is not yet confirmed.
+- Microsoft Copilot Studio [conformant (protocol replayed in CI)]: hosted MCP, header_api_key. Vendor docs: https://learn.microsoft.com/en-us/microsoft-copilot-studio/agent-extend-action-mcp
+  Agent → Tools → Add a tool → New tool → Model Context Protocol. Server URL https://api.olympuslabsml.com/v1/access/mcp (Copilot Studio uses Streamable HTTP). Authentication: API key, Type Header, header name X-API-Key, value your Aether API key (no Bearer prefix). When hosted OAuth is enabled, OAuth 2.0 dynamic discovery also works.
 - Grok (xAI API remote MCP tools) [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://docs.x.ai/docs/guides/tools/remote-mcp-tools
   {
     "tools": [
@@ -122,13 +122,13 @@
   }
 - Muse agent harness [documented (unverified)]: local stdio, bearer.
   Register an MCP server named aether in the harness config: Streamable HTTP URL https://api.olympuslabsml.com/v1/access/mcp with header Authorization: Bearer <key>, or the local stdio command below.
-- Cursor [documented (unverified)]: hosted MCP, bearer. Vendor docs: https://cursor.com/docs
+- Cursor [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://cursor.com/docs/context/mcp
   {
     "mcpServers": {
       "aether": {
         "url": "https://api.olympuslabsml.com/v1/access/mcp",
         "headers": {
-          "Authorization": "Bearer <your Aether API key>"
+          "Authorization": "Bearer ${env:AETHER_API_KEY}"
         }
       }
     }

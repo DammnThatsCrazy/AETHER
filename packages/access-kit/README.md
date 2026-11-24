@@ -80,7 +80,7 @@ Supply only the credential required by the command being used:
 | MCP inventory, entity, account, and continuation read tools | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN` with `read` permission; otherwise a saved session from the OS credential store |
 | MCP `continuations_create` | API key or revocable session with `write` permission; the continuation API feature must be enabled |
 | MCP `observe` tool | `AETHER_PUBLISHABLE_KEY` and its bound `AETHER_SITE_ID` |
-| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied |
+| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied. A host that cannot set `Authorization` (Copilot Studio's API-key-in-a-header option) may send the raw key as `X-API-Key: ak_...`; only an API key is read there, and an `Authorization` header always takes precedence |
 | Hosted MCP `observe` tool | Per-request `X-Aether-Observe-Key: pk_...` plus `X-Aether-Site-ID`, alongside the read bearer |
 
 Set at most one explicit tenant read credential: `AETHER_API_KEY` or
@@ -492,7 +492,10 @@ Every POST to the MCP path, including protocol discovery and `tools/list`,
 requires an `Authorization: Bearer` containing an existing Aether secret API
 key (`ak_` plus 24 alphanumeric characters), revocable human session
 (`sess_` plus 48 lowercase hexadecimal characters), or an opt-in Auth0 token
-issued for the exact hosted MCP resource with `access_kit:read`. The handler validates the
+issued for the exact hosted MCP resource with `access_kit:read`. When no
+`Authorization` header is present, the raw secret API key alone may be sent as
+`X-API-Key` (for hosts such as Copilot Studio that set an API key by header
+name); session and OAuth tokens are never read from it. The handler validates the
 credential against the existing tenant-scoped `GET /v1/me` API for each HTTP
 request, then passes the same request-scoped credential to each tool's existing
 API route. Aether revalidates authorization and tenant scope on every API call.

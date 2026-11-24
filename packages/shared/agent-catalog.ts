@@ -1152,9 +1152,9 @@ export const AGENT_CATALOG = {
       "name": "Microsoft Copilot Studio",
       "vendor": "Microsoft",
       "kind": "web_connector",
-      "status": "documented",
+      "status": "conformant",
       "transport": "hosted",
-      "auth": "bearer",
+      "auth": "header_api_key",
       "protocol_versions": [
         "2026-07-28",
         "2025-11-25",
@@ -1163,7 +1163,7 @@ export const AGENT_CATALOG = {
       ],
       "setup": {
         "format": "ui",
-        "snippet": "Agent → Tools → Add a tool → New tool → Model Context Protocol → Server URL {{MCP_URL}}. Authentication: OAuth 2.0 (dynamic discovery), or API key of type Header named Authorization. Whether the key field accepts a Bearer prefix is not yet confirmed."
+        "snippet": "Agent → Tools → Add a tool → New tool → Model Context Protocol. Server URL {{MCP_URL}} (Copilot Studio uses Streamable HTTP). Authentication: API key, Type Header, header name X-API-Key, value your Aether API key (no Bearer prefix). When hosted OAuth is enabled, OAuth 2.0 dynamic discovery also works."
       },
       "stdio": null,
       "note": null,
@@ -1247,7 +1247,7 @@ export const AGENT_CATALOG = {
       "name": "Cursor",
       "vendor": "Anysphere",
       "kind": "ide",
-      "status": "documented",
+      "status": "conformant",
       "transport": "hosted",
       "auth": "bearer",
       "protocol_versions": [
@@ -1258,13 +1258,13 @@ export const AGENT_CATALOG = {
       ],
       "setup": {
         "format": "json",
-        "path": "~/.cursor/mcp.json",
+        "path": "~/.cursor/mcp.json (project: .cursor/mcp.json)",
         "snippet": {
           "mcpServers": {
             "aether": {
               "url": "{{MCP_URL}}",
               "headers": {
-                "Authorization": "Bearer <your Aether API key>"
+                "Authorization": "Bearer ${env:AETHER_API_KEY}"
               }
             }
           }
@@ -1292,8 +1292,8 @@ export const AGENT_CATALOG = {
           }
         }
       },
-      "note": "Config shape not yet confirmed against current Cursor docs.",
-      "doc_url": "https://cursor.com/docs"
+      "note": "Cursor resolves ${env:AETHER_API_KEY} from your environment.",
+      "doc_url": "https://cursor.com/docs/context/mcp"
     },
     {
       "id": "devin_windsurf",
