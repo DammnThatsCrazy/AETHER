@@ -15,8 +15,8 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR attribution repository diff: bounded credit reads and exact active journey-run joins were added; run creation, failure status, and this recovery procedure are unchanged."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:a4d7048ab540db38e948daf17c411ec610887107934d42253d0be9a2c7f252c9"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:56ebf7f346abbd3d9edd84908563baed5baf8967fd8ae4294c2fa0b32ce7c27c"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:475c616a34d53351cc0a56792f6dddf93a703103273d5faf247f1bfcfd0b7ea2"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -43,6 +43,10 @@ exchange_rate`), and a foreign-currency conversion with no known FX rate is
 attributed with null revenue (credits still carry weights and conversion
 counts). Those credits are excluded from revenue totals and reported as
 `unconverted_credit_count`; fix the missing rate source, not the run.
+
+A high `identity_unverified_conversions` share is not a failure either: those
+touchpoints had no server-derived identity score (credit `identity_confidence` is
+null), and their credits are still counted.
 
 ## Diagnosis steps
 

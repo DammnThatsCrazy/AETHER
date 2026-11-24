@@ -38,7 +38,7 @@ source_hashes:
   "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:2ce8247aab1e9642929ed00351e1407fe36ef71d7f4b150a02f261f9770c031a"
@@ -252,7 +252,9 @@ observed runs in `silver_agent_execution_facts`. Only facts that carry a source
 run reference and whose actor resolved through deployment binding and
 delegation to the canonical agent are grouped by run, keyed by canonical agent
 and source run id (a run id is source-local, so two agents reporting the same
-one stay separate runs). The claims
+one stay separate runs). A sub-agent of a validated deployment is keyed by
+its scoped id (`<registered agent>/<claimed id>`), so its runs are its own and never
+merge with the registered agent's. The claims
 (`source_reported_run_state`, `source_reported_run_span`,
 `source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
 say they are source-reported and not verified by an independent receipt, and

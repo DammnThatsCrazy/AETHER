@@ -31,6 +31,7 @@ source_files:
   - services/api/alembic/versions/20261126_delegations_jsonb_table.py
   - services/api/alembic/versions/20261127_agent_exec_dropped_columns.py
   - services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py
+  - services/api/alembic/versions/20261129_semantic_facts.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -45,7 +46,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:ad24ba2a47388ac16b73046c18f0993f07fb4e2ce11132d5ea9137e351fe7e93"
+  "config/storage_policies.yaml": "sha256:e43544dea7a3ce4a8d749e26630eded19bf7de1a6fa103745f6d64bf166e2da6"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -63,6 +64,7 @@ source_hashes:
   "services/api/alembic/versions/20261126_delegations_jsonb_table.py": "sha256:a9b7d2e645a399af514532ed32de553afc52b1a327b820331b94818c2f564476"
   "services/api/alembic/versions/20261127_agent_exec_dropped_columns.py": "sha256:a81bfd342d090bd27244a4b182d3bdaed8d870be0c7cd5378ec9f7f5d980cff4"
   "services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py": "sha256:fa1e63ee1d0bdcc5491ab5951f2aeae31a60b31f714d9d0215de3e9f920d0a8c"
+  "services/api/alembic/versions/20261129_semantic_facts.py": "sha256:60e4d50d41a05179bcc851d667eeb914a590855da2ad72487eb518ae91788150"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -539,6 +541,15 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   batch reads every tenant's last chained hash; the old `DISTINCT ON` read the tenant's
   whole history, so batches slowed as Bronze grew. The lookup is now a `LIMIT 1` probe per
   tenant on these indexes.
+- `20261129_semantic_facts` creates `semantic_facts`, the persisted canonical semantic
+  facts (`(tenant_id, fact_id)` primary key, so a replay keeps one copy). It is indexed
+  by actor + action + time, by on-behalf-of principal, and by object. The stream projector
+  writes the event's fact on a best-effort basis (`semantic_fact_write_failed_total` on
+  failure; projection never fails for it). `scripts/backfill_semantic_facts.py` replays
+  Bronze and counts externalized rows it cannot read. Population qualification counts
+  facts from this table. It is erased by the `semantic_facts` DSR component (actor,
+  principal or object ref), and its storage policy lives in `config/storage_policies.yaml`
+  (`semantic_facts`, as does the action-trail `agent_lineage_runs`).
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

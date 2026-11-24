@@ -12,7 +12,7 @@ related: [ai/kyber-strategic-observability, ai/playbooks, ai/recommendation-fami
 source_hashes:
   "apps/kyber-web/src/components/recommendation-observability-panel.tsx": "sha256:7aa4bfb78ced06b43c567563ca81a208a9e2f85e53bd184265e736758318bae1"
   "services/api/governance/admin/kyber_strategic.py": "sha256:814a81f744d044cf8dbd533d29d53373772a2e1c97eeb97db084c271bb9b583a"
-  "services/api/governance/admin/routes.py": "sha256:7229a73876d927926fe1ac82741d0e058b215538a9e7c23a3c9a84509c0cbfe8"
+  "services/api/governance/admin/routes.py": "sha256:dc54d674062d6289ef77b3a7b0fef2ac4c290b59c2e53b3a324b8fdb18ecd6bd"
 ---
 
 # Kyber Revenue Intelligence

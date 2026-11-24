@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
+  "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/intelligence.py": "sha256:3f03fa88f1950baa21e51dd46570d72ae41dd1051bb44fc83096b450ddd57e74"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:53ea4024bcfdf1c45f101aeff02ce6b7cb0f35330dc62171a08d4ff250f587af"
@@ -138,7 +138,7 @@ Added after v8.8.0 (`services/api/identity/profile/routes.py`):
 |--------|-----------------------------------------------------|-----------------------------------------------------------|
 | GET    | `/v1/profile/{id}/cluster`                          | Primary identity cluster (confidence, membership)         |
 | GET    | `/v1/profile/{id}/clusters`                         | All cluster memberships for this entity                   |
-| GET    | `/v1/profile/{id}/identity-confidence`              | Confidence breakdown by identifier type                   |
+| GET    | `/v1/profile/{id}/identity-confidence`              | Confidence breakdown by identifier type. `overall_confidence` is null, not 0, when no cluster is scored; `evidence_state` is `no_identity_clusters`, `unscored`, `partially_scored` or `scored`, with `scored_cluster_count`. An unscored cluster is unknown, not 1.0. |
 | GET    | `/v1/profile/{id}/merge-history`                    | Historical merge events (pagination supported)            |
 | GET    | `/v1/profile/{id}/split-history`                    | Historical split events (pagination supported)            |
 | GET    | `/v1/profile/{id}/attribution`                      | Multi-touch attribution; supports `?window=`              |

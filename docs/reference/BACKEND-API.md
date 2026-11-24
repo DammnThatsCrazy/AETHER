@@ -33,18 +33,18 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:b5f42fd6c1e37fe96ddae68ce752cec80bb710a564fb0f9a19bb718f9c98e930"
+  "services/api/actions/": "sha256:ddd79d667dd4eb655d21343e1ee8fc394049afbefcd75594887e8241a5be8ca5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:e10efa8235542f315eab6eb2e4bd993cb4ddc52090f7f7e6ffaf25b6d66ec653"
+  "services/api/governance/": "sha256:b4ab10505d5880bade7450c216b27038482bb6229e83a4afb9a1c879f4636fca"
   "services/api/graph/": "sha256:2b1059be0bc6bf9b5765cc275c10a4006dbbd35f1b3a1c02c7177dd14aab3574"
-  "services/api/identity/": "sha256:1e654270b345266727c5787f01c2bde7a71b9660f0daeba2c284b8d21819b876"
-  "services/api/ingestion/": "sha256:01b5aca93de97c18f5c041357b6e5b257df5f4a2cfed4cf226d8185cd0ed83db"
+  "services/api/identity/": "sha256:1bbf3caff0b6e70d7030f575f2c7a18c87625f281a30508d79cfc4dab18a68cd"
+  "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
-  "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
+  "services/api/journeys/": "sha256:840aea553bbddce17bb013c13db70a2ee68e59bf4b7013e7ba7d6e34c88526da"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
+  "services/api/tenancy/": "sha256:315ea268be77bcbedc5a332c6f7bed4205914acb48390637c2613bf6a6bcc771"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:e97064095199ac2c194e9e1ea2ad7f4397ee8c91847a9a38558cd50e99bf052a"
 ---
@@ -640,6 +640,7 @@ key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 | `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
+| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. |
 
 ### Intent-driven activation (WS-3)
 
@@ -2792,7 +2793,8 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}` | Group details with member count |
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
-| GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, avg confidence) |
+| GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |
@@ -3771,6 +3773,20 @@ never fabricate a fidelity or influence figure.
 
 Relationship refs and fidelity runs persist on the Computation Substrate (one run
 slot per relationship); see `docs/reference/source-of-truth/COMPUTATION_SUBSTRATE.md`.
+
+## Records (C5)
+
+Read-only records composed from governed 360 frames. Every slot goes through the
+same frame runtime and central policy evaluator as `POST /v1/360/frames`, with
+purpose `record`. Records copy slots and never fill them: an unavailable slot
+stays unavailable, with its limitations. A surface that fails or does not apply
+to the subject marks only its own section `unavailable`. Not flag-gated; `read`
+permission.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/v1/profile/{entity_id}/record` | read | Entity Record. `subject_kind=entity` (default) or `agent`. Sections by surface (identity, value, risk; for agents also delegation, lineage, execution). `activity.split` separates `direct`, `delegated` and `downstream` activity, keeping the acting agent and on whose behalf (`actor_entity_id`, `through_agent_id`, `acting_for`). An entity's own direct activity lives in its identity and journeys. |
+| `GET` | `/v1/relationships/{a}/{b}/record` | read | Relationship Record for a directed pair (subject `a::b`): graph and relationship basis, delegation grants in both directions with `verified` (grantor-asserted), lineage attribution, influence and risk sections. `communications` is `not_available`. `422` when `a == b`. |
 
 ---
 

@@ -14,7 +14,7 @@ estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
   "packages/shared/contracts/semantic-core-registry.json": "sha256:ca356765772b3bb64760f174c1ae23443684669cd33f9dfffbe8b7b017913442"
-  "services/api/shared/semantic/": "sha256:2fbb3b2918fd2d424d10d6f782f5a205b97ff6d6cbff77ff4ad4de913cb6096d"
+  "services/api/shared/semantic/": "sha256:a2f033da2acbe7915eaf673f10e396ced93aa1878a533a032eb70d6b7daea8ea"
 ---
 
 # Semantic Core
@@ -41,6 +41,8 @@ computation, entitlements and surfaces.
 | Generated table | `docs/_generated/semantic-core-table.md` |
 | Fact models | `services/api/shared/semantic/fact.py` |
 | Interpreters | `services/api/shared/semantic/normalize.py` |
+| Fact store | `services/api/shared/semantic/store.py` (`semantic_facts`) |
+| Bronze backfill | `services/api/shared/semantic/backfill.py`, CLI `scripts/backfill_semantic_facts.py` |
 | Tests | `services/api/tests/unit/test_semantic_core.py` |
 
 Regenerate with `python scripts/generate_platform_contracts.py`; the generator
@@ -124,8 +126,13 @@ same facts compare equal and a stale projection is detectable.
 
 ## Not yet
 
-- Facts are produced by pure functions; they are not persisted or emitted on
-  the outbox yet (Spine 2).
+- Facts are persisted in `semantic_facts` by `SemanticFactStore`
+  (`upsert_many` is idempotent on fact id, `count_by_actor` counts by actor and
+  action over an optional window and object, and `erase_subject` serves DSR).
+  The stream projector records each projected SDK event's fact on a best-effort
+  basis, and a Bronze backfill replays history. Facts are not emitted on the
+  outbox yet. Population qualification is the first reader (`semantic_fact`
+  predicates).
 - Import, webhook, MCP and CLI sources reuse the SDK or provider shapes today;
   dedicated interpreters come with Spine 2.
 - No 360 surface reads facts or stamps yet.

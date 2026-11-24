@@ -39,9 +39,9 @@ source_hashes:
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/identity/identity/": "sha256:ac89dbfb29ae212d5814ebdf36ce5dc9ff3fcfacfae0fefaf28fb77570b09ab1"
-  "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
+  "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
-  "services/api/ingestion/ingestion/batch.py": "sha256:89290daa286da0c40588404b9ef3c665e6fe6a66f10da90f30558c59a08d1381"
+  "services/api/ingestion/ingestion/batch.py": "sha256:e69dbbd414c5521991dcc8c418c4aa3b2a38849cb1e3cafed599674d684cbf6c"
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"
@@ -273,7 +273,16 @@ The SDK batch path stamps `context.identity_namespace` from the authenticated
 `X-Aether-Site` binding. Caller-provided identity namespace values are ignored.
 Tenant-wide secret credentials use a tenant-local namespace. This keeps equal
 SDK user IDs from separately bound sites from being treated as the same app
-identity by default.
+identity by default. The batch model also accepts the registry-declared
+`actor_context`, `authority_context`, `execution_context` and `protocol_context`
+blocks on agent events. They are source claims and do not change identity
+binding.
+
+Identity confidence is server-derived or unknown. A cluster with no score is
+unknown (`None`), not 1.0. When no cluster is scored, the profile's
+`overall_confidence` is null, not 0. Its `evidence_state` (`no_identity_clusters`,
+`unscored`, `partially_scored`, `scored`) says why. A client-sent
+`identityConfidence` never admits or excludes a touchpoint from attribution.
 
 Identify events need no explicit resolve call: the identity ingestion worker
 resolves every accepted identity-bearing SDK observation (behind
