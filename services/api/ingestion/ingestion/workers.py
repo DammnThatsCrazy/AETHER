@@ -470,6 +470,16 @@ async def _record_semantic_fact(envelope: dict, tenant_id: str) -> None:
         metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
 
 
+async def _record_provider_semantic_fact(payload: dict) -> None:
+    """Store a provider delivery's canonical semantic fact; never fails projection."""
+    try:
+        from shared.semantic.store import record_provider_event
+
+        await record_provider_event(payload)
+    except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
+        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+
+
 def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
     """Return only a complete, bounded server-validated deployment identity."""
     marker = payload.get("validated_agent_deployment")
@@ -667,6 +677,10 @@ async def _silver_fact_projector(event: Event) -> bool:
     the Bronze range recovers any missed facts.
     """
     if is_provider_delivery(event.payload, event.source_service):
+        # The canonical semantic fact is derived and rebuildable, so it is
+        # recorded for every provider delivery even where Silver projections
+        # stay deferred (WO-03). It never fails projection.
+        await _record_provider_semantic_fact(event.payload)
         from ingestion.silver.projectors.provider_commerce_order_projector import (
             is_provider_commerce_order,
         )
@@ -700,16 +714,19 @@ async def _silver_fact_projector(event: Event) -> bool:
     if event_type in COMMUNICATION_EVENT_TYPES and not _comms_ingestion_enabled():
         return True
 
-    dispatcher = SilverDispatcher()
-    if not dispatcher.handles(event_type):
-        return True
-
     envelope = _bus_payload_to_sdk_envelope(payload)
     # WS-D item 5: when enabled, the server-built temporal envelope (if the
     # Bronze payload carries one) overrides the raw client timestamp so Silver
     # facts are stamped with server-authoritative time.
     envelope = _apply_silver_temporal(payload, envelope)
+    # Every SDK event type has a curated or derived semantic binding (WO-03),
+    # so the canonical fact is recorded even when no Silver projector handles
+    # the event.
     await _record_semantic_fact(envelope, tenant_id)
+
+    dispatcher = SilverDispatcher()
+    if not dispatcher.handles(event_type):
+        return True
     try:
         outcome = await dispatcher.project_with_outcome(envelope)
         if event_type == "product_viewed":

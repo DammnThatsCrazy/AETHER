@@ -132,7 +132,7 @@ def _build(
             fact_id=fact_id_for(tenant_id, source_type, source_record_id, event_type),
             tenant_id=tenant_id,
             action=binding["action"] if binding else SEMANTIC_FALLBACK_ACTION,
-            binding="registry" if binding else "fallback",
+            binding=("derived" if binding.get("derived") else "registry") if binding else "fallback",
             actor=actor,
             object=obj,
             value=value if binding else None,

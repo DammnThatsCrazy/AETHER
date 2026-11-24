@@ -40,7 +40,7 @@ source_hashes:
   "services/api/governance/": "sha256:958dab311e85cdde261bb0a60e69e7788af0146954602e820e4aa10905c507be"
   "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
-  "services/api/ingestion/": "sha256:6087a1aa44a09a98007d0712a783585faa3ff95ce967e6d8056434535d0d1b4a"
+  "services/api/ingestion/": "sha256:6ea1b1b9170f1298fa6a258733587e3483925d8e586a6a19823aa151cf744777"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:0afa3431e34635a2c808a390f9693238d0715876fcc8582147ebe47bad1295af"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"

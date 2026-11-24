@@ -156,4 +156,13 @@ async def record_sdk_envelope(envelope: dict[str, Any], tenant_id: str,
     return await (store or SemanticFactStore()).upsert_many([fact] if fact else [])
 
 
-__all__ = ["SemanticFactStore", "TABLE", "record_sdk_envelope"]
+async def record_provider_event(payload: dict[str, Any],
+                                store: Optional[SemanticFactStore] = None) -> int:
+    """Normalize one canonical provider event and store its fact (WO-03)."""
+    from shared.semantic.normalize import fact_from_provider_event
+
+    fact = fact_from_provider_event(payload)
+    return await (store or SemanticFactStore()).upsert_many([fact] if fact else [])
+
+
+__all__ = ["SemanticFactStore", "TABLE", "record_provider_event", "record_sdk_envelope"]

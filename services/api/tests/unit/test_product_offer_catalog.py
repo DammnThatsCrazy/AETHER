@@ -256,4 +256,6 @@ async def test_production_reads_bind_exact_tenant_subject_and_as_of_parameters(
     offer_query, offer_args = connection.fetch_calls[0]
     assert "WHERE tenant_id=$1 AND product_id=$3" in offer_query
     assert "WHERE tenant_id=$1 AND offer_id=candidate.offer_id" in offer_query
-    assert offer_args == ("tenant-a", AS_OF_1, "product-1", 9)
+    assert "($5::text IS NULL OR offer_id > $5)" in offer_query
+    # limit + 1 detects a further page; the keyset cursor is unset on page one.
+    assert offer_args == ("tenant-a", AS_OF_1, "product-1", 9, None)

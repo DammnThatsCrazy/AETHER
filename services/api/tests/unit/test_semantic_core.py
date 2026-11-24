@@ -115,11 +115,44 @@ def test_agent_actor_records_who_it_acted_for():
     assert (fact.action, fact.object.kind, fact.object.id) == ("invoked", "tool", "search_flights")
 
 
-def test_unbound_event_types_become_visible_fallback_facts():
-    fact = fact_from_sdk_event(_sdk("rage_click_observed", {"selector": "#buy"}))
+def test_unregistered_event_types_become_visible_fallback_facts():
+    fact = fact_from_sdk_event(_sdk("tenant_custom_thing", {"selector": "#buy"}))
     assert (fact.action, fact.binding) == ("observed", "fallback")
-    assert (fact.object.kind, fact.object.id) == ("event", "msg-rage_click_observed")
+    assert (fact.object.kind, fact.object.id) == ("event", "msg-tenant_custom_thing")
     assert fact.value is None
+
+
+def test_every_active_registered_sdk_event_type_has_a_binding():
+    registry = json.loads((ROOT / "packages/shared/contracts/event-registry.json").read_text())
+    active = {e["type"] for e in registry["events"] if e.get("status") != "deprecated"}
+    missing = sorted(t for t in active if f"sdk:{t}" not in SEMANTIC_BINDINGS)
+    assert missing == []
+
+
+@pytest.mark.parametrize(("event_type", "action", "kind", "path"), [
+    ("agent_message_sent_observed", "sent", "message", "message_id"),   # verb before `observed`
+    ("payment_initiated", "started", "payment", "payment_id"),
+    ("notification_clicked", "clicked", "message", "notification_id"),
+    ("trading_agent_disabled", "observed", "agent", "agent_id"),       # agent token beats family
+    ("chargeback_observed", "observed", "payment", "chargeback_id"),
+    ("data_subject_request_received", "observed", "event", "event_id"),  # no guessed kind
+])
+def test_derived_bindings_follow_the_registry_rules(event_type, action, kind, path):
+    binding = SEMANTIC_BINDINGS[f"sdk:{event_type}"]
+    assert binding["derived"] is True
+    assert (binding["action"], binding["objectKind"]) == (action, kind)
+    assert binding["objectId"][0] == f"properties.{path}"
+
+
+def test_derived_facts_are_labelled_and_resolve_their_object():
+    fact = fact_from_sdk_event(_sdk("payment_initiated", {"payment_id": "pay-9"}))
+    assert (fact.action, fact.binding) == ("started", "derived")
+    assert (fact.object.kind, fact.object.id) == ("payment", "pay-9")
+    curated = fact_from_sdk_event(_sdk("page", {"url": "https://acme.test/"}))
+    assert curated.binding == "registry"
+    # A derived binding with no object id present keeps the action on the source record.
+    bare = fact_from_sdk_event(_sdk("payment_initiated"))
+    assert (bare.action, bare.object.kind) == ("started", "event")
 
 
 def test_a_bound_event_missing_its_object_id_keeps_the_action_on_the_source_record():

@@ -188,3 +188,48 @@ async def test_the_stream_projector_records_the_events_fact(monkeypatch):
     monkeypatch.setattr("shared.semantic.store.SemanticFactStore.upsert_many", boom)
     await workers._record_semantic_fact(_order("s1", 2, 0), T)
     SemanticFactStore._memory.clear()
+
+
+async def test_provider_deliveries_record_canonical_facts(monkeypatch):
+    from ingestion.ingestion import workers
+
+    SemanticFactStore._memory.clear()
+    monkeypatch.setattr("shared.semantic.store.SemanticFactStore._pool", _no_pool)
+    payload = {
+        "event_id": "evt-1", "event_type": "commerce.order.paid", "tenant_id": T,
+        "provider": "shopify", "source_record_id": "raw-1", "account_id": "shop:acme",
+        "occurred_at": "2026-11-20T10:00:05Z", "observed_at": "2026-11-20T10:01:00Z",
+        "data": {"order_id": "1001", "customer": {"customer_id": "c-7"},
+                 "totals": {"total": {"amount": "40.00", "currency": "USD"}}},
+        "context": {},
+    }
+    await workers._record_provider_semantic_fact(payload)
+    rows = [r for k, r in SemanticFactStore._memory.items() if k[0] == T]
+    assert len(rows) == 1 and rows[0]["action"] == "paid" and rows[0]["object_kind"] == "order"
+
+    async def boom(*a, **k):
+        raise RuntimeError("down")
+    monkeypatch.setattr("shared.semantic.store.SemanticFactStore.upsert_many", boom)
+    await workers._record_provider_semantic_fact(payload)  # never raises
+    SemanticFactStore._memory.clear()
+
+
+async def test_sdk_events_without_a_silver_projector_still_record_their_fact(monkeypatch):
+    from types import SimpleNamespace
+
+    from ingestion.ingestion import workers
+    from ingestion.silver.dispatcher import SilverDispatcher
+
+    recorded = []
+
+    async def record(envelope, tenant_id):
+        recorded.append((envelope.get("type"), tenant_id))
+
+    monkeypatch.setattr(workers, "_record_semantic_fact", record)
+    monkeypatch.setattr(SilverDispatcher, "handles", lambda self, event_type: False)
+    event = SimpleNamespace(
+        payload={"event_type": "payment_initiated", "tenant_id": T, "event_id": "e-1",
+                 "timestamp": "2026-11-20T10:00:00Z", "properties": {"payment_id": "p-1"}},
+        tenant_id=T, source_service="ingestion.api", outbox_id=None)
+    assert await workers._silver_fact_projector(event) is True
+    assert recorded and recorded[0][1] == T

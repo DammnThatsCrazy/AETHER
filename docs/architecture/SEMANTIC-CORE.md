@@ -13,8 +13,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
-  "packages/shared/contracts/semantic-core-registry.json": "sha256:ca356765772b3bb64760f174c1ae23443684669cd33f9dfffbe8b7b017913442"
-  "services/api/shared/semantic/": "sha256:a2f033da2acbe7915eaf673f10e396ced93aa1878a533a032eb70d6b7daea8ea"
+  "packages/shared/contracts/semantic-core-registry.json": "sha256:6fea1b824cf194af2a88f10ffa01a5aa5a5343ca797f4c5ee5bc724cf38f4848"
+  "services/api/shared/semantic/": "sha256:73bebcda2d5273cc6f9277cefd6c7354e1deb5f47cf64cc7624292efcab110df"
 ---
 
 # Semantic Core
@@ -75,7 +75,8 @@ The full lists are in the generated table.
 
 - `fact_id`: deterministic from tenant, source type, source record and source
   event type, so a replay yields the same id.
-- `action` and `binding`: `registry` when a binding matched, `fallback`
+- `action` and `binding`: `registry` when a curated binding matched,
+  `derived` when a binding derived by the registry's rules matched, `fallback`
   otherwise.
 - `actor`: kind, reference and, for agents, `on_behalf_of` (the principal).
 - `object`: a `SemanticEntityRef` (`kind`, `id`, optional `label`).
@@ -96,8 +97,21 @@ cover the core SDK commerce, identity, page/screen, form, feature, journey,
 message, agent and entitlement events, and every canonical provider
 `commerce.*` event.
 
-- An event type with no binding becomes an `observed` fact on an `event`
-  object, so unmapped coverage is visible rather than silent.
+- Every active SDK event type in `event-registry.json` has a binding (WO-03).
+  The ones without a curated binding get a **derived** binding, expanded by the
+  generator from the registry's `derivation` rules: the action is the last
+  verb token of the event name that has an equivalent action (a trailing
+  `observed` does not hide an earlier verb, so `agent_message_sent_observed`
+  is `sent`); verbs without an equivalent keep `observed`. The object kind is
+  the first noun token (`payment_initiated` is a `payment`), else an `agent`
+  token, else the family default, else `event`; object ids are read from
+  `properties.{noun}_id`, `properties.{noun}Id`, `properties.{kind}_id` and
+  `properties.id`. Derived facts are labelled `binding: derived`, and a curated
+  binding always wins. The rules are closed-vocabulary and validated by the
+  generator; 40 SDK event types are curated and 409 derived.
+- An event type outside the registry (and a non-canonical provider event type)
+  becomes an `observed` fact on an `event` object, so unmapped coverage is
+  visible rather than silent.
 - When a binding matches but no object id is present, the action is kept and
   the object is the source record (kind `event`).
 - Provider products and customers are qualified
@@ -129,8 +143,10 @@ same facts compare equal and a stale projection is detectable.
 - Facts are persisted in `semantic_facts` by `SemanticFactStore`
   (`upsert_many` is idempotent on fact id, `count_by_actor` counts by actor and
   action over an optional window and object, and `erase_subject` serves DSR).
-  The stream projector records each projected SDK event's fact on a best-effort
-  basis, and a Bronze backfill replays history. Facts are not emitted on the
+  The stream projector records the fact of every SDK event it receives (also
+  when no Silver projector handles the type) and of every provider delivery
+  (whose Silver projections stay deferred), on a best-effort basis that never
+  fails projection; a Bronze backfill replays SDK history. Facts are not emitted on the
   outbox yet. Population qualification is the first reader (`semantic_fact`
   predicates).
 - Import, webhook, MCP and CLI sources reuse the SDK or provider shapes today;

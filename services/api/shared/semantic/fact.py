@@ -164,7 +164,7 @@ class SemanticFact(_SemanticModel):
     fact_id: str
     tenant_id: str
     action: str
-    binding: Literal["registry", "fallback"]
+    binding: Literal["registry", "derived", "fallback"]
     actor: SemanticActor
     object: SemanticEntityRef
     value: Optional[SemanticValue] = None
