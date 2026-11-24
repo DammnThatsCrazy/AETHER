@@ -35,6 +35,7 @@ source_files:
   - services/api/alembic/versions/20261130_agent_lineage_corrections.py
   - services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py
   - services/api/alembic/versions/20261202_runtime_history_lineage_tables.py
+  - services/api/alembic/versions/20261203_rights_projection_read_shadow.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -49,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:3d5fda2d5958ca3b9f6740c48c894e46d3ac4b00364349b2d3ce35d19306afa4"
+  "config/storage_policies.yaml": "sha256:d1a06abf6c858af240301847b9568795029ee76a23a8792d8940cbd9b98d72bf"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -71,6 +72,7 @@ source_hashes:
   "services/api/alembic/versions/20261130_agent_lineage_corrections.py": "sha256:0c3f713249ef6fabc9bae52ff2a0048a60b631919f9f0ece7793a9c9370781f5"
   "services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py": "sha256:4701aa8d562f5cc8db50ed4a3fad9a66a55dec83a3df99f7318fb058ca1ec802"
   "services/api/alembic/versions/20261202_runtime_history_lineage_tables.py": "sha256:70eb8e44866029ead6f3fdd9bd8f2b0cb2f262d7276a0893d2bce13071aa4f21"
+  "services/api/alembic/versions/20261203_rights_projection_read_shadow.py": "sha256:c8fdd5f92334b367ef8e77bd607c1d14d7d4c91d6376ed6ca87e8253727e3142"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -580,6 +582,10 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
   shape, so the storage-policy inventory sees them and runtime bootstrap
   changes nothing.
+- `20261203_rights_projection_read_shadow` creates `rights_projection_read_shadow`
+  (WO-01): one row per tenant, surface and source counting the resolver's shadow
+  evaluations of governed 360 reads (evaluations, would-restrict count, last
+  decision ref, reason codes). It holds no subject references.
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

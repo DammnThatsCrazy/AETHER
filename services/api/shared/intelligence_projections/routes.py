@@ -196,6 +196,10 @@ async def post_experience360_frame(
         raise HTTPException(status_code=404, detail="360 surface or provider not found") from exc
     except ProjectionError as exc:
         raise HTTPException(status_code=503, detail="360 frame unavailable") from exc
+    # WO-01: record the rights decision beside the read, in shadow (changes nothing).
+    from tenancy.rights_authority.projection_shadow import shadow_frame_read
+
+    shadow_frame_read(request, frame_request)
     return frame.model_dump(mode="json", exclude_none=True)
 
 

@@ -1,0 +1,145 @@
+"""WO-01: rights decisions beside governed projection reads, in shadow."""
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from tenancy.rights_authority import projection_shadow as S
+
+
+class _Resolver:
+    def __init__(self, deny=(), fail=()):
+        self.deny, self.fail, self.requests = set(deny), set(fail), []
+
+    async def governing_grant(self, tenant_id, source_id):
+        return SimpleNamespace(data_rights_grant_id=f"grant-{source_id}")
+
+    async def resolve_request(self, request):
+        self.requests.append(request)
+        if request.source_id in self.fail:
+            raise RuntimeError("down")
+        allowed = request.source_id not in self.deny
+        return SimpleNamespace(decision_id=f"rdec-{len(self.requests)}", allowed=allowed,
+                               reason_codes=[] if allowed else ["tenant_insights_denied"],
+                               source_grant_refs=[f"grant-{request.source_id}"])
+
+
+class _Repo:
+    def __init__(self):
+        self.rows = {}
+
+    async def find_by_id(self, key):
+        return self.rows.get(key)
+
+    async def insert(self, key, row):
+        self.rows[key] = dict(row)
+
+    async def update(self, key, row):
+        self.rows[key] = dict(row)
+
+    async def find_many(self, filters=None, limit=100):
+        return [r for r in self.rows.values() if r["tenant_id"] == (filters or {}).get("tenant_id")]
+
+
+def _sources(*ids):
+    async def load(_tenant):
+        return list(ids)
+    return load
+
+
+@pytest.fixture(autouse=True)
+def _shadow(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "shadow")
+    S.reset_cache()
+    yield
+    S.reset_cache()
+
+
+async def _evaluate(resolver, repo, *sources, subject="p-1", clock=lambda: 0.0):
+    return await S.evaluate_projection_read(
+        tenant_id="t1", surface_id="profile360", subject_kind="entity", subject_id=subject,
+        actor="user-1", resolver=resolver, source_ids=_sources(*sources), repo=repo, clock=clock)
+
+
+async def test_off_records_nothing(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "off")
+    resolver = _Resolver()
+    out = await _evaluate(resolver, _Repo(), "src-a")
+    assert out == {"mode": "off", "decisions": [], "would_restrict": []}
+    assert resolver.requests == []
+    assert S.schedule_projection_read_shadow(tenant_id="t1") is None
+
+
+async def test_each_active_source_is_decided_as_a_tenant_insights_render():
+    resolver, repo = _Resolver(deny={"src-b"}), _Repo()
+    out = await _evaluate(resolver, repo, "src-a", "src-b")
+    assert out["mode"] == "shadow" and out["would_restrict"] == ["src-b"]
+    request = resolver.requests[0]
+    assert request.requested_use == "render_insights" and request.destination == "tenant_internal"
+    assert request.artifact_class == S.ARTIFACT_CLASS
+    assert request.artifact_ref == "projection:profile360:entity:p-1"
+    assert request.subject_ref == "entity:p-1" and request.actor == "user-1"
+    summary = await S.projection_shadow_summary("t1", repo=repo)
+    assert summary["evaluations"] == 2 and summary["would_restrict"] == 1
+    assert summary["restricted_reason_codes"] == ["tenant_insights_denied"]
+    # The aggregate holds no subject reference.
+    assert all("p-1" not in str(row) for row in repo.rows.values())
+
+
+async def test_a_decision_is_reused_within_the_window_and_refreshed_after():
+    resolver, repo = _Resolver(), _Repo()
+    await _evaluate(resolver, repo, "src-a", clock=lambda: 0.0)
+    again = await _evaluate(resolver, repo, "src-a", clock=lambda: 10.0)
+    assert len(resolver.requests) == 1 and again["decisions"][0]["reused"] is True
+    await _evaluate(resolver, repo, "src-a", clock=lambda: S.DECISION_TTL_SECONDS + 1)
+    assert len(resolver.requests) == 2
+    # A different subject is its own decision (consent can differ per subject).
+    await _evaluate(resolver, repo, "src-a", subject="p-2", clock=lambda: S.DECISION_TTL_SECONDS + 2)
+    assert len(resolver.requests) == 3
+
+
+async def test_failures_never_raise():
+    resolver = _Resolver(fail={"src-a"})
+    out = await _evaluate(resolver, _Repo(), "src-a", "src-b")
+    assert out["decisions"][0]["allowed"] is None
+    assert out["decisions"][0]["reason_codes"] == ["resolver_unavailable:RuntimeError"]
+
+    async def broken(_tenant):
+        raise RuntimeError("store down")
+
+    out = await S.evaluate_projection_read(
+        tenant_id="t1", surface_id="profile360", subject_kind="entity", subject_id="p-1",
+        actor="u", resolver=_Resolver(), source_ids=broken, repo=_Repo())
+    assert out["error"] == "sources_unavailable:RuntimeError"
+
+
+async def test_warn_and_enforce_run_as_shadow(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    assert S.rollout_mode() == "shadow"
+
+
+async def test_the_frame_route_schedules_the_shadow_without_changing_the_response(monkeypatch):
+    scheduled = []
+    monkeypatch.setattr(S, "schedule_projection_read_shadow", lambda **kw: scheduled.append(kw))
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(user_id="user-9")))
+    frame_request = SimpleNamespace(tenantId="t1", surfaceId="agent360",
+                                    subject=SimpleNamespace(kind="agent", id="a-1"))
+    S.shadow_frame_read(request, frame_request)
+    assert scheduled == [{"tenant_id": "t1", "surface_id": "agent360", "subject_kind": "agent",
+                          "subject_id": "a-1", "actor": "user-9"}]
+
+
+async def test_scheduled_shadow_runs_off_the_request(monkeypatch):
+    calls = []
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        return {}
+
+    monkeypatch.setattr(S, "evaluate_projection_read", fake)
+    task = S.schedule_projection_read_shadow(tenant_id="t1")
+    assert task is not None
+    await asyncio.wait_for(task, 1)
+    assert calls == [{"tenant_id": "t1"}]

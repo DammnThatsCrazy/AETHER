@@ -49,6 +49,9 @@ def frame_builder_for(request: Request, tenant_id: str):
             frame_request, policy_evaluator=evaluator,
             projection_runtime=getattr(request.app.state, "experience360_projection_runtime", None),
         )
+        from tenancy.rights_authority.projection_shadow import shadow_frame_read
+
+        shadow_frame_read(request, frame_request)  # WO-01 shadow; changes nothing
         return frame.model_dump(mode="json", exclude_none=True)
 
     return build
