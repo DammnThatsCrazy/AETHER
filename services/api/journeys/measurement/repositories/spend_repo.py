@@ -33,7 +33,6 @@ class SpendRepository:
         row.setdefault("created_at", datetime.now(timezone.utc).isoformat())
         row.setdefault("billing_currency", "USD")
         row.setdefault("normalized_currency", "USD")
-        row.setdefault("exchange_rate", "1.0")
         row.setdefault("schema_version", 1)
 
         # ── M2 (Program 5, multi-currency): real FX conversion ───────────────
@@ -43,15 +42,15 @@ class SpendRepository:
         # instead of the hardcoded "1.0" default set above, and record its
         # provenance. Same-currency rows keep the real 1.0 parity (correct, not
         # fabricated) and are left untouched. A genuinely unavailable rate is
-        # recorded as unpriced / None-sourced — never a fabricated foreign 1.0
-        # (M1 "unpriced, never silent parity" invariant). Excluding unpriced
-        # rows from rollups is M3, deliberately not done here.
+        # recorded as unpriced: exchange_rate NULL, never a fabricated foreign
+        # 1.0 (the same semantics as canonical_conversions, migration
+        # 20261201). Readers exclude unpriced rows from normalized totals
+        # (see ``normalized_spend_amount``).
         src_currency = str(row.get("billing_currency", "USD")).upper()
         norm_currency = str(row.get("normalized_currency", "USD")).upper()
         if src_currency != norm_currency:
             fx = _resolve_conversion_rate(src_currency, norm_currency)
-            if not fx["unpriced"]:
-                row["exchange_rate"] = fx["exchange_rate"]
+            row["exchange_rate"] = None if fx["unpriced"] else fx["exchange_rate"]
             provenance = dict(row.get("provenance") or {})
             provenance["fx_conversion"] = {
                 "exchange_rate": row.get("exchange_rate"),
@@ -383,6 +382,38 @@ def _resolve_conversion_rate(
         "priced_at": source_leg.get("priced_at"),
         "unpriced": False,
     }
+
+
+def normalized_spend_amount(row: dict[str, Any], field: str = "media_spend") -> Optional[Decimal]:
+    """Spend in the normalized currency, or None when it cannot be stated.
+
+    Same-currency rows are exact parity. A foreign row counts only with a real
+    rate whose ``fx_conversion`` evidence is priced and matches the stored rate;
+    an unpriced row is excluded (counted as unconverted by callers), never
+    summed at a fabricated 1.0.
+    """
+    amount = _to_decimal(row.get(field))
+    if amount is None:
+        return None
+    billing = str(row.get("billing_currency") or "").upper()
+    normalized = str(row.get("normalized_currency") or "").upper()
+    if not billing or not normalized:
+        return None
+    if billing == normalized:
+        return amount
+    provenance = row.get("provenance")
+    if isinstance(provenance, str):
+        try:
+            provenance = json.loads(provenance)
+        except ValueError:
+            provenance = {}
+    fx = (provenance or {}).get("fx_conversion") if isinstance(provenance, dict) else None
+    rate = _to_decimal(row.get("exchange_rate"))
+    if not isinstance(fx, dict) or fx.get("priced") is not True or rate is None or rate <= 0:
+        return None
+    if _to_decimal(fx.get("exchange_rate")) != rate:
+        return None
+    return amount * rate
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:

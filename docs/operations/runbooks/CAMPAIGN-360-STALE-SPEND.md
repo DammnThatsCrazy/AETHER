@@ -14,7 +14,7 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR campaign routes diff: the additive population-link write endpoint does not change connector freshness or spend reads diagnosed by this runbook."
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
+  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
 ---
 
@@ -67,6 +67,7 @@ displayed in Campaign 360 may be stale by hours or days.
 | Import job crashed | Trigger a manual backfill via `POST /v1/spend/imports` |
 | No spend in window (campaign paused) | Expected behavior — verify with tenant |
 | Platform API rate-limited | Wait for rate limit reset; job will auto-retry |
+| Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and left out of `spend_usd`; see `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
 
 ### Campaign Sources self-service surface (additive)
 

@@ -12,7 +12,7 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
+  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:bff6dee8ceaa52e8bad182e606bde1e74543a26ca59113196e6b3c36dfe557f6"
 ---
@@ -97,7 +97,9 @@ economics, and data quality indicators.
 ```json
 {
   "campaign_id": "string",
-  "spend_usd": 0.0,
+  "spend_usd": "number | null",
+  "spend_state": "available | partial | unavailable",
+  "unconverted_spend_records": "integer | null",
   "impressions": 0,
   "clicks": 0,
   "ctr": null,
@@ -125,6 +127,8 @@ economics, and data quality indicators.
   }
 }
 ```
+
+> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). `spend_usd` is `null` with `spend_state: unavailable` when spend cannot be read or no row converts; `roas`, `cpm` and `cpc` are then `null`.
 
 > **`data_quality` computed fields.** `projection_lag_hours` is `now − max(touchpoint.occurred_at)` in hours (the pipeline-freshness watermark); `completeness_pct` is `observed distinct entities ÷ connector-reported reach × 100`, capped at 100. Both are `null` — never a fabricated `0` — when their inputs are absent (no touchpoints, or no connector-reported reach), and `reconciliation_status` stays `unknown` until a reconciliation signal exists.
 
