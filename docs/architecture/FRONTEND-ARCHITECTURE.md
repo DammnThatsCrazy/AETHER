@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:b9723040cc22b68c11390f5f1df4e2ee3fd0413353ffb704e6ccf82020d780f9"
+  "apps/aether-web/src/": "sha256:709ec87df3009bedaa22a1d35056efebea280a2826fb15bb5e0b39181203574b"
   "apps/kyber-web/src/": "sha256:0ffc27186db93074b8fece94ab3a1cd8d98296c41bac3dd9c0a3a731bc7e3f93"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -161,6 +161,7 @@ the root.
 - User profile identity confidence renders the server's value, and shows "not scored" when `overall_confidence` is null (no scored cluster). It never shows 0%.
 - Profile360 and Journey Explorer source evidence — journey steps surface AI provider/product, mediation type, verification, confidence, classifier version, attribution eligibility, and attributed net revenue when backed by active credits; excluded crawler/scanner noise remains counted in journey quality metadata. Journey Explorer also renders exact-reference commerce operation links with source roles and relations, and explicitly states that the evidence does not imply settlement or add operation amounts to journey value.
 - API key management, plan management, usage metering
+- Settings → Connections & Data → **AI Agents** (`/settings/agents`) — connect any MCP harness (Claude, ChatGPT, OpenAI Responses, Codex CLI, Gemini CLI and custom Gemini agents, Copilot, Copilot Studio, Grok, Muse, Cursor, Devin). Harnesses, earned status (conformant / unverified), config shapes and transport availability come from the generated agent catalog (`@olympuslabs/aether-shared/agent-catalog`); the endpoint is built from the app's own API origin, and the page never shows or stores a key.
 - Webhook endpoint management — create, signed-test, rotate the write-only
   signing secret, inspect bounded delivery history, and delete tenant-owned
   Access Kit interaction endpoints. New endpoints stay inactive until a test

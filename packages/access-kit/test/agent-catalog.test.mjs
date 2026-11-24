@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { CATALOG_PATH, LLMS_PATH, render } from '../scripts/generate-agent-catalog.mjs';
+import { CATALOG_PATH, LLMS_PATH, TS_PATH, render } from '../scripts/generate-agent-catalog.mjs';
 
 test('the committed agent catalog and llms.txt match the live MCP server', async () => {
   const fresh = await render();
   assert.equal(readFileSync(CATALOG_PATH, 'utf8'), fresh.catalog,
     'stale: run node packages/access-kit/scripts/generate-agent-catalog.mjs');
   assert.equal(readFileSync(LLMS_PATH, 'utf8'), fresh.llms,
+    'stale: run node packages/access-kit/scripts/generate-agent-catalog.mjs');
+  assert.equal(readFileSync(TS_PATH, 'utf8'), fresh.ts,
     'stale: run node packages/access-kit/scripts/generate-agent-catalog.mjs');
 });
 
