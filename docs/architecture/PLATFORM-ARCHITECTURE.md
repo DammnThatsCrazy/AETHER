@@ -106,7 +106,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
-  "services/api/main.py": "sha256:789b85c72bd5c4ee15a0a00a51cbc0178b660469b7ecf5a46af9655f57da5798"
+  "services/api/main.py": "sha256:f26e8823554dc9c8b1bed822a5a3a6766acc8d8394912b11f1766e8b6e3f35aa"
   "services/api/middleware/middleware.py": "sha256:4f567dd8d46fd61ca38ee958de1eb60892f82b6d52dd08c36ecaa4eaa692807d"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -442,7 +442,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/config/sdk/versions` | GET | SDK version-compatibility tier manifest (supported / deprecated / read-compatible / blocked-after-date + per-band capabilities; static non-secret policy data, always served — the `/v1/batch` ingress consultation rides `AETHER_SDK_VERSION_COMPAT_ENABLED` / `_MODE` (`off`/`shadow`/`warn`/`enforce`), default OFF) |
 | `/v1/config/sdk/manifest` | GET | SDK remote config (signed manifests + rollouts) |
 | `/v1/activation/*` | GET/POST | Self-serve tenant activation FSM (flag-gated `AETHER_ACTIVATION_ENABLED`, default OFF) |
-| `/v1/activation/readiness` | GET | One readiness chain (mounted with the activation router, same flag): ordered stages, per-app SDK entries, one state per product 360 surface, blocking reasons (unmeasured authorities listed, never assumed) |
+| `/v1/activation/readiness` | GET | One readiness chain (always mounted, whatever `AETHER_ACTIVATION_ENABLED`; the frontend's only readiness source): ordered stages, per-app SDK entries, one state per product 360 surface, blocking reasons (unmeasured authorities listed, never assumed), plus a launch-check view (`checks`, `ready`, `blocking`) where measured evidence decides the checks it covers and the recorded launch snapshot fills the rest |
 | `/v1/profile/{entity_id}/record` | GET | Entity Record (`subject_kind=entity\|agent`) composed from governed 360 frames; activity split direct / delegated / downstream |
 | `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows; the client name is the tool's self-reported User-Agent, never identity |
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis |

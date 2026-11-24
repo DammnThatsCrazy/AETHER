@@ -94,6 +94,24 @@ ActivationSource = Callable[[str], Awaitable[Mapping[str, Any]]]
 InstallationsSource = Callable[[str], Awaitable[list[Mapping[str, Any]]]]
 PipelineSource = Callable[[str], Awaitable[Mapping[str, Any]]]
 PresenceSource = Callable[[str, Iterable[str]], Awaitable[Mapping[str, bool]]]
+LaunchSource = Callable[[str], Awaitable[Optional[Mapping[str, Any]]]]
+
+# Launch checks the chain measures directly. Measured evidence decides these;
+# the recorded launch snapshot fills every other check (and these, when the
+# chain could not measure them).
+_MEASURED_CHECKS: dict[str, tuple[str, str]] = {
+    "api_key_issued": ("stage", "credentials"),
+    "sdk_or_connector_configured": ("stage", "sdk_installed"),
+    "events_received": ("stage", "first_event"),
+    "bronze_write_verified": ("stage", "first_event"),
+    "identity_resolution_verified": ("stage", "identity"),
+    "graph_projection_verified": ("stage", "graph"),
+    "profile360_verified": ("surface", "profile360"),
+}
+# A connector can satisfy this check, which the chain does not measure, so an
+# unmet measurement never overrides a recorded pass.
+_PASS_ONLY_CHECKS = frozenset({"sdk_or_connector_configured"})
+_SATISFIED = frozenset({"passed", "not_applicable"})
 
 
 @dataclass(frozen=True)
@@ -104,6 +122,7 @@ class ReadinessSources:
     presence: PresenceSource
     surfaces: tuple[Mapping[str, Any], ...] = ()
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    launch: Optional[LaunchSource] = None
 
 
 def _stage(stage_id: str, state: str, evidence: Mapping[str, Any] | None = None,
@@ -322,16 +341,48 @@ async def build_readiness(tenant_id: str, sources: ReadinessSources) -> dict[str
         overall = "degraded" if any(s["state"] == "degraded" for s in stages) else "blocked"
     else:
         overall = "in_progress"
+    launch = await _safe("launch_checks", sources.launch(tenant_id), failures) if sources.launch else None
+    checks = compose_launch_checks(launch, stages, surfaces_out)
+    if failures and not any(b.startswith("source_unavailable:launch_checks") for b in blocking):
+        blocking.extend(f for f in failures if f.startswith("source_unavailable:launch_checks"))
     return {
         "tenant_id": tenant_id,
         "computed_at": now.isoformat(),
         "overall": overall,
+        # Launch-check view of the same chain (the shape /v1/tenant/readiness used).
+        "checks": checks,
+        "ready": all(c["status"] in _SATISFIED for c in checks) if checks else False,
+        "blocking": [c["name"] for c in checks if c["status"] not in _SATISFIED],
         "activation_state": activation.get("state"),
         "stages": stages,
         "apps": apps,
         "surfaces": surfaces_out,
         "blocking_reasons": blocking,
     }
+
+
+def compose_launch_checks(launch: Optional[Mapping[str, Any]], stages: list[dict[str, Any]],
+                          surfaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Recorded launch checks, with the checks the chain measures decided by evidence."""
+    stage_state = {s["id"]: s["state"] for s in stages}
+    surface_state = {s["id"]: s["state"] for s in surfaces}
+    recorded = list((launch or {}).get("checks") or [])
+    names = [c.get("name") for c in recorded if c.get("name")] or list(_MEASURED_CHECKS)
+    by_name = {c.get("name"): c for c in recorded}
+    out = []
+    for name in names:
+        base = dict(by_name.get(name) or {"name": name, "status": "pending"})
+        base["source"] = "recorded" if name in by_name else "default"
+        kind_target = _MEASURED_CHECKS.get(name)
+        if kind_target:
+            kind, target = kind_target
+            state = (stage_state if kind == "stage" else surface_state).get(target)
+            if state in ("ready",):
+                base.update(status="passed", source="measured", evidence={kind: target, "state": state})
+            elif state not in (None, "unknown") and name not in _PASS_ONLY_CHECKS:
+                base.update(status="pending", source="measured", evidence={kind: target, "state": state})
+        out.append(base)
+    return out
 
 
 # ─── default (production) sources ────────────────────────────────────────────
@@ -415,4 +466,12 @@ def default_sources() -> ReadinessSources:
         pipeline=postgres_pipeline,
         presence=postgres_presence,
         surfaces=tuple(PRODUCT_360_SURFACE_DEFINITIONS.values()),
+        launch=_recorded_launch_checks,
     )
+
+
+async def _recorded_launch_checks(tenant_id: str) -> Mapping[str, Any]:
+    from tenancy.tenant_readiness.service import TenantLaunchReadiness
+
+    readiness = TenantLaunchReadiness()
+    return await readiness.get(tenant_id) or readiness.evaluate(tenant_id, {})

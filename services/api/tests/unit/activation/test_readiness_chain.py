@@ -172,6 +172,44 @@ async def test_the_route_returns_the_chain(monkeypatch):
                        presence={"identity": True, "graph": True, "agent_executions": True})
     request = SimpleNamespace(state=SimpleNamespace(tenant=_Tenant()),
                               app=SimpleNamespace(state=SimpleNamespace(activation_readiness_sources=sources)))
-    body = await routes.activation_readiness(request)
+    body = await routes.activation_readiness(request)  # on readiness_router
     assert body["data"]["overall"] == "ready"
     assert [s["id"] for s in body["data"]["stages"]] == list(R.STAGE_ORDER)
+
+
+async def test_launch_checks_are_recorded_with_measured_checks_decided_by_evidence():
+    recorded = {"checks": [
+        {"name": "tenant_created", "status": "passed"},
+        {"name": "events_received", "status": "pending"},
+        {"name": "identity_resolution_verified", "status": "passed"},
+        {"name": "sdk_or_connector_configured", "status": "passed"},
+        {"name": "data_quality_verified", "status": "passed"},
+        {"name": "profile360_verified", "status": "pending"},
+    ]}
+
+    async def launch(_t):
+        return recorded
+
+    src = _sources(activation={"created_key_ids": ["k1"], "first_sdk_event": {"event_id": "e"}},
+                   installs=[], pipeline={"bronze_events": 5, "silver_projected": 1},
+                   presence={"identity": False, "graph": True, "agent_executions": True})
+    src = R.ReadinessSources(**{**src.__dict__, "launch": launch})
+    out = await R.build_readiness(T, src)
+    checks = {c["name"]: c for c in out["checks"]}
+    assert checks["tenant_created"] == {"name": "tenant_created", "status": "passed", "source": "recorded"}
+    assert checks["events_received"]["status"] == "passed" and checks["events_received"]["source"] == "measured"
+    # Measured evidence outranks a recorded pass.
+    assert checks["identity_resolution_verified"]["status"] == "pending"
+    # No SDK installed, but a connector can satisfy it: the recorded pass stands.
+    assert checks["sdk_or_connector_configured"]["status"] == "passed"
+    assert checks["data_quality_verified"]["source"] == "recorded"
+    assert out["ready"] is False and "identity_resolution_verified" in out["blocking"]
+
+
+async def test_without_a_launch_snapshot_the_measured_checks_still_appear():
+    out = await R.build_readiness(T, _sources(
+        activation={"created_key_ids": ["k1"], "first_sdk_event": {"event_id": "e"}},
+        installs=[_install("web-1")], pipeline={"bronze_events": 5, "silver_projected": 1},
+        presence={"identity": True, "graph": True, "agent_executions": True}))
+    names = {c["name"]: c["status"] for c in out["checks"]}
+    assert names["events_received"] == "passed" and names["graph_projection_verified"] == "passed"

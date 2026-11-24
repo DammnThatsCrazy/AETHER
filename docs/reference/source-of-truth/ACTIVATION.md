@@ -70,7 +70,7 @@ restamps `updated_at` but records no new history entry.
 | `POST` | `/v1/activation/test-event` | Sends a canonical event through `/v1/batch` in-process. |
 | `GET`  | `/v1/activation/first-value` | Honest first-value proof from the Bronze ledger. |
 | `POST` | `/v1/activation/complete` | Allowed only when state is `first_value_ready`. |
-| `GET`  | `/v1/activation/readiness` | One readiness chain (`tenancy/activation/readiness.py`): ordered stages, per-app SDK entries and one state per product 360 surface, with blocking reasons. Composed from this record, the SDK fleet, the outbox backlog and canonical-store presence; it adds no new source of truth. |
+| `GET`  | `/v1/activation/readiness` | One readiness chain (`tenancy/activation/readiness.py`): ordered stages, per-app SDK entries and one state per product 360 surface, with blocking reasons. Composed from this record, the SDK fleet, the outbox backlog, canonical-store presence and the recorded launch snapshot; it adds no new source of truth. Always mounted, even with activation disabled, because Home, Explore and onboarding read it. |
 | `GET`  | `/v1/activation/intents` | WS-3 intent picker: every `ActivationIntent` goal + its recommended experience categories, plus the canonical category order/labels. |
 | `POST` | `/v1/activation/intents` | Saves the tenant's chosen intent tokens (validated, canonical order, replace-on-reselect). |
 | `GET`  | `/v1/activation/plan` | Recommended connect plan per experience, derived from REAL tenant connector rows (never fabricated). |

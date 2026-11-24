@@ -1059,6 +1059,10 @@ def create_app() -> FastAPI:
     app.include_router(onboarding_admin_router) # Kyber implementation lifecycle
 
     # ── Tenant Activation (feature-flagged, OFF by default) ─────────────
+    # One readiness chain: mounted whatever the activation flag, because Home,
+    # Explore and onboarding read it in every environment.
+    from tenancy.activation.routes import readiness_router as activation_readiness_router
+    app.include_router(activation_readiness_router)  # GET /v1/activation/readiness
     if settings.activation.activation_enabled:
         from tenancy.activation.routes import router as activation_router
         app.include_router(activation_router)   # /v1/activation

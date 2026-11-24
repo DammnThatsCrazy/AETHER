@@ -127,7 +127,7 @@ const tenantReadinessCheckSchema = z.object({
   evidence: z.unknown().optional(),
 });
 
-/** Typed payload returned by GET /v1/tenant/readiness. */
+/** Launch-check view of GET /v1/activation/readiness (the one readiness chain). */
 export const tenantReadinessResponseSchema = z.object({
   tenant_id: z.string(),
   checks: z.array(tenantReadinessCheckSchema),
@@ -513,7 +513,9 @@ export const api = {
 
   // ── Tenant launch readiness (read-only, tenant-scoped) ─────────────────────
   readiness: {
-    snapshot: () => restClient.get('/v1/tenant/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
+    // One readiness chain: the launch-check view of GET /v1/activation/readiness
+    // (measured checks decided by evidence, recorded checks for the rest).
+    snapshot: () => restClient.get('/v1/activation/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
     trustStates: () => restClient.get('/v1/tenant/readiness/trust-states', wrap(unknownSchema)).then(r => r.data),
   },
 

@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:a9e4062b8f07d930c7facb4c68cf86ea9e1c9926c39aa36eb45506c26675b847"
+  "apps/aether-web/src/": "sha256:18fbf69894413673c5917cfe1b742e9d7700be1a57a2158fa07f8ce157d33835"
   "apps/kyber-web/src/": "sha256:0ffc27186db93074b8fece94ab3a1cd8d98296c41bac3dd9c0a3a731bc7e3f93"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -423,7 +423,7 @@ permissions. Raw keys are shown once, and a key
 counts as ready only after the visitor confirms storing it (remembered per key
 id in the browser). Activation proves first value from any ingestion path —
 SDK or site-key events, connector syncs, imports — so skipping SDKs never blocks
-completion), and **Graph** (stages from `/v1/tenant/readiness` checks, 24-hour counts
+completion), and **Graph** (stages from the launch checks of the one readiness chain, `GET /v1/activation/readiness`, 24-hour counts
 from `/v1/analytics/dashboard/summary`; "Open home" is enabled only once first
 value is ready, and completes activation first). The step a visitor resumes at
 is derived from the activation record, with SDK selections told apart by

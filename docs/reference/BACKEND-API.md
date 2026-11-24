@@ -44,7 +44,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:840aea553bbddce17bb013c13db70a2ee68e59bf4b7013e7ba7d6e34c88526da"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:315ea268be77bcbedc5a332c6f7bed4205914acb48390637c2613bf6a6bcc771"
+  "services/api/tenancy/": "sha256:43a9a04e40a97b4a86d26f88b09e5757926570024e020aaba1ed9fa4d58029fa"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:e97064095199ac2c194e9e1ea2ad7f4397ee8c91847a9a38558cd50e99bf052a"
 ---
@@ -630,6 +630,8 @@ OFF; on in staging, off in production). Drives a new tenant from plan selection 
 the CS-driven onboarding subsystem. Tenant scope comes from the authenticated API
 key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 `docs/reference/source-of-truth/ACTIVATION.md`.
+The one exception is `GET /v1/activation/readiness`, which is mounted in every
+environment.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -640,7 +642,7 @@ key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 | `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
-| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. |
+| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. It also returns the launch-check view the frontend reads (`checks`, `ready`, `blocking`): checks the chain measures (`api_key_issued`, `sdk_or_connector_configured`, `events_received`, `bronze_write_verified`, `identity_resolution_verified`, `graph_projection_verified`, `profile360_verified`) are decided by evidence and marked `source: measured`; every other check comes from the recorded launch snapshot. Mounted whatever `AETHER_ACTIVATION_ENABLED` says. |
 
 ### Intent-driven activation (WS-3)
 
