@@ -82,3 +82,25 @@ def test_the_batch_event_model_accepts_the_registry_declared_lineage_blocks():
     )
     assert event.context.actor_context["reported_principal_ref"] == "human:h"
     assert event.context.execution_context == {"parent_run_id": "run-0"}
+
+
+def test_lineage_agent_routes_resolve_scoped_ids():
+    from starlette.routing import Match
+
+    from actions.agent_lineage.routes import kyber_router, router
+
+    def resolve(routes, path, method="GET"):
+        for route in routes:
+            matched, child = route.matches({"type": "http", "path": path, "method": method})
+            if matched == Match.FULL:
+                return route.name, child["path_params"]["agent_id"]
+        return None
+
+    base = "/v1/agent-lineage/agents"
+    assert resolve(router.routes, f"{base}/orch/worker/trail") == ("agent_trail", "orch/worker")
+    assert resolve(router.routes, f"{base}/orch/worker/descendants") == ("agent_descendants", "orch/worker")
+    assert resolve(router.routes, f"{base}/orch/worker") == ("agent_detail", "orch/worker")
+    assert resolve(router.routes, f"{base}/orch") == ("agent_detail", "orch")
+    assert resolve(router.routes, f"{base}/orch/worker/adjudication", "PUT") == ("adjudicate_agent", "orch/worker")
+    kyber = "/v1/admin/kyber/agent-lineage/tenants/t/agents/orch/worker"
+    assert resolve(kyber_router.routes, kyber) == ("kyber_agent", "orch/worker")

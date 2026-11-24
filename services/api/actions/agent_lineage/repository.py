@@ -122,6 +122,8 @@ class LineageRepository(Protocol):
     async def runs_for_agent(self, tenant_id: str, agent: str, after: Optional[tuple[str, str]],
                              limit: int) -> list[dict[str, Any]]: ...
     async def child_runs(self, tenant_id: str, run_id: str, limit: int) -> list[dict[str, Any]]: ...
+    async def child_runs_many(self, tenant_id: str, run_ids: list[str],
+                              per_parent: int) -> dict[str, list[dict[str, Any]]]: ...
     async def runs(self, tenant_id: str, run_ids: Iterable[str]) -> dict[str, dict[str, Any]]: ...
 
 
@@ -154,6 +156,15 @@ class InMemoryLineageRepository:
         rows = sorted((r for r in self._runs[tenant_id].values() if r.get("parent_run_id") == run_id),
                       key=_run_key, reverse=True)
         return [dict(r) for r in rows[:limit]]
+
+    async def child_runs_many(self, tenant_id, run_ids, per_parent):
+        wanted = set(run_ids)
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for run in self._runs[tenant_id].values():
+            if run.get("parent_run_id") in wanted:
+                grouped[run["parent_run_id"]].append(run)
+        return {parent: [dict(r) for r in sorted(rows, key=_run_key, reverse=True)[:per_parent]]
+                for parent, rows in grouped.items()}
 
     async def runs(self, tenant_id, run_ids):
         store = self._runs[tenant_id]
@@ -505,6 +516,24 @@ class PostgresLineageRepository:
             tenant_id, run_id, limit,
         )
         return [_json(row["data"]) for row in rows]
+
+    async def child_runs_many(self, tenant_id, run_ids, per_parent):
+        wanted = sorted(set(run_ids))
+        if not wanted:
+            return {}
+        # Top-N children per parent in one indexed query (idx_alr_parent).
+        rows = await self._pool.fetch(
+            "SELECT parent_run_id, data FROM ("
+            "  SELECT parent_run_id, data, row_number() OVER ("
+            "    PARTITION BY parent_run_id ORDER BY last_seen DESC, run_id DESC) AS rank"
+            "  FROM agent_lineage_runs WHERE tenant_id = $1 AND parent_run_id = ANY($2::text[])"
+            ") ranked WHERE rank <= $3 ORDER BY parent_run_id, rank",
+            tenant_id, wanted, per_parent,
+        )
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            grouped[row["parent_run_id"]].append(_json(row["data"]))
+        return dict(grouped)
 
     async def runs(self, tenant_id, run_ids):
         wanted = sorted(set(run_ids))

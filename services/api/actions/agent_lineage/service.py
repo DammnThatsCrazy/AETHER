@@ -790,8 +790,7 @@ class AgentLineageService:
         key = decode_cursor(cursor, scope)
         page = await self.repo.runs_for_agent(tenant_id, agent, tuple(key) if key else None, size + 1)
         budget = _TrailBudget(TRAIL_NODE_BUDGET)
-        items = [await self._trail_node(tenant_id, run, None, None, depth, budget, set())
-                 for run in page[:size]]
+        items = await self._trail_tree(tenant_id, page[:size], depth, budget)
         next_cursor = (encode_cursor(scope, [page[size - 1].get("last_seen") or "", page[size - 1]["run_id"]])
                        if len(page) > size else None)
         node = await self.repo.node(tenant_id, agent)
@@ -824,39 +823,59 @@ class AgentLineageService:
         next_cursor = encode_cursor(scope, [rows[size - 1]["agent_entity_id"]]) if len(rows) > size else None
         return _page(items, size, await self._disclosure(tenant_id, principal), next_cursor)
 
-    async def _trail_node(
-        self, tenant_id: str, run: dict[str, Any], hop: Optional[str], path: Optional[str], depth: int,
-        budget: "_TrailBudget", seen: set[str],
-    ) -> dict[str, Any]:
-        budget.take()
-        seen = seen | {run["run_id"]}
-        node: dict[str, Any] = {
-            "run": _public_run(run),
-            "hop_strength": hop,
-            "path_strength": path,
-            "children": [],
-            "children_truncated": False,
-        }
-        if depth <= 0:
-            node["children_truncated"] = bool(run.get("spawned_agents"))
+    async def _trail_tree(
+        self, tenant_id: str, roots: list[dict[str, Any]], depth: int, budget: "_TrailBudget",
+    ) -> list[dict[str, Any]]:
+        """Build the trail one level at a time: one child query per level, not per run."""
+
+        def make(run: dict[str, Any], hop: Optional[str], path: Optional[str],
+                 ancestors: frozenset[str]) -> dict[str, Any]:
+            budget.take()
+            return {"run": _public_run(run), "hop_strength": hop, "path_strength": path,
+                    "children": [], "children_truncated": False,
+                    "_raw": run, "_ancestors": ancestors | {run["run_id"]}}
+
+        top = [make(run, None, None, frozenset()) for run in roots]
+        frontier = list(top)
+        for _ in range(depth):
+            if not frontier:
+                break
+            by_parent = await self.repo.child_runs_many(
+                tenant_id, [node["_raw"]["run_id"] for node in frontier], TRAIL_CHILDREN_PER_RUN + 1)
+            next_frontier: list[dict[str, Any]] = []
+            for node in frontier:
+                children = by_parent.get(node["_raw"]["run_id"], [])
+                node["children_truncated"] = len(children) > TRAIL_CHILDREN_PER_RUN
+                linked_agents: set[str] = set()
+                for child in children[:TRAIL_CHILDREN_PER_RUN]:
+                    if child["run_id"] in node["_ancestors"]:
+                        continue
+                    if budget.exhausted:
+                        node["children_truncated"] = True
+                        break
+                    linked_agents.add(child["agent_entity_id"])
+                    hop = child.get("parent_link_strength") or "unresolved"
+                    built = make(child, hop, weakest(node["path_strength"], hop), node["_ancestors"])
+                    node["children"].append(built)
+                    next_frontier.append(built)
+                # A spawned agent with no run linked to this one is shown, but unlinked.
+                node["unlinked_spawned_agents"] = [
+                    item for item in node["_raw"].get("spawned_agents") or []
+                    if item.get("agent_entity_id") not in linked_agents
+                ]
+                node["_expanded"] = True
+            frontier = next_frontier
+
+        def finish(node: dict[str, Any]) -> dict[str, Any]:
+            if not node.pop("_expanded", False):
+                # Not expanded (depth reached or budget spent): say whether more lies below.
+                node["children_truncated"] = node["children_truncated"] or bool(node["_raw"].get("spawned_agents"))
+            node.pop("_raw")
+            node.pop("_ancestors")
+            node["children"] = [finish(child) for child in node["children"]]
             return node
-        children = await self.repo.child_runs(tenant_id, run["run_id"], TRAIL_CHILDREN_PER_RUN + 1)
-        node["children_truncated"] = len(children) > TRAIL_CHILDREN_PER_RUN
-        linked_agents = set()
-        for child in children[:TRAIL_CHILDREN_PER_RUN]:
-            if child["run_id"] in seen or budget.exhausted:
-                node["children_truncated"] = node["children_truncated"] or budget.exhausted
-                continue
-            linked_agents.add(child["agent_entity_id"])
-            child_hop = child.get("parent_link_strength") or "unresolved"
-            node["children"].append(await self._trail_node(
-                tenant_id, child, child_hop, weakest(path, child_hop), depth - 1, budget, seen))
-        # A spawned agent with no run linked to this one is shown, but unlinked.
-        node["unlinked_spawned_agents"] = [
-            item for item in run.get("spawned_agents") or []
-            if item.get("agent_entity_id") not in linked_agents
-        ]
-        return node
+
+        return [finish(node) for node in top]
 
     async def restatements(
         self, tenant_id: str, principal: str, *, cursor: Optional[str] = None, page_size: Optional[int] = None,
