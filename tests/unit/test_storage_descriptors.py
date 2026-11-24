@@ -421,6 +421,29 @@ def test_inventory_derives_from_repo_not_a_hardcoded_list():
     assert stores <= inventory and tables <= inventory
 
 
+def test_inventory_sees_stores_declared_outside_repos_py(tmp_path):
+    """Domain modules subclass BaseRepository too; their tables are persistent.
+
+    A store declared in any backend module is in the inventory, while tests and
+    migrations are not scanned for stores.
+    """
+    gate = _load_gate_module()
+    stores = gate.repo_store_names(ROOT)
+    assert "rwa_holders" in stores            # graph/rwa/engine.py
+    assert "risk_assessments" in stores       # intelligence/risk360/store.py
+    assert "graph_gateway_promotions" in stores  # graph/temporal360/enforcement.py
+
+    backend = tmp_path / "services" / "api"
+    (backend / "repositories").mkdir(parents=True)
+    (backend / "repositories" / "repos.py").write_text('super().__init__("from_repos")\n')
+    (backend / "domain").mkdir()
+    (backend / "domain" / "store.py").write_text('super().__init__("domain_table")\n')
+    (backend / "tests").mkdir()
+    (backend / "tests" / "test_x.py").write_text('super().__init__("test_only_table")\n')
+    (backend / "domain" / "errors.py").write_text('super().__init__("Not A Table")\n')
+    assert gate.repo_store_names(tmp_path) == {"from_repos", "domain_table"}
+
+
 def test_gate_fails_when_a_type_loses_its_policy():
     """Simulate adding a persistent type without a policy: coverage math must
     report it missing (the exact condition the CI gate fails on)."""

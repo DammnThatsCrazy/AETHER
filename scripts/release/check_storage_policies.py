@@ -10,8 +10,8 @@ to full enforcement:
      hard-deleted.
 
   2. Coverage (new, fail-closed): the persistent-resource inventory is derived
-     from the repo itself — BaseRepository-backed store names in
-     ``services/api/repositories/repos.py`` plus every
+     from the repo itself — BaseRepository-backed store names declared
+     anywhere under ``services/api`` (``super().__init__("<table>")``) plus every
      table created by ``services/api/alembic/versions``
      migrations (literal ``CREATE TABLE IF NOT EXISTS`` statements and the
      ``*TABLES*`` list/tuple/dict constants used by loop-style migrations).
@@ -57,9 +57,23 @@ _TABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 
 
 def repo_store_names(root: Path) -> set[str]:
-    """BaseRepository-backed store names declared in repositories/repos.py."""
-    repos_py = root / _BACKEND_REL / "repositories" / "repos.py"
-    return set(_STORE_RE.findall(repos_py.read_text(encoding="utf-8")))
+    """BaseRepository-backed store names declared anywhere in the backend.
+
+    Most stores live in ``repositories/repos.py``, but domain modules subclass
+    ``BaseRepository`` with ``super().__init__("<table>")`` too, and their
+    runtime-created tables are just as persistent. Tests and migrations are
+    skipped (migrations are covered by :func:`alembic_table_names`).
+    """
+    backend = root / _BACKEND_REL
+    names: set[str] = set()
+    for path in sorted(backend.rglob("*.py")):
+        parts = path.relative_to(backend).parts
+        if parts[0] in {"tests", "alembic"} or "__pycache__" in parts:
+            continue
+        for name in _STORE_RE.findall(path.read_text(encoding="utf-8", errors="ignore")):
+            if _TABLE_NAME_RE.match(name):
+                names.add(name)
+    return names
 
 
 def _strings_from_node(node: ast.AST) -> list[str]:
