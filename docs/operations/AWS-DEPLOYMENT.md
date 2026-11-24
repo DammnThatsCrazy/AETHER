@@ -91,7 +91,7 @@ source_hashes:
   "infra/aws/config/": "sha256:984a0d6c283c0394725f89ed882eb900e2d323345443e7e37036962184e4b5fe"
   "infra/aws/lead-intake/template.yaml": "sha256:f076101dd476c103f32b717444598ea2cbea181b292c61230ca9b02de4feb9a1"
   "infra/aws/main.py": "sha256:d1e1e4c25455ecd6638eb507b18f907193b736b8dfc4ae7f4b4f40fd1c362af1"
-  "infra/aws/terraform/": "sha256:741057fa18140b047c9ef9e6b684a9adacf79562b32af68ca534bdca09b09b5d"
+  "infra/aws/terraform/": "sha256:9d96bcd3b6c6c72096b7321b46798478fe0b0eb559e6ec6fcc0e343dc38b400a"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_amplify_app_contract.py": "sha256:b8ce2e914ba4878098b41c3bdfcf1ec5f0163876578610af5a5362004bc7bdfa"
   "scripts/release/check_staging_application_delivery_policy.py": "sha256:6a6cecddd6696ccefe1601335d6cf8eb670f4b3a01109d4f7507fb1367b685e3"

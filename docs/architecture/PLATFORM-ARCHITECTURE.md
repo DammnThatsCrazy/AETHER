@@ -76,8 +76,8 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:d04ef78c24a4a32365a1ea5faac8efd036d1a504fd04bf280f654d45003fe481"
-  "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
+  "packages/shared/": "sha256:ee2420c055e18119ac92fe573a1384d99044eceb5a355f040379f1e51583ebf0"
+  "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:2522f19be837fdde0ee77b12c7c2a3ee8da693d3ad4dd85d6bb5885d4fe436d9"
@@ -1305,6 +1305,9 @@ it combines a tenant profile, deployment-run evidence, and a public marketplace
 snapshot, while Kyber's agentic-observability surface is a separate operator
 contract and does not reproduce that customer view. It is not a byte-parity
 Tenant Mirror surface until an equivalent resolver and parity proof exist.
+The `/settings/agents` page (connect the tenant's own AI agents from the
+generated agent catalog) is exempt as tenant self-configuration; operator review
+of agent access goes through the Agent Interface and the audit ledger.
 The pre-authentication `/signin` entry and the `/derivatives/oauth/return`
 redirect landing (it completes the tenant's own venue link and renders no tenant
 data) are exempt, and so is `/derivatives/propagation`: its runs live in the

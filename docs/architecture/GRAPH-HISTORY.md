@@ -159,7 +159,8 @@ zero.
 **Checkpoints.** `graph/temporal360/history_checkpoints.py` stores the raw
 replay state after a ledger prefix (offset, `recorded_through`, row count,
 digest) through the storage manager (resource `graph_history_checkpoints`,
-zstd; index `graph_history_checkpoint_index`, eight kept per tenant):
+zstd; descriptor rows in the `graph_history_checkpoints` table, eight kept per
+tenant):
 
 - **Writing.** The internal job `graph.history_checkpoint` writes one when
   50,000 rows (configurable) have accumulated since the last.

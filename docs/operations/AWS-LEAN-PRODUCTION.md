@@ -42,7 +42,7 @@ source_hashes:
   "infra/aws/terraform/main.tf": "sha256:e9ce45eb5208199acec958db8b1b71a96d3cc5769ec887c5be56bcc177f9fa8a"
   "infra/aws/terraform/moved.tf": "sha256:3a816e2a5b402a98a89d949b1801bd6c3cd99242a26cc17039c6d140faa3a342"
   "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
-  "infra/aws/terraform/profiles/production.tfvars": "sha256:85f0417ff14534587c2210d4164adc3e9e775170f01495f62c2884c6f308c36c"
+  "infra/aws/terraform/profiles/production.tfvars": "sha256:b4751af2d3cff4e49c8be3985ba9d9d6490048e397793f8da12c92fa6803545f"
   "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:47ddbea6ac4d825684acba8a0bdc35ea038497be272bb0555f4308496657b0fe"
   "infra/aws/terraform/variables.tf": "sha256:527efae165b4514ca9d5cd922e89d40ec1d00f099a47b17cb553d189af0d7de5"
 ---
@@ -326,7 +326,11 @@ Access Kit MCP is constrained to each account's persistent state owner
 (`production`, or `staging` under its wake/sleep lifecycle), because that state
 owns the account's ECR repository; this production figure is a cost
 comparison, not an allowed deployment profile. Optional delegated OAuth adds a Secrets Manager secret and its
-associated variable charges beyond this base estimate. See the
+associated variable charges beyond this base estimate. Decision 2026-11-24:
+hosted MCP is enabled in production. `profiles/production.tfvars` now sets
+`enable_access_mcp_repository = true` (ECR storage only); the image digest,
+`enable_access_mcp = true` and the time-bounded cost exception for the
+overage are set in the credential step, before the service is applied. See the
 [Access Kit MCP AWS deployment runbook](../../infra/aws/terraform/ACCESS_KIT_MCP_DEPLOYMENT.md).
 
 | Scenario | Fixed | Variable | Total |

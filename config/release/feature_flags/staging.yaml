@@ -16,6 +16,9 @@ runtime:
   flags:
     unlisted_default: 'off'
     "on":
+      # Per-tenant gateway enforce once recorded parity and digest checks pass
+      # (C2 decision 4). Acts only while AETHER_MUTATION_GATEWAY_MODE is shadow.
+      - AETHER_MUTATION_GATEWAY_AUTO_ENFORCE
       # Identity from server-derived subject hints only: client-sent identityConfidence
       # is neutralized and never feeds attribution (fidelity audit). Production after
       # the staging identity + attribution check.
@@ -152,7 +155,6 @@ runtime:
       # Self-serve onboarding (/v1/activation, the web onboarding page);
       # production stays off until the staging proof passes.
       - AETHER_ACTIVATION_ENABLED
-      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED

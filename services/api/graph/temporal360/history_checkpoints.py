@@ -42,7 +42,7 @@ DEFAULT_EVERY_ROWS = 50_000
 
 class HistoryCheckpointIndex(BaseRepository):
     def __init__(self) -> None:
-        super().__init__("graph_history_checkpoint_index")
+        super().__init__(RESOURCE_TYPE)  # descriptor rows; payloads are externalized
 
 
 def encode_state(state: GraphReplayState) -> bytes:

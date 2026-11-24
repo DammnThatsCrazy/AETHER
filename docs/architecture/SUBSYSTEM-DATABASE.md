@@ -34,6 +34,7 @@ source_files:
   - services/api/alembic/versions/20261129_semantic_facts.py
   - services/api/alembic/versions/20261130_agent_lineage_corrections.py
   - services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py
+  - services/api/alembic/versions/20261202_runtime_history_lineage_tables.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -48,7 +49,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:24564aaf1c1f7dbe6f63f1ae71e4a6d6f556e78a66a1aa32ecfd51ab0b8bcacf"
+  "config/storage_policies.yaml": "sha256:3d5fda2d5958ca3b9f6740c48c894e46d3ac4b00364349b2d3ce35d19306afa4"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -69,6 +70,7 @@ source_hashes:
   "services/api/alembic/versions/20261129_semantic_facts.py": "sha256:60e4d50d41a05179bcc851d667eeb914a590855da2ad72487eb518ae91788150"
   "services/api/alembic/versions/20261130_agent_lineage_corrections.py": "sha256:0c3f713249ef6fabc9bae52ff2a0048a60b631919f9f0ece7793a9c9370781f5"
   "services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py": "sha256:4701aa8d562f5cc8db50ed4a3fad9a66a55dec83a3df99f7318fb058ca1ec802"
+  "services/api/alembic/versions/20261202_runtime_history_lineage_tables.py": "sha256:70eb8e44866029ead6f3fdd9bd8f2b0cb2f262d7276a0893d2bce13071aa4f21"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -559,20 +561,25 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `correction_total`, `correction_started_at`, `correction_finished_at`). A
   lineage result with more than 20,000 row changes is applied as a resumable
   correction in chunks, each in its own transaction that records progress. The
-  runtime-created `agent_lineage_calibration_labels` table holds seeded and
+  `agent_lineage_calibration_labels` table holds seeded and
   automated calibration labels (never human verdicts).
 - `20261201_spend_exchange_rate_nullable` drops the `1.0` default and the NOT NULL
   constraint on `spend_records.exchange_rate`, so a foreign-currency spend row
   without a known rate stores NULL (unconverted) instead of a fabricated parity,
   matching `canonical_conversions`.
-- Graph history (C2) adds two runtime-created `BaseRepository` tables:
+- Graph history (C2) adds two `BaseRepository` tables:
   `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
   `enforce` by a passing parity run, with `last_parity_failed`) and
-  `graph_history_checkpoint_index` (up to eight checkpoints per tenant: ledger
+  `graph_history_checkpoints` (up to eight checkpoints per tenant: ledger
   offset, `recorded_through`, row count, digest and the storage descriptor).
-  The checkpoint states themselves go through the storage manager under the
-  `graph_history_checkpoints` policy (zstd) and are deleted by every tenant
-  erasure.
+  The checkpoint states themselves are externalized through the storage
+  manager under the `graph_history_checkpoints` policy (zstd) and are deleted
+  by every tenant erasure.
+- `20261202_runtime_history_lineage_tables` declares the runtime-created
+  `graph_history_checkpoints`, `graph_gateway_promotions` and
+  `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
+  shape, so the storage-policy inventory sees them and runtime bootstrap
+  changes nothing.
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

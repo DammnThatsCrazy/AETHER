@@ -38,7 +38,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:fadd1ba41b987105437cf7e2285c795bd666ade7baae92f393b41c3bd06e704c"
-  "services/api/graph/": "sha256:9e99ba8ecd3f281c68d6b06fa9e296a83675ac560cf030393b0faed0fee34782"
+  "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:1bbf3caff0b6e70d7030f575f2c7a18c87625f281a30508d79cfc4dab18a68cd"
   "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
