@@ -31,6 +31,7 @@ import hashlib
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Query
+from pydantic import BaseModel, Field
 
 from dependencies.providers import get_graph, get_producer
 from shared.common.common import (
@@ -344,6 +345,61 @@ async def add_members(
         "members_added": added,
         "total_members": total,
     }).to_dict()
+
+
+class QualifyRequest(BaseModel):
+    """Candidates to qualify against the population's current definition (C6)."""
+
+    entity_ids: list[str] = Field(min_length=1, max_length=1000)
+    dry_run: bool = True
+
+
+@router.post("/groups/{population_id}/qualify")
+async def qualify_members(
+    population_id: str,
+    body: QualifyRequest,
+    request: Request,
+    graph: GraphClient = Depends(get_graph),
+):
+    """Evaluate candidates against the typed definition and explain each verdict.
+
+    ``dry_run`` (default) only explains. Otherwise qualified candidates join and
+    current members who no longer qualify leave, through the governed membership
+    path; an *unknown* verdict changes nothing.
+    """
+    from identity.population.qualification import (
+        QualificationError,
+        apply_qualification,
+        compile_definition,
+        evaluate,
+    )
+    from identity.population.resolvers import default_resolvers
+
+    tenant = request.state.tenant
+    tenant.require_permission("read" if body.dry_run else "write")
+    group = await _require_owned_group(population_id, tenant.tenant_id)
+    try:
+        plan = compile_definition(group.get("definition") or {})
+    except QualificationError as exc:
+        raise BadRequestError(f"population definition cannot be qualified: {exc}") from exc
+    if population_id in plan.population_refs:
+        raise BadRequestError("a population definition cannot reference itself")
+    candidates = sorted(set(body.entity_ids))
+    results = await evaluate(plan, tenant.tenant_id, candidates, default_resolvers(membership_repo))
+    payload: dict = {
+        "population_id": population_id,
+        "definition_version": group.get("definition_version"),
+        "adapted_from_legacy": plan.definition.adapted_from_legacy,
+        "predicate_kinds": sorted(plan.kinds),
+        "dry_run": body.dry_run,
+    }
+    if body.dry_run:
+        payload["explanations"] = [q.explanation() for q in results]
+        return APIResponse(data=payload).to_dict()
+    active = {m.get("entity_id") for m in await membership_repo.get_members(population_id, limit=10_000)}
+    report = await apply_qualification(PopulationMembershipGovernor(graph_client=graph), group,
+                                       tenant.tenant_id, results, active)
+    return APIResponse(data={**payload, **report}).to_dict()
 
 
 @router.delete("/groups/{population_id}/members/{entity_id}")

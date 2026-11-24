@@ -459,6 +459,17 @@ def _bus_payload_to_sdk_envelope(payload: dict) -> dict:
     return envelope
 
 
+async def _record_semantic_fact(envelope: dict, tenant_id: str) -> None:
+    """Store the event's canonical semantic fact (C6). Never fails projection:
+    the fact store is derived and rebuildable from Bronze."""
+    try:
+        from shared.semantic.store import record_sdk_envelope
+
+        await record_sdk_envelope(envelope, tenant_id)
+    except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
+        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+
+
 def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
     """Return only a complete, bounded server-validated deployment identity."""
     marker = payload.get("validated_agent_deployment")
@@ -698,6 +709,7 @@ async def _silver_fact_projector(event: Event) -> bool:
     # Bronze payload carries one) overrides the raw client timestamp so Silver
     # facts are stamped with server-authoritative time.
     envelope = _apply_silver_temporal(payload, envelope)
+    await _record_semantic_fact(envelope, tenant_id)
     try:
         outcome = await dispatcher.project_with_outcome(envelope)
         if event_type == "product_viewed":

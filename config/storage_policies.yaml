@@ -2897,6 +2897,25 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # Canonical semantic facts (C6): actor, action, object, value, time; derived
+  # from Bronze through the U4 normalizers, rebuildable, erased with the subject.
+  - resource_type: semantic_facts
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   # Action trail (C4): one row per observed run, derived from execution facts.
   - resource_type: agent_lineage_runs
     authoritative_store: postgres

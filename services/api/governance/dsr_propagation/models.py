@@ -83,6 +83,7 @@ DSRComponent = Literal[
     "pattern_discovery",
     "venue_account_links",
     "propagation_runs",
+    "semantic_facts",
 ]
 DSR_COMPONENTS: tuple[DSRComponent, ...] = (
     "identity_aliases",
@@ -128,6 +129,7 @@ DSR_COMPONENTS: tuple[DSRComponent, ...] = (
     "pattern_discovery",
     "venue_account_links",
     "propagation_runs",
+    "semantic_facts",
 )
 
 # ── Per-step status machine (prompt §3.11) ────────────────────────────────────

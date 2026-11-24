@@ -66,6 +66,8 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   venue_account_links      venue_account_links rows of the subject (hard delete); the
                            venue's own public activity is not Aether-held data
   propagation_runs         saved propagation runs that name the subject (hard delete)
+  semantic_facts           canonical facts the subject performed, was acted for, or that
+                           were about it (hard delete); rebuildable from erased Bronze
   agent_lineage_projection principal_agent_lineage + summary, clusters, nodes,
                            restatements, tenant-declared bindings and delegations naming
                            the subject (hard delete); Delegation vertices projected from
@@ -120,6 +122,7 @@ AGENT_LINEAGE_COMPONENT = "agent_lineage_projection"
 PATTERN_DISCOVERY_COMPONENT = "pattern_discovery"
 VENUE_ACCOUNT_LINKS_COMPONENT = "venue_account_links"
 PROPAGATION_RUNS_COMPONENT = "propagation_runs"
+SEMANTIC_FACTS_COMPONENT = "semantic_facts"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -1680,8 +1683,8 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
 
     async def rows_by_id(repo: Any, *fields: str) -> dict[str, dict]:
         found: dict[str, dict] = {}
-        for field in fields:
-            for row in await _rows_naming(repo, tenant, field, refs):
+        for field_name in fields:
+            for row in await _rows_naming(repo, tenant, field_name, refs):
                 found[str(row.get("id") or row.get("delegation_id") or row.get("agent_id"))] = row
         return found
 
@@ -1837,6 +1840,32 @@ async def erase_venue_account_links_plane(subject: ErasureSubject) -> dict[str, 
     )}
 
 
+async def erase_semantic_facts_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete semantic facts naming the subject as actor, principal or object.
+
+    Facts are derived from Bronze, so the Bronze plane's erasure removes their
+    source; this removes the derived copy. An active legal hold on
+    ``semantic_facts`` for any subject ref skips the plane.
+    """
+    from shared.semantic.store import SemanticFactStore
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "semantic_facts", ref)
+        if hold is not None:
+            return {SEMANTIC_FACTS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    deleted = await SemanticFactStore().erase_subject(subject.tenant_id, subject.refs)
+    return {SEMANTIC_FACTS_COMPONENT: Receipt(
+        records_impacted=int(deleted), requires_recompute=bool(deleted),
+        detail={"semantic_facts": int(deleted)},
+    )}
+
+
 async def erase_propagation_runs_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Hard-delete saved propagation runs that name the subject.
 
@@ -1903,6 +1932,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("pattern_discovery", (PATTERN_DISCOVERY_COMPONENT,), erase_pattern_discovery_plane),
     ("venue_account_links", (VENUE_ACCOUNT_LINKS_COMPONENT,), erase_venue_account_links_plane),
     ("propagation_runs", (PROPAGATION_RUNS_COMPONENT,), erase_propagation_runs_plane),
+    ("semantic_facts", (SEMANTIC_FACTS_COMPONENT,), erase_semantic_facts_plane),
     ("cached_views", (CACHED_VIEWS_COMPONENT,), erase_cached_views_plane),
 )
 ML_ARTIFACT_COMPONENTS = (TRAINING_DATASETS_COMPONENT, MODEL_ARTIFACTS_COMPONENT)
