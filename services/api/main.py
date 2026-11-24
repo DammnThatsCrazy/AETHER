@@ -1038,6 +1038,10 @@ def create_app() -> FastAPI:
     app.include_router(measurement_quality_router)       # GET /v1/measurement/*
     app.include_router(measurement_integrity_router)     # GET /v1/measurement/definitions|results|results/{id}/explain
     app.include_router(computation_router)               # GET /v1/computations/definitions|results|results/{id}/explain|runs/{id}
+    # Records (C5): registered before the relationship/profile routers' catch-alls.
+    from identity.records.routes import profile_records_router, relationship_records_router
+    app.include_router(profile_records_router)        # GET /v1/profile/{id}/record
+    app.include_router(relationship_records_router)   # GET /v1/relationships/{a}/{b}/record
     app.include_router(relationship_intelligence_router) # GET /v1/relationships/{source}/{target}/fidelity|explain|influence
     app.include_router(measurement_kyber_router)         # GET/POST /v1/kyber/measurement/*
     app.include_router(measurement_experiments_router)   # GET/POST /v1/experiments
