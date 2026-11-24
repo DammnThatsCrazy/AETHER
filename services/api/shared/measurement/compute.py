@@ -44,8 +44,9 @@ def rate_result(
     """
     defn = definition if definition is not None else get_definition(metric_name)
     min_sample = int(getattr(defn, "min_sample", 1) or 1)
+    # Fractional (allocated) credit is kept as is: never int()-cut into the value.
+    num = float(numerator)
     trials = int(denominator)
-    successes = int(numerator)
 
     if trials <= 0:
         return (
@@ -59,15 +60,18 @@ def rate_result(
     if state is not ValueState.OBSERVED:
         return (None, state, None, detail)
 
-    value = successes / trials
+    value = num / float(denominator)
+    lower = getattr(defn, "lower", None) if defn is not None else None
+    upper = getattr(defn, "upper", None) if defn is not None else None
+    if (lower is not None and value < lower) or (upper is not None and value > upper):
+        # Outside the declared range the inputs disagree; no value is reported.
+        return (None, ValueState.DEGRADED, None, {
+            **detail, "reason": f"value {value:.6g} outside declared range [{lower}, {upper}]"})
     uncertainty: Optional[Uncertainty] = None
-    is_proportion = (
-        defn is not None
-        and getattr(defn, "lower", None) == 0.0
-        and getattr(defn, "upper", None) == 1.0
-    )
-    if is_proportion and 0 <= successes <= trials:
-        low, high = wilson_interval(successes, trials)
+    whole = float(num).is_integer() and float(denominator).is_integer()
+    if lower == 0.0 and upper == 1.0 and whole:
+        # A Wilson band needs whole successes out of whole trials.
+        low, high = wilson_interval(int(num), trials)
         uncertainty = as_uncertainty("wilson", value, low, high)
     return (value, ValueState.OBSERVED, uncertainty, detail)
 
