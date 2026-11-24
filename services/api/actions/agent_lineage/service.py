@@ -409,11 +409,18 @@ class AgentLineageService:
         async with lock:
             for attempt in range(RECONCILE_ATTEMPTS):
                 try:
-                    return await self._reconcile_locked(tenant_id, full)
+                    result = await self._reconcile_locked(tenant_id, full)
                 except StaleLineageGeneration:
                     self._engines.pop(tenant_id, None)
                     if attempt == RECONCILE_ATTEMPTS - 1:
+                        await _record_fleet(tenant_id, None, "stale_generation")
                         raise
+                    continue
+                except Exception as exc:
+                    await _record_fleet(tenant_id, None, type(exc).__name__)
+                    raise
+                await _record_fleet(tenant_id, result, None)
+                return result
         raise AssertionError("unreachable")
 
     async def erase_subject(self, tenant_id: str, refs: Any) -> dict[str, int]:
@@ -428,6 +435,9 @@ class AgentLineageService:
             self._since_checkpoint.pop(tenant_id, None)
             if self._checkpoints is not None:
                 counts = {**counts, "fold_checkpoints": await self._checkpoints.delete_tenant(tenant_id)}
+        from actions.agent_lineage.fleet import erase_investigations
+
+        counts = {**counts, "investigations": await erase_investigations(tenant_id, refs)}
         return counts
 
     async def _maybe_checkpoint(self, tenant_id: str, engine: LineageEngine, *, generation: int,
@@ -1086,6 +1096,16 @@ def _node_disclosure(node: dict[str, Any]) -> dict[str, Any]:
         completeness=completeness, truncated=status == "depth_limited",
         truncation_reasons=[] if status == "complete" else [f"lineage_status:{status}"],
     ).model_dump(mode="json")
+
+
+async def _record_fleet(tenant_id: str, result: Optional[dict[str, Any]], error: Optional[str]) -> None:
+    """Kyber fleet status (WO-10); a write failure never changes the reconcile."""
+    try:
+        from actions.agent_lineage.fleet import record_reconcile
+
+        await record_reconcile(tenant_id, result, error=error)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("agent_lineage_fleet_status_not_written", extra={"error": type(exc).__name__})
 
 
 _service: Optional[AgentLineageService] = None

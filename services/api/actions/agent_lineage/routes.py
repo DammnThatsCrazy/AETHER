@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from governance.security.request_context import require_kyber_operator
@@ -407,6 +407,72 @@ async def agent_detail(agent_id: str, request: Request):
 
 async def _kyber_service() -> AgentLineageService:
     return await get_service()
+
+
+@kyber_router.get("/fleet")
+async def kyber_lineage_fleet(request: Request):
+    """Latest reconcile per tenant: failures first, then the most restated (WO-10)."""
+    _operator(request)
+    from actions.agent_lineage.fleet import fleet_status
+
+    return APIResponse(data=await fleet_status()).to_dict()
+
+
+class _Conclusion(BaseModel):
+    conclusion: str
+    evidence_refs: list[str] = Field(default_factory=list, max_length=50)
+    note: str = Field(default="", max_length=2000)
+
+
+def _operator_id(request: Request) -> str:
+    principal = getattr(request.state, "kyber_principal", None) or getattr(request.state, "tenant", None)
+    return str(getattr(principal, "user_id", None) or getattr(principal, "email", None) or "kyber_operator")
+
+
+@kyber_router.post("/tenants/{tenant_id}/principals/{principal_id}/investigations", status_code=201)
+async def kyber_open_investigation(tenant_id: str, principal_id: str, request: Request):
+    """Freeze the principal's investigation read into a case; clusters become hypotheses."""
+    _operator(request)
+    from actions.agent_lineage.fleet import open_investigation
+
+    case = await open_investigation(tenant_id, principal_id, operator=_operator_id(request),
+                                    service=await _kyber_service())
+    return APIResponse(data=case).to_dict()
+
+
+@kyber_router.get("/tenants/{tenant_id}/investigations")
+async def kyber_list_investigations(tenant_id: str, request: Request):
+    _operator(request)
+    from actions.agent_lineage.fleet import list_investigations
+
+    return APIResponse(data={"items": await list_investigations(tenant_id)}).to_dict()
+
+
+@kyber_router.get("/tenants/{tenant_id}/investigations/{case_id}")
+async def kyber_get_investigation(tenant_id: str, case_id: str, request: Request):
+    _operator(request)
+    from actions.agent_lineage.fleet import get_investigation
+
+    case = await get_investigation(tenant_id, case_id)
+    if case is None:
+        raise NotFoundError("investigation")
+    return APIResponse(data=case).to_dict()
+
+
+@kyber_router.post("/tenants/{tenant_id}/investigations/{case_id}/hypotheses/{hypothesis_id}/conclusion")
+async def kyber_conclude(tenant_id: str, case_id: str, hypothesis_id: str, body: _Conclusion, request: Request):
+    """Record a reviewer conclusion; it never changes the lineage projection."""
+    _operator(request)
+    from actions.agent_lineage.fleet import InvestigationError, conclude
+
+    try:
+        case = await conclude(tenant_id, case_id, hypothesis_id, conclusion=body.conclusion,
+                              reviewer=_operator_id(request), evidence_refs=body.evidence_refs, note=body.note)
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
+    except InvestigationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return APIResponse(data=case).to_dict()
 
 
 @kyber_router.get("/tenants/{tenant_id}/principals/{principal_id}/investigation")

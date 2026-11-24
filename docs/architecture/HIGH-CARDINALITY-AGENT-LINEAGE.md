@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior, ops, security]
 status: experimental
 since_version: 0.1.0-alpha.0
-source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/actions/agent_lineage/checkpoint.py, services/api/actions/agent_lineage/trail.py, services/api/actions/agent_lineage/calibration.py, services/api/alembic/versions/20261130_agent_lineage_corrections.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/governance/admin/operator_aggregates.py, scripts/agent_lineage_e2e_proof.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
+source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/actions/agent_lineage/fleet.py, services/api/actions/agent_lineage/checkpoint.py, services/api/actions/agent_lineage/trail.py, services/api/actions/agent_lineage/calibration.py, services/api/alembic/versions/20261130_agent_lineage_corrections.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/governance/admin/operator_aggregates.py, scripts/agent_lineage_e2e_proof.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
 canonical_owner: graph@aether
 ---
 
@@ -174,6 +174,31 @@ The Kyber operator overview counts in the database (`COUNT`, `COUNT(DISTINCT)`,
 `GROUP BY` over the repositories' JSONB tables) instead of reading at most 10,000 rows
 per table. Operator lists are paged with a true `count`, `limit` (at most 500), `offset`
 and `has_more`; anomaly and spend-limit groupings run in SQL.
+
+## Fleet and investigations (Kyber)
+
+Every reconcile records the tenant's latest outcome in
+`agent_lineage_fleet_status` (mode, as-of, facts read and applied,
+restatements, fan-out signals, engine stats, run count, last error and
+consecutive failures; a failure keeps the last good figures). Kyber reads it at
+`GET /v1/admin/kyber/agent-lineage/fleet`, failing tenants first, then the most
+restated. A write failure never changes the reconcile.
+
+An operator opens an investigation on a tenant principal
+(`POST .../tenants/{tenant}/principals/{principal}/investigations`). The current
+investigation read is frozen into the case (summary, linkage, risk, cluster
+count) and each cluster becomes a common-control hypothesis carrying its basis
+and the engine's state (`verified` only when the cluster already implies common
+control, else `inferred`). A reviewer concludes each one
+(`POST .../investigations/{case}/hypotheses/{id}/conclusion`): `dismissed`,
+`needs_more_evidence`, or `confirmed_common_control`, which needs at least one
+evidence reference and is recorded as `reviewer_asserted`. A conclusion never
+changes the projection (`projection_changed: false`): an agent's attribution
+class stays what the engine derived, so an inferred relationship can never
+silently become verified control. The case closes when every hypothesis has a
+conclusion. Cases are stored in `agent_lineage_investigations` and erased with
+the principal or any agent they name. The Kyber Agent Lineage page shows the
+fleet and the cases.
 
 ## Risk360
 

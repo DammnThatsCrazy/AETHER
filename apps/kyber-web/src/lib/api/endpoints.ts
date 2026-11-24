@@ -2116,6 +2116,15 @@ export const api = {
         restClient.get(`/v1/admin/kyber/agent-telemetry/deployments/${encodeURIComponent(tenantId)}/${encodeURIComponent(deploymentId)}`, wrap(unknownSchema)).then(r => r.data),
 
       // ── High-cardinality principal lineage investigation ──────────────────
+      agentLineageFleet: () =>
+        restClient.get('/v1/admin/kyber/agent-lineage/fleet', wrap(unknownSchema)).then(r => r.data),
+      agentLineageCases: (tenantId: string) =>
+        restClient.get(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/investigations`, wrap(unknownSchema)).then(r => r.data),
+      agentLineageOpenCase: (tenantId: string, principalId: string) =>
+        restClient.post(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/principals/${encodeURIComponent(principalId)}/investigations`, wrap(unknownSchema), {}).then(r => r.data),
+      agentLineageConclude: (tenantId: string, caseId: string, hypothesisId: string,
+                             body: { conclusion: string; evidence_refs?: string[]; note?: string }) =>
+        restClient.post(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/investigations/${encodeURIComponent(caseId)}/hypotheses/${encodeURIComponent(hypothesisId)}/conclusion`, wrap(unknownSchema), body).then(r => r.data),
       agentLineageInvestigation: (tenantId: string, principalId: string) =>
         restClient.get(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/principals/${encodeURIComponent(principalId)}/investigation`, wrap(unknownSchema)).then(r => r.data),
       agentLineageAgents: (tenantId: string, principalId: string, query: Record<string, string>) =>

@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:3195372d1012d2aa69103bc483a6e2043bb28b12c76ee575cc346bfd6f1c5562"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:b6d8aeb4ad8893293c74b15d3c8aad76c7579ba38d88c484dec65fb2541611a8"
+  "apps/kyber-web/": "sha256:da1dd6d0d1f32bf20f3fe33e59c1ae15bed42e1b67db84b88404cfe6e7c92733"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -91,6 +91,8 @@ when it is null (no scored identity cluster) the page shows "not scored", never
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
 as returned: counts come from audit ledger rows, a truncated scan says so, and
 tool names are shown as what each tool reported about itself.
+
+Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.
 
 Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
 and the tenant read as returned: pass / fail, readiness and blocking reasons are

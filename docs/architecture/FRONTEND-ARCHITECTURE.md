@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:1b6eddda85e4dfa8b18f12dc60706d5f2d534825ab4d49eb11e8a783e7b2eea5"
-  "apps/kyber-web/src/": "sha256:ffe1c8f8d3bd2d311c82a8e4df27007e846ee0dc89c9d60027595b5f21e9ef50"
+  "apps/kyber-web/src/": "sha256:094362e1e3d4cc92ff428359bbacd9ff51568fcef339dc38def1b2bd9886ca92"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
 
@@ -89,7 +89,7 @@ the root.
   is shown as a wait message built from `retry_after_seconds`
   (`features/auth/rate-limit.ts`) rather than as a wrong password or code. Login
   mirrors the public website's portal (shared `AuthPortal*` primitives in
-  `@aether/ui`, also used by Kyber's operator login; Kyber's session banners, including **Step-up required** with **Re-verify with Google**, are mounted once in its app shell so they show on every console page; Kyber's **Graph History** page (`/graph-history`) shows each tenant's last history parity run, gateway effective mode and promotion, replay checkpoints and readiness blockers, from `GET /v1/kyber/graph-history[/tenants/{id}]`, and can queue a parity run; Kyber's **System Sources** page (`/system-sources`) lists Olympus-owned sources in full and tenant sources aggregated by provider, from `GET /v1/admin/kyber/provider-connections/system-sources`) and is email-first; the
+  `@aether/ui`, also used by Kyber's operator login; Kyber's session banners, including **Step-up required** with **Re-verify with Google**, are mounted once in its app shell so they show on every console page; Kyber's **Agent Lineage** page also lists the lineage fleet (latest reconcile per tenant, failures first) and the principal's investigation cases, where an operator opens a case and concludes each common-control hypothesis (confirming needs evidence references; a conclusion never changes the lineage attribution); Kyber's **Graph History** page (`/graph-history`) shows each tenant's last history parity run, gateway effective mode and promotion, replay checkpoints and readiness blockers, from `GET /v1/kyber/graph-history[/tenants/{id}]`, and can queue a parity run; Kyber's **System Sources** page (`/system-sources`) lists Olympus-owned sources in full and tenant sources aggregated by provider, from `GET /v1/admin/kyber/provider-connections/system-sources`) and is email-first; the
   website's "Sign in" link `/app/signin` redirects to `/login`. Google and Apple
   (full-width) and Microsoft and Slack (compact) appear for each social
   connection listed in `VITE_AUTH0_SOCIAL_CONNECTIONS`

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, LoadingState } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { LineageCasesCard, LineageFleetCard } from './lineage-cases';
 import { api } from '@kyber/lib/api';
 import { isFeatureEnabled } from '@kyber/lib/featureFlags';
 
@@ -144,6 +145,7 @@ export function AgentLineagePage() {
         <p className="text-xs text-text-muted font-mono">
           A suspected cluster is not common control, and scale is not fraud. Verified, inferred and unresolved links are counted separately.
         </p>
+        <LineageFleetCard />
         <form className="flex flex-wrap items-end gap-2" onSubmit={investigate}>
           <label className="text-xs font-mono text-text-muted">
             Tenant
@@ -251,6 +253,7 @@ export function AgentLineagePage() {
                 </CardContent>
               </Card>
             )}
+            <LineageCasesCard tenantId={tenantId.trim()} principalId={principalId.trim()} />
           </>
         )}
       </div>
