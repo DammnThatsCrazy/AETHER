@@ -16,6 +16,7 @@ Public paths (health, docs) bypass everything from step 3 onward.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import base64
 import json
@@ -226,6 +227,37 @@ def _access_client_label(value: Optional[str]) -> Optional[str]:
     return label if _ACCESS_CLIENT_RE.match(label) else None
 
 
+_pending_semantic_facts: set[asyncio.Task] = set()
+
+
+def _schedule_access_semantic_fact(metadata: dict[str, Any], tenant_id: str, record_id: str,
+                                   actor_id: Any, actor_type: Any) -> None:
+    """Record the MCP / CLI interaction's semantic fact off the request path (WO-03)."""
+    if metadata.get("protocol") not in ("mcp", "cli"):
+        return
+
+    async def _write() -> None:
+        try:
+            from datetime import datetime, timezone
+
+            from shared.semantic.store import record_access_interaction
+
+            await record_access_interaction(
+                metadata, tenant_id=tenant_id, record_id=record_id,
+                actor_id=str(actor_id) if actor_id else None,
+                actor_type=str(actor_type) if actor_type else None,
+                occurred_at=datetime.now(timezone.utc).isoformat())
+        except Exception as exc:  # noqa: BLE001 - derived store; the audit row is the record
+            logger.warning("access interaction semantic fact not written (%s)", type(exc).__name__)
+
+    try:
+        task = asyncio.get_running_loop().create_task(_write())
+    except RuntimeError:
+        return
+    _pending_semantic_facts.add(task)
+    task.add_done_callback(_pending_semantic_facts.discard)
+
+
 async def _record_access_interaction(request: Request, response: Response) -> dict[str, str]:
     """Best-effort audit, non-billable metering, and event publication for Access Kit calls."""
     surface = request.headers.get("x-aether-access-surface", "")
@@ -302,6 +334,8 @@ async def _record_access_interaction(request: Request, response: Response) -> di
             metadata=metadata,
         )
         references["X-Aether-Audit-Event-ID"] = str(audit_event.audit_event_id)
+        _schedule_access_semantic_fact(metadata, tenant.tenant_id, str(audit_event.audit_event_id),
+                                       actor.actor_id, actor.actor_type)
     except Exception as exc:  # telemetry must not change an authorized result
         logger.warning("access interaction audit write failed (%s)", type(exc).__name__)
 

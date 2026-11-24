@@ -76,7 +76,7 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:d5bd56bfa9f7eb8ba6aee4854e960a1be2635629ab8a3d6a05b2756780bc4c23"
+  "packages/shared/": "sha256:db83759a0cfc371d406c84ce179a448aa29cca4b7c74b01768f77e2b1fc9258a"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -107,7 +107,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
   "services/api/main.py": "sha256:efb6ec35c0bc82ecb97a9853fec380ae98d790d1175dd328fba5bfc78dc6b69f"
-  "services/api/middleware/middleware.py": "sha256:cb4b8045d984cb7a5e546b4fc8210de90cab43f6b5d12595f5b98728f21fe54b"
+  "services/api/middleware/middleware.py": "sha256:b28c4063badffc7d3f1607c8135a1dfc6a7be884bb9fb884ccaf16d37940ab34"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"
@@ -196,6 +196,10 @@ dimension. Durable audit and usage event IDs are returned as response headers
 and preserved in the adapter interaction envelope. Subscribed tenant webhooks
 receive minimized interaction events from the notification outbox; they do not
 become another graph, identity, or access authority.
+Calls over MCP and the CLI are also interpreted as canonical semantic facts
+(`invoked` / `failed` on a `tool` named by the capability, actor the
+authenticated principal; `docs/architecture/SEMANTIC-CORE.md`), written off the
+request path after the audit row.
 Each audit row also carries the credential class and, when the calling tool
 sent one, a `client_reported` label: the hosted MCP forwards the harness's own
 User-Agent as `x-aether-access-client`, and the middleware keeps a printable

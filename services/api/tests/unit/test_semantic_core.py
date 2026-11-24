@@ -199,8 +199,14 @@ def test_every_sdk_binding_names_a_registered_event_type():
     for binding in SEMANTIC_BINDINGS.values():
         if binding["source"] == "sdk":
             assert binding["eventType"] in sdk_types
-        else:
+        elif binding["source"] == "provider":
             assert binding["eventType"] in COMMERCE_EVENT_FAMILIES
+        elif binding["source"] == "import":
+            from ingestion.imports.contracts import IMPORT_PRIMITIVES
+
+            assert binding["eventType"] in IMPORT_PRIMITIVES
+        else:
+            assert binding["source"] in ("mcp", "cli") and binding["eventType"] == "access.interaction"
 
 
 def test_legacy_entity_refs_converge():

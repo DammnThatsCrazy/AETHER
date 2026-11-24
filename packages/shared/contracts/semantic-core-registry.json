@@ -1061,6 +1061,72 @@
         "properties.agent_id",
         "properties.agentId"
       ]
+    },
+    {
+      "id": "import:action",
+      "source": "import",
+      "eventType": "action",
+      "action": "observed",
+      "objectKind": "event",
+      "objectId": [
+        "fields.resource_ref",
+        "fields.entity_ref"
+      ],
+      "_comment": "A behavioural import row. The action comes from the row's action_type through `derivation` (as for SDK event types); observed when no verb maps. The actor is the row's entity_ref."
+    },
+    {
+      "id": "import:entity",
+      "source": "import",
+      "eventType": "entity",
+      "action": "created",
+      "objectKind": "person",
+      "objectId": [
+        "fields.external_id"
+      ],
+      "_comment": "A declared entity. The object kind comes from entity_type when it names a known kind (customer / user / contact are person, company / account are organization); an unknown type is not interpreted; an empty type uses this default."
+    },
+    {
+      "id": "import:identifier",
+      "source": "import",
+      "eventType": "identifier",
+      "action": "identified",
+      "objectKind": "person",
+      "objectId": [
+        "fields.entity_ref"
+      ]
+    },
+    {
+      "id": "import:resource",
+      "source": "import",
+      "eventType": "resource",
+      "action": "created",
+      "objectKind": "product",
+      "objectId": [
+        "fields.external_id"
+      ],
+      "_comment": "A declared resource. The object kind comes from resource_type when it names a known kind; an unknown type is not interpreted; an empty type uses this default."
+    },
+    {
+      "id": "mcp:access.interaction",
+      "source": "mcp",
+      "eventType": "access.interaction",
+      "action": "invoked",
+      "objectKind": "tool",
+      "objectId": [
+        "capability_id"
+      ],
+      "_comment": "One Access Kit call over MCP. A failed or blocked call is `failed`. The actor is the authenticated principal; the client name is self-reported context, never identity."
+    },
+    {
+      "id": "cli:access.interaction",
+      "source": "cli",
+      "eventType": "access.interaction",
+      "action": "invoked",
+      "objectKind": "tool",
+      "objectId": [
+        "capability_id"
+      ],
+      "_comment": "One Access Kit call from the CLI, interpreted as for MCP."
     }
   ],
   "derivation": {

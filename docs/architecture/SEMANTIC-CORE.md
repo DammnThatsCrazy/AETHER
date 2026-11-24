@@ -13,8 +13,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
-  "packages/shared/contracts/semantic-core-registry.json": "sha256:6fea1b824cf194af2a88f10ffa01a5aa5a5343ca797f4c5ee5bc724cf38f4848"
-  "services/api/shared/semantic/": "sha256:73bebcda2d5273cc6f9277cefd6c7354e1deb5f47cf64cc7624292efcab110df"
+  "packages/shared/contracts/semantic-core-registry.json": "sha256:66c3055a8e5c253940a4808962b8e679f77bb00437aa39709ca057b3d2b48c35"
+  "services/api/shared/semantic/": "sha256:ab46da9facfdc8bdd4b3c0155269dcb91b1dcda7b7d9f4ef21c7ed4ad913184d"
 ---
 
 # Semantic Core
@@ -121,6 +121,41 @@ message, agent and entitlement events, and every canonical provider
   first for orders, so an SDK order and the provider's order for the same
   purchase name the same object.
 
+## Source interpreters
+
+Every source type has an interpreter in `shared/semantic/normalize.py`, all
+through the registry bindings:
+
+| Source | Interpreter | Facts |
+|---|---|---|
+| `sdk` | `fact_from_sdk_event` | Every SDK event the stream projector receives |
+| `provider` / `webhook` | `fact_from_provider_event` | Every provider delivery. One whose `context.acquisition_mode` is `webhook` is a `webhook` fact; it keeps the provider fact id, so the same record seen by webhook and again by a poll is one fact |
+| `import` | `fact_from_import_record` | Every committed import row with a meaning (bindings `import:action`, `import:entity`, `import:resource`, `import:identifier`) |
+| `mcp` / `cli` | `fact_from_access_interaction` | Every audited Access Kit call over MCP or the CLI |
+
+- **Imports.** An `action` row is behaviour: its action comes from
+  `action_type` through the same `derivation` rules as SDK event names (the
+  generator emits them as `SEMANTIC_DERIVATION`, and a test pins the runtime
+  rules to every generated derived binding). The actor is the row's
+  `entity_ref`, the object its `resource_ref` (kind from the action type's
+  noun), and the time its `occurred_at`. An action type with no mapped verb is
+  `observed` and marked `registry`, not `derived`. `entity` and `resource` rows
+  are `created` declarations whose kind comes from the declared type (customer
+  / user / contact are `person`, company / account are `organization`); a type
+  that names no known kind is not interpreted rather than given one.
+  `identifier` rows are `identified` on the person. `location`, `metric`,
+  `evidence`, `governance_fact`, `relationship` and `unmapped_record` rows are
+  not facts (locations are governed location facts; the others are graph or
+  evidence records). Record ids are `{import_id}:{file_id}:{row}:{primitive}`,
+  so a replay upserts the same facts, and an import rollback deletes them.
+- **MCP / CLI.** `invoked` on a `tool` object named by the capability id;
+  `failed` when the call was blocked or failed. The actor is the authenticated
+  principal from the audit row (a user is a `person`, an API key or service a
+  `service`); the client name the tool reports about itself is context
+  (`client_reported`), never identity. The middleware records the fact off the
+  request path after the audit row is written; a write failure never changes
+  the call.
+
 ## Converged entity reference
 
 Three legacy `EntityRef` models exist (operational intelligence, stablecoin,
@@ -146,9 +181,13 @@ same facts compare equal and a stale projection is detectable.
   The stream projector records the fact of every SDK event it receives (also
   when no Silver projector handles the type) and of every provider delivery
   (whose Silver projections stay deferred), on a best-effort basis that never
-  fails projection; a Bronze backfill replays SDK history. Facts are not emitted on the
-  outbox yet. Population qualification is the first reader (`semantic_fact`
-  predicates).
-- Import, webhook, MCP and CLI sources reuse the SDK or provider shapes today;
-  dedicated interpreters come with Spine 2.
-- No 360 surface reads facts or stamps yet.
+  fails projection; a Bronze backfill replays SDK history. Import commits and
+  MCP / CLI interactions record theirs as described above. Facts are not
+  emitted on the outbox yet.
+- Readers: population qualification (`semantic_fact` predicates) and Profile
+  360, whose `state` section carries a `canonical_activity` dimension
+  (authority `semantic_facts`): the subject's facts, performed by it or on its
+  behalf, counted by action, source type and object kind, with first / last
+  time and up to five fact ids, bounded by `asOf` on an as-of read. It is
+  `unknown` with a reason when there are none and `degraded` when the store
+  cannot be read. No other 360 surface reads facts or stamps yet.

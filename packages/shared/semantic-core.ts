@@ -170,6 +170,78 @@ export interface SemanticFact {
 /** Source event type → action/object binding. */
 export const semanticBindings = [
   {
+    action: 'invoked',
+    derived: false,
+    eventType: 'access.interaction',
+    id: 'cli:access.interaction',
+    objectId: ['capability_id'],
+    objectKind: 'tool',
+    qualifyObjectId: false,
+    source: 'cli',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'observed',
+    derived: false,
+    eventType: 'action',
+    id: 'import:action',
+    objectId: ['fields.resource_ref', 'fields.entity_ref'],
+    objectKind: 'event',
+    qualifyObjectId: false,
+    source: 'import',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'created',
+    derived: false,
+    eventType: 'entity',
+    id: 'import:entity',
+    objectId: ['fields.external_id'],
+    objectKind: 'person',
+    qualifyObjectId: false,
+    source: 'import',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'identified',
+    derived: false,
+    eventType: 'identifier',
+    id: 'import:identifier',
+    objectId: ['fields.entity_ref'],
+    objectKind: 'person',
+    qualifyObjectId: false,
+    source: 'import',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'created',
+    derived: false,
+    eventType: 'resource',
+    id: 'import:resource',
+    objectId: ['fields.external_id'],
+    objectKind: 'product',
+    qualifyObjectId: false,
+    source: 'import',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'invoked',
+    derived: false,
+    eventType: 'access.interaction',
+    id: 'mcp:access.interaction',
+    objectId: ['capability_id'],
+    objectKind: 'tool',
+    qualifyObjectId: false,
+    source: 'mcp',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
     action: 'updated',
     derived: false,
     eventType: 'commerce.cart.updated',

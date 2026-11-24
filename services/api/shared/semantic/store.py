@@ -124,6 +124,83 @@ class SemanticFactStore:
         )
         return {r["actor_id"]: {"count": int(r["n"]), "fact_ids": list(r["ids"] or [])} for r in rows}
 
+    async def activity_summary(
+        self, tenant_id: str, actor_ids: list[str], *, until: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """Canonical activity for actors: counts by action, source and object kind.
+
+        Facts performed by the actors or on their behalf, optionally only those
+        that occurred by ``until`` (an as-of read). Up to five newest fact ids.
+        """
+        wanted = sorted({str(a) for a in actor_ids if a})
+        empty = {"total": 0, "byAction": {}, "bySource": {}, "byObjectKind": {},
+                 "firstAt": None, "lastAt": None, "factIds": []}
+        if not tenant_id or not wanted:
+            return empty
+        pool = await self._pool()
+        if pool is None:
+            rows = [row for (tenant, _), row in self._memory.items() if tenant == tenant_id
+                    and (row["actor_id"] in wanted or row["on_behalf_of_id"] in wanted)
+                    and (until is None or row["occurred_at"] <= until)]
+            if not rows:
+                return empty
+            rows.sort(key=lambda r: r["occurred_at"])
+            out = dict(empty, total=len(rows), byAction={}, bySource={}, byObjectKind={})
+            for row in rows:
+                for key, field in (("byAction", "action"), ("bySource", "source_type"),
+                                   ("byObjectKind", "object_kind")):
+                    out[key][row[field]] = out[key].get(row[field], 0) + 1
+            out["firstAt"] = rows[0]["occurred_at"].isoformat()
+            out["lastAt"] = rows[-1]["occurred_at"].isoformat()
+            out["factIds"] = [r["fact_id"] for r in reversed(rows[-5:])]
+            return out
+        where = (f"FROM {TABLE} WHERE tenant_id = $1 AND (actor_id = ANY($2::text[]) "
+                 "OR on_behalf_of_id = ANY($2::text[])) AND ($3::timestamptz IS NULL OR occurred_at <= $3)")
+        groups = await pool.fetch(
+            f"SELECT 'action' AS dim, action AS key, COUNT(*) AS n {where} GROUP BY action "
+            f"UNION ALL SELECT 'source', source_type, COUNT(*) {where} GROUP BY source_type "
+            f"UNION ALL SELECT 'kind', object_kind, COUNT(*) {where} GROUP BY object_kind",
+            tenant_id, wanted, until,
+        )
+        if not groups:
+            return empty
+        span = await pool.fetchrow(
+            f"SELECT MIN(occurred_at) AS first_at, MAX(occurred_at) AS last_at, "
+            f"(ARRAY_AGG(fact_id ORDER BY occurred_at DESC))[1:5] AS ids {where}",
+            tenant_id, wanted, until,
+        )
+        out = dict(empty, byAction={}, bySource={}, byObjectKind={})
+        target = {"action": out["byAction"], "source": out["bySource"], "kind": out["byObjectKind"]}
+        for g in groups:
+            target[g["dim"]][g["key"]] = int(g["n"])
+        out["total"] = sum(out["byAction"].values())
+        out["firstAt"] = span["first_at"].isoformat() if span and span["first_at"] else None
+        out["lastAt"] = span["last_at"].isoformat() if span and span["last_at"] else None
+        out["factIds"] = list(span["ids"] or []) if span else []
+        return out
+
+    async def delete_import(self, tenant_id: str, import_id: str) -> int:
+        """Remove a rolled-back import's facts (record ids are ``{import_id}:...``)."""
+        if not tenant_id or not import_id:
+            return 0
+        prefix = f"{import_id}:"
+        pool = await self._pool()
+        if pool is None:
+            doomed = [k for k, row in self._memory.items() if k[0] == tenant_id
+                      and row["source_type"] == "import" and str(row["source_record_id"]).startswith(prefix)]
+            for key in doomed:
+                del self._memory[key]
+            return len(doomed)
+        status = await pool.execute(
+            f"DELETE FROM {TABLE} WHERE tenant_id = $1 AND source_type = 'import' "
+            "AND left(source_record_id, length($2)) = $2",
+            tenant_id, prefix,
+        )
+        try:
+            return int(str(status).rsplit(" ", 1)[-1])
+        except ValueError:
+            return 0
+
     async def erase_subject(self, tenant_id: str, refs: Iterable[str]) -> int:
         """Erasure: facts the subject performed, was acted for, or that were about it."""
         wanted = sorted({str(r) for r in refs if r})
@@ -165,4 +242,33 @@ async def record_provider_event(payload: dict[str, Any],
     return await (store or SemanticFactStore()).upsert_many([fact] if fact else [])
 
 
-__all__ = ["SemanticFactStore", "TABLE", "record_provider_event", "record_sdk_envelope"]
+async def record_import_records(records: list[dict[str, Any]], *, tenant_id: str, import_id: str,
+                                committed_at: Any, store: Optional[SemanticFactStore] = None) -> int:
+    """Interpret and store a committed import's records (WO-03); returns rows written."""
+    from shared.semantic.normalize import fact_from_import_record
+
+    facts = [f for f in (fact_from_import_record(r, tenant_id=tenant_id, import_id=import_id,
+                                                 committed_at=committed_at) for r in records) if f]
+    return await (store or SemanticFactStore()).upsert_many(facts)
+
+
+async def record_access_interaction(metadata: dict[str, Any], *, tenant_id: str, record_id: str,
+                                    actor_id: Optional[str], actor_type: Optional[str],
+                                    occurred_at: Any, store: Optional[SemanticFactStore] = None) -> int:
+    """Interpret and store one audited MCP / CLI interaction (WO-03)."""
+    from shared.semantic.normalize import fact_from_access_interaction
+
+    fact = fact_from_access_interaction(metadata, tenant_id=tenant_id, record_id=record_id,
+                                        actor_id=actor_id, actor_type=actor_type,
+                                        occurred_at=occurred_at)
+    return await (store or SemanticFactStore()).upsert_many([fact] if fact else [])
+
+
+__all__ = [
+    "SemanticFactStore",
+    "TABLE",
+    "record_access_interaction",
+    "record_import_records",
+    "record_provider_event",
+    "record_sdk_envelope",
+]

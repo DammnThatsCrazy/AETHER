@@ -4427,6 +4427,8 @@ _SEMANTIC_SENSITIVITIES = ("public", "tenant_internal", "sensitive", "restricted
 _SEMANTIC_FIELD_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _SEMANTIC_PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
 _PROVIDER_EVENT_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+# Import primitives with a semantic interpretation (ingestion/imports/contracts.py).
+_SEMANTIC_IMPORT_PRIMITIVES = frozenset({"action", "entity", "identifier", "resource"})
 
 # TS twin of shared/semantic/fact.py::SemanticFact (camelCase wire shape).
 _SEMANTIC_FACT_FIELDS: tuple[tuple[str, str, bool], ...] = (
@@ -4499,6 +4501,13 @@ def validate_semantic_core(reg: dict, ctx: dict) -> None:
             _fail(f"semantic-core binding {bid}: {event_type!r} is not in event-registry.json")
         if source == "provider" and not _PROVIDER_EVENT_TYPE_RE.match(str(event_type)):
             _fail(f"semantic-core binding {bid}: provider event type must be domain.resource.action")
+        if source == "import" and event_type not in _SEMANTIC_IMPORT_PRIMITIVES:
+            _fail(f"semantic-core binding {bid}: import event type must be an interpreted import "
+                  f"primitive {sorted(_SEMANTIC_IMPORT_PRIMITIVES)}")
+        if source in ("mcp", "cli") and event_type != "access.interaction":
+            _fail(f"semantic-core binding {bid}: {source} bindings interpret `access.interaction`")
+        if source == "webhook":
+            _fail(f"semantic-core binding {bid}: webhook deliveries use the provider bindings")
         if binding.get("action") not in actions:
             _fail(f"semantic-core binding {bid}: unknown action {binding.get('action')!r}")
         if binding.get("objectKind") not in kinds:
@@ -4652,10 +4661,17 @@ def gen_semantic_core_py(reg: dict) -> str:
     bindings = {row["id"]: {k: v for k, v in row.items() if k != "id"} for row in _semantic_binding_rows(reg)}
     lines.append("SEMANTIC_BINDINGS: dict[str, dict] = " + _py_literal(bindings))
     lines.append("")
+    rules = reg.get("derivation") or {}
+    derivation = {table: dict(sorted((rules.get(table) or {}).items()))
+                  for table in ("verbActions", "nounKinds", "secondaryNounKinds", "familyKinds")}
+    lines.append("# Derivation rules for event names with no explicit binding; import action")
+    lines.append("# types are derived at runtime with the same rules as SDK event types.")
+    lines.append("SEMANTIC_DERIVATION: dict[str, dict[str, str]] = " + _py_literal(derivation))
+    lines.append("")
     lines.append("__all__ = [")
     for name in ("SEMANTIC_ACTIONS", "SEMANTIC_ACTOR_KINDS", "SEMANTIC_BINDINGS",
-                 "SEMANTIC_CORE_CONTRACT_VERSION", "SEMANTIC_ENTITY_KINDS", "SEMANTIC_FALLBACK_ACTION",
-                 "SEMANTIC_FIELDS", "SEMANTIC_SOURCE_TYPES"):
+                 "SEMANTIC_CORE_CONTRACT_VERSION", "SEMANTIC_DERIVATION", "SEMANTIC_ENTITY_KINDS",
+                 "SEMANTIC_FALLBACK_ACTION", "SEMANTIC_FIELDS", "SEMANTIC_SOURCE_TYPES"):
         lines.append(f'    "{name}",')
     lines.append("]")
     lines.append("")

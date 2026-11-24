@@ -17,7 +17,7 @@ reviewed_source_commits:
     reason: "Reviewed commit failure and retry handling for missing graph-ledger Rights ancestry, including repair of an already projected same-commit edge."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/imports/commit.py": "sha256:31a2c6658c1d90bbf01ba8578301f0c612ebfedc20b4594b4932adce2fc07609"
+  "services/api/ingestion/imports/commit.py": "sha256:129d652e8145bb0478d76baa3b5486f0ccbe7dbe15327ec1ae023b959d8ce1b2"
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
   "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
@@ -236,7 +236,9 @@ tenant — the uploaded file bytes are never touched, so the import can be
 corrected and re-committed via **replay**. A commit with more than 10,000
 matching Bronze rows is refused before graph or Bronze mutation; escalate the
 case for an approved recovery plan rather than deleting rows directly.
-This import rollback does not remove the commit's best-effort
+Rollback deletes the import's canonical semantic facts
+(`semantic_facts_deleted` in the rollback manifest; a later commit or replay
+re-derives them). It does not remove the commit's best-effort
 `silver_import_facts` projection; do not treat rollback success as proof of
 Silver cleanup. Escalate any required Silver cleanup for an approved recovery
 plan.

@@ -1582,6 +1582,53 @@ class _TemporalRequest:
     error: Optional[str] = None
 
 
+async def canonical_activity_dimension(
+    tenant_id: str, actor_ids: list[str], as_of: Optional[str], *, store: Any = None,
+) -> dict[str, Any]:
+    """The subject's canonical activity from ``semantic_facts`` (WO-03 adoption).
+
+    Facts the subject performed, or that were performed on its behalf, counted
+    by action, source type and object kind; with an as-of read, only facts that
+    occurred by then. ``unknown`` with a reason when there are none; ``degraded``
+    when the fact store cannot be read. No fact content is returned.
+    """
+    base = {"id": "canonical_activity", "authority": "semantic_facts"}
+    until = None
+    if as_of:
+        try:
+            until = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return {**base, "state": "unknown", "reason": "invalid_as_of"}
+    try:
+        from shared.semantic.store import SemanticFactStore
+
+        summary = await (store or SemanticFactStore()).activity_summary(tenant_id, actor_ids, until=until)
+    except Exception as exc:  # noqa: BLE001 - a read gap is reported, never hidden
+        return {**base, "state": "degraded", "reason": f"semantic_facts_unavailable:{type(exc).__name__}"}
+    if not summary.get("total"):
+        return {**base, "state": "unknown", "reason": "no_canonical_facts_for_subject", **summary}
+    return {**base, "state": "observed", **summary}
+
+
+async def _with_canonical_activity(
+    result: Any, request: ProjectionRequest, temporal: "_TemporalRequest", identity: "ProfileRead",
+) -> Any:
+    record = identity.record or {}
+    actor_ids = [request.subject.id, record.get("user_id"), record.get("canonical_user_id")]
+    dimension = await canonical_activity_dimension(
+        request.tenantId, [str(a) for a in actor_ids if a], temporal.as_of)
+    sections = []
+    for section in result.sections:
+        if section.id == "state" and isinstance(section.content, dict):
+            content = dict(section.content)
+            content["dimensions"] = [*(content.get("dimensions") or []), dimension]
+            section = section.model_copy(update={"content": content})
+        sections.append(section)
+    return result.model_copy(update={"sections": sections})
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1991,6 +2038,8 @@ class Profile360Provider:
             history,
             limit=limit,
         )
+        if "state" in requested_sections:
+            result = await _with_canonical_activity(result, request, temporal, identity)
         if needs_agent_delegations:
             agent_delegation_section, agent_delegation_claims = (
                 await self._agent_delegations(request, temporal, canonical_entity, context)

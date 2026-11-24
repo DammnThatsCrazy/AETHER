@@ -403,6 +403,9 @@ async def _stage_and_mutate(
                 int(mapping.get("version", 1)), all_records,
                 rights_evidence.decision_refs,
             )
+            # Canonical semantic facts for the committed rows (WO-03). Derived
+            # and rebuildable from the commit, so a failure never fails it.
+            await _record_import_semantic_facts(tenant_id, import_id, all_records)
     except ImportRightsDenied as exc:
         await _record_import_rights_attempt(repo, tenant_id, import_id, exc.evidence)
         raise
@@ -627,6 +630,20 @@ async def _project_silver(
         return await SilverFactWriter().persist([result])
     except Exception as exc:  # pragma: no cover — Silver hiccup must not fail a commit
         logger.debug("import silver projection skipped: %s", exc)
+        return 0
+
+
+async def _record_import_semantic_facts(tenant_id: str, import_id: str, records: list[dict]) -> int:
+    """Interpret committed rows as semantic facts; never raises."""
+    if not records:
+        return 0
+    try:
+        from shared.semantic.store import record_import_records
+
+        return await record_import_records(records, tenant_id=tenant_id, import_id=import_id,
+                                           committed_at=_now_iso())
+    except Exception as exc:  # noqa: BLE001 - derived store; a replay rebuilds it
+        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
         return 0
 
 
@@ -1014,9 +1031,14 @@ async def rollback_import(
     bronze_deleted = await bronze_repo.rollback_by_source_tag(
         commit.get("bronze_source_tag", commit_id), tenant_id=tenant_id
     )
+    # The import's semantic facts go with it (WO-03); a later commit re-derives them.
+    from shared.semantic.store import SemanticFactStore
+
+    semantic_deleted = await SemanticFactStore().delete_import(tenant_id, import_id)
     manifest = {
         "edges_revoked": revoked,
         "bronze_deleted": bronze_deleted,
+        "semantic_facts_deleted": semantic_deleted,
         "vertices_deleted": vertex_gc["deleted"],
         "vertices_retained": vertex_gc["retained"],
         "reason": reason,

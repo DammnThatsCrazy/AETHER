@@ -39,8 +39,8 @@ source_hashes:
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
   "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
-  "services/api/identity/": "sha256:34a77d2aafa5f581dcfe1f88ca25ab87bc504691cdce691dd0d38bd00373d0dc"
-  "services/api/ingestion/": "sha256:1c13f5a809aab2377d726966ddcadb44c8586ac24f4c5aeb90f9046845103267"
+  "services/api/identity/": "sha256:221d439f2d6614ccc4cb841b6c1e57d8ae5215b25f7f2c4dd51e77a354ce1694"
+  "services/api/ingestion/": "sha256:5adf66836ce399c9f04a508eeae60a8d9c79c3efdb87232636e2744a0ef26529"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -2079,7 +2079,7 @@ providers; it does not create a separate truth store or write graph state.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it |
+| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state |
 
 Frame slots carry a freshness verdict when the surface declares
@@ -5534,7 +5534,7 @@ template, validate; for an `admin` caller it also approves and enqueues
 | POST | `/v1/data-exchange/imports/{import_id}/preview/identity` | Identity-resolution preview | `write`; delegates to the canonical identity seam. |
 | POST | `/v1/data-exchange/imports/{import_id}/preview/graph` | Graph-mutation preview | `write`; delegates to the canonical commit preview. |
 | POST | `/v1/data-exchange/imports/{import_id}/commit` | Commit the import | `admin`; enqueues the canonical `import.commit` durable job. |
-| POST | `/v1/data-exchange/imports/{import_id}/rollback` | Roll back a committed import | `admin`; uses canonical source-tag rollback. |
+| POST | `/v1/data-exchange/imports/{import_id}/rollback` | Roll back a committed import | `admin`; uses canonical source-tag rollback. The manifest also reports `semantic_facts_deleted`: the import's canonical semantic facts are removed with it. |
 
 For CSV commits, the worker resolves Rights Authority decisions for
 `tenant_lake`, `write_tenant_graph`, and `tenant_insights` against the import's

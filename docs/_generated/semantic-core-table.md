@@ -121,6 +121,12 @@ Unbound event types become `observed` facts on an `event` object.
 
 | Source | Event type | Action | Object kind | Object id from |
 |---|---|---|---|---|
+| cli | `access.interaction` | `invoked` | `tool` | `capability_id` |
+| import | `action` | `observed` | `event` | `fields.resource_ref`, `fields.entity_ref` |
+| import | `entity` | `created` | `person` | `fields.external_id` |
+| import | `identifier` | `identified` | `person` | `fields.entity_ref` |
+| import | `resource` | `created` | `product` | `fields.external_id` |
+| mcp | `access.interaction` | `invoked` | `tool` | `capability_id` |
 | provider | `commerce.cart.updated` | `updated` | `cart` | `data.cart_id`, `data.id` |
 | provider | `commerce.customer.created` | `created` | `person` | `data.customer_id`, `data.id` |
 | provider | `commerce.customer.updated` | `updated` | `person` | `data.customer_id`, `data.id` |
