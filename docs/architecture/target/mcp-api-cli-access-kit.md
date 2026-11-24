@@ -342,6 +342,11 @@ same pinned SDK and tool registrations. The container listens on port `8080`
 by default and serves `POST /v1/access/mcp`; `AETHER_MCP_PATH` can set another
 exact path. It accepts modern protocol revision `2026-07-28` and the SDK's
 required `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` routing headers.
+It also serves 2025-era clients (`2025-03-26`, `2025-06-18`, `2025-11-25`)
+statelessly from the same tool registrations, so harnesses that have not yet
+moved to the 2026 revision (ChatGPT connectors, Copilot, Gemini CLI, Grok's
+remote MCP tool) can connect. Legacy GET and DELETE session operations return
+`405`. The bearer check runs before either path.
 It supports one-request/one-response tool calls, without protocol session
 state or long-lived SSE streams. Every protocol request, including initialize
 and tools/list, requires a caller Aether API key, revocable human-session

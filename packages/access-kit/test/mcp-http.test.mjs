@@ -357,3 +357,58 @@ test('Node HTTP entrypoint serves a modern authenticated Streamable HTTP request
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url.pathname, '/v1/me');
 });
+
+function legacyRequest(body, { token = API_KEY, protocolVersion = '2025-06-18' } = {}) {
+  const headers = new Headers({
+    host: 'mcp.example.test',
+    accept: 'application/json, text/event-stream',
+    'content-type': 'application/json',
+  });
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  if (body.method !== 'initialize') headers.set('mcp-protocol-version', protocolVersion);
+  return new Request(`https://mcp.example.test${DEFAULT_REMOTE_MCP_PATH}`, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+}
+
+async function readJsonRpc(response) {
+  const text = await response.text();
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    const data = text.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
+    return JSON.parse(data.at(-1));
+  }
+  return JSON.parse(text);
+}
+
+for (const protocolVersion of ['2025-06-18', '2025-11-25', '2025-03-26']) {
+  test(`a ${protocolVersion} client initializes and lists tools with a bearer`, async (t) => {
+    installApiFetch(t);
+    const handle = createRemoteMcpFetchHandler({ env });
+    const init = await handle(legacyRequest({
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion, capabilities: {}, clientInfo: { name: 'legacy-harness', version: '1.0.0' } },
+    }));
+    assert.equal(init.status, 200);
+    const initBody = await readJsonRpc(init);
+    assert.equal(initBody.result.protocolVersion, protocolVersion);
+    assert.equal(initBody.result.serverInfo.name.length > 0, true);
+
+    const list = await handle(legacyRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      { protocolVersion }));
+    assert.equal(list.status, 200);
+    const tools = (await readJsonRpc(list)).result.tools.map((tool) => tool.name);
+    assert.ok(tools.includes('entities_list'));
+    assert.ok(!tools.includes('observe'), 'observe needs an intake key header');
+  });
+}
+
+test('a 2025-era client without a bearer is refused before any MCP handling', async (t) => {
+  const requests = installApiFetch(t);
+  const handle = createRemoteMcpFetchHandler({ env });
+  const response = await handle(legacyRequest({
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } },
+  }, { token: null }));
+  assert.equal(response.status, 401);
+  assert.equal(requests.length, 0);
+});

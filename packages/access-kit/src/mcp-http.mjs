@@ -354,7 +354,9 @@ export function createRemoteMcpFetchHandler({ env = process.env } = {}) {
         surface: 'mcp_http',
       }),
       {
-        legacy: 'reject',
+        // 2025-era clients (ChatGPT, Copilot, Gemini CLI, Grok and others) are served
+        // statelessly from the same factory; the bearer check above already ran.
+        legacy: 'stateless',
         keepAliveMs: 0,
         maxRequestBodySize: MAX_REMOTE_MCP_BODY_BYTES,
       },
