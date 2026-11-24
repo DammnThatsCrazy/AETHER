@@ -40,9 +40,9 @@ source_hashes:
   "services/api/governance/": "sha256:958dab311e85cdde261bb0a60e69e7788af0146954602e820e4aa10905c507be"
   "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
-  "services/api/ingestion/": "sha256:6ea1b1b9170f1298fa6a258733587e3483925d8e586a6a19823aa151cf744777"
+  "services/api/ingestion/": "sha256:79ecaf5af482bb6ddbe0128525cfed2d081ed27f05110bc8cd8c090a3c1ff2ac"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
-  "services/api/journeys/": "sha256:0afa3431e34635a2c808a390f9693238d0715876fcc8582147ebe47bad1295af"
+  "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:78798bbc880e7af7d40041e65eff233341b1520368d878fcd11dfdf1e3fdcd64"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
@@ -478,9 +478,9 @@ Consent receipts (`/v1/consent/records`) and identity lookups need a secret key.
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/v1/sdk/sites` | GET | List the tenant's sites (`limit`, `include_revoked`) |
-| `/v1/sdk/sites` | POST | Register a site: `name`, `platform` (`web` default, `ios`, `android`, `react_native`), `origins[]` for web or `app_ids[]` (bundle ID / package name) for native, `environment` |
+| `/v1/sdk/sites` | POST | Register a site: `name`, `platform` (`web` default, `ios`, `android`, `react_native`), `origins[]` for web or `app_ids[]` (bundle ID / package name) for native, `environment`, optional `app_group` (the tenant's sites for one product, e.g. its iOS app and its website; journey handoff tokens bind to it) |
 | `/v1/sdk/sites/{site_id}` | GET | One site plus the keys bound to it and whether it is installable |
-| `/v1/sdk/sites/{site_id}` | PATCH | Rename, re-scope origins (web) or app ids (native), change environment, or revoke |
+| `/v1/sdk/sites/{site_id}` | PATCH | Rename, re-scope origins (web) or app ids (native), change environment or `app_group` (empty string removes it), or revoke |
 | `/v1/sdk/sites/{site_id}` | DELETE | Remove the site; refused with 409 while a publishable key is still bound to it |
 | `/v1/sdk/sites/{site_id}/install` | GET | The install page: snippet with a placeholder key, bound keys, loader URL, and the first-signal expectation |
 | `/v1/sdk/sites/{site_id}/keys` | POST | Mint a publishable key bound to this site; the only response that returns the raw key, and for a web site a pasteable snippet (`snippet` is null for native sites, which configure the key and site id in code) |
@@ -4194,7 +4194,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 ### Journey handoff (flag `JOURNEY_HANDOFF_ENABLED`)
 
 - `POST /sdk/journey-handoff` — SDK key (a site-bound publishable key may call it). Issues a single-use handoff token for a journey/session; requires identity-link consent for the anonymous ID. Identifiers are trimmed; blank ones are a 422.
-- `POST /sdk/journey-handoff/redeem` — SDK key (a site-bound publishable key may call it). Redeems it from the destination session and returns an `explicit_handoff` link; never merges identities. Consent is checked for the destination and re-checked for the token's source subject; every failure, including a revoked source, returns the same 404 and leaves the token unspent.
+- `POST /sdk/journey-handoff/redeem` — SDK key (a site-bound publishable key may call it). Redeems it from the destination session and returns an `explicit_handoff` link; never merges identities. A token is bound to the issuing site's `app_group` when it has one (so a token minted by the iOS app redeems on the website of the same group), otherwise to the site itself; another app's token answers like an unknown one. Consent is checked for the destination and re-checked for the token's source subject; every failure, including a revoked source, returns the same 404 and leaves the token unspent.
 - `GET /sdk/journey-handoff/journeys/{journey_id}` — `read`; not reachable with a publishable key. Handoffs recorded for one journey; an unredeemed token past `expires_at` reads as `expired`.
 
 `GET /v1/journeys/{id}/transitions` now also returns `link_basis` counts (`explicit_handoff` vs `inferred`) for cross-device hops.

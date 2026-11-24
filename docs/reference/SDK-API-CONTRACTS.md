@@ -219,7 +219,9 @@ redeemJourneyHandoff(token)      // client SDKs: continue a journey from a token
 `createJourneyHandoff` / `redeemJourneyHandoff` call `POST /sdk/journey-handoff` and
 `POST /sdk/journey-handoff/redeem` (backend flag `JOURNEY_HANDOFF_ENABLED`, default off). The
 backend owns the token: it is single use, expires in at most 15 minutes, and is bound to the
-tenant and app. Both return `null` on every failure, without saying why. A redemption is an
+tenant and app. The app is the site's `app_group` when the tenant grouped its sites (for example
+its iOS app and its website), so a journey started on mobile continues on the web; an
+ungrouped site is its own app. Both return `null` on every failure, without saying why. A redemption is an
 `explicit_handoff` link; it never merges identities. The web SDK also offers
 `redeemJourneyHandoffFromUrl()` (reads and removes `aether_handoff` from the address bar).
 The server SDK has no sessions and does not expose these.

@@ -70,6 +70,10 @@ _sites = SDKSiteRepository()
 _PLATFORM_PATTERN = "^(" + "|".join(SITE_PLATFORMS) + ")$"
 
 
+_APP_GROUP_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+_APP_GROUP_UPDATE_PATTERN = r"^([a-z0-9][a-z0-9_-]{0,63})?$"
+
+
 class SiteCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     platform: str = Field(
@@ -94,6 +98,15 @@ class SiteCreateRequest(BaseModel):
         description="Native only. iOS bundle IDs and/or Android application "
         "IDs, e.g. ['com.example.app']. A React Native site lists both builds.",
     )
+    app_group: Optional[str] = Field(
+        default=None,
+        pattern=_APP_GROUP_PATTERN,
+        description="Optional app this site belongs to, shared by the tenant's "
+        "sites for one product (e.g. its iOS app and its website). Journey "
+        "handoff tokens are bound to the group, so a journey started on one of "
+        "its sites can continue on another; sites in different groups stay "
+        "isolated. Lowercase letters, digits, '-' and '_'.",
+    )
     environment: str = Field(
         default="production",
         pattern="^(production|staging|development)$",
@@ -103,6 +116,10 @@ class SiteCreateRequest(BaseModel):
 
 class SiteUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    app_group: Optional[str] = Field(
+        default=None, pattern=_APP_GROUP_UPDATE_PATTERN,
+        description="Set the site's app group; an empty string removes it.",
+    )
     origins: Optional[list[str]] = Field(default=None, min_length=1, max_length=50)
     app_ids: Optional[list[str]] = Field(default=None, min_length=1, max_length=20)
     environment: Optional[str] = Field(
@@ -264,6 +281,7 @@ async def create_site(body: SiteCreateRequest, request: Request):
         "origins": bindings.get("origins", []),
         "app_ids": bindings.get("app_ids", []),
         "environment": body.environment,
+        "app_group": body.app_group,
         "status": STATUS_ACTIVE,
         "created_by": getattr(tenant, "user_id", None) or tenant.tenant_id,
         "created_at": now,
@@ -329,6 +347,8 @@ async def update_site(site_id: str, body: SiteUpdateRequest, request: Request):
         )
     if body.environment is not None:
         changes["environment"] = body.environment
+    if body.app_group is not None:
+        changes["app_group"] = body.app_group or None
     if body.status is not None:
         changes["status"] = body.status
 
