@@ -44,7 +44,7 @@ describe('Connect an AI agent', () => {
 
   it('says plainly when the hosted endpoint is not enabled yet', () => {
     renderSection();
-    if (AGENT_CATALOG.transports.hosted_streamable_http.availability !== 'live') {
+    if ((AGENT_CATALOG.transports.hosted_streamable_http.availability as string) !== 'live') {
       expect(screen.getByRole('status')).toHaveTextContent(/not yet enabled/);
     }
   });

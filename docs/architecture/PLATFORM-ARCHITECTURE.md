@@ -76,7 +76,7 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:637f5083c6fa61ac207997bbd08e9358d80abe7540b728af0e17ce292d76ff2b"
+  "packages/shared/": "sha256:d04ef78c24a4a32365a1ea5faac8efd036d1a504fd04bf280f654d45003fe481"
   "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
   "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -106,8 +106,8 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
-  "services/api/main.py": "sha256:63286fad9ac1dab337b0aa7e72b004216ff52cfab56ceb0d0e2f540364130cd8"
-  "services/api/middleware/middleware.py": "sha256:b91c1d8a2dd125d45242087bf9bb3ddfe2f459940641f23cb0c521eeaf44c23f"
+  "services/api/main.py": "sha256:789b85c72bd5c4ee15a0a00a51cbc0178b660469b7ecf5a46af9655f57da5798"
+  "services/api/middleware/middleware.py": "sha256:4f567dd8d46fd61ca38ee958de1eb60892f82b6d52dd08c36ecaa4eaa692807d"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:edbdaa60384c89a717379f14f94182904cc02c7525ec0408e7a4757fe995f4b1"
@@ -196,6 +196,14 @@ dimension. Durable audit and usage event IDs are returned as response headers
 and preserved in the adapter interaction envelope. Subscribed tenant webhooks
 receive minimized interaction events from the notification outbox; they do not
 become another graph, identity, or access authority.
+Each audit row also carries the credential class and, when the calling tool
+sent one, a `client_reported` label: the hosted MCP forwards the harness's own
+User-Agent as `x-aether-access-client`, and the middleware keeps a printable
+copy of at most 128 characters. It is evidence of what the client claims, never
+identity or authorization. `GET /v1/agent-interface/activity` groups these rows
+for the Agents page. The agent operation catalog, `llms.txt` and the TypeScript
+twin `packages/shared/agent-catalog.ts` are generated from a live `tools/list`
+by `packages/access-kit/scripts/generate-agent-catalog.mjs` and drift-tested.
 The Access Kit can read one governed 360 frame through the existing
 `POST /v1/experience360/frames` route. The middleware treats that route as an
 attributed read: it needs `read` permission, is recorded like any other Access
@@ -436,6 +444,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/activation/*` | GET/POST | Self-serve tenant activation FSM (flag-gated `AETHER_ACTIVATION_ENABLED`, default OFF) |
 | `/v1/activation/readiness` | GET | One readiness chain (mounted with the activation router, same flag): ordered stages, per-app SDK entries, one state per product 360 surface, blocking reasons (unmeasured authorities listed, never assumed) |
 | `/v1/profile/{entity_id}/record` | GET | Entity Record (`subject_kind=entity\|agent`) composed from governed 360 frames; activity split direct / delegated / downstream |
+| `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows; the client name is the tool's self-reported User-Agent, never identity |
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |

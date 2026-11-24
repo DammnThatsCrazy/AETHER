@@ -33,7 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:ddd79d667dd4eb655d21343e1ee8fc394049afbefcd75594887e8241a5be8ca5"
+  "services/api/actions/": "sha256:9356e5a56aee114cb059fc12fd54b043fa592bbe8897627e6aa2955765ef98bf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"

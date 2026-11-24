@@ -428,3 +428,67 @@ export function useVisitingAgents(days = 30) {
     staleTime: STALE,
   });
 }
+
+// ── Agent Interface (agent tools that called this workspace) ───────────────
+
+const agentToolCallSchema = z.object({
+  occurred_at: z.string().nullish(),
+  actor_id: z.string().nullish(),
+  client_reported: z.string(),
+  protocol: z.string().nullish(),
+  capability_id: z.string().nullish(),
+  operation: z.string().nullish(),
+  outcome: z.string().nullish(),
+  http_status: z.number().nullish(),
+  request_id: z.string().nullish(),
+  audit_event_id: z.string().nullish(),
+  integrity_hash_present: z.boolean(),
+}).passthrough();
+
+export type AgentToolCall = z.infer<typeof agentToolCallSchema>;
+
+const agentToolClientSchema = z.object({
+  client_reported: z.string(),
+  protocol: z.string().nullish(),
+  interactions: z.number(),
+  allowed: z.number(),
+  blocked: z.number(),
+  failed: z.number(),
+  first_seen: z.string().nullish(),
+  last_seen: z.string().nullish(),
+  actor_count: z.number(),
+  capabilities: z.array(z.object({ capability_id: z.string(), count: z.number() })),
+}).passthrough();
+
+export type AgentToolClient = z.infer<typeof agentToolClientSchema>;
+
+const agentActivitySchema = z.object({
+  source: z.string(),
+  scanned: z.number(),
+  truncated: z.boolean(),
+  matched: z.number(),
+  totals: z.object({ interactions: z.number(), allowed: z.number(), blocked: z.number(), failed: z.number() }),
+  clients: z.array(agentToolClientSchema),
+  recent: z.array(agentToolCallSchema),
+  client_label_basis: z.string(),
+}).passthrough();
+
+export type AgentActivity = z.infer<typeof agentActivitySchema>;
+
+const agentActivityResponse = z.preprocess(
+  value => (value && typeof value === 'object' && 'data' in value && 'timestamp' in value
+    ? (value as { data: unknown }).data : value),
+  agentActivitySchema,
+) as unknown as z.ZodType<AgentActivity>;
+
+export function fetchAgentActivity(params: { outcome?: string; limit?: number } = {}): Promise<AgentActivity> {
+  return restClient.get(`/v1/agent-interface/activity${buildQS(params)}`, agentActivityResponse);
+}
+
+export function useAgentActivity(params: { outcome?: string; limit?: number } = {}) {
+  return useQuery({
+    key: `${KEY}:agent-interface:${params.outcome ?? 'all'}:${params.limit ?? 50}`,
+    fetcher: () => fetchAgentActivity(params),
+    staleTime: STALE,
+  });
+}

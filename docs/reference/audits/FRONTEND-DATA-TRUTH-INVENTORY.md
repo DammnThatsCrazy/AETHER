@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:ec5fc392a0371e427d7e929a48f1e9afe9c09c5d8a29843d051e151a3156e61e"
+  "apps/aether-web/": "sha256:56fdfdc4a6d0dd3b487830391d02ee7371a29c2a2ed0e19d11b79d55f169a739"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:7168500997f853e2d8485e83ef4a08fc770903dd6c0020230462dfc292e959d2"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -87,6 +87,10 @@ content is never formatted in the client.
 The user profile's identity confidence is the server's `overall_confidence`;
 when it is null (no scored identity cluster) the page shows "not scored", never
 0%.
+
+The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
+as returned: counts come from audit ledger rows, a truncated scan says so, and
+tool names are shown as what each tool reported about itself.
 
 Settings → AI Agents reads no tenant data. Its harness list, earned status and
 config shapes are the generated agent catalog, built from the live MCP server.
