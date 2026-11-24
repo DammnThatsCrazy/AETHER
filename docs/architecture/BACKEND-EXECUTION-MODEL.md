@@ -20,7 +20,7 @@ toc_depth: 3
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
-  "services/api/main.py": "sha256:efb6ec35c0bc82ecb97a9853fec380ae98d790d1175dd328fba5bfc78dc6b69f"
+  "services/api/main.py": "sha256:b3105b7eb0c895aceb5d70f0eedfac6dffccacf5887ce322c2ff45eca0272a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"

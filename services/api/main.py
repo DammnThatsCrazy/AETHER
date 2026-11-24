@@ -1044,6 +1044,8 @@ def create_app() -> FastAPI:
     from identity.records.routes import profile_records_router, relationship_records_router
     app.include_router(profile_records_router)        # GET /v1/profile/{id}/record
     app.include_router(relationship_records_router)   # GET /v1/relationships/{a}/{b}/record
+    from intelligence.governed_reads.routes import router as governed_reads_router
+    app.include_router(governed_reads_router)         # /v1/governed-reads — WO-09 governed reads
     from actions.agent_interface.routes import router as agent_interface_router
     app.include_router(agent_interface_router)        # GET /v1/agent-interface/activity
     app.include_router(relationship_intelligence_router) # GET /v1/relationships/{source}/{target}/fidelity|explain|influence

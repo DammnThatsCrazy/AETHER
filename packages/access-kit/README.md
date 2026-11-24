@@ -278,6 +278,23 @@ the hosted server with delegated OAuth (they need only `read`). The routes are
 `GET /v1/relationships/{source}/{target}/record`; both are listed in
 `GET /v1/experience360/catalog` under `records`.
 
+## Governed reads
+
+Five named reads answer operational questions about the tenant's own data, each
+with its own state and limitations:
+
+```sh
+aether governed sources --json                    # SDK apps and provider connections
+aether governed connection conn_123 --json        # one connection + health, no secrets
+aether governed coverage --json                   # missing slots per 360 surface
+aether governed lineage orchestrator/child --json # ancestors and sub-agents
+aether governed graph-changes user:t:1 --limit 50 --json
+```
+
+MCP hosts get `governed_sources`, `governed_connection`, `governed_coverage`,
+`governed_lineage` and `governed_graph_changes` (delegated OAuth included); the
+Node client has `access.governed.{sources,connection,coverage,lineage,graphChanges}`.
+
 ## Agent behavior reads
 
 `agents behavior show AGENT_REF` (operation `agents.behavior`, MCP

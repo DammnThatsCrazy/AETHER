@@ -88,6 +88,7 @@ not a new service route or data authority.
 | MCP / Node | `profile360_search`, `profile360_get`, `profile360_slot_get`, `profile360_evidence_get`; `createAccessClient().profile360.{search,get,slots,evidence}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
 | CLI | `aether records entity ENTITY_ID [--subject-kind entity\|agent]`, `aether records relationship SOURCE TARGET` | `GET /v1/profile/{entity_id}/record`, `GET /v1/relationships/{source_entity_id}/{target_entity_id}/record` (`records.entity.get`, `records.relationship.get`) | Query, `read` |
 | MCP / Node | `record_entity_get`, `record_relationship_get`; `createAccessClient().records.{entity,relationship}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
+| CLI / MCP / Node | `aether governed sources\|coverage\|connection ID\|lineage AGENT_ID\|graph-changes SUBJECT_ID`; `governed_sources`, `governed_connection`, `governed_coverage`, `governed_lineage`, `governed_graph_changes`; `createAccessClient().governed.*` | `GET /v1/governed-reads/*` (`governed.*`) | Query, `read`; rights gate per read; advertised to delegated OAuth sessions |
 | CLI | `aether access operations list/show` and `aether access invoke` | Closed adapter read declaration and delegated API call | Discovery is local; invoke is query with the operation's declared `required_server_permission` (`read` unless stated) |
 | CLI | `aether account context [--json]` | `/v1/me` safe projection | Query, `read` |
 | CLI | `aether auth context [--json]` | `/v1/me` safe projection | Query, `read` |

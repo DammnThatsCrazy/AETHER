@@ -41,10 +41,10 @@ source_hashes:
   "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
   "services/api/identity/": "sha256:1d8879603cd4f4a00c5b1a8130082ec3e4673814fca9e27af8737f13e1451e21"
   "services/api/ingestion/": "sha256:5adf66836ce399c9f04a508eeae60a8d9c79c3efdb87232636e2744a0ef26529"
-  "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
+  "services/api/intelligence/": "sha256:042e0aaedc3611f71842374712ff344d8cc13c21c9dc4fb9cd86de482a5a968f"
   "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:a885e7b865b9d1c35856a27fa91929298233c68ba9727adc660b2d114428fa36"
+  "services/api/tenancy/": "sha256:babfc35e288ada2cbe5a07f69a46e4c3101fa30a4721bda3d8504fe069de6616"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -3979,6 +3979,25 @@ History (the governance audit ledger).
 |---|---|---|
 | GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, tenants_searched, scanned, truncated}`. Walks tenants one at a time with tenant-scoped graph reads (never a whole-graph page filtered afterwards), bounded in total; a cut walk reports `truncated` with `scanned`. |
 | GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
+
+## Governed reads (`/v1/governed-reads/*`, WO-09)
+
+Tenant reads over existing authorities. Each needs `read`, takes the tenant from
+the credential, passes the WO-01 rights gate for its scope
+(`RIGHTS_PROJECTION_READ_ROLLOUT`: `shadow` records the decision beside the read,
+`enforce` refuses with `403 rights_restricted` before it), is a named Access Kit
+capability (CLI `aether governed ...`, MCP `governed_*`, Node `access.governed.*`;
+delegated OAuth included), and returns `{read, state, limitations, ...}`: a part
+that cannot be read makes the answer `degraded` with the reason, never an empty
+list.
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/v1/governed-reads/sources` | Every SDK app (readiness chain) and provider connection: kind, id, state, last evidence time; `not_healthy` count; readiness `blocking_reasons` |
+| GET | `/v1/governed-reads/sources/{connection_id}` | One provider connection and its health report. Credential references and configuration values are never returned (`config_keys` only). `404` for another tenant's connection |
+| GET | `/v1/governed-reads/coverage` | Per product 360 surface that is not ready: missing required slots, unmeasured authorities, blocking reason; readiness stages that are not ready |
+| GET | `/v1/governed-reads/lineage/agents/{agent_id}` | The agent's lineage node, ancestors and direct children (sub-agents, `orchestrator/child`) from the lineage fold, with its disclosure; `unknown` for an agent outside the fold |
+| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200) |
 
 ## Kyber graph history (`/v1/kyber/graph-history/*`)
 

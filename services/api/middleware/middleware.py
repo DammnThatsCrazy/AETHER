@@ -70,6 +70,12 @@ _ACCESS_KIT_CAPABILITIES = {
     # Entity / agent and Relationship Records (WO-06), composed from governed frames.
     ("GET", "/v1/profile/{entity_id}/record"): "records.entity.read",
     ("GET", "/v1/relationships/{source_entity_id}/{target_entity_id}/record"): "records.relationship.read",
+    # Governed intelligence reads (WO-09).
+    ("GET", "/v1/governed-reads/sources"): "governed.sources.read",
+    ("GET", "/v1/governed-reads/sources/{connection_id}"): "governed.connection.read",
+    ("GET", "/v1/governed-reads/coverage"): "governed.coverage.read",
+    ("GET", "/v1/governed-reads/lineage/agents/{agent_id:path}"): "governed.lineage.read",
+    ("GET", "/v1/governed-reads/graph/changes"): "governed.graph_changes.read",
 }
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the

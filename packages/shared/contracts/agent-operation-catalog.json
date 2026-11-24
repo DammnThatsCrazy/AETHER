@@ -59,6 +59,11 @@
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
         "profile360_evidence_get",
         "profile360_get",
         "profile360_search",
@@ -84,6 +89,11 @@
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
         "observe",
         "profile360_evidence_get",
         "profile360_get",
@@ -106,6 +116,11 @@
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
         "profile360_evidence_get",
         "profile360_get",
         "profile360_search",
@@ -146,6 +161,11 @@
               "profile360.search",
               "records.entity.get",
               "records.relationship.get",
+              "governed.sources",
+              "governed.connection",
+              "governed.coverage",
+              "governed.lineage",
+              "governed.graph_changes",
               "usage.summary"
             ]
           },
@@ -411,6 +431,108 @@
         "required": [
           "entity_id"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_connection",
+      "title": "Read a connection",
+      "description": "One provider connection and its health report. Credential references and configuration values are never returned.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "connection_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_coverage",
+      "title": "Read coverage gaps",
+      "description": "Which product 360 surfaces are missing required slots or could not be measured, and which readiness stages are not ready.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_graph_changes",
+      "title": "Read graph changes",
+      "description": "Mutation ledger rows for one graph subject (offset, operation, times and structural keys, never fact properties). Page with since_offset.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "since_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "subject_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_lineage",
+      "title": "Traverse agent lineage",
+      "description": "An agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with the fold's disclosure. Agent ids of sub-agents look like orchestrator/child.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_sources",
+      "title": "Read source health",
+      "description": "Every SDK app and provider connection for this tenant with its state and last evidence time, plus readiness blocking reasons. Read the state and limitations: a degraded answer means part of the picture could not be read.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
         "additionalProperties": false
       }
     },
@@ -932,6 +1054,66 @@
       "owner": "identity_records",
       "cli": "aether records relationship",
       "mcp": "record_relationship_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.sources",
+      "description": "Read the health of every source: each SDK app and provider connection with its state and last evidence time, plus readiness blocking reasons. Reports its own state and limitations.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/sources",
+      "owner": "governed_reads",
+      "cli": "aether governed sources",
+      "mcp": "governed_sources",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.connection",
+      "description": "Read one provider connection and its health report. Credential references and configuration values are never returned (only config keys).",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/sources/{connection_id}",
+      "owner": "governed_reads",
+      "cli": "aether governed connection",
+      "mcp": "governed_connection",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.coverage",
+      "description": "Read coverage gaps: per product 360 surface, the required slots missing and the authorities that could not be measured, plus readiness stages that are not ready.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/coverage",
+      "owner": "governed_reads",
+      "cli": "aether governed coverage",
+      "mcp": "governed_coverage",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.lineage",
+      "description": "Traverse agent lineage: an agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with its disclosure.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/lineage/agents/{agent_id}",
+      "owner": "governed_reads",
+      "cli": "aether governed lineage",
+      "mcp": "governed_lineage",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.graph_changes",
+      "description": "Read graph changes for one subject from the mutation ledger: offset, operation, times and structural keys only (no fact properties), paged by ledger offset.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/graph/changes",
+      "owner": "governed_reads",
+      "cli": "aether governed graph-changes",
+      "mcp": "governed_graph_changes",
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },

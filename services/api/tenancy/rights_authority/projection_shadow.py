@@ -297,6 +297,28 @@ async def enforce_frame_read(request: Any, frame_request: Any, **kwargs: Any) ->
     _raise_if_restricted(PROJECTION_READ, result)
 
 
+async def govern_read(request: Any, *, scope_id: str, subject_kind: str, subject_id: str,
+                      **kwargs: Any) -> None:
+    """The WO-01 rights decision for a governed read other than a 360 frame.
+
+    Same gate as frames (``RIGHTS_PROJECTION_READ_ROLLOUT``): ``shadow``
+    schedules the decision off the request path; ``enforce`` decides before
+    the read and raises :class:`RightsRestricted`; ``off`` does nothing.
+    """
+    mode = rollout_mode(PROJECTION_READ)
+    if mode == "off":
+        return
+    tenant = getattr(getattr(request, "state", None), "tenant", None)
+    args = {"tenant_id": str(getattr(tenant, "tenant_id", "") or ""), "surface_id": scope_id,
+            "subject_kind": subject_kind, "subject_id": subject_id,
+            "actor": str(getattr(tenant, "user_id", None) or getattr(tenant, "credential_class", None)
+                         or "tenant_reader")}
+    if mode == "enforce":
+        _raise_if_restricted(PROJECTION_READ, await evaluate_projection_read(**args, **kwargs))
+    else:
+        schedule_projection_read_shadow(**args)
+
+
 # ── Exports ────────────────────────────────────────────────────────────────────
 
 async def shadow_export(
@@ -393,6 +415,7 @@ __all__ = [
     "enforce_export",
     "enforce_frame_read",
     "evaluate_shadow",
+    "govern_read",
     "projection_shadow_summary",
     "reset_cache",
     "rollout_mode",

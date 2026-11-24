@@ -40,6 +40,10 @@ Usage:
                              [--as-of RFC3339] [--json]
   aether records entity ENTITY_ID [--subject-kind entity|agent] [--json]
   aether records relationship SOURCE_ENTITY_ID TARGET_ENTITY_ID [--json]
+  aether governed sources|coverage [--json]
+  aether governed connection CONNECTION_ID [--json]
+  aether governed lineage AGENT_ID [--json]
+  aether governed graph-changes SUBJECT_ID [--since-offset N] [--limit N] [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -222,6 +226,7 @@ async function main() {
     || area === 'experience360'
     || area === 'profile360'
     || area === 'records'
+    || area === 'governed'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -371,6 +376,41 @@ async function main() {
         operationId = 'profile360.evidence.get';
         input = { ...base, ...(options.slots ? { slots: options.slots.split(',') } : {}) };
       }
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'governed') {
+    const USAGE = `Usage: aether governed sources|coverage | connection ID | lineage AGENT_ID | graph-changes SUBJECT_ID [--since-offset N] [--limit N] (see aether --help)\n\n${HELP}`;
+    const single = { connection: ['governed.connection', 'connection_id'], lineage: ['governed.lineage', 'agent_id'] };
+    let operationId;
+    let input = {};
+    if (command === 'sources' || command === 'coverage') {
+      if (positionals.length !== 2 || Object.keys(options).length) throw new Error(USAGE);
+      operationId = `governed.${command}`;
+    } else if (single[command]) {
+      if (positionals.length !== 3 || Object.keys(options).length) throw new Error(USAGE);
+      [operationId] = single[command];
+      input = { [single[command][1]]: subcommand };
+    } else if (command === 'graph-changes') {
+      if (positionals.length !== 3 || Object.keys(options).some((k) => !['since-offset', 'limit'].includes(k))) throw new Error(USAGE);
+      operationId = 'governed.graph_changes';
+      input = {
+        subject_id: subcommand,
+        ...(options['since-offset'] !== undefined ? { since_offset: Number(options['since-offset']) } : {}),
+        ...(options.limit !== undefined ? { limit: Number(options.limit) } : {}),
+      };
+    } else {
+      throw new Error(USAGE);
     }
     const result = await invokeAccessOperation(operationId, input, process.env);
     const output = { operation_id: operationId, data: result.data,
