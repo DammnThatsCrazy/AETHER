@@ -55,7 +55,7 @@ Several items the plan lists as remaining already landed:
 | One readiness chain | **Implemented.** `GET /v1/activation/readiness`, always mounted; the tenant app reads only it |
 | C4 lineage (WO-04, part) | Deployment-scoped sub-agent ids, principal-scoped incremental resolve, streamed checkpoints, chain-tail indexes; 10k and 50k proof tiers pass; 250k tier running locally |
 | Access Kit (WO-11, part) | Hosted MCP serves 2025-era clients; generated agent catalog and llms.txt; 10 harnesses conformant in CI; Agent Interface read over the audit ledger |
-| Fidelity defects | Honest rates, exact money, partial aggregates, server-derived identity confidence |
+| Fidelity defects | All eight closed: honest rates, exact money (no reader formats the float), partial aggregates, one name per population, server-derived identity confidence, subject hints only (production manifest on), no 0/1 for absence, spend FX absence |
 
 ## Work orders
 
@@ -66,15 +66,15 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 |---|---|---|---|---|
 | WO-00 | This reconciliation | Release authority | P0 | done |
 | WO-01 | Effective Rights Resolver enforcement on graph, intelligence (projection reads), export, learning and retention | Rights Authority | P0 | partial — sources, imports, provider runtime, population governance and Signals 360 call the resolver; governed 360 reads and generated exports record resolver decisions per source in shadow (`RIGHTS_PROJECTION_READ_ROLLOUT`, `RIGHTS_EXPORT_ROLLOUT`; staging `shadow`; review at `GET /v1/rights/projection-shadow`); learning is gated by the resolver-backed training manifest (no backend training consumer today); enforcement of reads and exports follows shadow review; retention **blocked** on resolver retention authority (blueprint §9: its retention values are placeholders) |
-| WO-02 | Staging parity evidence, gateway `enforce`, valid-time selection, checkpoints for large ledgers | Graph L3 | P0 | partial — gateway `shadow` on staging, parity job exists; valid-time selection and checkpoints open; parity evidence **blocked** on staging access |
+| WO-02 | Staging parity evidence, gateway `enforce`, valid-time selection, checkpoints for large ledgers | Graph L3 | P0 | partial — valid-time selection, replay checkpoints and automatic per-tenant `enforce` on a passing parity run are done (gateway `shadow` on staging); parity evidence **blocked** on staging access |
 | WO-03 | Source interpreters for every binding; eligible projections consume canonical semantics | Semantic / ingestion | P0 | partial — persistence done; every active SDK event type has a curated (40) or registry-derived (409) binding, and facts are recorded for every SDK event and provider delivery; dedicated import / webhook / MCP / CLI interpreters and projection adoption open |
-| WO-04 | 500k / 1M staging proofs, resumable root-revocation corrections, calibration labels, grant identity mapping, false-common-control checks | Agent lineage | P0 | partial — local tiers pass; staging tiers **blocked** on credentials; corrections and grant mapping open |
+| WO-04 | 500k / 1M staging proofs, resumable root-revocation corrections, calibration labels, grant identity mapping, false-common-control checks | Agent lineage | P0 | partial — 10k / 50k / 250k local tiers, resumable corrections, grant identity mapping and seeded + automated calibration labels are done; 500k / 1M staging tiers **blocked** on credentials; engine memory layout before the 1M tier open |
 | WO-05 | Mobile → web → orchestrator → sub-agents → tools → Profile/Agent/Execution 360, authentic linkage | Identity / continuation / 360 | P0 | partial — seeded scenario passes in CI through public routes (`tests/unit/experience360/test_seeded_cross_device_journey.py`): explicit iOS → web handoff (site `app_group`), one resolved person, children scoped inside the orchestrator deployment with linked runs, person as root principal and never the actor; staging run with real devices open (WO-12) |
 | WO-06 | Entity and Relationship Records | Graph / intelligence L5 | P1 | done (promotion into the 360 catalog open) |
 | WO-07 | Population qualification | Population / semantic | P1 | done |
-| WO-08 | Close the 128 partial slots per slot acceptance; prove the 68 unmarked | 360 owners | P1 | open |
+| WO-08 | Close the 128 partial slots per slot acceptance; prove the 68 unmarked | 360 owners | P1 | open — the WO-05 scenario pins the slots it reaches; Agent 360 `spawned_agents` needs a decision on how spawns enter (no tenant intake may emit `agent_subagent_spawned`; delegated tasks are linked in lineage but not projected as spawn edges) |
 | WO-09 | Source health, connection detail, lineage traversal, coverage gaps, graph changes as governed reads | Intelligence L5 | P1 | partial — readiness chain covers coverage and source health at tenant level |
-| WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | open |
+| WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | partial — Kyber lineage routes (correction progress, automated labels) and history parity results exist; investigation workflows and fleet observability open |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging |
 
