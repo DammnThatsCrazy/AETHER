@@ -360,6 +360,11 @@
       "path": "/developers/troubleshooting",
       "title": "Aether troubleshooting",
       "description": "Diagnose connection, ingestion, identity, and perspective issues in Aether."
+    },
+    {
+      "path": "/developers/agents",
+      "title": "Connect AI agents — Aether developers",
+      "description": "Connect Claude, ChatGPT, Gemini, Copilot, Grok and other MCP tools to Aether. Read-only, authorized per request, with an honest verification status for each tool."
     }
   ]
 }

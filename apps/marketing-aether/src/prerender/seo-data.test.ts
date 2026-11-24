@@ -4,6 +4,7 @@ import { SECTIONS } from '../content/sections';
 import { SOLUTIONS } from '../content/solutions';
 import { getLaunchPackPage, launchPackRoutes } from '../../../../packages/ui/marketing/src/content-loader';
 import seoData from '../../seo-data.json';
+import { AGENTS_PAGE_PATH } from '../pages/agents-page';
 
 /**
  * Keeps the prerender manifest (seo-data.json) in bijective parity with the
@@ -49,7 +50,8 @@ describe('seo-data.json parity with the content model', () => {
     const capabilityPaths = CAPABILITIES.map((capability) => `/platform/${capability.slug}`);
     const solutionPaths = SOLUTIONS.map((solution) => `/solutions/${solution.slug}`);
     const expectedPaths = new Set(
-      [...topLevelPaths, ...capabilityPaths, ...solutionPaths, ...launchPackRoutes('Aether')].filter(
+      // Dedicated pages rendered from generated contracts (not editorial copy).
+      [...topLevelPaths, ...capabilityPaths, ...solutionPaths, ...launchPackRoutes('Aether'), AGENTS_PAGE_PATH].filter(
         (path) => path !== '/',
       ),
     );

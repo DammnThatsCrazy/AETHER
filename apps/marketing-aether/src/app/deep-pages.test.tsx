@@ -102,3 +102,16 @@ describe('dedicated interactive section pages', () => {
     expect(link).toHaveAttribute('href', `/platform/${capability.slug}`);
   });
 });
+
+describe('/developers/agents', () => {
+  it('renders every catalog harness with its earned status and every tool', async () => {
+    const { AGENT_CATALOG } = await import('@olympuslabs/aether-shared/agent-catalog');
+    renderAt('/developers/agents');
+    for (const harness of AGENT_CATALOG.harnesses) {
+      expect(screen.getByText(harness.name)).toBeInTheDocument();
+    }
+    expect(screen.getAllByText(/Conformant: protocol replayed in CI/).length).toBeGreaterThan(0);
+    expect(screen.getByText(`${AGENT_CATALOG.tools.length} tools`)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '/llms.txt' })).toHaveAttribute('href', '/llms.txt');
+  });
+});
