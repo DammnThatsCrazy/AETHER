@@ -178,3 +178,21 @@ describe('workspace seo-data.json manifest sanity', () => {
     }
   });
 });
+
+describe('agent discovery', () => {
+  it('publishes the generated llms.txt and agent catalog unchanged', async () => {
+    const { writeAgentDiscovery } = await import('./prerender.mjs');
+    const dist = mkdtempSync(path.join(tmpdir(), 'agents-'));
+    try {
+      writeAgentDiscovery(dist);
+      const contracts = path.join(HERE, '../../../packages/shared/contracts');
+      expect(readFileSync(path.join(dist, 'llms.txt'), 'utf8'))
+        .toBe(readFileSync(path.join(contracts, 'agent-llms.txt'), 'utf8'));
+      const catalog = JSON.parse(readFileSync(path.join(dist, '.well-known', 'aether-agents.json'), 'utf8'));
+      expect(catalog.catalog_kind).toBe('aether_agent_operation_catalog');
+      expect(catalog.harnesses.length).toBeGreaterThan(0);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
+});
