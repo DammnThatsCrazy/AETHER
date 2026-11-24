@@ -1042,6 +1042,8 @@ def create_app() -> FastAPI:
     from identity.records.routes import profile_records_router, relationship_records_router
     app.include_router(profile_records_router)        # GET /v1/profile/{id}/record
     app.include_router(relationship_records_router)   # GET /v1/relationships/{a}/{b}/record
+    from actions.agent_interface.routes import router as agent_interface_router
+    app.include_router(agent_interface_router)        # GET /v1/agent-interface/activity
     app.include_router(relationship_intelligence_router) # GET /v1/relationships/{source}/{target}/fidelity|explain|influence
     app.include_router(measurement_kyber_router)         # GET/POST /v1/kyber/measurement/*
     app.include_router(measurement_experiments_router)   # GET/POST /v1/experiments

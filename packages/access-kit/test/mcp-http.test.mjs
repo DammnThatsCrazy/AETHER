@@ -412,3 +412,22 @@ test('a 2025-era client without a bearer is refused before any MCP handling', as
   assert.equal(response.status, 401);
   assert.equal(requests.length, 0);
 });
+
+test('the harness User-Agent reaches the API as a client-reported label only', async (t) => {
+  const requests = installApiFetch(t);
+  const handle = createRemoteMcpFetchHandler({ env });
+  const call = legacyRequest({ jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'entities_list', arguments: {} } });
+  call.headers.set('user-agent', 'claude-code/2.1.0  (linux)');
+  await handle(call);
+  const entities = requests.find((r) => r.url.pathname === '/v1/entities');
+  assert.equal(entities.init.headers['x-aether-access-client'], 'claude-code/2.1.0 (linux)');
+
+  const bad = legacyRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call',
+    params: { name: 'entities_list', arguments: {} } });
+  bad.headers.set('user-agent', 'x\u0001y');
+  const before = requests.length;
+  await handle(bad);
+  const later = requests.slice(before).find((r) => r.url.pathname === '/v1/entities');
+  assert.equal(later.init.headers['x-aether-access-client'], undefined);
+});

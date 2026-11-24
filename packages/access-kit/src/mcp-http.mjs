@@ -347,6 +347,9 @@ export function createRemoteMcpFetchHandler({ env = process.env } = {}) {
     }
     const requestEnv = buildTenantEnv(config.apiOrigin, credential, observeInput.observe,
       env.AETHER_MCP_SERVICE_ASSERTION_KEY);
+    // The harness's own User-Agent, forwarded as a client-reported label only.
+    const client = request.headers.get('user-agent');
+    if (client) requestEnv.AETHER_ACCESS_CLIENT = client;
 
     const handler = createMcpHandler(
       () => createAccessMcpServer(requestEnv, {

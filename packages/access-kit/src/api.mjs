@@ -12,6 +12,15 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const CAPABILITY_ID_PATTERN = /^cap_[a-f0-9]{24}$/;
 const SITE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_INGEST_BODY_BYTES = 64 * 1024;
+// A self-reported label for the calling agent client (for the hosted MCP, the
+// harness's own User-Agent). It is recorded beside each interaction as
+// client-reported evidence; it never authenticates or authorizes anything.
+export function accessClientLabel(value) {
+  if (typeof value !== 'string') return undefined;
+  const label = value.replace(/\s+/g, ' ').trim().slice(0, 128);
+  return /^[\x20-\x7e]{1,128}$/.test(label) ? label : undefined;
+}
+
 export const MAX_ENTITY_PAGE_SIZE = 50;
 export const MAX_OVERVIEW_BUCKETS = 50;
 const ACCESS_SURFACES = new Set(['cli', 'mcp_stdio', 'mcp_http', 'access_sdk']);
@@ -154,6 +163,8 @@ export async function requestAether(
         ...authHeaders,
         'x-correlation-id': correlationId,
         ...(surface ? { 'x-aether-access-surface': surface } : {}),
+        ...(accessClientLabel(env.AETHER_ACCESS_CLIENT)
+          ? { 'x-aether-access-client': accessClientLabel(env.AETHER_ACCESS_CLIENT) } : {}),
         ...(oauthToken ? mcpServiceAssertionHeaders({
           method, url, token: oauthToken, secret: env.AETHER_MCP_SERVICE_ASSERTION_KEY,
         }) : {}),

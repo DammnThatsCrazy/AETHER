@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import base64
 import json
+import re
 import threading
 import time
 import uuid
@@ -214,6 +215,17 @@ def _token_declares_mcp_audience(token: str) -> bool:
         return False
 
 
+_ACCESS_CLIENT_RE = re.compile(r"^[\x20-\x7e]{1,128}$")
+
+
+def _access_client_label(value: Optional[str]) -> Optional[str]:
+    """A printable, bounded client label (the harness User-Agent), or None."""
+    if not value:
+        return None
+    label = " ".join(value.split())[:128]
+    return label if _ACCESS_CLIENT_RE.match(label) else None
+
+
 async def _record_access_interaction(request: Request, response: Response) -> dict[str, str]:
     """Best-effort audit, non-billable metering, and event publication for Access Kit calls."""
     surface = request.headers.get("x-aether-access-surface", "")
@@ -265,7 +277,12 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         "outcome": outcome,
         "http_status": status,
         "request_id": request_id,
+        "credential_class": str(getattr(tenant, "credential_class", "") or "legacy"),
     }
+    client = _access_client_label(request.headers.get("x-aether-access-client"))
+    if client:
+        # Self-reported by the calling agent client; evidence, never identity.
+        metadata["client_reported"] = client
     references: dict[str, str] = {}
 
     try:

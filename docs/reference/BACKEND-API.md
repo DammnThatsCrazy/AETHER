@@ -3774,6 +3774,16 @@ never fabricate a fidelity or influence figure.
 Relationship refs and fidelity runs persist on the Computation Substrate (one run
 slot per relationship); see `docs/reference/source-of-truth/COMPUTATION_SUBSTRATE.md`.
 
+## Agent Interface (AX)
+
+What agent tools did in this workspace, read from the tamper-evident audit
+ledger's `access.interaction` rows (one per Access Kit MCP, CLI or server SDK
+call). No new store and no inference. `admin` permission, as for audit trails.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/v1/agent-interface/activity` | admin | Groups interactions by calling client and protocol (counts by outcome, first and last seen, actors, capabilities read) and lists recent calls with `request_id`, `audit_event_id` and whether the row carries an integrity hash. Filters: `outcome`, `protocol`, `client`, `capability`, `since`, `limit` (≤ 200). `client_reported` is the calling tool's own User-Agent, forwarded by the hosted MCP as `x-aether-access-client`; it is evidence of what the client claims, never identity. Scans the newest 2000 rows and says so (`truncated`). |
+
 ## Records (C5)
 
 Read-only records composed from governed 360 frames. Every slot goes through the
