@@ -15,7 +15,7 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "packages/access-kit/scripts/w3-certify.mjs": "sha256:cc911c0ae5192402cbe926c3fd7db7fd924436214b5a0fc806983338296f9708"
-  "packages/access-kit/src/profile360-tools.mjs": "sha256:98c417ee9ceb5987a41c1a79916e047b29dfdd422886460d1a64664a30235a3a"
+  "packages/access-kit/src/profile360-tools.mjs": "sha256:8d0a19de4319f0c6b72a36cd5c9bc947c197cfed8d8c12fb658bcd43678331a7"
   "packages/access-kit/src/profile360.mjs": "sha256:32c8c44211d7330c269a7ffa34832cf44e1dc796e94a10d9348275ab42cb9b05"
   "scripts/prune_auth0_mcp_clients.py": "sha256:eff4697c57eb53a965e0e1f7a6c125b674746c42a4d6990f0dbd39d51336584e"
   "scripts/release/staging_customer_services.py": "sha256:1d56dc588147f15b2244ba161c7c6ec126a8ae653be41b4434b51bc9896eed22"
@@ -128,8 +128,8 @@ update the evidence matrix in
 
 For each host: add the hosted MCP URL, sign in through Auth0 (DCR/CIMD
 registration if enabled, otherwise a preregistered client), list tools, run
-`profile360_search` then `profile360_get`, and confirm tenant B's user cannot
-read tenant A's entity.
+`profile360_search` then `profile360_get` (and `record_entity_get` for the same
+entity), and confirm tenant B's user cannot read tenant A's entity or Record.
 
 | Host | Transport | Registration | Result | Date / evidence |
 |---|---|---|---|---|

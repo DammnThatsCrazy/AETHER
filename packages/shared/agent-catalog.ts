@@ -71,6 +71,8 @@ export const AGENT_CATALOG = {
         "profile360_get",
         "profile360_search",
         "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
         "usage_summary"
       ]
     },
@@ -95,6 +97,8 @@ export const AGENT_CATALOG = {
         "profile360_get",
         "profile360_search",
         "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
         "usage_summary"
       ]
     },
@@ -114,6 +118,8 @@ export const AGENT_CATALOG = {
         "profile360_get",
         "profile360_search",
         "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
         "usage_summary"
       ]
     }
@@ -146,6 +152,8 @@ export const AGENT_CATALOG = {
               "profile360.slot.get",
               "profile360.evidence.get",
               "profile360.search",
+              "records.entity.get",
+              "records.relationship.get",
               "usage.summary"
             ]
           },
@@ -672,6 +680,63 @@ export const AGENT_CATALOG = {
       }
     },
     {
+      "name": "record_entity_get",
+      "title": "Read an Entity or Agent Record",
+      "description": "Read everything known about one entity (or an agent, with subject_kind agent) in one governed read: sections composed from 360 frames with each slot's server-reported state and evidence, and activity split into direct, delegated (through an agent) and downstream. Partial and unknown slots are returned as-is and must not be read as complete.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "subject_kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "record_relationship_get",
+      "title": "Read a Relationship Record",
+      "description": "Read what connects two entities, in one governed read: relationship graph, influence and risk sections from 360 frames, grants in both directions and lineage attribution between them. The pair is directed: source then target.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "source_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "target_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "source_entity_id",
+          "target_entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "usage_summary",
       "title": "Read Access Kit usage summary",
       "description": "Read the authenticated tenant’s non-billable Access Kit interaction count for the current billing period. This is a read-only projection of Aether billing usage and does not expose other usage dimensions or tenant identifiers.",
@@ -851,6 +916,30 @@ export const AGENT_CATALOG = {
       "owner": "identity_profile",
       "cli": "aether profile360 search",
       "mcp": "profile360_search",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "records.entity.get",
+      "description": "Read the Entity Record (or Agent Record with subject_kind agent) for one subject: identity, relationships, communications, journeys, delegation, value, outcomes and risk sections composed from governed 360 frames, each slot with its server-reported state and evidence, plus activity split direct / delegated / downstream.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/profile/{entity_id}/record",
+      "owner": "identity_records",
+      "cli": "aether records entity",
+      "mcp": "record_entity_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "records.relationship.get",
+      "description": "Read the Relationship Record for a directed pair of entities: relationship graph, influence and risk sections composed from governed 360 frames, grants both ways and lineage attribution between them.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/relationships/{source_entity_id}/{target_entity_id}/record",
+      "owner": "identity_records",
+      "cli": "aether records relationship",
+      "mcp": "record_relationship_get",
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },

@@ -114,3 +114,48 @@ async def test_relationship_record_reads_grants_both_ways_and_lineage_attributio
     attribution = record["lineage_attribution"]["items"]
     assert [(a["actor_entity_id"], a["relationship"]) for a in attribution] == [("C", "downstream")]
     assert record["communications"]["state"] == "not_available"
+
+
+# ── WO-06: Records in the 360 catalog and the Access Kit ──────────────────────
+
+def test_every_record_slot_exists_on_its_surface_for_that_subject_kind():
+    from identity.records.service import RECORD_DEFINITIONS, record_catalog
+    from shared.intelligence_projections.generated_registry import PRODUCT_360_SURFACE_DEFINITIONS
+
+    for entry in record_catalog():
+        for kind, sections in entry["subjectKinds"].items():
+            for section in sections:
+                surface = PRODUCT_360_SURFACE_DEFINITIONS[section["surfaceId"]]
+                slot_ids = {s["id"] for s in surface["domainSlots"]}
+                missing = set(section["slotIds"]) - slot_ids
+                assert not missing, (entry["id"], kind, section["surfaceId"], missing)
+                if kind != "relationship":  # relationship pairs are read as entities
+                    assert kind in surface["subjectKinds"], (entry["id"], kind, section["surfaceId"])
+    assert {d["id"] for d in RECORD_DEFINITIONS} == {"entity_record", "relationship_record"}
+
+
+async def test_the_360_catalog_lists_the_records():
+    from types import SimpleNamespace
+
+    from shared.intelligence_projections import routes
+
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(tenant_id="t1")))
+    original = routes._tenant_id_for_read
+    routes._tenant_id_for_read = lambda _r: "t1"
+    try:
+        catalog = await routes.get_experience360_catalog(request)
+    finally:
+        routes._tenant_id_for_read = original
+    records = {r["id"]: r for r in catalog["records"]}
+    assert records["entity_record"]["route"] == "GET /v1/profile/{entity_id}/record"
+    assert set(records["entity_record"]["subjectKinds"]) == {"entity", "agent"}
+    assert records["relationship_record"]["accessCapability"] == "records.relationship.read"
+
+
+def test_records_are_access_kit_capabilities_readable_by_delegated_mcp():
+    from middleware import middleware
+
+    assert middleware._ACCESS_KIT_CAPABILITIES[("GET", "/v1/profile/{entity_id}/record")] == "records.entity.read"
+    route = "/v1/relationships/{source_entity_id}/{target_entity_id}/record"
+    assert middleware._ACCESS_KIT_CAPABILITIES[("GET", route)] == "records.relationship.read"
+    assert {"/v1/profile/{entity_id}/record", route} <= middleware._MCP_OAUTH_READ_ROUTES

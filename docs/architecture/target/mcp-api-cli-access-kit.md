@@ -86,6 +86,8 @@ not a new service route or data authority.
 | CLI | `aether profile360 search --email V` (or `--wallet`, `--device`, `--session`, `--social`, `--customer`) | `POST /v1/profile/resolve` (`profile360.search`) | Query, `read`; identifier in the body |
 | CLI | `aether profile360 get ENTITY_ID`, `aether profile360 slots ENTITY_ID --slots a,b`, `aether profile360 evidence ENTITY_ID [--slots a,b]` | `POST /v1/experience360/frames` (`profile360.get`, `profile360.slot.get`, `profile360.evidence.get`) | Query, `read` |
 | MCP / Node | `profile360_search`, `profile360_get`, `profile360_slot_get`, `profile360_evidence_get`; `createAccessClient().profile360.{search,get,slots,evidence}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
+| CLI | `aether records entity ENTITY_ID [--subject-kind entity\|agent]`, `aether records relationship SOURCE TARGET` | `GET /v1/profile/{entity_id}/record`, `GET /v1/relationships/{source_entity_id}/{target_entity_id}/record` (`records.entity.get`, `records.relationship.get`) | Query, `read` |
+| MCP / Node | `record_entity_get`, `record_relationship_get`; `createAccessClient().records.{entity,relationship}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
 | CLI | `aether access operations list/show` and `aether access invoke` | Closed adapter read declaration and delegated API call | Discovery is local; invoke is query with the operation's declared `required_server_permission` (`read` unless stated) |
 | CLI | `aether account context [--json]` | `/v1/me` safe projection | Query, `read` |
 | CLI | `aether auth context [--json]` | `/v1/me` safe projection | Query, `read` |
@@ -260,6 +262,16 @@ blueprint). The adapter never rewrites a slot state, a freshness verdict or an
 evidence reference. `POST /v1/profile/resolve` is a read-semantic POST: route
 policy checks `read`, it is attributed as `profile360.identifier.resolve`, and it
 is on the delegated-MCP read allowlist.
+
+## Named Record reads
+
+`records.entity.get` and `records.relationship.get` (WO-06) read the Entity /
+Agent Record and the Relationship Record: one governed read each, composed by
+the server from 360 frames, attributed as `records.entity.read` and
+`records.relationship.read`, and on the delegated-MCP read allowlist (they are
+GET routes in the Access Kit capability map). `GET /v1/experience360/catalog`
+lists both under `records`, with the surfaces and slots each composes per
+subject kind.
 
 ### Operator runbook
 

@@ -13,6 +13,8 @@ export type AccessOperationId =
   | 'profile360.slot.get'
   | 'profile360.evidence.get'
   | 'profile360.search'
+  | 'records.entity.get'
+  | 'records.relationship.get'
   | 'usage.summary';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
@@ -139,6 +141,12 @@ export interface AccessClient {
     slots(entityId: string, slots: string[], input?: Profile360ReadOptions): Promise<AccessResult<Experience360Frame>>;
     /** Evidence, provenance, freshness and reason codes per slot; slot content omitted. */
     evidence(entityId: string, input?: Profile360ReadOptions & { slots?: string[] }): Promise<AccessResult>;
+  };
+  records: {
+    /** GET /v1/profile/{entity_id}/record: the Entity (or Agent) Record. */
+    entity(entityId: string, input?: { subject_kind?: 'entity' | 'agent' }): Promise<AccessResult>;
+    /** GET /v1/relationships/{source}/{target}/record: the Relationship Record of a directed pair. */
+    relationship(sourceEntityId: string, targetEntityId: string): Promise<AccessResult>;
   };
   continuations: {
     /** A governed resource write. The API requires write permission and an idempotency key. */

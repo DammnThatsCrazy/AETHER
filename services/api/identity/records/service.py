@@ -59,6 +59,40 @@ RELATIONSHIP_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 ACTIVITY_PAGE = 25
 
+
+#: The Records in the 360 catalog (WO-06): each is a read composed from the
+#: listed surfaces' slots, per subject kind. Listed by ``GET /v1/experience360/catalog``.
+RECORD_DEFINITIONS: tuple[dict[str, Any], ...] = (
+    {"id": "entity_record", "route": "GET /v1/profile/{entity_id}/record",
+     "accessCapability": "records.entity.read",
+     "subjectKinds": {"entity": ENTITY_SECTIONS, "agent": AGENT_SECTIONS},
+     "activity": "direct / delegated / downstream, with actor, through_agent_id and acting_for"},
+    {"id": "relationship_record", "route": "GET /v1/relationships/{source_entity_id}/{target_entity_id}/record",
+     "accessCapability": "records.relationship.read",
+     "subjectKinds": {"relationship": RELATIONSHIP_SECTIONS},
+     "activity": "grants both ways and lineage attribution between the pair"},
+)
+
+
+def record_catalog() -> list[dict[str, Any]]:
+    """Catalog entries for the Records: route, capability and composed slots per kind."""
+    return [
+        {
+            "id": d["id"],
+            "route": d["route"],
+            "accessCapability": d["accessCapability"],
+            "activity": d["activity"],
+            "subjectKinds": {
+                kind: [{"section": section, "surfaceId": surface, "slotIds": list(slots)}
+                       for section, surface, slots in sections]
+                for kind, sections in d["subjectKinds"].items()
+            },
+        }
+        for d in RECORD_DEFINITIONS
+    ]
+
+
+
 _SLOT_KEYS = ("id", "requirement", "state", "content", "evidenceRefs", "freshness", "quality",
               "policyDisposition", "actorAttribution", "limitations", "reasonCodes")
 _READY_STATES = frozenset({"ready", "available", "complete"})
@@ -272,10 +306,12 @@ def _record_state(sections: list[dict[str, Any]]) -> str:
 __all__ = [
     "AGENT_SECTIONS",
     "ENTITY_SECTIONS",
+    "RECORD_DEFINITIONS",
     "RELATIONSHIP_SECTIONS",
     "agent_activity",
     "compose_sections",
     "entity_activity",
     "entity_record",
+    "record_catalog",
     "relationship_record",
 ]

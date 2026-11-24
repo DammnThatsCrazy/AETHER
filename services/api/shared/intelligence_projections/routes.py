@@ -218,8 +218,11 @@ async def get_experience360_catalog(request: Request) -> dict[str, Any]:
 
     _tenant_id_for_read(request)
     availability = projection_registry.availability()
+    from identity.records.service import record_catalog
+
     return {
         "catalogVersion": PRODUCT_360_SURFACE_CATALOG_VERSION,
+        "records": record_catalog(),
         "surfaces": [
             {
                 "id": surface_id,

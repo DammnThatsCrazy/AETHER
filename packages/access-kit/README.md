@@ -254,6 +254,30 @@ or `unknown` slot is still returned and must not be treated as current. The
 evidence view copies each slot's evidence, provenance, freshness and reason
 codes from the server and leaves out slot content.
 
+## Records
+
+Two named reads return a whole Record in one governed call: everything known
+about one entity (or agent), or what connects two entities. The server composes
+them from existing 360 frames; each slot keeps the state and evidence it
+reported, and entity activity is split direct / delegated / downstream.
+
+```sh
+aether records entity entity_123 --json                     # Entity Record
+aether records entity agent_7 --subject-kind agent --json    # Agent Record
+aether records relationship entity_123 entity_456 --json     # directed pair
+```
+
+```js
+const record = await access.records.entity('entity_123');
+const pair = await access.records.relationship('entity_123', 'entity_456');
+```
+
+MCP hosts get `record_entity_get` and `record_relationship_get`, including over
+the hosted server with delegated OAuth (they need only `read`). The routes are
+`GET /v1/profile/{entity_id}/record` and
+`GET /v1/relationships/{source}/{target}/record`; both are listed in
+`GET /v1/experience360/catalog` under `records`.
+
 ## Agent behavior reads
 
 `agents behavior show AGENT_REF` (operation `agents.behavior`, MCP

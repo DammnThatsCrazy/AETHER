@@ -67,6 +67,9 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/continuations/{continuation_id}"): "continuations.get",
     ("POST", "/v1/experience360/frames"): "experience360.frame.read",
     ("POST", "/v1/profile/resolve"): "profile360.identifier.resolve",
+    # Entity / agent and Relationship Records (WO-06), composed from governed frames.
+    ("GET", "/v1/profile/{entity_id}/record"): "records.entity.read",
+    ("GET", "/v1/relationships/{source_entity_id}/{target_entity_id}/record"): "records.relationship.read",
 }
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the

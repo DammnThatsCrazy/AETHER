@@ -38,6 +38,8 @@ Usage:
   aether profile360 slots ENTITY_ID --slots SLOT,SLOT,... [--subject-kind KIND] [--as-of RFC3339] [--json]
   aether profile360 evidence ENTITY_ID [--slots SLOT,SLOT,...] [--subject-kind KIND]
                              [--as-of RFC3339] [--json]
+  aether records entity ENTITY_ID [--subject-kind entity|agent] [--json]
+  aether records relationship SOURCE_ENTITY_ID TARGET_ENTITY_ID [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -219,6 +221,7 @@ async function main() {
     || area === 'continuations'
     || area === 'experience360'
     || area === 'profile360'
+    || area === 'records'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -368,6 +371,33 @@ async function main() {
         operationId = 'profile360.evidence.get';
         input = { ...base, ...(options.slots ? { slots: options.slots.split(',') } : {}) };
       }
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'records') {
+    const USAGE = `Usage: aether records entity ENTITY_ID [--subject-kind entity|agent] | relationship SOURCE TARGET (see aether --help)\n\n${HELP}`;
+    let operationId;
+    let input;
+    if (command === 'entity') {
+      if (positionals.length !== 3 || Object.keys(options).some((key) => key !== 'subject-kind')) throw new Error(USAGE);
+      operationId = 'records.entity.get';
+      input = { entity_id: subcommand, ...(options['subject-kind'] ? { subject_kind: options['subject-kind'] } : {}) };
+    } else if (command === 'relationship') {
+      if (positionals.length !== 4 || Object.keys(options).length) throw new Error(USAGE);
+      operationId = 'records.relationship.get';
+      input = { source_entity_id: subcommand, target_entity_id: positionals[3] };
+    } else {
+      throw new Error(USAGE);
     }
     const result = await invokeAccessOperation(operationId, input, process.env);
     const output = { operation_id: operationId, data: result.data,

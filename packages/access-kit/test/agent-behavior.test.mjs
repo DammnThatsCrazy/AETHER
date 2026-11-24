@@ -47,6 +47,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     'agent_access.observed.list', 'agent_access.observed.overview', 'agent_access.observed.get',
     'agents.behavior', 'agents.decision', 'experience360.frame.get',
     'profile360.get', 'profile360.slot.get', 'profile360.evidence.get', 'profile360.search',
+    'records.entity.get', 'records.relationship.get',
     'usage.summary',
   ]);
   const permissions = Object.fromEntries(listAccessOperations()

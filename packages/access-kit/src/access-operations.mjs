@@ -24,6 +24,12 @@ import {
   profile360SlotGetInput,
   searchProfile360,
 } from './profile360.mjs';
+import {
+  entityRecordInput,
+  getEntityRecord,
+  getRelationshipRecord,
+  relationshipRecordInput,
+} from './records.mjs';
 
 // This is the Access Kit adapter's closed dispatch table. It describes calls
 // this package can make; it is not a tenant grant or an Aether server registry.
@@ -193,6 +199,26 @@ const definitions = [
     mcp: 'profile360_search',
     input: profile360SearchInput,
     call: (input, env) => searchProfile360(input, env),
+  },
+  {
+    id: 'records.entity.get',
+    description: 'Read the Entity Record (or Agent Record with subject_kind agent) for one subject: identity, relationships, communications, journeys, delegation, value, outcomes and risk sections composed from governed 360 frames, each slot with its server-reported state and evidence, plus activity split direct / delegated / downstream.',
+    api: 'GET /v1/profile/{entity_id}/record',
+    owner: 'identity_records',
+    cli: 'aether records entity',
+    mcp: 'record_entity_get',
+    input: entityRecordInput,
+    call: (input, env) => getEntityRecord(input, env),
+  },
+  {
+    id: 'records.relationship.get',
+    description: 'Read the Relationship Record for a directed pair of entities: relationship graph, influence and risk sections composed from governed 360 frames, grants both ways and lineage attribution between them.',
+    api: 'GET /v1/relationships/{source_entity_id}/{target_entity_id}/record',
+    owner: 'identity_records',
+    cli: 'aether records relationship',
+    mcp: 'record_relationship_get',
+    input: relationshipRecordInput,
+    call: (input, env) => getRelationshipRecord(input, env),
   },
   {
     id: 'usage.summary',
