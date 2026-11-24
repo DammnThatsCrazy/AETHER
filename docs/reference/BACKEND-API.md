@@ -38,7 +38,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
-  "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
+  "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
   "services/api/ingestion/": "sha256:79ecaf5af482bb6ddbe0128525cfed2d081ed27f05110bc8cd8c090a3c1ff2ac"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
@@ -3979,6 +3979,18 @@ History (the governance audit ledger).
 |---|---|---|
 | GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, tenants_searched, scanned, truncated}`. Walks tenants one at a time with tenant-scoped graph reads (never a whole-graph page filtered afterwards), bounded in total; a cut walk reports `truncated` with `scanned`. |
 | GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
+
+## Kyber graph history (`/v1/kyber/graph-history/*`)
+
+Operator only (`require_kyber_operator`). Whether each tenant's graph history is
+the truth its projection serves. Responses carry digests, counts and states,
+never graph payloads. See `docs/architecture/GRAPH-HISTORY.md`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/kyber/graph-history` | Fleet: `{tenants: [{tenant_id, promoted, promoted_at, failed_after_promotion, last_run_at, last_run_passed, consecutive_failures, truncated}], totals: {tenants, promoted, failing, failed_after_promotion}}`, failures after promotion first |
+| GET | `/v1/kyber/graph-history/tenants/{tenant_id}` | One tenant: `gateway {global_mode, effective_mode, auto_enforce_on_parity}`, `last_parity`, `promotion`, `checkpoints`, `checkpoint_read_error`, `ready`, `blocking` |
+| POST | `/v1/kyber/graph-history/tenants/{tenant_id}/parity` | 202: queue a `graph.history_parity` job for the tenant through the durable jobs platform |
 
 ## Kyber ML Admin (v8.9.0)
 

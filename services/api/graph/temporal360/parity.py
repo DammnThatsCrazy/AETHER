@@ -80,6 +80,10 @@ def register_history_parity_handler() -> None:
 
         # A passing run promotes the tenant to enforce (when shadow is global).
         result["enforcement"] = await record_parity_result(result)
+        # Every run, passing or failing, is the tenant's latest parity status.
+        from graph.temporal360.history_health import record_parity_status
+
+        await record_parity_status(result)
         ok = result["parity_verified"] and result["digest_verified"]
         return JobOutcome(
             status="succeeded" if ok else "failed",

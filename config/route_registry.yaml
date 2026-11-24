@@ -434,6 +434,14 @@ kyber_routes:
     capability: kyber.command.rebuild
     disclosure: D4
     action_class: 3
+  - route: "GET /v1/kyber/graph-history"
+    capability: kyber.platform.health.read
+    disclosure: D1
+    action_class: 0
+  - route: "GET /v1/kyber/graph-history/tenants/{tenant_id}"
+    capability: kyber.platform.health.read
+    disclosure: D1
+    action_class: 0
   - route: "GET /v1/kyber/jobs/timeline"
     capability: kyber.platform.health.read
     disclosure: D1
@@ -686,6 +694,10 @@ kyber_routes:
     action_class: 0
 
   # ── Command plane (bounded, tenant-scoped operator actions) ───────────────
+  - route: "POST /v1/kyber/graph-history/tenants/{tenant_id}/parity"
+    capability: kyber.command.requeue
+    disclosure: D4
+    action_class: 2
   - route: "POST /v1/kyber/jobs/{job_id}/requeue"
     capability: kyber.command.requeue
     disclosure: D4

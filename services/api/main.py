@@ -860,6 +860,8 @@ def create_app() -> FastAPI:
     app.include_router(notification_router)
     app.include_router(jobs_router)          # /v1/jobs — durable job control plane
     app.include_router(jobs_kyber_router)    # /v1/kyber/jobs — operator job timeline
+    from graph.temporal360.kyber_routes import router as graph_history_kyber_router
+    app.include_router(graph_history_kyber_router)  # /v1/kyber/graph-history — parity and enforce health
     app.include_router(exports_router)       # /v1/exports — durable artifact exports
     app.include_router(admin_router)
     app.include_router(traffic_router)

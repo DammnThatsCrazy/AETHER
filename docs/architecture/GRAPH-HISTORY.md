@@ -12,6 +12,8 @@ source_files:
   - services/api/repositories/graph_mutation_ledger.py
   - services/api/graph/temporal360/enforcement.py
   - services/api/graph/temporal360/history_checkpoints.py
+  - services/api/graph/temporal360/history_health.py
+  - services/api/graph/temporal360/kyber_routes.py
 canonical_owner: backend@aether
 estimated_read_minutes: 7
 toc_depth: 2
@@ -138,6 +140,33 @@ behaviour. A later failed run does not demote a promoted tenant. It is recorded
 as `last_parity_failed` for operators, because a mismatch after promotion means
 something wrote around the gateway. `AETHER_MUTATION_GATEWAY_AUTO_ENFORCE`
 (default on) turns auto-enforcement off.
+
+## Operator view (Kyber)
+
+Every `graph.history_parity` run, passing or failing, also writes the tenant's
+latest result to `graph_history_parity_status` (one row per tenant:
+ledger rows, last offset, both digests, parity / digest verified, truncated,
+`passed`, `runs`, `consecutive_failures`, `promoted`). A run passes only when
+parity and digest both verify and the ledger was read without truncation. So a
+tenant that fails before it was ever promoted is still visible, with why.
+
+`graph/temporal360/history_health.py` combines that row with the gateway
+promotion and the checkpoint descriptors:
+
+- **Tenant health:** the gateway (global mode, the tenant's effective mode,
+  whether auto-enforce is on), the last parity run, the promotion, the
+  checkpoints newest first, and `ready`. `ready` is true only when the
+  effective mode is `enforce` and the last run passed. `blocking` names what
+  stands in the way: `gateway_<mode>`, `no_parity_run`, `last_parity_failed` or
+  `parity_truncated`. A checkpoint read failure is reported as
+  `checkpoint_read_error`, not hidden.
+- **Fleet:** every tenant with a run or a promotion. Tenants that failed after
+  promotion come first, then the other failing ones. Totals count tenants,
+  promoted, failing and failed after promotion.
+
+Kyber serves these at `/v1/kyber/graph-history` (operator only: fleet, tenant
+health, and `POST .../parity` to queue a run) on the Graph History page. Nothing
+here reads graph payloads; it reports digests, counts and states.
 
 ## Replay cost
 

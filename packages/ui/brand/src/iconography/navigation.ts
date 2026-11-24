@@ -58,6 +58,7 @@ export const navigationDestinations = {
   'kyber-packages': { product: 'kyber', path: '/packages', icon: 'package-check', label: 'Packages', decorativeByDefault: true, description: 'Solution packages.' },
   'kyber-deployment-readiness': { product: 'kyber', path: '/deployment-readiness', icon: 'clipboard-signature', label: 'Deployment review', decorativeByDefault: true, description: 'Read-only deployment readiness review.' },
   'kyber-reliability': { product: 'kyber', path: '/reliability', icon: 'heart-pulse', label: 'Reliability', decorativeByDefault: true, description: 'Reliability operations.' },
+  'kyber-graph-history': { product: 'kyber', path: '/graph-history', icon: 'history', label: 'Graph history', decorativeByDefault: true, description: 'Authoritative graph history: parity, gateway enforcement, checkpoints.' },
   'kyber-journey-health': { product: 'kyber', path: '/journey-health', icon: 'map-pinned', label: 'Journey health', decorativeByDefault: true, description: 'Journey health operations.' },
   'kyber-intelligence-quality': { product: 'kyber', path: '/intelligence-quality', icon: 'circle-gauge', label: 'Intelligence quality', decorativeByDefault: true, description: 'Intelligence quality.' },
   'kyber-suggestions': { product: 'kyber', path: '/intelligence/suggestions', icon: 'lightbulb', label: 'Suggestions', decorativeByDefault: true, description: 'Intelligence suggestions.' },

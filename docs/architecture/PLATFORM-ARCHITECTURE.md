@@ -106,7 +106,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
-  "services/api/main.py": "sha256:f26e8823554dc9c8b1bed822a5a3a6766acc8d8394912b11f1766e8b6e3f35aa"
+  "services/api/main.py": "sha256:efb6ec35c0bc82ecb97a9853fec380ae98d790d1175dd328fba5bfc78dc6b69f"
   "services/api/middleware/middleware.py": "sha256:cb4b8045d984cb7a5e546b4fc8210de90cab43f6b5d12595f5b98728f21fe54b"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -446,6 +446,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/profile/{entity_id}/record` | GET | Entity Record (`subject_kind=entity\|agent`) composed from governed 360 frames; activity split direct / delegated / downstream |
 | `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows; the client name is the tool's self-reported User-Agent, never identity |
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis |
+| `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |
 | `/v1/ml/predict` | POST | ML inference (single; 9 models: intent, bot, session, identity, journey, churn, LTV, anomaly, attribution) |

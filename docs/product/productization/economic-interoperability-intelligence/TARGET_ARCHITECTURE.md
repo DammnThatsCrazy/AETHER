@@ -22,7 +22,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
-  "services/api/main.py": "sha256:f26e8823554dc9c8b1bed822a5a3a6766acc8d8394912b11f1766e8b6e3f35aa"
+  "services/api/main.py": "sha256:efb6ec35c0bc82ecb97a9853fec380ae98d790d1175dd328fba5bfc78dc6b69f"
 ---
 
 # Target Architecture

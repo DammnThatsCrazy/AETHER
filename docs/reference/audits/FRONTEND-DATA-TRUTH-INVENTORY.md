@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:3195372d1012d2aa69103bc483a6e2043bb28b12c76ee575cc346bfd6f1c5562"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:7168500997f853e2d8485e83ef4a08fc770903dd6c0020230462dfc292e959d2"
+  "apps/kyber-web/": "sha256:b6d8aeb4ad8893293c74b15d3c8aad76c7579ba38d88c484dec65fb2541611a8"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -91,6 +91,11 @@ when it is null (no scored identity cluster) the page shows "not scored", never
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
 as returned: counts come from audit ledger rows, a truncated scan says so, and
 tool names are shown as what each tool reported about itself.
+
+Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
+and the tenant read as returned: pass / fail, readiness and blocking reasons are
+the server's, a missing run shows "No run" (never a pass), and a checkpoint
+read failure is named in the table rather than shown as no checkpoints.
 
 Settings → AI Agents reads no tenant data. Its harness list, earned status and
 config shapes are the generated agent catalog, built from the live MCP server.

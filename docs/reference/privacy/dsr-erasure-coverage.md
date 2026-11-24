@@ -9,7 +9,7 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:d60befccd81eca8e3691070511c64d2aa8f18ecc76cd515fb7803d12497fc5d5"
+  "config/storage_policies.yaml": "sha256:402f1109a8e2610939bef928fe419b62625059b579308e0f0ba1fa36f6be671d"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:48c1663ad19c44589f1d6f8f9efae58283293bbf3c00f9edb1a22187871b5fbc"
   "services/api/governance/consent/erasure_planes.py": "sha256:f050c2fd767a21619d6141551cea3467fa3fa63b47f423db76039575287dea4f"

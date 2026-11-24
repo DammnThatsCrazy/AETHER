@@ -66,6 +66,7 @@ export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   { path: '/packages',        label: 'Packages',        workspace: 'platform', section: 'Pipeline', destination: 'kyber-packages' },
   { path: '/deployment-readiness', label: 'Deployment Review', workspace: 'platform', section: 'Security and reliability', destination: 'kyber-deployment-readiness' },
   { path: '/reliability',     label: 'Reliability',     workspace: 'platform', section: 'Security and reliability', destination: 'kyber-reliability' },
+  { path: '/graph-history',   label: 'Graph History',   workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-graph-history' },
   { path: '/journey-health',  label: 'Journey Health',  workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-journey-health' },
   { path: '/intelligence-quality', label: 'Intel Quality', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-intelligence-quality' },
   { path: '/intelligence/suggestions', label: 'Suggestions', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-suggestions', requirement: { flag: 'suggestions_enabled' } },

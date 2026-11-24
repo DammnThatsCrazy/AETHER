@@ -6,6 +6,7 @@ import { ThemeProvider, ToastProvider } from '@aether/ui';
 import { KyberDerivativesOpsPage } from '@kyber/pages/derivatives/kyber-derivatives-ops-page';
 import { ImplementationPage } from '@kyber/pages/implementation';
 import { KyberInteropOpsPage } from '@kyber/pages/interop/kyber-interop-ops-page';
+import { GraphHistoryPage } from '@kyber/pages/graph-history';
 import { JourneyHealthPage } from '@kyber/pages/journey-health';
 import { KyberStablecoinsOpsPage } from '@kyber/pages/stablecoins/kyber-stablecoins-ops-page';
 
@@ -43,6 +44,10 @@ vi.mock('@kyber/features/onboarding', () => ({
   useImplementationBlockers: () => ({ loading: false, error: null, data: { items: [], count: 0 } }),
   useCustomerSuccessTriggers: () => ({ loading: false, error: null, data: { items: [], count: 0 } }),
 }));
+vi.mock('@kyber/features/graph-history', () => ({
+  useGraphHistoryFleet: () => ({ data: { tenants: [], totals: {} }, loading: false, error: null, reload: () => undefined }),
+  useGraphHistoryTenant: () => ({ data: null, loading: false, error: null, queued: null, runParity: async () => undefined }),
+}));
 vi.mock('@kyber/features/journey-health', () => ({
   useJourneyHealth: () => ({
     data: { overview: {}, sdkParity: { platforms: {} }, droppedEvents: { items: [] } },
@@ -58,6 +63,7 @@ const cases: readonly [string, string, ComponentType, string][] = [
   ['/implementation', '/implementation', ImplementationPage, 'No implementation plans yet'],
   ['/implementation/tenant-local', '/implementation/:tenantId', ImplementationPage, 'No tenant selected'],
   ['/journey-health', '/journey-health', JourneyHealthPage, 'No SDK journey emissions yet'],
+  ['/graph-history', '/graph-history', GraphHistoryPage, 'No parity runs or promotions yet'],
 ];
 
 describe('Kyber operations successful-empty routes', () => {

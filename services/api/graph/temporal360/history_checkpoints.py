@@ -97,6 +97,12 @@ class HistoryCheckpointStore:
         rows = await self._index.find_many(filters={"tenant_id": tenant_id}, limit=KEEP_PER_TENANT * 4)
         return sorted(rows, key=lambda r: int(r.get("ledger_offset") or 0), reverse=True)
 
+    async def list_for_tenant(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Checkpoint descriptors for a tenant, newest first (no payloads)."""
+        return [{k: row.get(k) for k in ("ledger_offset", "recorded_through", "row_count",
+                                          "digest", "codec_version", "saved_at")}
+                for row in await self._rows(tenant_id)]
+
     async def save(self, tenant_id: str, state: GraphReplayState, *, ledger_offset: int,
                    recorded_through: str, row_count: int) -> Optional[dict[str, Any]]:
         from shared.storage.manager import StoragePolicyViolationError

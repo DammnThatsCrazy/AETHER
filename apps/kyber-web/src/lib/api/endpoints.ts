@@ -2662,6 +2662,14 @@ export const api = {
   },
 
   // ── SDK Health Monitoring ──────────────────────────────────────────────────
+  graphHistory: {
+    fleet: () =>
+      restClient.get('/v1/kyber/graph-history', wrap(unknownSchema)).then(r => r.data),
+    tenant: (tenantId: string) =>
+      restClient.get(`/v1/kyber/graph-history/tenants/${encodeURIComponent(tenantId)}`, wrap(unknownSchema)).then(r => r.data),
+    runParity: (tenantId: string) =>
+      restClient.post(`/v1/kyber/graph-history/tenants/${encodeURIComponent(tenantId)}/parity`, wrap(unknownSchema), {}).then(r => r.data),
+  },
   journeyHealth: {
     overview: () =>
       restClient.get('/v1/admin/journey-health', wrap(unknownSchema)).then(r => r.data),
