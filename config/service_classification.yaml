@@ -89,6 +89,7 @@ services:
   geo: {class: experimental, stage: graph, reason: "geographic intelligence pipeline (returns null until provisioned)"}
   geographic360: {class: beta, stage: product, reason: "Geographic360 intelligence projection provider"}
   governance: {class: internal, stage: control-plane, reason: "governance decision evaluation and audit routes"}
+  governed_reads: {class: beta, stage: product, reason: "governed reads of source health, connections, coverage, lineage and graph changes (WO-09)"}
   identity: {class: core, stage: resolution, reason: "backend-owned identity resolution authority"}
   imports: {class: core, stage: intake, reason: "tenant file import engine"}
   incentive_context: {class: beta, stage: intelligence, reason: "Social360 incentive context resolution"}
