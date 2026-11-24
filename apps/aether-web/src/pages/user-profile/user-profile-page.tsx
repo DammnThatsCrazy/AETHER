@@ -1118,7 +1118,11 @@ function BehavioralTab({ userId }: { userId: string }) {
           <p className="text-sm text-text-secondary mb-3">{fmt(why.behavioral_context)}</p>
         )}
         {why.overall_confidence !== undefined && (
-          <p className="text-xs text-text-muted mb-3">Overall confidence: {Math.round(Number(why.overall_confidence) * 100)}%</p>
+          <p className="text-xs text-text-muted mb-3">
+            {typeof why.overall_confidence === 'number' && Number.isFinite(why.overall_confidence)
+              ? <>Overall confidence: {Math.round(why.overall_confidence * 100)}%</>
+              : <>Overall confidence: not scored</>}
+          </p>
         )}
         {topSignals.length === 0
           ? <p className="text-xs text-text-muted">No behavioral signals were returned.</p>

@@ -1185,6 +1185,8 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
             "model_type": model_type,
             "data_quality": "not_provisioned",
             "unconverted_credit_count": 0,
+            "identity_verified_conversions": Decimal("0"),
+            "identity_unverified_conversions": Decimal("0"),
             "dimension_rollups": _dimension_rollups([]),
             "credits": [],
         }
@@ -1208,8 +1210,16 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
         1 for c in credits
         if "attributed_net_revenue" in c and c["attributed_net_revenue"] is None
     )
+    # Credit whose touchpoint identity is unknown (or only client-asserted) is
+    # kept, and reported apart from credit resting on a server-derived identity.
+    verified = sum(
+        _to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
+        if c.get("identity_confidence") is not None
+    )
 
     return {
+        "identity_verified_conversions": verified,
+        "identity_unverified_conversions": total_conversions - verified,
         "total_attributed_conversions": total_conversions,
         "total_attributed_gross_revenue": total_gross,
         "total_attributed_net_revenue": total_net,

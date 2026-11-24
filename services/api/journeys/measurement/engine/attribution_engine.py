@@ -368,6 +368,11 @@ class AttributionEngine:
                     "source_classification_id": tp_meta.get("source_classification_id") if tp_meta else None,
                     "attribution_eligible": tp_meta.get("attribution_eligible", True) if tp_meta else True,
                     "verified_referral_link_id": tp_meta.get("verified_referral_link_id") if tp_meta else None,
+                    # Null = identity unverified (unknown or client-asserted);
+                    # rollups report verified and unverified credit apart.
+                    "identity_confidence": (
+                        decision_identity_confidence(tp_meta) if tp_meta else None
+                    ),
                     "credit_weight": str(weight),
                     "attributed_conversion_count": str(weight),
                     "attributed_gross_revenue": _scaled(weight, gross_revenue),
@@ -671,6 +676,25 @@ def _find_touchpoint_by_id(
     )
 
 
+def decision_identity_confidence(tp: dict[str, Any]) -> Optional[float]:
+    """The identity confidence a decision may use, or ``None`` when unknown.
+
+    In legacy SDK mode (subject hints off) Silver holds the client-sent
+    ``identityConfidence`` verbatim, so a client could raise its own score; it is
+    never a decision input. With subject hints on, the projector no longer
+    stores client values, and any score present is server-derived.
+    """
+    from config.settings import settings
+
+    if not settings.subject_hints.enabled:
+        return None
+    value = tp.get("identity_confidence")
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _touchpoint_exclusion_reason(
     tp: dict[str, Any],
     *,
@@ -720,8 +744,10 @@ def _touchpoint_exclusion_reason(
             return "view_engagement_threshold"
 
     if identity_confidence_min > 0.0:
-        confidence = tp.get("identity_confidence")
-        if confidence is not None and float(confidence) < identity_confidence_min:
+        # Only a server-derived score can exclude. Unknown identity (no score, or
+        # a client-asserted one) is included and its credit marked unverified.
+        confidence = decision_identity_confidence(tp)
+        if confidence is not None and confidence < identity_confidence_min:
             return "low_identity_confidence"
 
     eligible, reason = _comms_eligibility(tp)

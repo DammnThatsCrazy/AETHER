@@ -401,20 +401,23 @@ async def group_intelligence(population_id: str, request: Request):
 
     # Aggregate membership evidence
     basis_distribution: dict[str, int] = {}
-    confidence_sum = 0.0
+    scores: list[float] = []
     for m in members:
         basis = m.get("basis", "unknown")
         basis_distribution[basis] = basis_distribution.get(basis, 0) + 1
-        confidence_sum += m.get("confidence", 0.0)
+        if m.get("confidence") is not None:
+            scores.append(float(m["confidence"]))
 
-    avg_confidence = confidence_sum / max(len(members), 1)
+    # Unscored members are unknown, not 0; no scores at all is null, not 0.
+    avg_confidence = sum(scores) / len(scores) if scores else None
 
     return APIResponse(data={
         "population_id": population_id,
         "name": group.get("name"),
         "type": group.get("population_type"),
         "member_count": len(members),
-        "avg_confidence": round(avg_confidence, 4),
+        "avg_confidence": round(avg_confidence, 4) if avg_confidence is not None else None,
+        "scored_member_count": len(scores),
         "membership_basis_distribution": basis_distribution,
         "definition": group.get("definition", {}),
         "metadata": group.get("metadata", {}),
