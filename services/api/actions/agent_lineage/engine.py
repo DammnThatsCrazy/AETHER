@@ -247,6 +247,8 @@ class LineageEngine:
         self._source_truncation: list[str] = []
         self._pass_disclosures: list[str] = []
         self._persisted_summaries: set[str] = set()
+        self._last_as_of: Optional[float] = None
+        self._last_disclosures: tuple = ((), ())
         self._trail = RunTrail()
         self.duplicates_ignored = 0
         self.cross_tenant_rejected = 0
@@ -823,7 +825,21 @@ class LineageEngine:
         for agent in rebuilt:
             self._rebuild_rows(agent, as_of, result, changed)
         counts = self._rollup(as_of, changed)
-        clusters = self._clusters(changed)
+        live_principals = {p for p, agents in self._principal_agents.items() if agents}
+        # Only principals whose rows changed are re-summarized and re-clustered,
+        # unless the evidence clock moved (activity windows shift for everyone) or
+        # nothing was persisted yet. A pass with nothing new does no tenant-wide work.
+        # Pass-level disclosures appear in every summary, so a change re-summarizes all.
+        disclosures = (tuple(self._pass_disclosures), tuple(self._source_truncation))
+        if (as_of != self._last_as_of or not self._persisted_summaries
+                or disclosures != self._last_disclosures):
+            scope = set(live_principals)
+        else:
+            scope = {principal for principal, _ in changed} | {p for p, _ in result.rows_removed}
+            scope &= live_principals
+        self._last_as_of = as_of
+        self._last_disclosures = disclosures
+        clusters = self._clusters(changed, scope)
         result.clusters = clusters
         for key in changed:
             row = self._rows.get(key)
@@ -839,10 +855,9 @@ class LineageEngine:
                 moved.add(agent)
         result.nodes_upserted = [self._node_record(agent, counts) for agent in sorted(rebuilt | moved)]
         result.nodes_removed.sort()
-        live_principals = {p for p, agents in self._principal_agents.items() if agents}
         result.summaries = [
             self._summary(principal, as_of, clusters.get(principal, []))
-            for principal in sorted(live_principals)
+            for principal in sorted(scope)
         ]
         result.summaries_removed = sorted(self._persisted_summaries - live_principals)
         self._persisted_summaries = live_principals
@@ -1131,13 +1146,17 @@ class LineageEngine:
             theirs["max_depth"] = max(theirs["max_depth"], mine["max_depth"] + 1)
         return counts
 
-    def _clusters(self, changed: set[tuple[str, str]]) -> dict[str, list[dict[str, Any]]]:
-        """Derived analytic groupings. Each one states why its members are grouped."""
+    def _clusters(self, changed: set[tuple[str, str]],
+                  scope: Optional[set[str]] = None) -> dict[str, list[dict[str, Any]]]:
+        """Derived analytic groupings. Each one states why its members are grouped.
+
+        ``scope`` limits the work to those principals; ``None`` means all.
+        """
         cfg = self.config
         out: dict[str, list[dict[str, Any]]] = {}
         membership: dict[tuple[str, str], list[str]] = defaultdict(list)
         for principal, agents in self._principal_agents.items():
-            if not agents:
+            if not agents or (scope is not None and principal not in scope):
                 continue
             groups: dict[tuple[str, str, str], list[str]] = defaultdict(list)
             for agent in agents:
@@ -1168,6 +1187,8 @@ class LineageEngine:
                     membership[(principal, agent)].append(cluster_id)
             out[principal] = emitted
         for key, row in self._rows.items():
+            if scope is not None and key[0] not in scope:
+                continue
             ids = sorted(membership.get(key, ()))
             if row.get("cluster_ids") != ids:
                 row["cluster_ids"] = ids

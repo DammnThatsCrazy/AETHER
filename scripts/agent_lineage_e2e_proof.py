@@ -83,6 +83,7 @@ TENANT = "tenant-e2e-lineage"
 API_KEY = "ak_e2e_lineage_proof_only"
 BATCH = 500
 QUIET_READ_SECONDS = 20
+READER_PAUSE_SECONDS = 0.25
 NAMESPACE = uuid.UUID("6f1c5d7e-3a1b-4c2d-9e8f-0a1b2c3d4e5f")
 
 
@@ -368,7 +369,9 @@ async def _readers(client: Any, meta: dict[str, Any], stop: asyncio.Event, reade
             timings[path].append((time.perf_counter() - start) * 1000)
             if response.status_code >= 500 or response.status_code in (401, 403, 404):
                 errors.append(f"{path} {response.status_code}")
-            await asyncio.sleep(0)
+            # Think time: a reader is a person or agent, not a tight loop that would
+            # queue every request behind the others in this single process.
+            await asyncio.sleep(READER_PAUSE_SECONDS)
 
     await asyncio.gather(*(reader(i) for i in range(readers)))
     return {"readers": readers, "errors": len(errors), "error_sample": errors[:5],
@@ -453,16 +456,15 @@ async def _run(app: Any, agents: int, readers: int) -> dict[str, Any]:
         report["reconcile_full"]["seconds"] = round(time.perf_counter() - start, 2)
         report["counts_after_reconcile"] = await _counts(pool)
 
-        # Restart: a fresh service restores the checkpointed fold.
+        # Restart: the first worker is gone, and a fresh one restores the fold.
+        del service, checkpoints
+        gc.collect()
         restarted = _service(pool, FoldCheckpointStore())
         set_service(restarted)
         start = time.perf_counter()
         restore = await restarted.reconcile(TENANT)
         report["restart"] = {"mode": restore["mode"], "seconds": round(time.perf_counter() - start, 2),
                              "facts_applied": restore["facts_applied"]}
-        # The first worker is gone after a restart; release its fold.
-        del service, checkpoints
-        gc.collect()
 
         stop = asyncio.Event()
 

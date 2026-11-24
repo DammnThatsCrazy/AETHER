@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import io
 import json
 from collections import defaultdict
 from typing import Any, Optional
@@ -192,9 +193,61 @@ def restore(document: dict[str, Any], engine: LineageEngine) -> LineageEngine:
     return engine
 
 
+def _dump(value: Any) -> str:
+    return json.dumps(_enc(value), separators=(",", ":"))
+
+
+def _write_mapping(out: io.StringIO, value: dict) -> None:
+    """A dict / defaultdict written entry by entry, in exactly ``_enc``'s shape.
+
+    The fold's large mappings (one entry per agent or run) are never built as one
+    encoded tree, so peak memory stays near the size of the output, not a multiple.
+    """
+    if isinstance(value, defaultdict):
+        factory = value.default_factory
+        name = next((k for k, v in _DEFAULT_FACTORIES.items() if v is factory), None)
+        if name is None:
+            raise CheckpointError(f"unsupported defaultdict factory {factory!r}")
+        out.write('{"$dd":' + json.dumps(name) + ',"v":[')
+    else:
+        out.write('{"$d":[')
+    for index, (key, item) in enumerate(value.items()):
+        if index:
+            out.write(",")
+        out.write("[" + _dump(key) + "," + _dump(item) + "]")
+    out.write("]}")
+
+
 def encode(engine: LineageEngine) -> bytes:
-    """JSON bytes; the storage manager applies the policy codec (zstd)."""
-    return json.dumps(snapshot(engine), separators=(",", ":")).encode()
+    """JSON bytes, identical to ``json.dumps(snapshot(engine))``; streamed per entry.
+
+    The storage manager applies the policy codec (zstd).
+    """
+    out = io.StringIO()
+    out.write('{"codec_version":' + json.dumps(CODEC_VERSION)
+              + ',"projection_version":' + json.dumps(PROJECTION_VERSION)
+              + ',"tenant_id":' + json.dumps(engine.tenant_id) + ',"state":{')
+    first = True
+    for name, value in vars(engine).items():
+        if name in _SKIP_ATTRS:
+            continue
+        out.write(("" if first else ",") + json.dumps(name) + ":")
+        first = False
+        if isinstance(value, dict):
+            _write_mapping(out, value)
+        elif isinstance(value, RunTrail):
+            out.write('{"$trail":{')
+            for index, (attr, item) in enumerate(vars(value).items()):
+                out.write(("," if index else "") + json.dumps(attr) + ":")
+                if isinstance(item, dict):
+                    _write_mapping(out, item)
+                else:
+                    out.write(_dump(item))
+            out.write("}}")
+        else:
+            out.write(_dump(value))
+    out.write("}}")
+    return out.getvalue().encode()
 
 
 def decode(payload: bytes, engine: LineageEngine) -> LineageEngine:

@@ -178,3 +178,13 @@ async def test_principal_trail_pages_owned_agents():
     assert "A" in agents
     assert agents["A"]["runs"][0]["run"]["run_id"] == "rA1"
     assert isinstance(service, AgentLineageService)
+
+
+def test_streamed_checkpoint_bytes_equal_the_snapshot_document():
+    import json
+
+    engine = LineageEngine(T)
+    engine.ingest(_facts())
+    engine.resolve()
+    assert json.loads(checkpoint.encode(engine)) == json.loads(
+        json.dumps(checkpoint.snapshot(engine), separators=(",", ":")))

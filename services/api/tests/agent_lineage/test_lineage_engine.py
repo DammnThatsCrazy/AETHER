@@ -608,3 +608,41 @@ def test_node_exposes_execution_verification_mix():
     assert nodes["mixed"]["strongest_execution_verification"] == "deployment_verified"
     assert nodes["mixed"]["has_source_reported_facts"] is True
     assert nodes["unsigned"]["execution_verification_states"] == ["source_reported"]
+
+
+def test_scoped_summaries_equal_a_full_rebuild_across_incremental_passes():
+    """Only touched principals are re-summarized; the latest summary per principal
+    must still equal what a full rebuild computes."""
+    import random as _random
+
+    from actions.agent_lineage import synthetic as SYN
+
+    fixture = SYN.build_fixture(400)
+    facts = list(fixture.facts)
+    _random.Random(3).shuffle(facts)
+
+    def load_authority(engine):
+        for record in fixture.authorities:
+            engine.upsert_authority(record)
+        for binding in fixture.bindings:
+            engine.upsert_binding(binding)
+
+    incremental = LineageEngine(SYN.TENANT)
+    load_authority(incremental)
+    latest: dict = {}
+    third = len(facts) // 3
+    for batch in (facts[:third], facts[third:2 * third], facts[2 * third:], []):
+        incremental.ingest(batch)
+        result = incremental.resolve()
+        for summary in result.summaries:
+            latest[summary["principal_entity_id"]] = summary
+        for principal in result.summaries_removed:
+            latest.pop(principal, None)
+
+    full = LineageEngine(SYN.TENANT)
+    load_authority(full)
+    full.ingest(facts)
+    expected = {s["principal_entity_id"]: s for s in full.resolve().summaries}
+    assert latest.keys() == expected.keys()
+    for principal, summary in expected.items():
+        assert latest[principal] == summary, principal
