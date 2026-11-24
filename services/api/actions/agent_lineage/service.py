@@ -92,11 +92,12 @@ async def _delegation_authority(tenant_id: str) -> list[AuthorityRecord]:
 
     repo = DelegationRepository()
     out: list[AuthorityRecord] = []
+    identities = await _authenticated_user_identities(tenant_id)
     offset = 0
     while True:
         page = await repo.find_many(filters={"tenant_id": tenant_id}, limit=DELEGATION_PAGE, offset=offset)
         for row in page:
-            record = authority_from_delegation(tenant_id, row)
+            record = authority_from_delegation(tenant_id, row, identities)
             if record is not None:
                 out.append(record)
         if len(page) < DELEGATION_PAGE:
@@ -104,7 +105,42 @@ async def _delegation_authority(tenant_id: str) -> list[AuthorityRecord]:
         offset += DELEGATION_PAGE
 
 
-def authority_from_delegation(tenant_id: str, row: dict[str, Any]) -> Optional[AuthorityRecord]:
+def _canonical_row(row: dict[str, Any]) -> dict[str, Any]:
+    """A row as the store returns it (JSON round trip), for equality with persisted rows."""
+    import json
+
+    return json.loads(json.dumps(row, default=str))
+
+
+async def _authenticated_user_identities(tenant_id: str) -> dict[str, frozenset[str]]:
+    """Signed-in user id -> canonical entities it is bound to at proof strength.
+
+    Only server-made ``aether_user`` claim bindings at a proof evidence class
+    count (see ``POST /v1/agent-lineage/bindings/self``); the public binding
+    route can only store ``TENANT_DECLARED`` and never upgrades a grant.
+    """
+    from shared.agent_lineage.vocabulary import PRINCIPAL_PROOF_EVIDENCE_CLASSES
+
+    from .repository import PrincipalBindingRepository
+
+    out: dict[str, set[str]] = {}
+    offset = 0
+    repo = PrincipalBindingRepository()
+    while True:
+        page = await repo.find_many(filters={"tenant_id": tenant_id, "namespace": "aether_user"},
+                                    limit=DELEGATION_PAGE, offset=offset)
+        for row in page:
+            user, entity = ref(row.get("claim_ref")), ref(row.get("principal_entity_id"))
+            if (row.get("tenant_id") == tenant_id and user and entity and row.get("kind") == "claim"
+                    and row.get("evidence_class") in PRINCIPAL_PROOF_EVIDENCE_CLASSES):
+                out.setdefault(user, set()).add(entity)
+        if len(page) < DELEGATION_PAGE:
+            return {k: frozenset(v) for k, v in out.items()}
+        offset += DELEGATION_PAGE
+
+
+def authority_from_delegation(tenant_id: str, row: dict[str, Any],
+                              identities: Optional[dict[str, frozenset[str]]] = None) -> Optional[AuthorityRecord]:
     if row.get("tenant_id") != tenant_id:
         return None
     delegation_id = ref(row.get("delegation_id")) or ref(row.get("id"))
@@ -128,7 +164,11 @@ def authority_from_delegation(tenant_id: str, row: dict[str, Any]) -> Optional[A
         revoked_at=epoch(row.get("revoked_at")),
         # Any writer can name any grantor, so a row proves nothing unless the grantor
         # itself made it. Anything else is a declaration and resolves as inferred at most.
-        verified=bool(grantor and row.get("asserted_by_entity_id") == grantor),
+        # A signed-in user whose verified email resolves to the grantor entity
+        # (a server-made aether_user binding) also counts as the grantor.
+        verified=bool(grantor and (
+            row.get("asserted_by_entity_id") == grantor
+            or grantor in (identities or {}).get(ref(row.get("asserted_by_entity_id")) or "", frozenset()))),
         version=2 if row.get("revoked_at") else 1,
         evidence_refs=(f"delegation:{delegation_id}",),
     )
@@ -462,12 +502,21 @@ class AgentLineageService:
         result = engine.resolve()
         if rebuild:
             await self._diff_rebuild(tenant_id, engine, result)
-        await self.repo.apply(result, expected_generation=generation)
+        try:
+            await self.repo.apply(result, expected_generation=generation)
+        except BaseException:
+            # The engine already advanced past this delta. Forget it so the next
+            # reconcile rebuilds and diffs against what was actually persisted:
+            # rows a partial correction already wrote drop out, the rest is
+            # written (resumable corrections, C4).
+            self._engines.pop(tenant_id, None)
+            raise
         self._engines[tenant_id] = (engine, alias_key, generation)
         checkpointed = await self._maybe_checkpoint(
             tenant_id, engine, generation=generation, alias_key=alias_key,
             applied=applied, force=rebuild)
         published = await self._publish_fanout_signals(tenant_id, result, generation)
+        auto_labels = await self._auto_label(tenant_id, result)
         self._engines.move_to_end(tenant_id)
         while len(self._engines) > MAX_CACHED_ENGINES:
             self._engines.popitem(last=False)
@@ -476,6 +525,7 @@ class AgentLineageService:
             "tenant_id": tenant_id,
             "mode": "full" if rebuild else ("restored" if restored else "incremental"),
             "checkpointed": checkpointed,
+            "automated_labels": auto_labels,
             "facts_read": facts_read,
             "facts_applied": applied,
             "as_of": result.as_of,
@@ -534,6 +584,26 @@ class AgentLineageService:
             logger.warning("agent_lineage_signal_publish_failed", extra={"error": type(exc).__name__})
             return None
 
+    async def _auto_label(self, tenant_id: str, result: ResolveResult) -> Optional[dict[str, int]]:
+        """Re-evaluate automated calibration labels for principals that changed.
+
+        Best effort: calibration labels never affect lineage, so a failure here
+        is disclosed in the reconcile stats and changes nothing else.
+        """
+        if not result.summaries:
+            return None
+        from .calibration import generate_automated_labels
+
+        try:
+            return await generate_automated_labels(tenant_id, result.summaries)
+        except Exception as exc:  # noqa: BLE001 - calibration is advisory
+            logger.warning("agent_lineage_auto_label_failed", extra={"error": type(exc).__name__})
+            return None
+
+    async def correction_status(self, tenant_id: str) -> Optional[dict[str, Any]]:
+        """Progress of a large, resumable correction (None when none was chunked)."""
+        return await self.repo.correction_status(tenant_id)
+
     async def _diff_rebuild(self, tenant_id: str, engine: LineageEngine, result: ResolveResult) -> None:
         prior = await self.repo.prior_rows(tenant_id)
         if not prior:
@@ -542,6 +612,13 @@ class AgentLineageService:
             prior, engine.rows(), cap=self._config.restatement_row_log_cap,
         )
         result.rows_removed = sorted(set(result.rows_removed) | set(removed))
+        # Rows already persisted with identical content need no write. After a
+        # crash mid-correction this is what makes the rebuild resume: the
+        # chunks that landed match and drop out.
+        result.rows_upserted = [
+            row for row in result.rows_upserted
+            if prior.get((row["principal_entity_id"], row["agent_entity_id"])) != _canonical_row(row)
+        ]
         result.restatements = restatements
         result.restatements_dropped = dropped
         current = {key[1] for key in engine.rows()}
@@ -654,9 +731,10 @@ class AgentLineageService:
         return assess_principal(summary, clusters=clusters)
 
     async def calibration(self, tenant_id: str) -> dict[str, Any]:
-        """Candidate thresholds against this tenant's adjudicated principals. Changes nothing."""
+        """Candidate thresholds by label source (human, automated, seeded). Changes nothing."""
         from intelligence.risk360.fanout import fanout_signals
-        from intelligence.risk360.fanout_calibration import evaluate
+
+        from .calibration import CalibrationLabelRepository, calibration_report, seed_corpus_cached
 
         verdicts = await self._adjudication_loader(tenant_id)
         labels: dict[str, bool] = {}
@@ -671,7 +749,28 @@ class AgentLineageService:
             summary = await self.repo.summary(tenant_id, principal)
             if summary is not None:
                 points.append({"signals": fanout_signals(summary), "confirmed": confirmed})
-        return evaluate(points)
+        automated = []
+        for row in await CalibrationLabelRepository().find_many(
+                filters={"tenant_id": tenant_id, "source": "automated"}, limit=10_000):
+            if row.get("principal_entity_id") in labels:
+                continue  # a human verdict outranks an automated label
+            automated.append({"signals": row.get("signals") or {}, "confirmed": row.get("label") == "malicious"})
+        return calibration_report(human=points, automated=automated, seeded=seed_corpus_cached()["points"])
+
+    async def generate_automated_labels(self, tenant_id: str) -> dict[str, Any]:
+        """Label principals whose own evidence is unambiguous (calibration only)."""
+        from .calibration import generate_automated_labels
+
+        totals = {"written": 0, "skipped_ambiguous": 0}
+        after = None
+        while True:
+            page = await self.repo.list_summaries(tenant_id, after, 500)
+            if not page:
+                return totals
+            counts = await generate_automated_labels(tenant_id, page)
+            for key in totals:
+                totals[key] += counts[key]
+            after = page[-1]["principal_entity_id"]
 
     async def investigation(self, tenant_id: str, principal: str) -> dict[str, Any]:
         """Everything the operator's first screen needs, in bounded reads."""

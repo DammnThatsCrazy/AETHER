@@ -226,6 +226,68 @@ class PrincipalBindingRequest(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=25)
 
 
+AUTHENTICATED_USER_NAMESPACE = "aether_user"
+
+
+@router.post("/bindings/self", status_code=201)
+async def bind_signed_in_user(request: Request):
+    """Bind the signed-in user to the canonical entity their verified email resolves to.
+
+    Takes no entity id: the server resolves the user's own verified sign-in
+    email through identity resolution, so a user can never bind themselves to
+    someone else's entity. The binding is ``DETERMINISTIC_BINDING`` in the
+    ``aether_user`` namespace, and a delegation that user grants naming that
+    entity then counts as verified (the grantor made it).
+    """
+    tenant_id = _tenant_id(request)
+    tenant = request.state.tenant
+    user_id = getattr(tenant, "user_id", None)
+    if not user_id:
+        raise BadRequestError("binding yourself requires a signed-in user session")
+    from repositories.repos import UserRepository
+
+    user = await UserRepository().find_by_id(user_id)
+    if not user or user.get("tenant_id") not in (None, tenant_id):
+        raise BadRequestError("binding yourself requires a signed-in user session")
+    email = user.get("email")
+    if not email or user.get("email_verified") is not True:
+        raise BadRequestError("your sign-in email must be verified before it can prove an identity")
+    entity_id = await _resolve_email_entity(request, tenant_id, email)
+    if not entity_id:
+        raise NotFoundError("no canonical entity resolves to your verified email in this tenant")
+    from ._common import stable_hash
+    from .evidence import PrincipalBinding
+    from .repository import PrincipalBindingRepository
+
+    binding = PrincipalBinding(
+        tenant_id=tenant_id, kind="claim", principal_entity_id=entity_id,
+        evidence_class="DETERMINISTIC_BINDING", namespace=AUTHENTICATED_USER_NAMESPACE,
+        claim_ref=user_id, source="authenticated_self",
+        evidence_refs=(f"user:{user_id}", "identity:verified_email_resolution"),
+    )
+    binding_id = "alb_" + stable_hash(tenant_id, *binding.key)
+    repo = PrincipalBindingRepository()
+    existing = await repo.find_by_id(binding_id)
+    record = {
+        "id": binding_id, "tenant_id": tenant_id, "kind": binding.kind,
+        "principal_entity_id": entity_id, "evidence_class": binding.evidence_class,
+        "namespace": binding.namespace, "claim_ref": user_id, "agent_entity_id": None,
+        "version": int((existing or {}).get("version") or 0) + 1,
+        "evidence_refs": list(binding.evidence_refs), "source": binding.source,
+    }
+    stored = await (repo.update(binding_id, record) if existing else repo.insert(binding_id, record))
+    return APIResponse(data=stored).to_dict()
+
+
+async def _resolve_email_entity(request: Request, tenant_id: str, email: str) -> Optional[str]:
+    from dependencies.providers import get_cache, get_graph
+    from identity.profile.routes import _get_resolver
+
+    resolver = _get_resolver(graph=get_graph(), cache=get_cache())
+    resolved = await resolver.resolve(tenant_id=tenant_id, email=email)
+    return str(resolved) if resolved else None
+
+
 @router.post("/bindings", status_code=201)
 async def declare_binding(body: PrincipalBindingRequest, request: Request):
     """Record a tenant's declaration of a principal link.
@@ -381,6 +443,23 @@ async def kyber_tree(
     _operator(request)
     service = await _kyber_service()
     return await _call(service.tree(tenant_id, principal_id, parent=parent, cursor=cursor, page_size=page_size))
+
+
+@kyber_router.get("/tenants/{tenant_id}/correction")
+async def kyber_correction(tenant_id: str, request: Request):
+    """Progress of a large, resumable lineage correction (e.g. after a root revocation)."""
+    _operator(request)
+    service = await _kyber_service()
+    status = await service.correction_status(tenant_id)
+    return APIResponse(data={"tenant_id": tenant_id, "correction": status}).to_dict()
+
+
+@kyber_router.post("/tenants/{tenant_id}/calibration/automated-labels")
+async def kyber_generate_automated_labels(tenant_id: str, request: Request):
+    """Label every principal whose own evidence is unambiguous. Calibration only."""
+    _operator(request)
+    service = await _kyber_service()
+    return await _call(service.generate_automated_labels(tenant_id))
 
 
 @kyber_router.get("/tenants/{tenant_id}/calibration")

@@ -32,6 +32,7 @@ source_files:
   - services/api/alembic/versions/20261127_agent_exec_dropped_columns.py
   - services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py
   - services/api/alembic/versions/20261129_semantic_facts.py
+  - services/api/alembic/versions/20261130_agent_lineage_corrections.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -65,6 +66,7 @@ source_hashes:
   "services/api/alembic/versions/20261127_agent_exec_dropped_columns.py": "sha256:a81bfd342d090bd27244a4b182d3bdaed8d870be0c7cd5378ec9f7f5d980cff4"
   "services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py": "sha256:fa1e63ee1d0bdcc5491ab5951f2aeae31a60b31f714d9d0215de3e9f920d0a8c"
   "services/api/alembic/versions/20261129_semantic_facts.py": "sha256:60e4d50d41a05179bcc851d667eeb914a590855da2ad72487eb518ae91788150"
+  "services/api/alembic/versions/20261130_agent_lineage_corrections.py": "sha256:0c3f713249ef6fabc9bae52ff2a0048a60b631919f9f0ece7793a9c9370781f5"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -550,6 +552,13 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   facts from this table. It is erased by the `semantic_facts` DSR component (actor,
   principal or object ref), and its storage policy lives in `config/storage_policies.yaml`
   (`semantic_facts`, as does the action-trail `agent_lineage_runs`).
+- `20261130_agent_lineage_corrections` adds progress columns to
+  `agent_lineage_tenant_state` (`correction_id`, `correction_applied`,
+  `correction_total`, `correction_started_at`, `correction_finished_at`). A
+  lineage result with more than 20,000 row changes is applied as a resumable
+  correction in chunks, each in its own transaction that records progress. The
+  runtime-created `agent_lineage_calibration_labels` table holds seeded and
+  automated calibration labels (never human verdicts).
 - Graph history (C2) adds two runtime-created `BaseRepository` tables:
   `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
   `enforce` by a passing parity run, with `last_parity_failed`) and

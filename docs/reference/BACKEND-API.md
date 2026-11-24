@@ -33,12 +33,12 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:9356e5a56aee114cb059fc12fd54b043fa592bbe8897627e6aa2955765ef98bf"
+  "services/api/actions/": "sha256:ba9264bb2a0c225ede80689655bfc10dababddcb4bf10eea01d48c6f2bcd5cb1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:b2b25d14da18942252461f0fb309b7051173e3dab8600e6110e6063d36b8fc91"
-  "services/api/graph/": "sha256:ad5407c4cce228efe49b97f3bbdec13023e95449eef57015b54c4b85dbce88e3"
+  "services/api/governance/": "sha256:fadd1ba41b987105437cf7e2285c795bd666ade7baae92f393b41c3bd06e704c"
+  "services/api/graph/": "sha256:9e99ba8ecd3f281c68d6b06fa9e296a83675ac560cf030393b0faed0fee34782"
   "services/api/identity/": "sha256:1bbf3caff0b6e70d7030f575f2c7a18c87625f281a30508d79cfc4dab18a68cd"
   "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
@@ -4171,8 +4171,11 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `POST /v1/agent-lineage/reconcile` — enqueues the durable `agent_lineage.reconcile` job, which folds new evidence; `full=true` rebuilds and logs restatements. The `agent_lineage_reconcile_sweep` worker runs this hourly per tenant, with a daily full rebuild for facts arriving with old timestamps.
 - Deployment `attestation_public_key` (`POST`/`PATCH /v1/agent/deployments`) — needs `admin` and an authenticated user, and one key per agent. Events signed with its private key are recorded `attested`.
 - `PUT /v1/agent-lineage/agents/{id}/adjudication` — also needs `admin` and an authenticated user. Records a verdict (`confirmed_malicious` or `cleared`) with a reason and evidence. The next reconcile applies it.
-- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds against adjudicated principals. Read-only; no threshold is recommended below 50 labels per class.
+- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds per label source (`human`, `human_and_automated`, `seeded`). It recommends from the strongest source with at least 50 labels per class and names it in `label_basis`; `calibrated` is true only for a human-labelled fit. Read-only.
+- `POST /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration/automated-labels` — `admin` and the Kyber telemetry flag. Labels every principal whose own evidence is unambiguous (calibration only; never a verdict, never raises risk). Reconcile also does this for changed principals.
+- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/correction` — progress of a large, resumable lineage correction (`applied`, `total`, `state`); null when none was chunked.
 - `POST /v1/agent-lineage/bindings` — records a tenant's declaration of a principal link. No evidence class is accepted: declarations are stored `TENANT_DECLARED` and resolve as inferred at most.
+- `POST /v1/agent-lineage/bindings/self` — signed-in users only. Takes no entity id: the server resolves the user's verified sign-in email to a canonical entity and records a `DETERMINISTIC_BINDING` claim (`aether_user` namespace), so grants that user makes naming that entity verify. `400` without a session or a verified email, `404` when no entity resolves.
 - `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/principals/{id}/investigation` — `admin` and the Kyber telemetry flag. The operator's first screen in bounded reads, with `/agents`, `/tree` and `/tenants/{tenant}/agents/{id}` for drilldown.
 
 ### Agent behavior read models

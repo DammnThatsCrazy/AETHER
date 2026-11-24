@@ -573,10 +573,297 @@
         "risk_from_behaviour_not_size": true
       },
       "peak_rss_mb": 2976.9
+    },
+    "250000": {
+      "agents": 250000,
+      "facts": 518747,
+      "legit_agents": 175000,
+      "abusive_agents": 75000,
+      "legit_root": "legit-0",
+      "abusive_root": "abusive-0",
+      "legit_sample": "legit-0/legit-9",
+      "abusive_sample": "abusive-0/abusive-4",
+      "machine": {
+        "cpus": 4,
+        "python": "3.13.18"
+      },
+      "api_ingest": {
+        "events": 508373,
+        "accepted": 508373,
+        "rejected": 0,
+        "rejection_reasons": {},
+        "seconds": 946.48,
+        "events_per_second": 537
+      },
+      "relay_to_silver": {
+        "published": 508373,
+        "dead_lettered": 0,
+        "seconds": 3135.65,
+        "events_per_second": 162
+      },
+      "counts_after_ingest": {
+        "bronze_rows": 508373,
+        "outbox_rows": 508373,
+        "silver_rows": 508373,
+        "lineage_nodes": 226507,
+        "lineage_runs": 226483
+      },
+      "reconcile_full": {
+        "tenant_id": "tenant-e2e-lineage",
+        "mode": "full",
+        "checkpointed": true,
+        "facts_read": 508373,
+        "facts_applied": 508373,
+        "as_of": "2026-11-01T00:51:00.000Z",
+        "restatements": 25,
+        "fanout_signals_published": 2,
+        "agents": 245389,
+        "rows": 245389,
+        "dirty": 245389,
+        "affected": 245389,
+        "rows_changed": 245389,
+        "runs": 245389,
+        "runs_changed": 245389,
+        "duplicates_ignored": 0,
+        "cross_tenant_rejected": 0,
+        "seconds": 295.92
+      },
+      "counts_after_reconcile": {
+        "bronze_rows": 508373,
+        "outbox_rows": 508373,
+        "silver_rows": 508373,
+        "lineage_nodes": 245389,
+        "lineage_runs": 245389
+      },
+      "restart": {
+        "mode": "restored",
+        "seconds": 99.69,
+        "facts_applied": 0
+      },
+      "readers_quiet": {
+        "readers": 16,
+        "errors": 0,
+        "error_sample": [],
+        "latency": {
+          "/principals/human:legit-owner/summary": {
+            "p50_ms": 79.0,
+            "p95_ms": 218.64,
+            "max_ms": 1173.38,
+            "requests": 62
+          },
+          "/principals/human:abusive-owner/summary": {
+            "p50_ms": 83.38,
+            "p95_ms": 206.42,
+            "max_ms": 278.67,
+            "requests": 62
+          },
+          "/principals/human:legit-owner/agents?page_size=100": {
+            "p50_ms": 127.6,
+            "p95_ms": 300.16,
+            "max_ms": 416.25,
+            "requests": 63
+          },
+          "/principals/human:legit-owner/tree": {
+            "p50_ms": 157.13,
+            "p95_ms": 367.97,
+            "max_ms": 549.42,
+            "requests": 63
+          },
+          "/agents/legit-0": {
+            "p50_ms": 229.47,
+            "p95_ms": 535.83,
+            "max_ms": 660.6,
+            "requests": 64
+          },
+          "/agents/legit-0/trail?depth=3": {
+            "p50_ms": 381.85,
+            "p95_ms": 588.54,
+            "max_ms": 647.86,
+            "requests": 64
+          },
+          "/agents/abusive-0/trail?depth=3": {
+            "p50_ms": 352.83,
+            "p95_ms": 497.4,
+            "max_ms": 618.06,
+            "requests": 65
+          },
+          "/agents/legit-0/legit-9/descendants?page_size=50": {
+            "p50_ms": 105.0,
+            "p95_ms": 279.5,
+            "max_ms": 367.84,
+            "requests": 64
+          },
+          "/agents/legit-0/legit-9/trail?depth=2": {
+            "p50_ms": 234.56,
+            "p95_ms": 452.85,
+            "max_ms": 568.84,
+            "requests": 63
+          },
+          "/agents/abusive-0/abusive-4": {
+            "p50_ms": 220.73,
+            "p95_ms": 533.63,
+            "max_ms": 611.86,
+            "requests": 63
+          }
+        }
+      },
+      "before_revocation": {
+        "human:legit-owner": {
+          "verified_links": 175000,
+          "inferred_links": 0,
+          "out_of_scope_agents": 0,
+          "max_delegation_depth": 7
+        },
+        "human:abusive-owner": {
+          "verified_links": 70389,
+          "inferred_links": 0,
+          "out_of_scope_agents": 70380,
+          "max_delegation_depth": 7
+        }
+      },
+      "revocation": {
+        "revoked_at": "2026-11-24T08:56:06Z",
+        "post_revocation_events": 200
+      },
+      "concurrent": {
+        "readers": {
+          "readers": 16,
+          "errors": 0,
+          "error_sample": [],
+          "latency": {
+            "/principals/human:legit-owner/summary": {
+              "p50_ms": 112.27,
+              "p95_ms": 345.13,
+              "max_ms": 4978.94,
+              "requests": 1701
+            },
+            "/principals/human:abusive-owner/summary": {
+              "p50_ms": 109.94,
+              "p95_ms": 323.56,
+              "max_ms": 6963.96,
+              "requests": 1700
+            },
+            "/principals/human:legit-owner/agents?page_size=100": {
+              "p50_ms": 186.54,
+              "p95_ms": 428.4,
+              "max_ms": 6992.06,
+              "requests": 1702
+            },
+            "/principals/human:legit-owner/tree": {
+              "p50_ms": 162.02,
+              "p95_ms": 475.01,
+              "max_ms": 29015.56,
+              "requests": 1700
+            },
+            "/agents/legit-0": {
+              "p50_ms": 308.94,
+              "p95_ms": 673.37,
+              "max_ms": 29132.62,
+              "requests": 1700
+            },
+            "/agents/legit-0/trail?depth=3": {
+              "p50_ms": 455.13,
+              "p95_ms": 749.93,
+              "max_ms": 29118.49,
+              "requests": 1702
+            },
+            "/agents/abusive-0/trail?depth=3": {
+              "p50_ms": 405.51,
+              "p95_ms": 767.82,
+              "max_ms": 7644.91,
+              "requests": 1702
+            },
+            "/agents/legit-0/legit-9/descendants?page_size=50": {
+              "p50_ms": 113.19,
+              "p95_ms": 327.34,
+              "max_ms": 6999.75,
+              "requests": 1701
+            },
+            "/agents/legit-0/legit-9/trail?depth=2": {
+              "p50_ms": 256.62,
+              "p95_ms": 605.94,
+              "max_ms": 29129.53,
+              "requests": 1701
+            },
+            "/agents/abusive-0/abusive-4": {
+              "p50_ms": 318.37,
+              "p95_ms": 689.36,
+              "max_ms": 29118.72,
+              "requests": 1702
+            }
+          }
+        },
+        "incremental": {
+          "ingest": {
+            "events": 10574,
+            "accepted": 10574,
+            "rejected": 0,
+            "rejection_reasons": {},
+            "seconds": 45.01,
+            "events_per_second": 235
+          },
+          "relay": {
+            "published": 10574,
+            "dead_lettered": 0,
+            "seconds": 399.14,
+            "events_per_second": 26
+          },
+          "mode": "incremental",
+          "facts_applied": 10574,
+          "reconcile_seconds": 192.56
+        }
+      },
+      "counts_final": {
+        "bronze_rows": 518947,
+        "outbox_rows": 518947,
+        "silver_rows": 518947,
+        "lineage_nodes": 250000,
+        "lineage_runs": 250200
+      },
+      "summaries": {
+        "human:legit-owner": {
+          "direct_agents": 1,
+          "indirect_agents": 174999,
+          "unresolved_agents": 0,
+          "verified_links": 175000,
+          "inferred_links": 0,
+          "revoked_agents": 0,
+          "out_of_scope_agents": 0,
+          "max_delegation_depth": 7
+        },
+        "human:abusive-owner": {
+          "direct_agents": 1,
+          "indirect_agents": 74999,
+          "unresolved_agents": 0,
+          "verified_links": 75000,
+          "inferred_links": 0,
+          "revoked_agents": 75000,
+          "out_of_scope_agents": 0,
+          "max_delegation_depth": 7
+        }
+      },
+      "behaviour_risk": {
+        "human:legit-owner": {
+          "attributed_agents": 175000,
+          "denied_actions": 0,
+          "high_risk_actions": 0,
+          "out_of_scope_agents": 0,
+          "activity_after_revocation": 0
+        },
+        "human:abusive-owner": {
+          "attributed_agents": 75000,
+          "denied_actions": 18749,
+          "high_risk_actions": 18749,
+          "out_of_scope_agents": 70380,
+          "activity_after_revocation": 200
+        },
+        "risk_from_behaviour_not_size": true
+      },
+      "peak_rss_mb": 11010.9
     }
   },
   "trail_sample": {
-    "agents": 10000,
+    "agents": 250000,
     "trail": {
       "items": [
         {

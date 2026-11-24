@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior, ops, security]
 status: experimental
 since_version: 0.1.0-alpha.0
-source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/actions/agent_lineage/checkpoint.py, services/api/actions/agent_lineage/trail.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/governance/admin/operator_aggregates.py, scripts/agent_lineage_e2e_proof.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
+source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/actions/agent_lineage/checkpoint.py, services/api/actions/agent_lineage/trail.py, services/api/actions/agent_lineage/calibration.py, services/api/alembic/versions/20261130_agent_lineage_corrections.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/governance/admin/operator_aggregates.py, scripts/agent_lineage_e2e_proof.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
 canonical_owner: graph@aether
 ---
 
@@ -265,15 +265,73 @@ not size. The broker hop is a direct hand-off; staging runs the larger tiers wit
 real broker. Results are in the
 [end-to-end proof ledger](../product/productization/agent-lineage-e2e-proof.md).
 
+## Calibration labels
+
+Thresholds are evaluated per label source (`actions/agent_lineage/calibration.py`):
+
+- **Human.** A person's adjudication. The only source of `confirmed_malicious`, and
+  the only one that raises risk.
+- **Automated.** Proposed after each reconcile for principals whose summaries
+  changed, and on demand
+  (`POST /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration/automated-labels`).
+  A principal is labelled only with at least 50 observed events and unambiguous
+  evidence:
+  - Malicious: activity after a revocation, or an out-of-scope execution rate of at
+    least 0.2.
+  - Benign: no denials, no out-of-scope execution and no revoked activity.
+
+  Shared infrastructure, similar behaviour and repeated tools are never inputs. Labels
+  are stored in `agent_lineage_calibration_labels` and never become verdicts. A human
+  verdict on the same principal outranks them.
+- **Seeded.** A synthetic corpus of 160 labelled principals run through the real
+  engine and `fanout_signals`. Behaviour overlaps on purpose: quiet malicious
+  principals, and misconfigured benign ones that delegate out of scope. So no
+  threshold looks perfect (best F1 is about 0.92).
+
+The calibration report recommends a threshold from the strongest source with at
+least 50 labels per class: human, then human plus automated, then seeded.
+`label_basis` names the source, and `calibrated` is true only for a human-labelled fit.
+
+## Verified grants for signed-in users
+
+A grant counts as proof when its grantor made it. A signed-in user whose user id is
+not their entity id calls `POST /v1/agent-lineage/bindings/self`. The call takes no
+entity id: the server resolves the user's own verified sign-in email through identity
+resolution and records a `DETERMINISTIC_BINDING` claim in the `aether_user` namespace.
+A delegation that user grants naming that entity then verifies. The public
+`POST /bindings` route still stores only `TENANT_DECLARED`, which never upgrades a
+grant.
+
+## Resumable corrections
+
+A root revocation can restate every row under a principal. Postgres applies a result
+with more than 20,000 row changes as a correction:
+
+- **Chunks.** Row changes are sorted into a deterministic order and applied in
+  chunks. Each chunk has its own transaction, which re-checks the erasure generation
+  and records `correction_applied` on `agent_lineage_tenant_state` (migration
+  `20261130`).
+- **Resume.** The correction id is a digest of the tenant, the generation and the
+  ordered changes, so re-applying the same result resumes from the last chunk.
+- **Final transaction.** Nodes, summaries, restatements and runs land last, with the
+  correction marked finished.
+- **Failure recovery.** If `apply` fails, the service forgets the advanced engine, so
+  the next reconcile rebuilds. A rebuild skips rows already persisted with identical
+  content, which means even after a process crash only the missing rows are written.
+
+Progress is visible at `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/correction`.
+
 ## Known gaps
 
-- Fan-out thresholds are uncalibrated until there are enough real adjudications:
-  `policy.calibrated` stays `false`. The tooling exists, the labels do not.
+- `policy.calibrated` stays `false` until a tenant has 50 human labels per class.
+  Seeded and automated labels give a recommended threshold before then, labelled as
+  such.
 - Verified indirect links need deployments to register keys and sign events. Until they
   do, expect most indirect links to read inferred. This is deliberate: the costly failure
   is a false verified link.
-- A grant counts as proof only when the authenticated actor is the grantor, so tenants
-  whose user ids differ from their entity ids get no verified grants.
+- Memory grows linearly with fleet size. The end-to-end proof's whole process peaked at
+  755 MB at 10k, 2.98 GB at 50k and 11.0 GB at 250k agents (about 44 KB per agent).
+  Reduce the resident engine before the 1M staging tier.
 - `resembles_risky_behavior`, `identity_churn` and `coordinated_execution_score` are
   simple heuristics. They are context only and can never raise a principal's level.
 - A source ref bound two ways stays a source ref when a fact's deployment has no known

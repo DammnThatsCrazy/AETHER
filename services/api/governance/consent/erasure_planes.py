@@ -1706,7 +1706,12 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
     grants_asserted = await rows_by_id(delegations, "asserted_by_entity_id", "revoked_by_entity_id")
     agents_owned = await rows_by_id(configs, "owner_entity_id", "asserted_by_entity_id")
     agents_subject = await rows_by_id(configs, "agent_id")
-    declared = await rows_by_id(bindings, "principal_entity_id", "agent_entity_id")
+    # claim_ref holds a signed-in user id for aether_user identity bindings.
+    declared = await rows_by_id(bindings, "principal_entity_id", "agent_entity_id", "claim_ref")
+    from actions.agent_lineage.calibration import CalibrationLabelRepository
+
+    label_repo = CalibrationLabelRepository()
+    labels = await rows_by_id(label_repo, "principal_entity_id")
     verdicts = await rows_by_id(adjudications, "agent_entity_id")
     verdicts_by = await rows_by_id(adjudications, "adjudicated_by")
     identity_bindings = AgentDeploymentIdentityBindingRepository()
@@ -1716,7 +1721,7 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
         (store, ref) for ref in refs
         for store in (AGENT_LINEAGE_COMPONENT, *READ_MODEL_TABLES, "delegations", "agent_configs",
                       "risk_signals", "agent_lineage_principal_bindings", "agent_lineage_adjudications",
-                      "agent_deployment_identity_bindings")
+                      "agent_deployment_identity_bindings", "agent_lineage_calibration_labels")
     }
     for grant_id, row in {**grants, **grants_asserted}.items():
         checks.add(("delegations", grant_id))
@@ -1749,7 +1754,7 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
     changed = await _erase_delegation_projection(tenant, grants)
     for repo, rows in (
         (delegations, grants), (configs, agents_subject), (bindings, declared), (adjudications, verdicts),
-        (identity_bindings, bound),
+        (identity_bindings, bound), (label_repo, labels),
     ):
         for row_id in rows:
             if await repo.delete(row_id):
