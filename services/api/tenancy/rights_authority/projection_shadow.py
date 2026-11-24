@@ -17,8 +17,20 @@ gate, no global flip):
   source the exporter reports (``ExportPayload.per_source``), else per active
   source, ``export`` to ``tenant_export``. Evaluated inside the export job.
 
-Gates are ``off`` (default) or ``shadow``; ``warn`` and ``enforce`` are not
-implemented here and run as ``shadow``. A decision for the same tenant, use,
+Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
+``shadow``. In ``enforce`` the same decisions are taken before the data leaves:
+
+* a governed frame read is decided synchronously before the frame is built
+  (:func:`enforce_frame_read`). Frames do not carry per-source provenance, so
+  enforcement is at frame granularity: when any source the tenant holds is
+  denied the use, or its decision is unavailable (fail closed), the read raises
+  :class:`RightsRestricted` and the route answers 403 ``rights_restricted``
+  naming the sources and reason codes;
+* an export is decided after the artifact is generated and before it is
+  written (:func:`enforce_export`); a restricted export fails the job and no
+  artifact is stored.
+
+A tenant with no active sources has nothing to restrict and is allowed. A decision for the same tenant, use,
 scope, source, grant and subject is reused for :data:`DECISION_TTL_SECONDS`, so
 busy reads do not insert a decision row per read per source. Fresh evaluations
 are counted in ``rights_projection_read_shadow``: one row per tenant, use scope
@@ -85,13 +97,29 @@ def _repository() -> ProjectionShadowRepository:
 
 
 def rollout_mode(use: ShadowUse = PROJECTION_READ) -> str:
-    """``off`` or ``shadow``; anything else that is set runs as ``shadow``."""
+    """``off``, ``shadow`` or ``enforce``; any other set value runs as ``shadow``."""
     value = (os.getenv(use.env_var) or "off").strip().lower()
     if value in ("", "off"):
         return "off"
+    if value == "enforce":
+        return "enforce"
     if value != "shadow":
         logger.warning("%s=%s is not implemented for %s; running shadow", use.env_var, value, use.name)
     return "shadow"
+
+
+class RightsRestricted(Exception):
+    """An enforced use was denied for at least one source."""
+
+    def __init__(self, use: str, restricted: list[str], reason_codes: list[str]) -> None:
+        super().__init__(f"{use} restricted for {len(restricted)} source(s)")
+        self.use = use
+        self.restricted = restricted
+        self.reason_codes = reason_codes
+
+    def detail(self) -> dict[str, Any]:
+        return {"code": "rights_restricted", "use": self.use,
+                "restricted_sources": self.restricted, "reason_codes": self.reason_codes}
 
 
 async def _active_source_ids(tenant_id: str) -> list[str]:
@@ -148,7 +176,8 @@ async def evaluate_shadow(
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     """Resolve and record one use's rights decisions per source; never raises."""
-    if rollout_mode(use) == "off":
+    mode = rollout_mode(use)
+    if mode == "off":
         return {"mode": "off", "decisions": [], "would_restrict": []}
     from tenancy.rights_authority.contracts import RightsDecisionRequest
 
@@ -160,7 +189,7 @@ async def evaluate_shadow(
     except Exception as exc:  # noqa: BLE001 - shadow never fails the caller
         logger.warning("%s rights shadow: sources unavailable tenant=%s: %s",
                        use.name, tenant_id, type(exc).__name__)
-        return {"mode": "shadow", "decisions": [], "would_restrict": [],
+        return {"mode": mode, "decisions": [], "would_restrict": [],
                 "error": f"sources_unavailable:{type(exc).__name__}"}
     now = clock()
     for source_id in sources[:MAX_SOURCES]:
@@ -194,7 +223,17 @@ async def evaluate_shadow(
     if would_restrict:
         logger.info("%s rights shadow: tenant=%s scope=%s would restrict %d source(s)",
                     use.name, tenant_id, scope_id, len(would_restrict))
-    return {"mode": "shadow", "decisions": decisions, "would_restrict": would_restrict}
+    return {"mode": mode, "decisions": decisions, "would_restrict": would_restrict}
+
+
+def _raise_if_restricted(use: ShadowUse, result: dict[str, Any]) -> None:
+    """Fail closed: a denied or undecidable source restricts an enforced use."""
+    if result.get("error"):
+        raise RightsRestricted(use.name, [], [str(result["error"])])
+    blocked = [d for d in result.get("decisions") or [] if d.get("allowed") is not True]
+    if blocked:
+        raise RightsRestricted(use.name, sorted(str(d.get("source_id")) for d in blocked),
+                               sorted({c for d in blocked for c in (d.get("reason_codes") or [])}))
 
 
 # ── Projection reads ───────────────────────────────────────────────────────────
@@ -231,15 +270,31 @@ def schedule_projection_read_shadow(**kwargs: Any) -> Optional[asyncio.Task]:
     return task
 
 
-def shadow_frame_read(request: Any, frame_request: Any) -> Optional[asyncio.Task]:
-    """Schedule the shadow for one governed frame read from its HTTP request."""
+def _frame_read_args(request: Any, frame_request: Any) -> dict[str, Any]:
     tenant = getattr(getattr(request, "state", None), "tenant", None)
     actor = (getattr(tenant, "user_id", None) or getattr(tenant, "credential_class", None)
              or "tenant_reader")
     subject = frame_request.subject
-    return schedule_projection_read_shadow(
-        tenant_id=frame_request.tenantId, surface_id=frame_request.surfaceId,
-        subject_kind=subject.kind, subject_id=subject.id, actor=str(actor))
+    return {"tenant_id": frame_request.tenantId, "surface_id": frame_request.surfaceId,
+            "subject_kind": subject.kind, "subject_id": subject.id, "actor": str(actor)}
+
+
+def shadow_frame_read(request: Any, frame_request: Any) -> Optional[asyncio.Task]:
+    """Schedule the shadow for one governed frame read from its HTTP request.
+
+    In ``enforce`` the decision was already taken by :func:`enforce_frame_read`.
+    """
+    if rollout_mode(PROJECTION_READ) != "shadow":
+        return None
+    return schedule_projection_read_shadow(**_frame_read_args(request, frame_request))
+
+
+async def enforce_frame_read(request: Any, frame_request: Any, **kwargs: Any) -> None:
+    """In ``enforce``, decide the read before the frame is built; else no-op."""
+    if rollout_mode(PROJECTION_READ) != "enforce":
+        return
+    result = await evaluate_projection_read(**_frame_read_args(request, frame_request), **kwargs)
+    _raise_if_restricted(PROJECTION_READ, result)
 
 
 # ── Exports ────────────────────────────────────────────────────────────────────
@@ -269,6 +324,26 @@ async def shadow_export(
         EXPORT, tenant_id=tenant_id, scope_id=f"export:{export_type}",
         artifact_ref=f"export:{artifact_id}", actor=actor or EXPORT.actor_role,
         resolver=resolver, source_ids=source_ids, repo=repo, clock=clock)
+
+
+async def enforce_export(
+    *,
+    tenant_id: str,
+    export_type: str,
+    job_id: str,
+    actor: Optional[str],
+    per_source: Optional[dict[str, Any]] = None,
+    resolver: Any = None,
+    repo: Any = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """In ``enforce``, decide an export before its artifact is written; else no-op."""
+    if rollout_mode(EXPORT) != "enforce":
+        return
+    result = await shadow_export(tenant_id=tenant_id, export_type=export_type,
+                                 artifact_id=f"job:{job_id}", actor=actor, per_source=per_source,
+                                 resolver=resolver, repo=repo, clock=clock)
+    _raise_if_restricted(EXPORT, result)
 
 
 # ── Review ─────────────────────────────────────────────────────────────────────
@@ -312,8 +387,11 @@ __all__ = [
     "PROJECTION_READ",
     "ProjectionShadowRepository",
     "ROLLOUT_ENV_VAR",
+    "RightsRestricted",
     "ShadowUse",
     "evaluate_projection_read",
+    "enforce_export",
+    "enforce_frame_read",
     "evaluate_shadow",
     "projection_shadow_summary",
     "reset_cache",

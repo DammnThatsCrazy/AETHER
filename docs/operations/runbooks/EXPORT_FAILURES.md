@@ -13,7 +13,7 @@ source_files: [services/api/ingestion/export/service.py, services/api/ingestion/
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
   "services/api/ingestion/export/routes.py": "sha256:a8aab800e0dc0e9af0d6e9a6e31671faf76e9696379f0427427039b3a242e049"
-  "services/api/ingestion/export/service.py": "sha256:8f0fcc5a9f37543c8a01af17d6a41e088924268420a5c99599782553692a125c"
+  "services/api/ingestion/export/service.py": "sha256:f9c6424034f1afc4f1d53e2b806c426a8b74e081bc87c41c443d50d746c8132f"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
@@ -113,6 +113,16 @@ per source after the artifact is verified (WO-01). It never raises and never
 changes or fails the export; `would restrict` lines and
 `sources_unavailable` / `resolver_unavailable` reason codes are evidence for the
 enforcement review (`GET /v1/rights/projection-shadow`), not export failures.
+
+### `rights_restricted` (enforce)
+
+With `RIGHTS_EXPORT_ROLLOUT=enforce` the decision is taken before the artifact
+is written. A source denied the `export` use, or one whose decision is
+unavailable, fails the job with error `rights_restricted`; the job result names
+`restricted_sources` and `reason_codes`, and no artifact exists. This is the
+rights authority working, not an export fault: fix the source's grant (or wait
+for the resolver to recover), then request the export again. Do not switch the
+gate back to `shadow` to push an export through.
 
 ## Escalation
 

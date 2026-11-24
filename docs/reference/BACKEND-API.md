@@ -39,12 +39,12 @@ source_hashes:
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
   "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
-  "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
-  "services/api/ingestion/": "sha256:79ecaf5af482bb6ddbe0128525cfed2d081ed27f05110bc8cd8c090a3c1ff2ac"
+  "services/api/identity/": "sha256:34a77d2aafa5f581dcfe1f88ca25ab87bc504691cdce691dd0d38bd00373d0dc"
+  "services/api/ingestion/": "sha256:1c13f5a809aab2377d726966ddcadb44c8586ac24f4c5aeb90f9046845103267"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:78798bbc880e7af7d40041e65eff233341b1520368d878fcd11dfdf1e3fdcd64"
+  "services/api/tenancy/": "sha256:a885e7b865b9d1c35856a27fa91929298233c68ba9727adc660b2d114428fa36"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -5676,8 +5676,8 @@ equality server-side). Returns the full durable `RightsDecision` row.
 ### GET `/v1/rights/projection-shadow` — projection-read decisions in shadow (WO-01)
 
 Grant `rights.decision.read`. Tenant-scoped. Reports its own gate,
-`RIGHTS_PROJECTION_READ_ROLLOUT` (`off` | `shadow`, default `off`; `warn` and
-`enforce` run as `shadow`), not `RIGHTS_AUTHORITY_ROLLOUT`. While the gate is
+`RIGHTS_PROJECTION_READ_ROLLOUT` (`off` | `shadow` | `enforce`, default `off`;
+`warn` runs as `shadow`), not `RIGHTS_AUTHORITY_ROLLOUT`. While the gate is
 `shadow`, every governed 360 frame read (`POST /v1/experience360/frames` and the
 Entity and Relationship Records) schedules, off the request path, one resolver
 decision per active source of the tenant: `render_insights` to `tenant_internal`,
@@ -5696,6 +5696,21 @@ breakdown (else per active source): `export` to `tenant_export`, artifact
 `export:{artifact_id}`. The artifact is unchanged. The summary reports each use
 under `by_use` and each gate under `modes`; export rows have scope
 `export:{export_type}`.
+
+**Enforce** (either gate set to `enforce`; off everywhere by default, staging
+stays `shadow` until shadow review). The same decisions are taken before the
+data leaves, and fail closed:
+
+- A governed frame read (`POST /v1/experience360/frames`, Entity and
+  Relationship Records) is decided synchronously before the frame is built.
+  Frames carry no per-source provenance, so enforcement is per frame: when any
+  active source is denied `render_insights`, or its decision or the source list
+  is unavailable, the read answers `403` with
+  `{code: "rights_restricted", use, restricted_sources, reason_codes}`. A
+  tenant with no active sources is allowed.
+- An export is decided after the artifact is generated and before it is
+  written. A restricted export fails the `export.generate` job with error
+  `rights_restricted` (result carries the same detail); no artifact is stored.
 
 ### POST `/v1/rights/revocations` — run the §66 revocation pipeline
 

@@ -175,6 +175,15 @@ async def post_experience360_frame(
         # A malformed or untrusted app-state value must not open a read path.
         policy_evaluator = _unavailable_policy_evaluator
 
+    # WO-01: with RIGHTS_PROJECTION_READ_ROLLOUT=enforce the rights decision is
+    # taken before the frame is built; a restricted read never runs.
+    from tenancy.rights_authority.projection_shadow import RightsRestricted, enforce_frame_read
+
+    try:
+        await enforce_frame_read(request, frame_request)
+    except RightsRestricted as exc:
+        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+
     try:
         frame = await build_experience360_frame(
             frame_request,

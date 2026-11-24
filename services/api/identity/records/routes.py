@@ -45,13 +45,19 @@ def frame_builder_for(request: Request, tenant_id: str):
         evaluator = getattr(request.app.state, "experience360_policy_evaluator", None)
         if evaluator is None or not callable(getattr(evaluator, "evaluate", None)):
             evaluator = RequestAccessPolicyEvaluator(request)
+        from tenancy.rights_authority.projection_shadow import RightsRestricted, enforce_frame_read
+
+        try:  # WO-01 enforce: decided before the frame is built
+            await enforce_frame_read(request, frame_request)
+        except RightsRestricted as exc:
+            raise HTTPException(status_code=403, detail=exc.detail()) from exc
         frame = await build_experience360_frame(
             frame_request, policy_evaluator=evaluator,
             projection_runtime=getattr(request.app.state, "experience360_projection_runtime", None),
         )
         from tenancy.rights_authority.projection_shadow import shadow_frame_read
 
-        shadow_frame_read(request, frame_request)  # WO-01 shadow; changes nothing
+        shadow_frame_read(request, frame_request)  # WO-01 shadow (no-op in enforce)
         return frame.model_dump(mode="json", exclude_none=True)
 
     return build

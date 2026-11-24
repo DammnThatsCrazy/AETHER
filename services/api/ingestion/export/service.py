@@ -200,6 +200,17 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
     result = await exporter(ctx.tenant_id, params)
     await ctx.heartbeat()
 
+    # WO-01: with RIGHTS_EXPORT_ROLLOUT=enforce, a source denied the export use
+    # (or undecidable) stops the export before any artifact is written.
+    from tenancy.rights_authority.projection_shadow import RightsRestricted, enforce_export
+
+    try:
+        await enforce_export(tenant_id=ctx.tenant_id, export_type=export_type,
+                             job_id=str(ctx.job_id), actor=None, per_source=result.per_source)
+    except RightsRestricted as exc:
+        metrics.increment("export_rights_restricted_total", labels={"export_type": export_type})
+        return JobOutcome(status="failed", result=exc.detail(), error="rights_restricted")
+
     fmt = params.get("format", "json")
     content, content_type, columns = serialize_rows(result.rows, fmt, result.columns)
     manifest = build_manifest(
@@ -236,13 +247,15 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
         )
 
     # WO-01: record the export rights decision per source, in shadow. It
-    # changes nothing and never fails the export (it never raises).
-    from tenancy.rights_authority.projection_shadow import shadow_export
+    # changes nothing and never fails the export (it never raises). In enforce
+    # the decision was taken above, before the write.
+    from tenancy.rights_authority.projection_shadow import EXPORT, rollout_mode, shadow_export
 
-    await shadow_export(
-        tenant_id=ctx.tenant_id, export_type=export_type, artifact_id=artifact["id"],
-        actor=None, per_source=result.per_source,
-    )
+    if rollout_mode(EXPORT) == "shadow":
+        await shadow_export(
+            tenant_id=ctx.tenant_id, export_type=export_type, artifact_id=artifact["id"],
+            actor=None, per_source=result.per_source,
+        )
 
     # Data Exchange Plane M4 egress bridge (coordinator delta): when this
     # canonical export was requested through the envelope

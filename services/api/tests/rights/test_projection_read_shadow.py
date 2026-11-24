@@ -115,9 +115,80 @@ async def test_failures_never_raise():
     assert out["error"] == "sources_unavailable:RuntimeError"
 
 
-async def test_warn_and_enforce_run_as_shadow(monkeypatch):
-    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+async def test_warn_runs_as_shadow_and_enforce_is_its_own_mode(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "warn")
     assert S.rollout_mode() == "shadow"
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    assert S.rollout_mode() == "enforce"
+
+
+def _frame(tenant="t1"):
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(user_id="user-9")))
+    frame_request = SimpleNamespace(tenantId=tenant, surfaceId="profile360",
+                                    subject=SimpleNamespace(kind="entity", id="p-1"))
+    return request, frame_request
+
+
+async def test_enforce_refuses_a_read_when_any_source_is_denied(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    request, frame_request = _frame()
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_frame_read(request, frame_request, resolver=_Resolver(deny={"src-b"}),
+                                   source_ids=_sources("src-a", "src-b"), repo=_Repo())
+    assert err.value.detail() == {"code": "rights_restricted", "use": "projection_read",
+                                  "restricted_sources": ["src-b"],
+                                  "reason_codes": ["tenant_insights_denied"]}
+
+
+async def test_enforce_fails_closed_when_a_decision_is_unavailable(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    request, frame_request = _frame()
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_frame_read(request, frame_request, resolver=_Resolver(fail={"src-a"}),
+                                   source_ids=_sources("src-a"), repo=_Repo())
+    assert err.value.restricted == ["src-a"]
+
+    async def broken(_tenant):
+        raise RuntimeError("store down")
+
+    with pytest.raises(S.RightsRestricted):
+        await S.enforce_frame_read(request, frame_request, resolver=_Resolver(),
+                                   source_ids=broken, repo=_Repo())
+
+
+async def test_enforce_allows_when_every_source_is_allowed_or_there_are_none(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    request, frame_request = _frame()
+    await S.enforce_frame_read(request, frame_request, resolver=_Resolver(),
+                               source_ids=_sources("src-a"), repo=_Repo())
+    await S.enforce_frame_read(request, frame_request, resolver=_Resolver(),
+                               source_ids=_sources(), repo=_Repo())
+
+
+async def test_enforce_is_a_no_op_outside_enforce_and_shadow_is_not_scheduled_in_enforce(monkeypatch):
+    request, frame_request = _frame()
+    resolver = _Resolver(deny={"src-a"})
+    await S.enforce_frame_read(request, frame_request, resolver=resolver,
+                               source_ids=_sources("src-a"), repo=_Repo())  # shadow (fixture)
+    assert resolver.requests == []
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    scheduled = []
+    monkeypatch.setattr(S, "schedule_projection_read_shadow", lambda **kw: scheduled.append(kw))
+    assert S.shadow_frame_read(request, frame_request) is None and scheduled == []
+
+
+async def test_enforce_export_stops_a_restricted_export(monkeypatch):
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
+                               per_source={"src-a": 1, "src-b": 2},
+                               resolver=_Resolver(deny={"src-b"}), repo=_Repo())
+    assert err.value.use == "export" and err.value.restricted == ["src-b"]
+    await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
+                           per_source={"src-a": 1}, resolver=_Resolver(), repo=_Repo())
+    monkeypatch.setenv(S.EXPORT.env_var, "shadow")
+    await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
+                           per_source={"src-b": 1}, resolver=_Resolver(deny={"src-b"}), repo=_Repo())
 
 
 async def test_the_frame_route_schedules_the_shadow_without_changing_the_response(monkeypatch):
@@ -166,3 +237,33 @@ async def test_the_export_gate_is_independent_of_the_projection_gate(monkeypatch
     out = await S.shadow_export(tenant_id="t1", export_type="x", artifact_id="a", actor=None,
                                 per_source={"src-a": 1}, resolver=resolver, repo=_Repo())
     assert out["mode"] == "off" and resolver.requests == []
+
+
+async def test_the_export_job_writes_no_artifact_when_enforce_restricts_it(monkeypatch):
+    from ingestion.export import service as export_service
+
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+    puts = []
+
+    class _Artifacts:
+        async def put(self, *args, **kwargs):
+            puts.append(kwargs)
+            return {"id": "art-1"}
+
+    async def exporter(tenant_id, params):
+        return SimpleNamespace(rows=[{"a": 1}], columns=["a"], per_source={"src-b": 1})
+
+    async def deny_all(**kwargs):
+        raise S.RightsRestricted("export", ["src-b"], ["tenant_export_denied"])
+
+    monkeypatch.setitem(export_service.EXPORTERS, "rights.test", exporter)
+    monkeypatch.setattr(export_service, "get_artifact_repository", lambda: _Artifacts())
+    monkeypatch.setattr(S, "enforce_export", deny_all)
+
+    async def heartbeat():
+        return None
+
+    ctx = SimpleNamespace(tenant_id="t1", job_id="j1", correlation_id="c1", heartbeat=heartbeat)
+    outcome = await export_service.generate_export_artifact({"export_type": "rights.test"}, ctx)
+    assert outcome.status == "failed" and outcome.error == "rights_restricted"
+    assert outcome.result["restricted_sources"] == ["src-b"] and puts == []
