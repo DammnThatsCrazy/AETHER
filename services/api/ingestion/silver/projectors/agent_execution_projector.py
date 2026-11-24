@@ -17,6 +17,41 @@ _ECONOMIC_CORRELATION_EVENT_TYPES = frozenset({
 })
 
 
+# Agent references a deployment reports, scoped under its registered agent.
+_DEPLOYMENT_SCOPED_REFS = ("parent_agent_ref", "child_agent_ref", "root_agent_ref")
+SCOPE_SEPARATOR = "/"
+
+
+def scoped_agent_ref(deployment_agent: str, claimed: str | None) -> str | None:
+    """A claimed agent id as a child of the deployment's registered agent.
+
+    Sub-agents run inside their orchestrator's deployment and keep their own
+    claimed ids, namespaced ``<deployment agent>/<claimed id>``. The registered
+    agent itself stays unscoped. A deployment can therefore only ever describe
+    agents inside its own namespace: it can never impersonate another
+    deployment's agent or a tenant-level agent id.
+    """
+    if not claimed:
+        return None
+    if claimed == deployment_agent or claimed.startswith(deployment_agent + SCOPE_SEPARATOR):
+        return claimed
+    scoped = f"{deployment_agent}{SCOPE_SEPARATOR}{claimed}"
+    return scoped if len(scoped) <= _SOURCE_REF_MAX_LENGTH else None
+
+
+def _scope_to_deployment_agent(row: dict[str, Any], deployment_agent: str, p: dict[str, Any]) -> None:
+    """Keep sub-agent identity under a validated deployment (see scoped_agent_ref)."""
+    claimed = _source_reference(p.get("agentId") or p.get("workerId"))
+    row["agent_id"] = scoped_agent_ref(deployment_agent, claimed) or deployment_agent
+    for column in _DEPLOYMENT_SCOPED_REFS:
+        if row.get(column):
+            row[column] = scoped_agent_ref(deployment_agent, row[column])
+    # A delegation target outside the agent namespace (a human, a tenant
+    # account) is not an agent of this deployment and is left as reported.
+    if row.get("delegated_to_ref") and (row.get("delegated_to_namespace") in (None, "agent")):
+        row["delegated_to_ref"] = scoped_agent_ref(deployment_agent, row["delegated_to_ref"])
+
+
 def _source_reference(value: Any) -> str | None:
     """Keep external correlation references bounded and printable."""
     if not isinstance(value, str):
@@ -537,4 +572,6 @@ class AgentExecutionProjector(BaseProjector):
                 correlation.get("parentSpanId") or correlation.get("parent_span_id")
             ) or _block_ref(execution_ctx, "parent_span_id"),
         })
+        if validated_agent_ref:
+            _scope_to_deployment_agent(row, validated_agent_ref, p)
         return ProjectionResult(table="silver_agent_execution_facts", rows=[row])

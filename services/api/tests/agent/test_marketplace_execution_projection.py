@@ -172,7 +172,9 @@ def test_agent_execution_projector_projects_validated_causality_and_bounds_refer
     assert result.table == "silver_agent_execution_facts"
     assert row["tenant_id"] == "tenant-a"
     assert row["deployment_id"] == "deployment-a"
-    assert row["agent_id"] == "registry-agent-1"
+    # The claimed id survives only as a sub-agent of the registry agent: it can
+    # never stand for an agent outside this deployment.
+    assert row["agent_id"] == "registry-agent-1/sdk-agent-id"
     assert row["run_id"] == "run-1"
     assert row["trace_id"] == "trace-1"
     assert row["run_correlation_source"] == "run_id"

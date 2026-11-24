@@ -455,11 +455,12 @@ def test_real_projector_output_flows_through_the_engine():
     projector = AgentExecutionProjector()
 
     def project(event_type, agent, **properties):
+        # Both run inside orch's registered deployment: the worker is a sub-agent.
         result = projector.project({
             "messageId": f"e-{agent}-{event_type}", "tenantId": T, "type": event_type,
             "timestamp": "2026-10-01T10:00:00Z",
-            "validated_agent_deployment": {"agentId": agent, "deploymentId": "dep-1"},
-            "properties": properties, "context": {},
+            "validated_agent_deployment": {"agentId": "orch", "deploymentId": "dep-1"},
+            "properties": {"agentId": agent, **properties}, "context": {},
         })
         assert result is not None
         return result.rows[0]
@@ -468,11 +469,12 @@ def test_real_projector_output_flows_through_the_engine():
         project("agent_subagent_spawned", "orch", parentAgentId="orch", childAgentId="worker"),
         project("agent_tool_invocation_observed", "worker", toolName="read_file", runId="run-1"),
     ]
+    assert [r["agent_id"] for r in rows] == ["orch", "orch/worker"]
     engine = LineageEngine(T)
     engine.upsert_authority(_grant("orch"))
     assert engine.ingest(rows) == 2
     result = engine.resolve()
-    row = _row(engine, "worker")
+    row = _row(engine, "orch/worker")
     assert row["parent_agent_id"] == "orch" and row["root_agent_id"] == "orch"
     assert row["depth"] == 2 and row["agent_run_count"] == 1
     assert row["evidence_count"] == 1
