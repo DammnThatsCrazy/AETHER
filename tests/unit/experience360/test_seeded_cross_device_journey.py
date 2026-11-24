@@ -98,7 +98,21 @@ def test_the_360s_present_the_trace(journey):
     states = {surface: {s["id"]: s["state"] for s in slots} for surface, slots in journey["frames"].items()}
     assert states[f"agent360:{ORCH}"]["tool_usage"] == "available"
     assert states[f"agent360:{ORCH}"]["execution_history"] == "available"
+    # WO-08 decision: sub-agents enter through delegated tasks inside the
+    # orchestrator's deployment and are read from the lineage fold.
+    assert states[f"agent360:{ORCH}"]["spawned_agents"] == "available"
     assert states[f"execution360:{ORCH}"]["actor_attribution"] == "available"
     assert states[f"execution360:{ORCH}"]["plan_steps"] == "available"
     profile = states[f"profile360:{journey['profile_id']}"]
     assert profile["evidence_trace"] == "available"
+
+
+def test_slot_acceptance_proofs_hold(journey):
+    """WO-08: the slots this journey proves stay available (slot_acceptance.PROOFS)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from slot_acceptance import assert_proofs
+
+    assert_proofs("cross_device", journey["frames"])

@@ -123,3 +123,14 @@ def test_seeded_frames_have_no_catalog_defects(journey, surface):
         if set(slot["reasonCodes"]) & CATALOG_DEFECTS
     }
     assert not defects, f"{surface} catalog defects: {defects}"
+
+
+def test_slot_acceptance_proofs_hold(journey):
+    """WO-08: the slots this journey proves stay available (slot_acceptance.PROOFS)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from slot_acceptance import assert_proofs
+
+    assert_proofs("campaign", journey["frames"])

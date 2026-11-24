@@ -33,13 +33,13 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:9c9d2bd50b370b262959e6274cd79b43664c99d2248643c3ea7840736683aa9b"
+  "services/api/actions/": "sha256:3cc7eb091fb94f0c2d09288d1e947270f9754622f45bc66a269cbfa9516e393f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
   "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
-  "services/api/identity/": "sha256:fbaccc94205d3cdb35ab2b62b946e46727d157fe952fd4e0c54ed49eb9c34792"
+  "services/api/identity/": "sha256:1d8879603cd4f4a00c5b1a8130082ec3e4673814fca9e27af8737f13e1451e21"
   "services/api/ingestion/": "sha256:5adf66836ce399c9f04a508eeae60a8d9c79c3efdb87232636e2744a0ef26529"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
@@ -4177,6 +4177,8 @@ Kyber operator routes require admin permission and an explicit tenant scope for 
 Run-explanation evidence separates `delegation_resolution` (canonical record/party binding), `delegation_authorization` (event-time scope result), and `execution_occurrence`. Canonical grant data may support `within_scope`, `out_of_scope`, or `indeterminate`; action, resource, and event time are source-asserted. Target party binding uses source `delegatedToNamespace` (`delegated_to_namespace` in Silver); missing/invalid namespace remains unresolved and does not fall back to the actor namespace. Without a server-owned external execution receipt, occurrence remains `source_reported` and `verified=false`. A grant match is not proof the reported action occurred.
 
 ### Agent spawn lineage
+
+Agent 360's `spawned_agents` slot is read from the lineage fold's direct children (tasks delegated inside the agent's deployment, `basis: lineage_delegation`) beside graph spawn edges (`basis: graph_spawn_edge`); a complete fold is `available` or `empty`. `agent_subagent_spawned` stays non-emittable by tenant intake.
 
 - `GET /v1/agent/agents/{root_agent_ref}/lineage?max_depth=8` (up to 32) — `agent:manage`. Orchestrator to sub-agent tree from `agent_subagent_spawned` facts with run, tool-call and outcome rollups. Source-reported, tenant-scoped, bounded (`truncated` lists applied bounds); it never identifies a controlling person. The spawn and per-agent activity reads are capped (1,000 spawn facts, 200 facts per agent); when a cap bites, `source_truncation` says so and `source_status` is `incomplete` rather than `empty`.
 

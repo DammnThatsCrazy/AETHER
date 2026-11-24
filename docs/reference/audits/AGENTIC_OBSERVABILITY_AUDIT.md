@@ -22,7 +22,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:adf8566d64e07d5ab578112c7563488962a444bfafec8a8722312b858c76d75d"
+  "services/api/actions/agent/": "sha256:7f92f520af15ba8555cc2c0422896cfa7be8385cb34891efa838a04164346178"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -192,10 +192,15 @@ projection declares the required capability. The envelope carries the exact
 tenant, surface, subject, slot, consumer, target, capability, and policy result.
 An independent actor-granted `risk360.read` authority remains unrepresented.
 Agent-specific freshness, historical replay, and causal contagion remain
-unknown. Its `spawned_agents` slot reads only outgoing `SPAWNED_SUBAGENT` graph
-ledger evidence through Relationship360. No observed edge is unknown rather
-than empty, and any observed edge remains degraded because the ledger has no
-completeness watermark. Account360's `communications` slot can now consume
+unknown. Its `spawned_agents` slot (decision 2026-11-24, WO-08) reads, through
+Relationship360, the agent's direct children in the persisted agent lineage fold
+(agents it delegated tasks to inside its own deployment; tenant intake never
+reports a spawn as such) beside outgoing `SPAWNED_SUBAGENT` graph edges, each
+entry labelled with its basis (`lineage_delegation` or `graph_spawn_edge`) and
+backed by its own evidence claim. A `complete` lineage node gives `available`, or
+`empty` when it has no children; a partial fold or a cut page is `degraded` with
+the reason; with no lineage node, graph edges alone stay degraded (the ledger has
+no completeness watermark) and no edge is `unknown`. Account360's `communications` slot can now consume
 Communication360 evidence only for an exact tenant-owned entity subject with
 matching endpoint identity bindings; account/workspace aliases, membership
 fanout, source freshness, and historical consent coverage remain unresolved.
