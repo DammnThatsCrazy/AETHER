@@ -71,7 +71,7 @@ def _enc(value: Any) -> Any:
             return {"$f": repr(value)}
         return value
     if isinstance(value, _Node):
-        return {"$node": {slot: _enc(getattr(value, slot)) for slot in _Node.__slots__}}
+        return {"$node": {slot: _enc(getattr(value, slot)) for slot in value.set_slots()}}
     if isinstance(value, _Run):
         return {"$run": {slot: _enc(getattr(value, slot)) for slot in _Run.__slots__}}
     if isinstance(value, RunTrail):

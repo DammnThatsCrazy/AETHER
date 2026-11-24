@@ -331,7 +331,12 @@ Progress is visible at `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/corre
   is a false verified link.
 - Memory grows linearly with fleet size. The end-to-end proof's whole process peaked at
   755 MB at 10k, 2.98 GB at 50k and 11.0 GB at 250k agents (about 44 KB per agent).
-  Reduce the resident engine before the 1M staging tier.
+  The engine itself accounts for about a quarter of that: the proof also runs the API,
+  the relay and their caches in the same process, while production reconciles in a
+  separate worker. Allocating each agent's evidence sets only on first write cut the
+  engine from 9.2 to 7.5 KB per agent (measured on a 20k fixture). Further reduction
+  (a compact layout for small sets and rows) is the remaining work before the 1M
+  staging tier.
 - `resembles_risky_behavior`, `identity_churn` and `coordinated_execution_score` are
   simple heuristics. They are context only and can never raise a principal's level.
 - A source ref bound two ways stays a source ref when a fact's deployment has no known
