@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from governance.consent.authority import record_consent_receipt_envelope
 from governance.consent.control_plane import CanonicalConsentReceiptInput
-from shared.common.common import APIResponse, BadRequestError, utc_now
+from shared.common.common import APIResponse, BadRequestError, ForbiddenError, utc_now
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger
 from dependencies.providers import get_producer
@@ -229,6 +229,33 @@ class DataSubjectRequest(BaseModel):
     anonymous_id: Optional[str] = None
 
 
+# Error code for a publishable key asserting consent beyond its own device.
+PUBLISHABLE_SUBJECT_REFUSED = "publishable_key_consent_device_scope_only"
+
+
+def _require_device_scope_for_publishable(tenant: Any, body: "ConsentRecord",
+                                          receipt: CanonicalConsentReceiptInput) -> None:
+    """A publishable key records consent for its own device, never for a person.
+
+    The install key ships in page HTML and app binaries, so anyone can lift it.
+    It may record the visitor's receipt for the anonymous id the device holds
+    (the SDK's consent banner case); the site binding still applies at the
+    route policy. It may not name an identified subject: with that, a lifted
+    key could grant consent for any user id. Identified consent is recorded with
+    a secret key or server-side, and the device's receipt reaches the person
+    through identity resolution. The receipt is refused, not rewritten, because
+    its integrity hash covers the subject.
+    """
+    from shared.auth.auth import CREDENTIAL_CLASS_PUBLISHABLE
+
+    if getattr(tenant, "credential_class", None) != CREDENTIAL_CLASS_PUBLISHABLE:
+        return
+    anonymous = (receipt.anonymous_id or "").strip()
+    subjects = {str(v).strip() for v in (receipt.subject_id, body.user_id, body.subject_id) if v}
+    if not anonymous or any(subject != anonymous for subject in subjects):
+        raise ForbiddenError(PUBLISHABLE_SUBJECT_REFUSED)
+
+
 @router.post("/records")
 async def record_consent(
     body: ConsentRecord,
@@ -249,6 +276,7 @@ async def record_consent(
         tenant_id=tenant.tenant_id,
         effective_mode=effective_mode,
     )
+    _require_device_scope_for_publishable(tenant, body, receipt)
     legacy_record_id = "consent_record_" + hashlib.sha256(
         f"{tenant.tenant_id}\0{receipt.idempotency_key}".encode("utf-8")
     ).hexdigest()

@@ -147,6 +147,13 @@ deterministic `CanonicalConsentReceipt` accepted by
 `buildCanonicalConsentReceipt` for local construction and
 `recordConsentReceipt` for authenticated persistence.
 
+With a site-bound publishable (install) key, record the receipt for the device:
+pass the `anonymous_id` and no other subject. A receipt naming a person
+(`subject_id` / user id other than the anonymous id) is refused with 403
+`publishable_key_consent_device_scope_only`; record identified consent with a
+secret key from your server. The device receipt covers the device's events after
+`identify` as well, unless the person has a receipt of their own.
+
 Receipt inputs include the authenticated `tenant_id`/`tenantId`, at least one
 subject or anonymous identifier, one or more canonical purposes, state, source,
 and policy version. The API sends the legacy compatibility fields alongside the

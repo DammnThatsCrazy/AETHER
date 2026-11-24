@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:958dab311e85cdde261bb0a60e69e7788af0146954602e820e4aa10905c507be"
+  "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
   "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
   "services/api/ingestion/": "sha256:79ecaf5af482bb6ddbe0128525cfed2d081ed27f05110bc8cd8c090a3c1ff2ac"
@@ -467,13 +467,24 @@ A publishable key reaches `POST /v1/batch`, `/v1/track`, `/v1/ingest*`,
 `GET /v1/config/sdk/manifest` (its only read, and nothing else under
 `/v1/config`), the two journey-handoff POSTs, the two device-integrity POSTs
 (`/sdk/device-integrity/challenge` and `/verify`), the visitor's consent
-receipt (`POST /v1/consent/records`, which every SDK's `recordReceipt` sends),
+receipt for its own device (`POST /v1/consent/records`, which every SDK's
+`recordReceipt` sends; see below),
 and three native SDK POSTs:
 `/v1/diagnostics/sdk/heartbeat`, `/v1/attribution/deferred/resolve` and
 `/v1/attribution/apple-ads/resolve`. Every request except the manifest read
 must declare a site it is bound to in `X-Aether-Site`
 (`ROUTE_POLICY_SITE_UNDECLARED` / `ROUTE_POLICY_SITE_MISMATCH` otherwise).
-Consent receipts (`/v1/consent/records`) and identity lookups need a secret key.
+A consent receipt sent with a publishable key must carry an `anonymous_id` and
+name no other subject: a `user_id` / `subject_id` that differs from it is
+refused with 403 `publishable_key_consent_device_scope_only` (not rewritten,
+because the receipt's integrity hash covers the subject). The key ships in page
+HTML and app binaries, so it may speak for a device, never grant consent for a
+person. Consent naming a person is recorded with a secret key or server-side.
+The device's receipt still covers that device's identified events: when a person
+has no receipt of their own, consent evaluation uses the receipt recorded for the
+same anonymous id with no subject, and a person's own receipt (an explicit
+denial included) always wins. Consent reads and identity lookups need a secret
+key.
 
 | Endpoint | Method | Purpose |
 |---|---|---|

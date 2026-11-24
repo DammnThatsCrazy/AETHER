@@ -1367,9 +1367,12 @@ _SDK_DEVICE_INTEGRITY_PATHS = frozenset(
 #     identifier the app presents, and answers unmatched, expired and consumed
 #     handoffs identically, so it is no oracle;
 #   * Apple Ads resolve exchanges a token only the device's AdServices issues.
-# Canonical consent receipts (/v1/consent/records) and identity lookups stay
-# off this list: they assert or read compliance and identity state, which a
-# key anyone can lift out of an app binary must not do.
+#   * the consent receipt POST records the visitor's own receipt (the SDK's
+#     recordReceipt); the consent route refuses any receipt from a publishable
+#     key that names an identified subject, so a lifted key can only speak for
+#     a device's anonymous id, never grant consent for a person.
+# Consent reads and identity lookups stay off this list: they read compliance
+# and identity state, which a key anyone can lift out of an app binary must not.
 # The SDK manifest is public-safe configuration (see the site check below), and
 # every SDK reads it on start. A publishable key may GET it and nothing else
 # under /v1/config.
@@ -1377,8 +1380,8 @@ _PUBLISHABLE_MANIFEST_PATH = "/v1/config/sdk/manifest"
 
 _PUBLISHABLE_SDK_POST_PATHS = frozenset({
     "/v1/diagnostics/sdk/heartbeat",
-    # Every SDK records the visitor's consent receipt with its install key
-    # (recordReceipt); the site binding above still applies.
+    # Device-scoped receipts only (enforced by the consent route); the site
+    # binding above still applies.
     "/v1/consent/records",
     "/v1/attribution/deferred/resolve",
     "/v1/attribution/apple-ads/resolve",
