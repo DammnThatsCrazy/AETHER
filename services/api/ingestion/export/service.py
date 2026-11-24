@@ -235,6 +235,15 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
             error="artifact checksum verification failed after write",
         )
 
+    # WO-01: record the export rights decision per source, in shadow. It
+    # changes nothing and never fails the export (it never raises).
+    from tenancy.rights_authority.projection_shadow import shadow_export
+
+    await shadow_export(
+        tenant_id=ctx.tenant_id, export_type=export_type, artifact_id=artifact["id"],
+        actor=None, per_source=result.per_source,
+    )
+
     # Data Exchange Plane M4 egress bridge (coordinator delta): when this
     # canonical export was requested through the envelope
     # (``/v1/data-exchange/exports`` → ``export.generate`` with an ``export_id``

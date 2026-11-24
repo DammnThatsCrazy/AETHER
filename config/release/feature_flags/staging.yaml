@@ -127,6 +127,7 @@ runtime:
       # WO-01 decision: rights decisions beside governed projection reads, in
       # shadow (recorded, change nothing). Production stays off until reviewed.
       RIGHTS_PROJECTION_READ_ROLLOUT: shadow
+      RIGHTS_EXPORT_ROLLOUT: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.

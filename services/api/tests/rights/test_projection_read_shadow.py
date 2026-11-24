@@ -143,3 +143,26 @@ async def test_scheduled_shadow_runs_off_the_request(monkeypatch):
     assert task is not None
     await asyncio.wait_for(task, 1)
     assert calls == [{"tenant_id": "t1"}]
+
+
+async def test_export_decides_each_declared_source_with_its_own_gate(monkeypatch):
+    monkeypatch.setenv(S.EXPORT.env_var, "shadow")
+    resolver, repo = _Resolver(deny={"src-b"}), _Repo()
+    out = await S.shadow_export(tenant_id="t1", export_type="audit_log", artifact_id="art-1",
+                                actor=None, per_source={"src-a": 3, "src-b": 1},
+                                resolver=resolver, repo=repo)
+    assert out["would_restrict"] == ["src-b"]
+    request = resolver.requests[0]
+    assert request.requested_use == "export" and request.destination == "tenant_export"
+    assert request.artifact_ref == "export:art-1" and request.subject_ref is None
+    summary = await S.projection_shadow_summary("t1", repo=repo)
+    assert summary["by_use"] == {"export": {"evaluations": 2, "would_restrict": 1}}
+    assert {r["surface_id"] for r in summary["sources"]} == {"export:audit_log"}
+
+
+async def test_the_export_gate_is_independent_of_the_projection_gate(monkeypatch):
+    monkeypatch.setenv(S.EXPORT.env_var, "off")  # projection gate is shadow (fixture)
+    resolver = _Resolver()
+    out = await S.shadow_export(tenant_id="t1", export_type="x", artifact_id="a", actor=None,
+                                per_source={"src-a": 1}, resolver=resolver, repo=_Repo())
+    assert out["mode"] == "off" and resolver.requests == []

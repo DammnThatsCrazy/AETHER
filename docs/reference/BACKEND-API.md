@@ -40,11 +40,11 @@ source_hashes:
   "services/api/governance/": "sha256:958dab311e85cdde261bb0a60e69e7788af0146954602e820e4aa10905c507be"
   "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
-  "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
+  "services/api/ingestion/": "sha256:6087a1aa44a09a98007d0712a783585faa3ff95ce967e6d8056434535d0d1b4a"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
   "services/api/journeys/": "sha256:0afa3431e34635a2c808a390f9693238d0715876fcc8582147ebe47bad1295af"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:bbf56682895d337e5e997851e0c6fde3a0ac38ecd13c798766466e56100060f1"
+  "services/api/tenancy/": "sha256:78798bbc880e7af7d40041e65eff233341b1520368d878fcd11dfdf1e3fdcd64"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -5665,6 +5665,14 @@ subject is reused for five minutes. Returns `mode`, `evaluations`,
 `would_restrict`, per surface and source counts with the last decision ref, and
 the restricting reason codes, from `rights_projection_read_shadow` (one row per
 tenant, surface and source; no subject references).
+
+Exports use the same ladder under their own gate, `RIGHTS_EXPORT_ROLLOUT`
+(default `off`; staging `shadow`). Each generated export artifact records, inside
+the export job, one decision per source the exporter reports in its per-source
+breakdown (else per active source): `export` to `tenant_export`, artifact
+`export:{artifact_id}`. The artifact is unchanged. The summary reports each use
+under `by_use` and each gate under `modes`; export rows have scope
+`export:{export_type}`.
 
 ### POST `/v1/rights/revocations` — run the §66 revocation pipeline
 
