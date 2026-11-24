@@ -269,7 +269,7 @@ class AdjudicationRequest(BaseModel):
     evidence_refs: list[str] = Field(min_length=1, max_length=25)
 
 
-@router.put("/agents/{agent_id}/adjudication")
+@router.put("/agents/{agent_id:path}/adjudication")
 async def adjudicate_agent(agent_id: str, body: AdjudicationRequest, request: Request):
     """Record a person's verdict. Needs ``admin`` as well, since it sets confirmed malice."""
     tenant_id = _tenant_id(request)
@@ -294,21 +294,14 @@ async def adjudicate_agent(agent_id: str, body: AdjudicationRequest, request: Re
     return APIResponse(data=stored).to_dict()
 
 
-@router.get("/agents/{agent_id}")
-async def agent_detail(agent_id: str, request: Request):
-    tenant_id = _tenant_id(request)
-    service = await get_service()
-    return await _call(service.agent_detail(tenant_id, agent_id))
-
-
-@router.get("/agents/{agent_id}/counts")
+@router.get("/agents/{agent_id:path}/counts")
 async def agent_counts(agent_id: str, request: Request):
     tenant_id = _tenant_id(request)
     service = await get_service()
     return await _call(service.agent_counts(tenant_id, agent_id))
 
 
-@router.get("/agents/{agent_id}/descendants")
+@router.get("/agents/{agent_id:path}/descendants")
 async def agent_descendants(
     agent_id: str, request: Request,
     cursor: Optional[str] = None, page_size: Optional[int] = Query(default=None, ge=1, le=500),
@@ -318,7 +311,7 @@ async def agent_descendants(
     return await _call(service.descendants(tenant_id, agent_id, cursor=cursor, page_size=page_size))
 
 
-@router.get("/agents/{agent_id}/trail")
+@router.get("/agents/{agent_id:path}/trail")
 async def agent_trail(
     agent_id: str, request: Request,
     depth: Optional[int] = Query(default=None, ge=0, le=6), runs: Optional[int] = Query(default=None, ge=1, le=25),
@@ -330,11 +323,21 @@ async def agent_trail(
     return await _call(service.trail(tenant_id, agent_id, depth=depth, runs=runs, cursor=cursor))
 
 
-@router.get("/agents/{agent_id}/ancestors")
+@router.get("/agents/{agent_id:path}/ancestors")
 async def agent_ancestors(agent_id: str, request: Request):
     tenant_id = _tenant_id(request)
     service = await get_service()
     return await _call(service.ancestors(tenant_id, agent_id))
+
+
+# Registered last: deployment-scoped agent ids contain "/" (``orch/worker``), so
+# the id is a ``:path`` parameter and this bare route would otherwise swallow the
+# suffix routes above.
+@router.get("/agents/{agent_id:path}")
+async def agent_detail(agent_id: str, request: Request):
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.agent_detail(tenant_id, agent_id))
 
 
 # ── Kyber operator investigation ──────────────────────────────────────────
@@ -388,7 +391,7 @@ async def kyber_calibration(tenant_id: str, request: Request):
     return await _call(service.calibration(tenant_id))
 
 
-@kyber_router.get("/tenants/{tenant_id}/agents/{agent_id}")
+@kyber_router.get("/tenants/{tenant_id}/agents/{agent_id:path}")
 async def kyber_agent(tenant_id: str, agent_id: str, request: Request):
     _operator(request)
     service = await _kyber_service()

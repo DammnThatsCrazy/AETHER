@@ -29,6 +29,7 @@ source_files:
   - services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py
   - services/api/alembic/versions/20261125_agent_lineage_runs.py
   - services/api/alembic/versions/20261126_delegations_jsonb_table.py
+  - services/api/alembic/versions/20261127_agent_exec_dropped_columns.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -59,6 +60,7 @@ source_hashes:
   "services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py": "sha256:5d5b9ca33c9b3a6d3fc5446d22ad436de145d1cb5f5e5cc7208061955922d9fe"
   "services/api/alembic/versions/20261125_agent_lineage_runs.py": "sha256:afde1fd5a14463ec039862d13f4a88b714ef376d11c1fad26980bf7219ff0b38"
   "services/api/alembic/versions/20261126_delegations_jsonb_table.py": "sha256:a9b7d2e645a399af514532ed32de553afc52b1a327b820331b94818c2f564476"
+  "services/api/alembic/versions/20261127_agent_exec_dropped_columns.py": "sha256:a81bfd342d090bd27244a4b182d3bdaed8d870be0c7cd5378ec9f7f5d980cff4"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -523,6 +525,12 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `actor_delegations` with its rows, indexes and constraints; a JSONB table that the
   repository created first is kept with its grants and only gains the lookup indexes.
   Downgrade reverses the rename only while `delegations` holds no grants.
+- `20261127_agent_exec_dropped_columns` adds the agent execution fields the projector
+  emitted but `silver_agent_execution_facts` had no column for, so the generic Silver
+  writer dropped them: `risk_level` and `provider` (read by the lineage engine for
+  high-risk action and provider counts), `reason_codes` (JSONB), `resource_uri`,
+  `surface` and `sequence_key`. A guard test runs the table's migrations and fails when
+  the projector emits a key with no column.
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.
