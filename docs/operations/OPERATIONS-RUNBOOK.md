@@ -52,7 +52,7 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
+  "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"

@@ -616,8 +616,12 @@ class GraphMutationLedgerRepository:
         as_of: str,
         aggregate_id: Optional[str] = None,
         limit: int = 1000,
+        after_offset: Optional[int] = None,
     ) -> list[dict]:
         """The ledger prefix "closed at" the knowledge instant ``as_of``.
+
+        ``after_offset`` resumes past a history checkpoint: only rows with a
+        greater ledger offset are returned (still ``recorded_at <= as_of``).
 
         Rows whose mutation was recorded at or before ``as_of`` (system time —
         when Aether knew), in ledger order, joined with the after-version
@@ -643,6 +647,8 @@ class GraphMutationLedgerRepository:
                 recorded = _to_dt(r.get("recorded_at"))
                 if recorded is None or recorded > cutoff:
                     continue
+                if after_offset is not None and int(r.get("ledger_offset") or 0) <= after_offset:
+                    continue
                 rows.append(
                     dict(
                         r,
@@ -661,6 +667,9 @@ class GraphMutationLedgerRepository:
             args.append(aggregate_id)
         conditions += f" AND l.recorded_at <= ${len(args) + 1}::timestamptz"
         args.append(cutoff)
+        if after_offset is not None:
+            conditions += f" AND l.ledger_offset > ${len(args) + 1}"
+            args.append(int(after_offset))
         rows = await pool.fetch(
             f"""
             SELECT l.*, v.payload AS payload

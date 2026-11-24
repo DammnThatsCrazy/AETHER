@@ -2880,6 +2880,23 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  - resource_type: graph_history_checkpoints
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: zstd
+    format: bytes
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: true
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   - resource_type: agent_lineage_restatements
     authoritative_store: postgres
     metadata_store: postgres

@@ -2038,6 +2038,9 @@ class ContextIntelligenceConfig:
 @dataclass(frozen=True)
 class TemporalObservatoryConfig:
     mutation_gateway_mode: str = _env("AETHER_MUTATION_GATEWAY_MODE", "off")
+    # While the mode is ``shadow``, a tenant whose parity run passed is written
+    # through ``enforce`` automatically (graph/temporal360/enforcement.py).
+    auto_enforce_on_parity: bool = _env_bool("AETHER_MUTATION_GATEWAY_AUTO_ENFORCE", True)
 
 
 @dataclass(frozen=True)

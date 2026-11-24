@@ -46,7 +46,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:e43544dea7a3ce4a8d749e26630eded19bf7de1a6fa103745f6d64bf166e2da6"
+  "config/storage_policies.yaml": "sha256:24564aaf1c1f7dbe6f63f1ae71e4a6d6f556e78a66a1aa32ecfd51ab0b8bcacf"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -550,6 +550,14 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   facts from this table. It is erased by the `semantic_facts` DSR component (actor,
   principal or object ref), and its storage policy lives in `config/storage_policies.yaml`
   (`semantic_facts`, as does the action-trail `agent_lineage_runs`).
+- Graph history (C2) adds two runtime-created `BaseRepository` tables:
+  `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
+  `enforce` by a passing parity run, with `last_parity_failed`) and
+  `graph_history_checkpoint_index` (up to eight checkpoints per tenant: ledger
+  offset, `recorded_through`, row count, digest and the storage descriptor).
+  The checkpoint states themselves go through the storage manager under the
+  `graph_history_checkpoints` policy (zstd) and are deleted by every tenant
+  erasure.
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

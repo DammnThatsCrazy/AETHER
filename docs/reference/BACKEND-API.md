@@ -37,8 +37,8 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:b4ab10505d5880bade7450c216b27038482bb6229e83a4afb9a1c879f4636fca"
-  "services/api/graph/": "sha256:2b1059be0bc6bf9b5765cc275c10a4006dbbd35f1b3a1c02c7177dd14aab3574"
+  "services/api/governance/": "sha256:b2b25d14da18942252461f0fb309b7051173e3dab8600e6110e6063d36b8fc91"
+  "services/api/graph/": "sha256:ad5407c4cce228efe49b97f3bbdec13023e95449eef57015b54c4b85dbce88e3"
   "services/api/identity/": "sha256:1bbf3caff0b6e70d7030f575f2c7a18c87625f281a30508d79cfc4dab18a68cd"
   "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
   "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
@@ -46,7 +46,7 @@ source_hashes:
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:43a9a04e40a97b4a86d26f88b09e5757926570024e020aaba1ed9fa4d58029fa"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
-  "services/api/workers/": "sha256:e97064095199ac2c194e9e1ea2ad7f4397ee8c91847a9a38558cd50e99bf052a"
+  "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -2065,7 +2065,7 @@ providers; it does not create a separate truth store or write graph state.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads |
+| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state |
 
 Frame slots carry a freshness verdict when the surface declares

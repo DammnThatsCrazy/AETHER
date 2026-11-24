@@ -38,6 +38,7 @@ authority only ever reads the ledger and returns reconstructed state.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
@@ -49,6 +50,50 @@ from shared.graph.mutation_gateway import GraphReplayState, _digest_state, repla
 # list_records truncates at this ceiling; reconstruction of "known now" reads
 # the whole tenant ledger (bounded, paginated reads remain available).
 _KNOWN_NOW_LIMIT = 100_000
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        return parse_instant_strict(str(value))
+    except TemporalError:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+# Operations that assert a fact (as opposed to revoking or annotating one).
+_ASSERTING_OPERATIONS = frozenset({"node_created", "node_versioned", "node_restored",
+                                   "edge_created", "edge_versioned"})
+
+
+def select_valid_rows(rows: list[dict], valid_at: str) -> tuple[list[dict], int]:
+    """Rows in effect at ``valid_at``, in valid-time order; and the excluded count.
+
+    A row's effective time is ``valid_from`` or, when the source gave no world
+    time, ``recorded_at``. Rows that take effect after ``valid_at`` are
+    excluded (counted). An asserting row whose own ``valid_to`` is at or
+    before ``valid_at`` had stopped holding and is skipped.
+    """
+    cutoff = _instant(valid_at)
+    keep: list[tuple[datetime, int, dict]] = []
+    future = 0
+    for index, row in enumerate(rows):
+        effective = _instant(row.get("valid_from")) or _instant(row.get("recorded_at"))
+        if effective is None or cutoff is None or effective > cutoff:
+            future += 1
+            continue
+        ended = _instant(row.get("valid_to"))
+        if ended is not None and ended <= cutoff and row.get("operation") in _ASSERTING_OPERATIONS:
+            continue
+        keep.append((effective, int(row.get("ledger_offset") or index), row))
+    keep.sort(key=lambda item: (item[0], item[1]))
+    return [row for _, _, row in keep], future
 
 
 def _strict_instant(value: str) -> None:
@@ -292,17 +337,25 @@ class KnownState:
     redaction: Optional[dict[str, Any]] = None
     # True when the reconstruction hit the row ceiling (an incomplete prefix).
     truncated: bool = False
+    # Set for a bitemporal read: the world instant the state answers for.
+    valid_at: Optional[str] = None
+    # Rows known at τ but not yet in effect at ``valid_at`` (excluded).
+    future_valid_rows: int = 0
 
 
 class GraphHistoryReplay:
     """Read-side knowledge-time reconstruction authority (no write path)."""
 
     def __init__(
-        self, ledger: Optional[GraphMutationLedgerRepository] = None
+        self, ledger: Optional[GraphMutationLedgerRepository] = None,
+        checkpoints: Any = None,
     ) -> None:
         """``ledger`` may be injected (tests / shared instance); the default is
-        the process ledger repository."""
+        the process ledger repository. ``checkpoints`` (a
+        :class:`~graph.temporal360.history_checkpoints.HistoryCheckpointStore`)
+        lets whole-tenant KNOWN_THEN reads resume from a stored prefix."""
         self._ledger = ledger or GraphMutationLedgerRepository()
+        self._checkpoints = checkpoints
 
     async def known_as_of(
         self,
@@ -322,10 +375,40 @@ class GraphHistoryReplay:
         the ledger.
         """
         _strict_instant(as_of)  # raises BadRequestError — never a silent empty
+        if self._checkpoints is not None and aggregate_id is None:
+            resumed = await self._resume_from_checkpoint(tenant_id, as_of)
+            if resumed is not None:
+                return resumed
         rows = await self._ledger.list_records_known_as_of(
             tenant_id, as_of, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
         )
         return self._from_rows(as_of, rows, await self._erasures(tenant_id))
+
+    async def _resume_from_checkpoint(self, tenant_id: str, as_of: str) -> Optional[KnownState]:
+        """KNOWN_THEN from the newest checkpoint recorded by τ, plus later rows."""
+        try:
+            found = await self._checkpoints.latest_before(tenant_id, as_of)
+        except Exception:  # an unreadable checkpoint store means a full replay
+            return None
+        if found is None:
+            return None
+        base, meta = found
+        rows = await self._ledger.list_records_known_as_of(
+            tenant_id, as_of, limit=_KNOWN_NOW_LIMIT, after_offset=int(meta["ledger_offset"]))
+        raw = replay_state(rows, initial=base)
+        erased = await self._erasures(tenant_id)
+        served, redaction = raw, None
+        if erased:
+            served, hidden = _redact_state(raw, erased)
+            if hidden["vertices"] or hidden["edges"]:
+                redaction = {"policy": REDACTION_POLICY, **hidden}
+            else:
+                served = raw
+        return KnownState(
+            as_of=as_of, state=served, row_count=int(meta.get("row_count") or 0) + len(rows),
+            last_offset=rows[-1].get("ledger_offset") if rows else meta.get("ledger_offset"),
+            integrity_digest=raw.digest, redaction=redaction,
+            truncated=len(rows) >= _KNOWN_NOW_LIMIT)
 
     async def known_now(
         self,
@@ -338,6 +421,42 @@ class GraphHistoryReplay:
             tenant_id, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
         )
         return self._from_rows("now", rows, await self._erasures(tenant_id))
+
+    async def valid_as_of(
+        self,
+        tenant_id: str,
+        valid_at: str,
+        *,
+        known_at: Optional[str] = None,
+        aggregate_id: Optional[str] = None,
+    ) -> KnownState:
+        """Bitemporal reconstruction: what held in the world at ``valid_at``,
+        as Aether knew it at ``known_at`` (KNOWN_THEN), or now (KNOWN_NOW).
+
+        Knowledge time selects the rows (the ledger prefix closed at τ). Valid
+        time then selects and orders them: a row is in effect from its
+        ``valid_from`` (falling back to ``recorded_at`` when the source gave no
+        world time), and rows are applied in valid-time order, ledger order
+        breaking ties. So a late-arriving backfill lands where it held in the
+        world, and a change that took effect after ``valid_at`` is excluded even
+        if Aether already knew about it. An assertion whose own ``valid_to`` is
+        at or before ``valid_at`` had already stopped holding and is skipped.
+        Erasure redaction applies exactly as for KNOWN_THEN.
+        """
+        _strict_instant(valid_at)
+        if known_at is not None:
+            _strict_instant(known_at)
+            rows = await self._ledger.list_records_known_as_of(
+                tenant_id, known_at, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
+            )
+        else:
+            rows = await self._ledger.list_records(
+                tenant_id, aggregate_id=aggregate_id, limit=_KNOWN_NOW_LIMIT
+            )
+        selected, future = select_valid_rows(rows, valid_at)
+        state = self._from_rows(known_at or "now", selected, await self._erasures(tenant_id))
+        return replace(state, valid_at=valid_at, future_valid_rows=future,
+                       truncated=len(rows) >= _KNOWN_NOW_LIMIT)
 
     async def digest_known_as_of(
         self,
@@ -355,8 +474,12 @@ class GraphHistoryReplay:
         subject_id: str,
         *,
         as_of: Optional[str] = None,
+        valid_at: Optional[str] = None,
     ) -> SubjectHistory:
         """A subject's local history reconstructed from its own ledger rows.
+
+        ``valid_at`` adds the world-time axis: only rows in effect at that
+        instant are replayed, in valid-time order (see :meth:`valid_as_of`).
 
         KNOWN_THEN (``as_of`` set, prefix closed at τ) or KNOWN_NOW (full
         ledger). The subject's own node rows (its supersessions) and the
@@ -379,6 +502,9 @@ class GraphHistoryReplay:
                 tenant_id, limit=_KNOWN_NOW_LIMIT
             )
         subject_rows = [r for r in rows if _row_touches_subject(r, subject_id)]
+        if valid_at is not None:
+            _strict_instant(valid_at)
+            subject_rows, _future = select_valid_rows(subject_rows, valid_at)
         return self._history_from_rows(
             subject_id, as_of, subject_rows, await self._erasures(tenant_id)
         )
@@ -631,4 +757,5 @@ __all__ = [
     "KnownState",
     "SubjectEvent",
     "SubjectHistory",
+    "select_valid_rows",
 ]

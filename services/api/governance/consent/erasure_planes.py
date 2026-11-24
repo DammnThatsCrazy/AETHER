@@ -414,6 +414,7 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     subject_vertices = set(subject.refs) | {user_vertex_id(tenant, subject.user_id)}
     graph_revoked = await _revoke_graph_edges(tenant, subject_vertices)
     graph_tombstoned = await _tombstone_subject_vertices(tenant, subject_vertices)
+    history_checkpoints = await _purge_history_checkpoints(tenant)
 
     return {
         IDENTITY_ALIASES_COMPONENT: Receipt(
@@ -429,9 +430,22 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
         GRAPH_EDGES_COMPONENT: Receipt(
             records_impacted=identity_edges + graph_revoked,
             detail={"identity_edges": identity_edges, "graph_edges_revoked": graph_revoked,
-                    "graph_vertices_tombstoned": graph_tombstoned},
+                    "graph_vertices_tombstoned": graph_tombstoned,
+                    "graph_history_checkpoints_deleted": history_checkpoints},
         ),
     }
+
+
+async def _purge_history_checkpoints(tenant_id: str) -> int:
+    """Delete the tenant's graph history checkpoints (C2).
+
+    A checkpoint is a raw replay snapshot, so after an erasure it could still
+    hold the subject's payload. Deleting every checkpoint for the tenant is
+    cheap (they are rebuilt from the ledger) and guarantees none outlives it.
+    """
+    from graph.temporal360.history_checkpoints import HistoryCheckpointStore
+
+    return await HistoryCheckpointStore().delete_tenant(tenant_id)
 
 
 async def _revoke_graph_edges(tenant_id: str, vertex_ids: Iterable[str]) -> int:

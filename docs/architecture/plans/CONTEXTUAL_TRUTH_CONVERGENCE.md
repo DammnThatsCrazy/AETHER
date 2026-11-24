@@ -105,9 +105,12 @@ Landed on `development`: gateway `shadow` on staging; structure-only erasure in
 KNOWN_THEN prefix plus a `truncated` flag; linear replay; the parity job
 `graph.history_parity`; `historical_reconstruction_ready` in
 `production_status`; and the L3 semantics in
-[GRAPH-HISTORY.md](../GRAPH-HISTORY.md). Still open: recording staging parity
-evidence, then `enforce`; checkpoint materialization for tenants with more than
-about 100k mutations; and valid-time selection.
+[GRAPH-HISTORY.md](../GRAPH-HISTORY.md). Since then: valid-time selection
+(`valid_as_of`, `validAt` on projection and frame requests), checkpoint
+materialization (`graph.history_checkpoint`, digest-identical resume, purged on
+erasure) and automatic per-tenant enforce on a passing parity run. Still open:
+recording staging parity evidence (credential step), then production `shadow`
+with auto-enforce.
 
 - Turn on gateway `shadow` on staging, then `enforce` once ledger/projection
   parity and the replay digest are verified. Add a readiness check

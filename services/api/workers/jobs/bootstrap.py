@@ -57,6 +57,9 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
     from graph.temporal360.parity import register_history_parity_handler
 
     register_history_parity_handler()  # graph.history_parity (internal only)
+    from graph.temporal360.history_checkpoints import register_history_checkpoint_handler
+
+    register_history_checkpoint_handler()  # graph.history_checkpoint (internal only)
 
     if settings.provider_runtime.enabled:
         from connectors.provider_runtime.replay import register_provider_raw_replay_handler

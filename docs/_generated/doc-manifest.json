@@ -2616,6 +2616,20 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/UNIFIED_INTELLIGENCE_CONVERGENCE_V4.md",
+      "title": "Unified Intelligence Convergence & 360 Completion — Work Order v4",
+      "slug": "plans/unified-intelligence-convergence-v4",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/UNIVERSAL_INTELLIGENCE_GRAPH_IMPLEMENTATION.md",
       "title": "Universal Intelligence Graph — Implementation Ledger",
       "slug": "plans/universal-intelligence-graph-implementation",

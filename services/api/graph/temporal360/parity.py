@@ -76,6 +76,10 @@ def register_history_parity_handler() -> None:
     @register_handler(HISTORY_PARITY_JOB_TYPE, tenant_invocable=False)
     async def _handle(payload, ctx):
         result = await verify_history_parity(ctx.tenant_id)
+        from graph.temporal360.enforcement import record_parity_result
+
+        # A passing run promotes the tenant to enforce (when shadow is global).
+        result["enforcement"] = await record_parity_result(result)
         ok = result["parity_verified"] and result["digest_verified"]
         return JobOutcome(
             status="succeeded" if ok else "failed",
