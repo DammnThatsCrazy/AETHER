@@ -1,0 +1,263 @@
+"""DSR erasure for domain-module stores (agentic observability, cross-domain
+finance, RWA holders, agent correlation, intelligence findings, identity review).
+
+These tables are created at runtime by repositories outside
+``repositories/repos.py``. Each one is described declaratively by a
+:class:`TableSpec`:
+
+* ``match_fields``: record keys that name a subject directly. A row matches when
+  a field's value (a scalar, or any member of a list) equals one of the subject's
+  references exactly. Identity is never inferred, for example from a wallet
+  address or an agent the subject happens to own.
+* ``nested``: for aggregate records that name subjects anywhere inside them
+  (hypotheses, result snapshots, raw provider payloads). Any exact reference
+  anywhere in the record deletes the whole record, because what it says was
+  derived with that subject.
+* ``children``: rows of other tables that belong to a deleted row through a link
+  field (a message belongs to its inbox, a fill to its order). They are deleted
+  too, recursively.
+
+Every lookup and delete is tenant-scoped (``delete_for_tenant_where`` always
+binds ``tenant_id``), and rows are read to exhaustion before anything is
+deleted. Legal-retention tables (receipts, verdicts, compliance actions) are
+never listed here. A legal hold on any table of a component, for any subject
+reference, skips the whole component.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Optional
+
+_PAGE = 500
+
+
+@dataclass(frozen=True)
+class TableSpec:
+    table: str
+    #: Record keys holding this row's own id, tried in order (cascade source).
+    id_fields: tuple[str, ...] = ()
+    match_fields: tuple[str, ...] = ()
+    nested: bool = False
+    #: (child spec, link field on the child that holds this row's id).
+    children: tuple[tuple["TableSpec", str], ...] = field(default=())
+
+
+def _repo(table: str) -> Any:
+    from repositories.repos import BaseRepository
+
+    return BaseRepository(table)
+
+
+def _values(value: Any) -> Iterable[str]:
+    if isinstance(value, (list, tuple, set, frozenset)):
+        for item in value:
+            if item not in (None, "") and not isinstance(item, (dict, list)):
+                yield str(item)
+    elif value not in (None, "") and not isinstance(value, dict):
+        yield str(value)
+
+
+def _contains(value: Any, refs: frozenset[str]) -> bool:
+    if isinstance(value, dict):
+        return any(_contains(v, refs) for v in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_contains(v, refs) for v in value)
+    return value is not None and str(value) in refs
+
+
+async def _tenant_rows(table: str, tenant_id: str) -> list[dict]:
+    repo = _repo(table)
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        page = await repo.find_many(filters={"tenant_id": tenant_id}, limit=_PAGE, offset=offset)
+        rows.extend(r for r in page if r.get("tenant_id") == tenant_id)
+        if len(page) < _PAGE:
+            return rows
+        offset += _PAGE
+
+
+def _row_ids(spec: TableSpec, row: dict) -> set[str]:
+    return {str(row[f]) for f in spec.id_fields if row.get(f) not in (None, "")}
+
+
+async def _erase_rows(spec: TableSpec, tenant_id: str, doomed: list[dict], counts: dict[str, int],
+                      *, wanted: frozenset[str] = frozenset(), parent_ids: frozenset[str] = frozenset(),
+                      link: Optional[str] = None) -> None:
+    """Delete ``doomed`` rows of ``spec`` and cascade to their children.
+
+    Rows are deleted by every exact route that applies, so a row whose own id
+    was never stored in its data still goes: its id fields, the link field it
+    was reached through as a child (values: the parent ids), and its scalar
+    match fields (values: the subject refs it matched). Nested or list matches
+    rely on the id fields.
+    """
+    if not doomed:
+        return
+    repo = _repo(spec.table)
+    ids = set().union(*(_row_ids(spec, r) for r in doomed)) if spec.id_fields else set()
+    routes: list[tuple[str, set[str]]] = [(f, ids) for f in spec.id_fields]
+    if link:
+        routes.append((link, {v for r in doomed for v in _values(r.get(link)) if v in parent_ids}))
+    for name in spec.match_fields:
+        routes.append((name, {str(r[name]) for r in doomed
+                              if not isinstance(r.get(name), (list, tuple, dict))
+                              and str(r.get(name)) in wanted}))
+    deleted = 0
+    for name, values in routes:
+        deleted += await repo.delete_for_tenant_where(tenant_id, name, sorted(values))
+    counts[spec.table] = counts.get(spec.table, 0) + deleted
+    for child, child_link in spec.children:
+        rows = await _tenant_rows(child.table, tenant_id)
+        frozen = frozenset(ids)
+        await _erase_rows(child, tenant_id,
+                          [r for r in rows if any(v in frozen for v in _values(r.get(child_link)))],
+                          counts, parent_ids=frozen, link=child_link)
+
+
+async def erase_spec(spec: TableSpec, tenant_id: str, refs: Iterable[str],
+                     counts: Optional[dict[str, int]] = None) -> dict[str, int]:
+    """Erase the rows of ``spec`` naming any of ``refs`` (and their children)."""
+    counts = {} if counts is None else counts
+    wanted = frozenset(str(r) for r in refs if r)
+    if not wanted:
+        return counts
+    rows = await _tenant_rows(spec.table, tenant_id)
+    doomed = [r for r in rows
+              if (spec.nested and _contains(r, wanted))
+              or any(v in wanted for name in spec.match_fields for v in _values(r.get(name)))]
+    await _erase_rows(spec, tenant_id, doomed, counts, wanted=wanted)
+    return counts
+
+
+def tables_of(specs: Iterable[TableSpec]) -> list[str]:
+    out: list[str] = []
+    stack = list(specs)
+    while stack:
+        spec = stack.pop(0)
+        if spec.table not in out:
+            out.append(spec.table)
+        stack.extend(child for child, _ in spec.children)
+    return out
+
+
+async def held_by(tenant_id: str, tables: Iterable[str], refs: Iterable[str]) -> Optional[dict]:
+    """The first active legal hold covering any table for any subject ref."""
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for table in tables:
+        for ref in sorted(refs):
+            hold = await lifecycle.active_hold(tenant_id, table, ref)
+            if hold is not None:
+                return hold
+    return None
+
+
+# ── Specs ──────────────────────────────────────────────────────────────────────
+
+# Agentic observability: an agent's inboxes, messages, attachments and extracted
+# entities; its external and brokerage accounts with their budgets and
+# portfolio snapshots; and its x402 interactions with every lifecycle record.
+_EXTRACTED = TableSpec("obs_extracted_entities", ("entity_obs_id",), ("value_ref",))
+_ATTACHMENTS = TableSpec("obs_agent_attachments", ("attachment_obs_id",),
+                         children=((_EXTRACTED, "attachment_obs_id"),))
+_MESSAGES = TableSpec("obs_agent_messages", ("message_obs_id",), ("from_address", "to_addresses"),
+                      children=((_ATTACHMENTS, "message_obs_id"), (_EXTRACTED, "message_obs_id")))
+_X402_CHILDREN = tuple((TableSpec(t, (key,), match), "interaction_id") for t, key, match in (
+    ("obs_x402_challenges", "challenge_obs_id", ()),
+    ("obs_x402_requirements", "requirement_obs_id", ()),
+    ("obs_x402_signatures", "signature_obs_id", ("signer_address",)),
+    ("obs_x402_verifications", "verification_obs_id", ()),
+    ("obs_x402_settlements_obs", "settlement_obs_id", ()),
+    ("obs_x402_resource_access", "access_obs_id", ()),
+))
+AGENTIC_OBSERVABILITY_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("obs_agent_inboxes", ("inbox_obs_id",), ("agent_id", "email_address"),
+              children=((_MESSAGES, "inbox_obs_id"),)),
+    _MESSAGES,
+    _EXTRACTED,
+    TableSpec("obs_external_accounts", ("observation_id", "account_obs_id"), ("agent_id",),
+              children=((TableSpec("obs_agent_budgets", ("budget_obs_id",)), "account_obs_id"),)),
+    TableSpec("obs_external_brokerages", ("brokerage_obs_id",), ("agent_id",),
+              children=((TableSpec("obs_portfolio_snapshots", ("portfolio_obs_id",)), "brokerage_obs_id"),)),
+    TableSpec("obs_x402_interactions", ("interaction_id",), ("agent_id",), children=_X402_CHILDREN),
+    *(child for child, _ in _X402_CHILDREN if child.match_fields),
+)
+
+# Cross-domain financial graph and RWA holdings: accounts owned by the subject
+# and everything recorded against them; the subject's business events and
+# identity links; and RWA holder records.
+_CD_ORDERS = TableSpec("cd_orders", ("order_id",),
+                       children=((TableSpec("cd_executions", ("execution_id",)), "order_id"),))
+FINANCIAL_HOLDINGS_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("cd_accounts", ("account_id",), ("owner_entity_id",), children=(
+        (TableSpec("cd_positions", ("position_id",)), "account_id"),
+        (_CD_ORDERS, "account_id"),
+        (TableSpec("cd_executions", ("execution_id",)), "account_id"),
+        (TableSpec("cd_balances", ("account_id",)), "account_id"),
+        (TableSpec("cd_cash_movements", ("movement_id",)), "account_id"),
+    )),
+    TableSpec("cd_business_events", (), ("entity_id",)),
+    TableSpec("cd_identity_links", (), ("source_entity_id", "target_entity_id")),
+    TableSpec("rwa_holders", (), ("entity_id",)),
+)
+
+# Agent correlation: observations name actors and objects inside the stored
+# observation; their correlation-key index rows go with them. Verdicts are
+# legal-retention and stay.
+AGENT_CORRELATION_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("agent_correlation_observations", ("observation_id",), nested=True,
+              children=((TableSpec("agent_correlation_keys", ("observation_id",)), "observation_id"),)),
+)
+
+# Intelligence findings about the subject.
+# Feedback rows carry no key of their own; they hang off a recommendation and
+# the outcome it produced.
+_RECOMMENDATION_FEEDBACK = TableSpec("recommendation_feedback")
+INTELLIGENCE_FINDINGS_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("risk_assessments", ("assessment_id",), ("subject_id",)),
+    TableSpec("risk_signals", ("signal_id",), ("subject_id",)),
+    TableSpec("recommendations", ("recommendation_id",), ("entity_id",),
+              children=((_RECOMMENDATION_FEEDBACK, "recommendation_id"),)),
+    TableSpec("outcome_observations", ("outcome_id",), ("entity_id",),
+              children=((_RECOMMENDATION_FEEDBACK, "outcome_id"),)),
+    TableSpec("fraud_hypotheses", ("hypothesis_id",), nested=True),
+    TableSpec("fleet_hypotheses", ("hypothesis_id",), nested=True),
+    TableSpec("exploration_result_snapshots", ("snapshot_id",), nested=True),
+    TableSpec("external_outcome_events", ("id",), nested=True),
+)
+
+# Identity review records erased with the subject's source identities (run by
+# the connector plane while those ids are still known).
+STABLECOIN_LINK_SPEC = TableSpec("stablecoin_identity_links", ("link_id",), ("entity_id",))
+PENDING_REVIEW_SPEC = TableSpec(
+    "identity_pending_reviews", ("id",),
+    ("identify_source_identity_id", "candidate_source_identity_ids"), nested=True)
+EVIDENCE_ANCHOR_SPEC = TableSpec("provider_identity_evidence_anchors", ("id",), ("source_identity_id",))
+
+
+async def erase_component(specs: Iterable[TableSpec], tenant_id: str, refs: Iterable[str],
+                          counts: Optional[dict[str, int]] = None) -> dict[str, int]:
+    counts = {} if counts is None else counts
+    refs = frozenset(str(r) for r in refs if r)
+    for spec in specs:
+        await erase_spec(spec, tenant_id, refs, counts)
+    return counts
+
+
+__all__ = [
+    "AGENTIC_OBSERVABILITY_SPECS",
+    "AGENT_CORRELATION_SPECS",
+    "EVIDENCE_ANCHOR_SPEC",
+    "FINANCIAL_HOLDINGS_SPECS",
+    "INTELLIGENCE_FINDINGS_SPECS",
+    "PENDING_REVIEW_SPEC",
+    "STABLECOIN_LINK_SPEC",
+    "TableSpec",
+    "erase_component",
+    "erase_spec",
+    "held_by",
+    "tables_of",
+]

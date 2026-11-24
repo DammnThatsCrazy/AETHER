@@ -9106,6 +9106,7 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # Tenant configuration (which provider account the tenant observes), not subject data.
   - resource_type: agent_correlation_account_bindings
     authoritative_store: postgres
     metadata_store: postgres
@@ -9120,7 +9121,7 @@ policies:
     allow_adaptive_materialization: false
     allow_object_externalization: false
     allow_historical_table_storage: true
-    requires_consent_invalidation: true
+    requires_consent_invalidation: false
     requires_permission_hash: false
 
   - resource_type: agent_correlation_keys
@@ -9242,6 +9243,7 @@ policies:
     requires_consent_invalidation: true
     requires_permission_hash: false
 
+  # entity_id is the user/profile the event concerns; erased with the subject.
   - resource_type: cd_business_events
     authoritative_store: postgres
     metadata_store: postgres
@@ -9256,7 +9258,7 @@ policies:
     allow_adaptive_materialization: false
     allow_object_externalization: false
     allow_historical_table_storage: true
-    requires_consent_invalidation: false
+    requires_consent_invalidation: true
     requires_permission_hash: false
 
   - resource_type: cd_cash_movements
@@ -10296,6 +10298,7 @@ policies:
     requires_consent_invalidation: true
     requires_permission_hash: false
 
+  # Trade orders store no agent or person; their intent link is never persisted.
   - resource_type: obs_trade_observations
     authoritative_store: postgres
     metadata_store: postgres
@@ -10310,7 +10313,7 @@ policies:
     allow_adaptive_materialization: false
     allow_object_externalization: false
     allow_historical_table_storage: true
-    requires_consent_invalidation: true
+    requires_consent_invalidation: false
     requires_permission_hash: false
 
   - resource_type: obs_x402_challenges

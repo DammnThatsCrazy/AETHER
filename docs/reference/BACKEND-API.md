@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:fadd1ba41b987105437cf7e2285c795bd666ade7baae92f393b41c3bd06e704c"
+  "services/api/governance/": "sha256:958dab311e85cdde261bb0a60e69e7788af0146954602e820e4aa10905c507be"
   "services/api/graph/": "sha256:28063b900cd8781cb9c0499cbfbea9fb57fb1df869622c468055355ec62eba62"
   "services/api/identity/": "sha256:854e2d4704f7bd94888f406e2885d320da6c7683ced08433477f96c83050e999"
   "services/api/ingestion/": "sha256:5d82975b5bcedbbc413ccb59e69884e39189b9f7a9747fc4fc5f3aa624c60c46"
@@ -1803,7 +1803,10 @@ The same job executes every other DSR propagation component: identity aliases,
 subjects and graph edges; Profile 360 snapshots; Gold feature rows; ML
 training/model assessments; the prediction cache; export and audit-export
 artifacts; tenant view caches; replay envelopes; connector-derived identities;
-derivatives P&L snapshots; Silver facts; and the hash-chained Bronze tier.
+derivatives P&L snapshots; Silver facts; the hash-chained Bronze tier; and
+the domain-module stores (agentic observability, cross-domain accounts and RWA
+holdings, agent correlation observations, and intelligence findings such as
+risk assessments, recommendations and hypotheses naming the subject).
 Bronze rows are erased by chain-preserving tombstone. Reward eligibility
 decisions are retained under legal retention (`skipped_legal_hold`). No step
 is left `pending`, so the request's `overall` becomes `completed`, or

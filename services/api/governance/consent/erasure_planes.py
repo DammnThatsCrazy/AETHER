@@ -32,7 +32,8 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
 
   identity_aliases         identity_aliases + identity_signal_observations (hard delete)
   identity_subjects        identity_subjects + identity_clusters_v2 + identity_clusters
-                           + entities (hard delete)
+                           + entities + dsr_subject_index rows for the subject's refs
+                           (hard delete)
   graph_edges              identity_edges rows (hard delete) + graph-store edges
                            incident to the subject's vertices (governed soft-revoke
                            through GraphMutationGateway; the append-only mutation
@@ -56,7 +57,9 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   reward_decisions         reward_eligibility_decisions — legal retention
                            (``preserve``) → ``skipped_legal_hold`` with the count
   connector_derived_records comms_provider_identities (tombstone) + source_identities
-                           + identity_claims (hard delete)
+                           + identity_claims + identity_pending_reviews and
+                           provider_identity_evidence_anchors on those source
+                           identities + stablecoin_identity_links (hard delete)
   financial_value_snapshots derivatives_pnl_snapshots of the subject's trading
                            accounts (hard delete); the value_* / valuation snapshot
                            stores carry no subject key (asset-level)
@@ -68,6 +71,21 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   propagation_runs         saved propagation runs that name the subject (hard delete)
   semantic_facts           canonical facts the subject performed, was acted for, or that
                            were about it (hard delete); rebuildable from erased Bronze
+  agentic_observability_records  an agent subject's inboxes, messages (also by exact
+                           sender/recipient), attachments, extracted entities, external
+                           and brokerage accounts with budgets and portfolio snapshots,
+                           x402 interactions with every lifecycle record (hard delete)
+  financial_holdings_records cd_accounts owned by the subject and their positions,
+                           orders, executions, balances and cash movements;
+                           cd_business_events, cd_identity_links, rwa_holders
+                           (hard delete); cd_compliance_actions are legal retention
+  agent_correlation_records correlation observations naming the subject and their key
+                           index rows (hard delete); verdicts are legal retention
+  intelligence_subject_findings risk_assessments and risk_signals (every source),
+                           recommendations with their feedback, outcome_observations,
+                           and fraud / fleet hypotheses, exploration snapshots and
+                           external outcome events naming the subject anywhere
+                           (deleted whole)
   agent_lineage_projection principal_agent_lineage + summary, clusters, nodes,
                            restatements, tenant-declared bindings and delegations naming
                            the subject (hard delete); Delegation vertices projected from
@@ -123,6 +141,10 @@ PATTERN_DISCOVERY_COMPONENT = "pattern_discovery"
 VENUE_ACCOUNT_LINKS_COMPONENT = "venue_account_links"
 PROPAGATION_RUNS_COMPONENT = "propagation_runs"
 SEMANTIC_FACTS_COMPONENT = "semantic_facts"
+AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
+FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
+AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
+INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -415,6 +437,12 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     graph_revoked = await _revoke_graph_edges(tenant, subject_vertices)
     graph_tombstoned = await _tombstone_subject_vertices(tenant, subject_vertices)
     history_checkpoints = await _purge_history_checkpoints(tenant)
+    # The DSR subject index maps the subject's refs to record ids; once every
+    # plane has run it only says the subject existed.
+    from governance.dsr_propagation.indexes import DSRSubjectIndexRepository
+
+    subject_index = await _delete_where(
+        DSRSubjectIndexRepository(), tenant, ["subject_ref"], sorted(subject.refs))
 
     return {
         IDENTITY_ALIASES_COMPONENT: Receipt(
@@ -423,9 +451,10 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
                     "identity_signal_observations": observations},
         ),
         IDENTITY_SUBJECTS_COMPONENT: Receipt(
-            records_impacted=subjects + clusters_v2 + legacy_clusters + entities,
+            records_impacted=subjects + clusters_v2 + legacy_clusters + entities + subject_index,
             detail={"identity_subjects": subjects, "identity_clusters_v2": clusters_v2,
-                    "identity_clusters": legacy_clusters, "entities": entities},
+                    "identity_clusters": legacy_clusters, "entities": entities,
+                    "dsr_subject_index": subject_index},
         ),
         GRAPH_EDGES_COMPONENT: Receipt(
             records_impacted=identity_edges + graph_revoked,
@@ -1110,6 +1139,16 @@ async def erase_connector_plane(subject: ErasureSubject) -> dict[str, Receipt]:
                 filters={"tenant_id": tenant, field_name: value}, limit=_PAGE,
             ))
     source_ids = sorted({s["id"] for s in sources if s.get("tenant_id") == tenant})
+    # Identity review records hang off these source identities (and the
+    # subject's entities); erase them while the ids are still known.
+    from governance.consent import domain_erasure as domain
+
+    review_counts = await domain.erase_component(
+        (domain.PENDING_REVIEW_SPEC, domain.EVIDENCE_ANCHOR_SPEC),
+        tenant, set(source_ids) | set(ids),
+    )
+    review_counts = await domain.erase_component(
+        (domain.STABLECOIN_LINK_SPEC,), tenant, ids, review_counts)
     claims = await identity._claims.delete_for_tenant_where(  # noqa: SLF001
         tenant, "source_identity_id", source_ids,
     )
@@ -1118,9 +1157,10 @@ async def erase_connector_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     )
     return {
         CONNECTOR_RECORDS_COMPONENT: Receipt(
-            records_impacted=tombstoned + source_count + claims,
+            records_impacted=tombstoned + source_count + claims + sum(review_counts.values()),
             detail={"comms_provider_identities": tombstoned,
-                    "source_identities": source_count, "identity_claims": claims},
+                    "source_identities": source_count, "identity_claims": claims,
+                    **review_counts},
         ),
     }
 
@@ -1916,6 +1956,63 @@ async def erase_propagation_runs_plane(subject: ErasureSubject) -> dict[str, Rec
     )}
 
 
+async def _erase_domain_component(subject: ErasureSubject, component: str,
+                                  specs: tuple, *, recompute: bool = False) -> dict[str, Receipt]:
+    """Erase one domain-module component (``governance/consent/domain_erasure.py``).
+
+    Exact subject refs only; an active legal hold on any of the component's
+    tables for any subject ref skips the component.
+    """
+    from governance.consent import domain_erasure as domain
+
+    hold = await domain.held_by(subject.tenant_id, domain.tables_of(specs), subject.refs)
+    if hold is not None:
+        return {component: Receipt(
+            status="skipped_legal_hold",
+            policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+            blocked_reason=str(hold.get("reason") or "legal hold"),
+        )}
+    counts = await domain.erase_component(specs, subject.tenant_id, subject.refs)
+    total = sum(counts.values())
+    return {component: Receipt(records_impacted=total, requires_recompute=recompute and bool(total),
+                               detail=dict(counts))}
+
+
+async def erase_agentic_observability_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """An agent subject's inboxes, messages, accounts, brokerages and x402 records."""
+    from governance.consent.domain_erasure import AGENTIC_OBSERVABILITY_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENTIC_OBSERVABILITY_COMPONENT, AGENTIC_OBSERVABILITY_SPECS)
+
+
+async def erase_financial_holdings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """The subject's cross-domain accounts and their records, business events,
+    identity links and RWA holdings."""
+    from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS
+
+    return await _erase_domain_component(
+        subject, FINANCIAL_HOLDINGS_COMPONENT, FINANCIAL_HOLDINGS_SPECS, recompute=True)
+
+
+async def erase_agent_correlation_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Correlation observations naming the subject and their key index rows."""
+    from governance.consent.domain_erasure import AGENT_CORRELATION_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENT_CORRELATION_COMPONENT, AGENT_CORRELATION_SPECS)
+
+
+async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Risk assessments and signals (every source), recommendations with their
+    feedback, outcomes, fraud and fleet hypotheses, exploration snapshots and
+    external outcome events naming the subject."""
+    from governance.consent.domain_erasure import INTELLIGENCE_FINDINGS_SPECS
+
+    return await _erase_domain_component(
+        subject, INTELLIGENCE_FINDINGS_COMPONENT, INTELLIGENCE_FINDINGS_SPECS, recompute=True)
+
+
 # Entity-keyed planes, run in this order before the identity plane. The ML
 # artifact assessment is sequenced by the job right after ``feature_rows``
 # (it reads the feature plane's training-eligible count).
@@ -1952,6 +2049,10 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("venue_account_links", (VENUE_ACCOUNT_LINKS_COMPONENT,), erase_venue_account_links_plane),
     ("propagation_runs", (PROPAGATION_RUNS_COMPONENT,), erase_propagation_runs_plane),
     ("semantic_facts", (SEMANTIC_FACTS_COMPONENT,), erase_semantic_facts_plane),
+    ("agentic_observability", (AGENTIC_OBSERVABILITY_COMPONENT,), erase_agentic_observability_plane),
+    ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
+    ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
+    ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
     ("cached_views", (CACHED_VIEWS_COMPONENT,), erase_cached_views_plane),
 )
 ML_ARTIFACT_COMPONENTS = (TRAINING_DATASETS_COMPONENT, MODEL_ARTIFACTS_COMPONENT)
