@@ -7374,6 +7374,19 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/product/productization/agent-lineage-e2e-proof.md",
+      "title": "Agent Lineage End-to-End Proof Ledger",
+      "slug": "operations/agent-lineage-e2e-proof-ledger",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0-alpha.0"
+    },
+    {
       "path": "docs/product/productization/agent-lineage-scale-proof-ledger.md",
       "title": "Agent Lineage Scale Proof Ledger",
       "slug": "operations/agent-lineage-scale-proof-ledger",
