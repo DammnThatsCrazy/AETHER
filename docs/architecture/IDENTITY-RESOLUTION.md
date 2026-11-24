@@ -223,6 +223,10 @@ through a validated deployment as an unresolved `agent` source identity in the
 namespace `<identity namespace>:agent:deployment:<deployment_id>`, using the
 registry agent id rather than the payload's. It never resolves that record to a
 person; agent refs without a validated deployment create no identity record.
+Silver execution facts keep sub-agents apart within one deployment: a claimed agent id
+under a validated deployment is stored as `<registry agent id>/<claimed id>`, never as
+the bare claimed id, so the identity record above (keyed by the registry agent id) is
+the deployment's agent and its sub-agents are distinct lineage subjects beneath it.
 The worker re-reads the deployment registry (active status, registry agent id)
 and builds the namespace from the tenant, not from client context. When the
 same agent id is registered under another deployment, it queues an

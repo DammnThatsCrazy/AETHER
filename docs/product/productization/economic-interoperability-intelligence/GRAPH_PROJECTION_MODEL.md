@@ -159,7 +159,10 @@ deployment's `(tenant_id, source_namespace, source_agent_ref)` to an existing
 canonical Agent in that tenant. This durable binding is audited and separate
 from automatic identity resolution; absent, ambiguous, stale, or cross-tenant
 bindings fail closed. Runs are grouped using the validated deployment plus
-source run ID, or trace ID when no run ID is supplied.
+source run ID, or trace ID when no run ID is supplied. A sub-agent running inside the
+deployment keeps its claimed id scoped under the registered agent
+(`<registry agent>/<claimed id>`), so its runs stay its own and it can never be taken
+for an agent outside the deployment.
 
 The graph links each run to the deployment and source-scoped task/outcome
 records. Source-reported actions, tool calls, triggers, policy decisions, and

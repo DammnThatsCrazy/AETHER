@@ -146,6 +146,12 @@ Silver preserves the event timeline and run explanation reports which evidence
 was not observed. Graph projection links bounded action and policy-decision
 records to a tenant-scoped run through the retryable graph-writer outbox.
 Optional payment, settlement and delegation IDs remain source references.
+Under a validated deployment the projector keeps a sub-agent's claimed id scoped to the
+deployment's registered agent (`orch` claiming `worker-7` is stored as `orch/worker-7`),
+and scopes parent, child, root and agent delegation-target references the same way, so
+a deployment can describe only agents in its own namespace. `/v1/batch` accepts the
+registry-declared `actor_context`, `authority_context`, `execution_context` and
+`protocol_context` blocks on agent events; they are source claims and references.
 Economic links require exact same-tenant records with server-owned x402
 provenance and the validated deployment agent reference; reported payment
 values are not accepted as facts. For delegation, the tenant-admin binding

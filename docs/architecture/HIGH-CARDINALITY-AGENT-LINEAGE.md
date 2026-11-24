@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior, ops, security]
 status: experimental
 since_version: 0.1.0-alpha.0
-source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
+source_files: [services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/service.py, services/api/actions/agent_lineage/repository.py, services/api/actions/agent_lineage/routes.py, services/api/actions/agent_lineage/checkpoint.py, services/api/actions/agent_lineage/trail.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/governance/admin/operator_aggregates.py, scripts/agent_lineage_e2e_proof.py, services/api/intelligence/risk360/fanout.py, services/api/shared/agent_lineage/vocabulary.py, services/api/shared/agent_lineage/models.py, packages/shared/agent-lineage.ts]
 canonical_owner: graph@aether
 ---
 
@@ -40,6 +40,9 @@ export job.
 | Observation contexts | `packages/shared/contracts/observation-envelope-registry.json` |
 | Execution facts | `services/api/ingestion/silver/projectors/agent_execution_projector.py` |
 | Bulk resolver | `services/api/actions/agent_lineage/engine.py` |
+| Fold checkpoint | `services/api/actions/agent_lineage/checkpoint.py` |
+| Action trail fold | `services/api/actions/agent_lineage/trail.py` |
+| Operator aggregates | `services/api/governance/admin/operator_aggregates.py` |
 | Read model stores | `services/api/actions/agent_lineage/repository.py` |
 | Reconcile and reads | `services/api/actions/agent_lineage/service.py`, `routes.py`, `jobs.py` |
 | Fan-out analysis | `services/api/intelligence/risk360/fanout.py` |
@@ -47,8 +50,9 @@ export job.
 
 The tables are `principal_agent_lineage`, `principal_agent_lineage_summary`,
 `principal_agent_lineage_clusters`, `agent_lineage_nodes`, `agent_lineage_restatements`,
-`agent_lineage_tenant_state` and `agent_lineage_principal_bindings`. The first five are
-derived: dropping them loses no evidence. Tenant state holds an erasure counter that
+`agent_lineage_runs`, `agent_lineage_fold_checkpoints`, `agent_lineage_tenant_state` and
+`agent_lineage_principal_bindings`. The first seven are derived: dropping them loses no
+evidence. Tenant state holds an erasure counter that
 stops a worker reusing a fold read before an erasure. Bindings are tenant declarations,
 which are inputs.
 
@@ -118,6 +122,58 @@ counted, and the count is stored.
 
 Roll-ups and clusters are recomputed tenant-wide on each pass, so reconcile in batches
 rather than per event.
+
+## Sub-agent identity under a deployment
+
+The deployment registry decides which agent a validated deployment speaks for. A
+sub-agent runs inside its orchestrator's deployment, so its events carry that
+deployment. The Silver projector keeps the sub-agent's claimed id, namespaced under the
+deployment's registered agent: `orch` claiming `worker-7` is stored as
+`orch/worker-7`. Parent, child, root and agent delegation-target references in the same
+event are scoped the same way, so the lineage joins. The registered agent itself stays
+`orch`. A deployment can therefore describe only agents inside its own namespace; it can
+never stand for another deployment's agent or a bare tenant-level id. Without a
+validated deployment, ids remain unverified source claims. The lineage agent routes take
+the id as a path parameter, so `/v1/agent-lineage/agents/orch/worker-7/trail` resolves.
+
+## Persisted fold
+
+The engine's fold is checkpointed per tenant to the object store (zstd, through the
+storage manager, sha256-checked on hydrate). A tagged JSON codec rebuilds only an
+allowlist of engine classes; nothing is unpickled. The index row in
+`agent_lineage_fold_checkpoints` records the erasure generation, alias key, projection
+version and a per-root branch index (agents and a digest per branch). A cold worker
+loads the checkpoint only when all three match, then folds only new facts. A checkpoint
+is written after every rebuild and every 100,000 facts or 15 minutes. An erasure
+deletes the tenant's checkpoint, because it holds subject references. With
+externalization off, no checkpoint is written and every cold start rebuilds.
+
+## Action trail
+
+The trail answers what each agent did and what it caused: agent → run → tool calls and
+actions → spawned child → the child's runs. Runs are folded in the engine (so the
+checkpoint covers them) and persisted in `agent_lineage_runs`, one row per run, with
+tool counts, a bounded newest-first action sample, spawned agents and the parent run.
+Each parent-run link carries an evidence strength:
+
+| Strength | Evidence |
+|---|---|
+| `verified` | An explicit `parent_run_id` on a fact whose verification is `deployment_verified`, `attested` or `reconciled`, naming an observed run |
+| `inferred` | No explicit reference; the runs share a `trace_id` or `causation_id`, the parent run belongs to the agent's lineage parent (or spawned it), and started no later |
+| `unresolved` | A bare claim: an explicit reference without verification, or one naming a run never observed |
+
+A path is as strong as its weakest hop. `GET /v1/agent-lineage/agents/{id}/trail` and
+`GET /v1/agent-lineage/principals/{id}/trail` return it (depth 2 by default, at most 6;
+20 children per run; 500 nodes per response, disclosed when cut). The walk issues one
+query per level, not per run. Agent360's lineage block carries the agent's run count and
+five most recent runs.
+
+## Operator aggregates
+
+The Kyber operator overview counts in the database (`COUNT`, `COUNT(DISTINCT)`,
+`GROUP BY` over the repositories' JSONB tables) instead of reading at most 10,000 rows
+per table. Operator lists are paged with a true `count`, `limit` (at most 500), `offset`
+and `has_more`; anomaly and spend-limit groupings run in SQL.
 
 ## Risk360
 
@@ -192,6 +248,22 @@ a confirmed finding on someone; inferred ones are reported separately.
 `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` reports precision and
 recall for candidate thresholds against adjudicated principals. It changes nothing and
 recommends no threshold below 50 labels per class. A person updates `fanout.POLICY`.
+
+## End-to-end proof
+
+`scripts/agent_lineage_e2e_proof.py` sends two fleets through the production path
+against a real Postgres: signed SDK events to `/v1/batch` (API-key auth, ingestion
+decision, deployment registry and attestation checks), the transactional Bronze +
+outbox write, the real outbox relay handing events to the Silver projector, reconcile
+into the read model, a checkpoint to S3 and a restart that restores it, and concurrent
+HTTP readers while an incremental batch lands. One legitimate fleet and one abusive
+fleet run on attested deployments under delegation grants. The abusive fleet's grant
+allows one delegation level, it issues denied high-risk actions, and its owner revokes
+the grant while it keeps acting. The check is that the larger legitimate fleet carries
+no behaviour signal while the abusive one carries every kind: risk follows behaviour,
+not size. The broker hop is a direct hand-off; staging runs the larger tiers with the
+real broker. Results are in the
+[end-to-end proof ledger](../product/productization/agent-lineage-e2e-proof.md).
 
 ## Known gaps
 

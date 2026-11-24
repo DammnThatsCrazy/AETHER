@@ -66,7 +66,7 @@ Kyber operators can inspect per-tenant agentic activity and economic health via:
 | `GET /operator/agentic/overview` | Cross-tenant aggregate: active agents, active delegations, total spend, subagent count, abandoned payment count, top protocols/providers/capabilities, recent failures |
 | `GET /operator/agentic/agents/{agent_id}` | Single agent detail: config, the behavior profile of the config's tenant, intent and settlement counts, recent executions |
 | `GET /operator/agentic/authorization-violations` | Delegations that exceeded their granted scope (revoked entries as proxy signal) |
-| `GET /operator/agentic/spend-limits` | Agents where total spend exceeds 3× the per-tenant average — potential budget overruns |
+| `GET /operator/agentic/spend-limits` | Agents whose total spend exceeds 3× the per-agent average — potential budget overruns |
 | `GET /operator/agentic/trust` | Agent behavior profiles ranked by risk_score for trust triage |
 | `GET /operator/agentic/x402/flows` | Recent x402 payment lifecycle flows across tenants |
 | `GET /operator/agentic/x402/failures` | Recent payment failures for remediation |
@@ -77,6 +77,12 @@ Kyber operators can inspect per-tenant agentic activity and economic health via:
 | `GET /operator/agentic/anomalies` | Behavioral anomaly signals |
 
 All endpoints require Kyber operator authentication and are cross-tenant read-only.
+
+The overview, anomaly and spend-limit numbers are computed in the database (counts,
+distinct counts and groupings over the full tables), never from a capped row read. The
+list endpoints (`agents`, `x402/flows`, `x402/failures`, `x402/timeouts`, `settlements`,
+`delegations`, `subagents`, `authorization-violations`, `trust`) take `limit` (default
+100, at most 500) and `offset`, and return the true total as `count` with `has_more`.
 
 ## Identity health operator endpoints
 

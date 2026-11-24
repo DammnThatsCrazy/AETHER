@@ -144,6 +144,19 @@ on `LocationFact`.
   privacy aggregation.
 
 ### C4 — Agent lineage at a million
+
+Landed on `development` ([HIGH-CARDINALITY-AGENT-LINEAGE.md](../HIGH-CARDINALITY-AGENT-LINEAGE.md)):
+the fold checkpointed per tenant to the object store with a per-branch index;
+database aggregates and paged lists for the operator overview; the action trail
+(`agent_lineage_runs`, `/agents/{id}/trail`, `/principals/{id}/trail`, Agent360
+recent runs) with verified / inferred / unresolved hops; deployment-scoped
+sub-agent ids; and the end-to-end proof through `/v1/batch`, Bronze, the outbox
+relay, Silver, reconcile, checkpoint restore and concurrent readers. The proof
+found and fixed four production gaps: the `delegations` table collision, Silver
+dropping `risk_level` and `provider`, `/v1/batch` rejecting the lineage context
+blocks, and sub-agents collapsing into their deployment's agent. 500k and 1M,
+with the real broker, remain for staging. Root revocations as resumable bulk
+corrections are not built yet.
 - Persist the lineage fold with per-tenant, per-branch checkpoints; update
   rollups and clusters incrementally; run root revocations as resumable bulk
   corrections with visible progress and freshness.
