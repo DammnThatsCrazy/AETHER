@@ -1671,3 +1671,55 @@ async def test_signals360_default_campaign_authority_resolves_registry_campaigns
     assert read.reason != "canonical_campaign_authority_unavailable"
     assert read.available is True
     assert [link.campaign_id for link in read.links] == [campaign_id]
+
+
+@pytest.mark.asyncio
+async def test_signals360_reads_behavioral_engine_observations_with_translator_records() -> None:
+    from intelligence.signals.signals360_provider import RepositorySignal360Source
+
+    engine_row = {
+        "id": "4f0c1d1e-engine-row", "entity_id": ENTITY_ID, "tenant_id": TENANT_A,
+        "signal_family": "intent_residue", "outputs": {"private-feature": 1},
+        "explanation": "private explanation", "confidence": 0.6,
+        "source_events": ["private-event-id"], "source_tag": "behavioral_engine",
+        "created_at": "2026-11-26T10:00:00+00:00",
+    }
+
+    class Repo:
+        async def list_for_entity(self, entity_id, tenant_id, **_kwargs):
+            return [engine_row, _row("AT_RISK_OF_CHURN:entity-a:1")]
+
+    import repositories.repos as repos
+
+    original = repos.SignalRepository
+    repos.SignalRepository = Repo  # type: ignore[assignment]
+    try:
+        read = await RepositorySignal360Source().entity_signals(
+            tenant_id=TENANT_A, entity_id=ENTITY_ID, limit=100)
+    finally:
+        repos.SignalRepository = original  # type: ignore[assignment]
+    # Engine rows used to be dropped as invalid, marking the whole read incomplete.
+    assert read.available and read.complete and read.reason is None
+    assert len(read.rows) == 2
+
+    result = await Signals360Provider(source=FakeSignalSource(read)).project(_request(), _context())
+    summary = _sections(result)["signal_summary"]
+    assert summary.state == "available"
+    assert summary.content["signalKinds"] == [
+        "behavioral_engine_observation", "translator_derived_behavioral_signal"]
+    engine = next(s for s in summary.content["signals"] if s["signalKind"] == "behavioral_engine_observation")
+    assert engine["signalId"] == "4f0c1d1e-engine-row" and engine["signalType"] == "intent_residue"
+    assert engine["lastDetected"] is not None
+    for private in ("private-feature", "private explanation", "private-event-id"):
+        assert private not in str(summary.content)
+    claim = next(c for c in result.claims if c.id.endswith("4f0c1d1e-engine-row"))
+    assert "behavioral-engine observation" in claim.claims[0]
+
+
+def test_engine_rows_from_other_writers_are_not_reinterpreted() -> None:
+    from intelligence.signals.signals360_provider import _normalize_signal_row
+
+    other = {"id": "x-1", "signal_family": "intent_residue", "source_tag": "expectation_engine"}
+    assert _normalize_signal_row(other) is other
+    translator = {"signal_id": "T:1", "id": "x-2", "signal_family": "f", "source_tag": "behavioral_engine"}
+    assert _normalize_signal_row(translator) is translator

@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:1cf68e0e2ceee1753a932a0343dcd19743b31f01332700a7fae1b75bc3109c49"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:74f862e4de16b6dc927463b593ec7e94f54d4326bfeed917e3f89d14f54aa319"
 ---
 
 # 360 System Blueprint
@@ -146,7 +146,7 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 18 carry a build gap and 122 carry only
+Of 196 required slots, 17 carry a build gap and 123 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
 with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
@@ -165,7 +165,7 @@ have no build gap today.
 | Value360 | 11 | 3 | evidence_trace, reconciliation, value_summary | 8 |
 | Social360 | 10 | 0 | none | 7 |
 | Campaign360 | 11 | 1 | performance | 5 |
-| Signals360 | 10 | 3 | evidence_trace, freshness, signal_summary | 7 |
+| Signals360 | 10 | 2 | evidence_trace, freshness | 8 |
 | Account360 | 11 | 4 | agents, communications, relationships, value | 5 |
 | Location360 | 11 | 0 | none | 8 |
 | Workflow360 | 11 | 0 | none | 8 |

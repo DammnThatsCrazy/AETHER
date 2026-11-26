@@ -67,6 +67,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "profile": {
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
         "profile360": ("evidence_trace", "journey_participation"),
+        "signals360": ("signal_summary",),
     },
     "provider": {
         "account360": ("evidence_trace",),

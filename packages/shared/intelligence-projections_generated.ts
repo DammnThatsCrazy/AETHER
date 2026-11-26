@@ -5876,8 +5876,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['behavioral_signals'],
         description: 'Bounded tenant and entity scoped translator-derived signal records.',
+        disclosedLimitations: ['Reads stored behavioral signal records for the exact entity: behavioral-engine observations written by the tenant\'s behavioral scan, and translator-derived signals once a behavior profile is scored. Both are derived model outputs, not source-event truth; their features and evidence strings stay private, and producer coverage and a source freshness SLA remain unknown.'],
         id: 'signal_summary',
-        partialImplementationReason: 'Reads translator-derived behavioral_signals rows. They exist only after a behavior profile (churn model probability, asset composition or location history) is scored for the entity, which no tenant route seeds; behavioral-engine scan records use another row shape in the same table and are dropped as invalid rather than reinterpreted.',
         projectionBindings: [
           {
             projectionId: 'signals360',

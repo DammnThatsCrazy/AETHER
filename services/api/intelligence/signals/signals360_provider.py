@@ -383,7 +383,7 @@ class RepositorySignal360Source:
         complete = len(rows) <= min(max(int(limit), 1), _MAX_SIGNAL_RECORDS)
         scoped: list[dict[str, Any]] = []
         scope_invalid = False
-        for row in rows:
+        for row in map(_normalize_signal_row, rows):
             if (
                 not isinstance(row, dict)
                 or row.get("tenant_id") != tenant_id
@@ -1460,7 +1460,8 @@ class Signals360Provider(IntelligenceProjectionProvider):
             "tenantId": tenant_id,
             "subject": {"kind": request.subject.kind, "id": request.subject.id},
             "authority": _SUMMARY_SOURCE,
-            "signalKind": "translator_derived_behavioral_signal",
+            "signalKind": _TRANSLATOR_SIGNAL_KIND,
+            "signalKinds": sorted({record["signalKind"] for record in records}),
             "scopeState": "complete" if read_complete else "partial_or_unknown",
             "signals": records,
             "evidenceRefs": [ref.model_dump(mode="json") for ref in valid_refs],
@@ -1484,7 +1485,9 @@ class Signals360Provider(IntelligenceProjectionProvider):
                         subject=request.subject,
                         evidenceRefs=[evidence],
                         claims=[
-                            "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
+                            "A behavioral-engine observation is stored for this entity; it is a derived model output and is not a source-event truth claim."
+                            if record["signalKind"] == _ENGINE_SIGNAL_KIND
+                            else "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
                         ],
                         confidence=_confidence(row.get("confidence")),
                         claimState=EpistemicStatus.OBSERVED,
@@ -3124,6 +3127,41 @@ def _evidence_trace_section(
     )
 
 
+_TRANSLATOR_SIGNAL_KIND = "translator_derived_behavioral_signal"
+_ENGINE_SIGNAL_KIND = "behavioral_engine_observation"
+#: Writers that share ``behavioral_signals`` with the translators but store the
+#: observation shape (``id``/``signal_family``/``outputs``): the behavioral
+#: engines (``POST /v1/behavioral/scan/{entity_id}``).
+_ENGINE_SOURCE_TAGS = frozenset({"behavioral_engine"})
+
+
+def _normalize_signal_row(row: Any) -> Any:
+    """Read an engine observation row in the translator row's terms.
+
+    Engine rows carry ``id`` and ``signal_family`` where translator rows carry
+    ``signal_id`` and ``signal_type``. Without this they were dropped as
+    invalid, which also marked the whole read incomplete. Only the identity,
+    family and time are mapped; ``outputs`` and ``explanation`` stay private
+    like translator features. Anything else is returned unchanged.
+    """
+    if (
+        not isinstance(row, dict)
+        or row.get("signal_id")
+        or row.get("source_tag") not in _ENGINE_SOURCE_TAGS
+        or not _safe_identifier(row.get("id"))
+        or not _safe_token(row.get("signal_family"))
+    ):
+        return row
+    return {
+        **row,
+        "signal_id": row["id"],
+        "signal_type": row["signal_family"],
+        "family": row["signal_family"],
+        "last_detected": row.get("created_at"),
+        "_signal_kind": _ENGINE_SIGNAL_KIND,
+    }
+
+
 def _scoped_rows(
     rows: tuple[dict[str, Any], ...] | list[dict[str, Any]],
     *,
@@ -3132,7 +3170,7 @@ def _scoped_rows(
 ) -> tuple[list[dict[str, Any]], bool]:
     scoped: list[dict[str, Any]] = []
     scope_mismatch = False
-    for row in rows:
+    for row in map(_normalize_signal_row, rows):
         if (
             not isinstance(row, dict)
             or row.get("tenant_id") != tenant_id
@@ -3161,7 +3199,7 @@ def _public_signal(row: dict[str, Any]) -> dict[str, Any]:
         "translatorStaleFlag": row.get("is_stale")
         if isinstance(row.get("is_stale"), bool)
         else None,
-        "signalKind": "translator_derived_behavioral_signal",
+        "signalKind": row.get("_signal_kind") or _TRANSLATOR_SIGNAL_KIND,
     }
 
 

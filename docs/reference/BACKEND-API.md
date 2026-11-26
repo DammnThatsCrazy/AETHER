@@ -42,7 +42,7 @@ source_hashes:
   "services/api/graph/": "sha256:04a852c26b9427b85cae6f0c155c93065af2c928b798f2ded88e55224aed70d2"
   "services/api/identity/": "sha256:5616a7c55b64d179a3755ae1a5604b17ead5e6d43d5c7b2e1bb70f6248eaa8be"
   "services/api/ingestion/": "sha256:deea36d30d6bf9859b56f16ffc43c7a664495d47873c9e80c060f5dc62228318"
-  "services/api/intelligence/": "sha256:31169a2e04dac8bc5a968fe95f0644514d69f3f07748905b062e9ef4b69ad6c5"
+  "services/api/intelligence/": "sha256:6619049a9f78baf92d0e29cbbcd1a5c96a9fc1a82b30024c2420f3ae9945ab8a"
   "services/api/journeys/": "sha256:2bcae8338fad6646b68d659c129fa803d2dcc478dab8b7af4dfabcce2c610ce3"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
@@ -2885,7 +2885,7 @@ Derived signals from data Aether already collects. 10 signal families detecting 
 |--------|----------|-------------|
 | GET | `/v1/behavioral/entity/{id}` | Full behavioral scan (all 10 engines) |
 | GET | `/v1/behavioral/entity/{id}/signals` | Persisted signals filtered by `family` |
-| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan |
+| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; the stored observations feed Signals360 `signal_summary` for that entity |
 | GET | `/v1/behavioral/summary` | Population behavioral signal distribution |
 | GET | `/v1/behavioral/registry` | Signal definitions and output contracts |
 
