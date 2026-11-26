@@ -137,3 +137,55 @@ async def test_apply_writes_through_the_governor_and_leaves_unknown_alone():
 def test_typed_definition_round_trips():
     definition = PopulationDefinition.model_validate(DEF)
     assert PopulationDefinition.model_validate(definition.model_dump(mode="json")) == definition
+
+
+async def test_qualify_apply_reads_candidate_membership_directly(monkeypatch):
+    # Codex review on #909: a capped page of the population hid members past the
+    # cap, who were then re-joined. Membership is now looked up per candidate.
+    from types import SimpleNamespace
+
+    from identity.population import routes
+
+    class _Members:
+        def __init__(self):
+            self.asked = []
+
+        async def get_members(self, *_a, **_k):
+            raise AssertionError("qualification must not read a capped page")
+
+        async def active_members_among(self, population_id, entity_ids, tenant_id=None):
+            self.asked.append((population_id, list(entity_ids), tenant_id))
+            return {"u-deep-member"}  # would sit past any page cap
+
+    class _Governor:
+        added: list = []
+
+        def __init__(self, **_):
+            pass
+
+        async def add_membership(self, **kw):
+            _Governor.added.append(kw["entity_id"])
+
+        async def remove_membership(self, **kw):
+            raise AssertionError("nobody should leave")
+
+    async def owned(_pid, _tenant):
+        return {"id": "pop-1", "definition": {"expression": {"kind": "semantic_fact", "action": "purchased"}}}
+
+    async def always(plan, tenant, candidates, resolvers):
+        return await evaluate(plan, tenant, candidates,
+                              _resolvers({"semantic_fact": {c: True for c in candidates}}))
+
+    members = _Members()
+    monkeypatch.setattr(routes, "membership_repo", members)
+    monkeypatch.setattr(routes, "_require_owned_group", owned)
+    monkeypatch.setattr(routes, "PopulationMembershipGovernor", _Governor)
+    import identity.population.qualification as Q
+    monkeypatch.setattr(Q, "evaluate", always)
+    tenant = SimpleNamespace(tenant_id="t", require_permission=lambda _p: None)
+    out = await routes.qualify_members(
+        "pop-1", routes.QualifyRequest(entity_ids=["u-new", "u-deep-member"], dry_run=False),
+        SimpleNamespace(state=SimpleNamespace(tenant=tenant)), graph=None)
+    assert members.asked == [("pop-1", ["u-deep-member", "u-new"], "t")]
+    assert _Governor.added == ["u-new"]
+    assert out["data"]["unchanged"] == ["u-deep-member"]

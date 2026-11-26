@@ -239,3 +239,34 @@ async def test_a_retry_finishes_a_projection_that_failed_after_the_store_write()
     again = await record_location_fact(_fact(role="declared_address"), source="declared_address",
                                        graph_client=client, gateway=gateway)
     assert again.unchanged and again.graph_edges == 0
+
+
+@pytest.mark.asyncio
+async def test_retracting_a_created_fact_revokes_it_and_keeps_a_shared_edge():
+    # Codex review on #909 (import rollback): a writer can withdraw the facts it
+    # created; an edge another active fact needs stays.
+    from graph.geo.location_authority import record_location_fact, retract_location_fact
+    from graph.geo.location_facts import location_fact_repo
+
+    await _policy(["commerce_address", "declared_address"])
+    await _consent("person-1")
+    client, gateway, _ = _wire()
+    await record_location_fact(_fact(role="shipping_address"), source="commerce_address",
+                               graph_client=client, gateway=gateway)
+    declared = await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                          graph_client=client, gateway=gateway)
+    assert declared.created
+    assert await retract_location_fact(TENANT, declared.location_id, reason="import_rolled_back",
+                                       graph_client=client, gateway=gateway)
+    assert (await location_fact_repo.find_by_id(declared.location_id))["lifecycle_state"] == "revoked"
+    live = [e.to_vertex_id for e in await client.get_edges("person-1", direction="out")
+            if e.edge_type == "LOCATED_AT"]
+    assert set(live) == {"geo:city:US-CA:san-francisco"}  # shipping still needs it
+    # Idempotent, and never across tenants.
+    assert not await retract_location_fact(TENANT, declared.location_id, reason="again",
+                                           graph_client=client, gateway=gateway)
+    again = await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                       graph_client=client, gateway=gateway)
+    assert again.created
+    assert not await retract_location_fact("other-tenant", again.location_id, reason="x",
+                                           graph_client=client, gateway=gateway)

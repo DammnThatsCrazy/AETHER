@@ -61,6 +61,10 @@ every location change.
   at (a shipping address in the same city as the old billing address) is kept:
   edges are keyed by subject, place and type, not by role.
 - Multi-valued roles (shipping addresses, venues, trips) accumulate.
+- A writer can retract a fact it made active (`retract_location_fact`; an import
+  rollback or replay does this for the facts its commit created): the row is
+  revoked and its edges expire, again except an edge another active fact still
+  points at. A fact the retracted one superseded stays superseded.
 - A repeat of the same place refreshes the store row and writes nothing to the
   graph, once its edges were written (`graph_projected_at` on the row). If an
   earlier attempt failed after the store write, the repeat finishes the

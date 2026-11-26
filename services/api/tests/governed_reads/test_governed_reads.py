@@ -1,6 +1,7 @@
 """WO-09: governed intelligence reads report their own state and never leak secrets."""
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -92,9 +93,11 @@ async def test_lineage_traversal_reports_unknown_for_an_agent_outside_the_fold()
 
 async def test_graph_changes_are_structure_only_and_paged():
     class Ledger:
-        async def list_records(self, tenant_id, aggregate_id=None, limit=1000, *, since_offset=None):
+        async def list_records(self, tenant_id, aggregate_id=None, limit=1000, *, since_offset=None,
+                               touching_vertex=None):
+            assert aggregate_id is None and touching_vertex == "a"
             rows = [{"mutation_id": f"m{i}", "ledger_offset": i, "operation": "upsert_edge",
-                     "aggregate_id": aggregate_id, "recorded_at": "2026-11-24T00:00:00Z",
+                     "aggregate_id": "OWNS:a:b", "recorded_at": "2026-11-24T00:00:00Z",
                      "payload": {"edge_type": "OWNS", "from_vertex_id": "a", "to_vertex_id": "b",
                                  "properties": {"email": "p@example.com"}}} for i in range(1, 6)]
             return [r for r in rows if since_offset is None or r["ledger_offset"] > since_offset][:limit]
@@ -105,6 +108,49 @@ async def test_graph_changes_are_structure_only_and_paged():
     assert "p@example.com" not in repr(page)
     rest = await G.graph_changes(T, "a", since_offset=2, limit=10, ledger=Ledger())
     assert [c["ledger_offset"] for c in rest["changes"]] == [3, 4, 5] and rest["next_since_offset"] is None
+
+
+def _edge_intent(tenant, frm, to):
+    from shared.graph.graph import Edge
+    from shared.graph.mutation_intents import edge_intent
+
+    return edge_intent(Edge(edge_type="LOCATED_AT", from_vertex_id=frm, to_vertex_id=to,
+                            properties={"tenant_id": tenant}), tenant_id=tenant)
+
+
+async def test_graph_changes_include_edges_touching_the_subject_at_either_endpoint(monkeypatch):
+    # Codex review on #909: edge aggregate ids are ``edge_type:from:to``, so an
+    # aggregate-id match on the subject returned only its node mutations.
+    from repositories.graph_mutation_ledger import (
+        GraphMutationLedgerRepository,
+        reset_graph_ledger_memory,
+    )
+    from shared.graph.graph import GraphClient
+    from shared.graph.mutation_gateway import GraphMutationGateway
+    from shared.graph.mutation_intents import revocation_intent
+
+    import config.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "temporal_observatory",
+                        settings_module.TemporalObservatoryConfig(mutation_gateway_mode="shadow"))
+    reset_graph_ledger_memory()
+    tenant = f"tenant-gc-{uuid.uuid4().hex[:8]}"
+    ledger = GraphMutationLedgerRepository()
+    client = GraphClient()
+    gateway = GraphMutationGateway(graph_client=client, ledger=ledger)
+    subject, other = "entity:t:a", "entity:t:a-2"  # ids with ":" and a shared prefix
+    for frm, to in ((subject, "geo:city:x"), ("entity:t:b", subject), (other, "geo:city:x")):
+        await gateway.apply(_edge_intent(tenant, frm, to))
+    await gateway.apply(revocation_intent(from_vertex_id=subject, to_vertex_id="geo:city:x",
+                                          edge_type="LOCATED_AT", reason="moved", tenant_id=tenant,
+                                          operation="edge_expired"))
+    out = await G.graph_changes(tenant, subject, limit=50, ledger=ledger)
+    pairs = {(c["structure"]["from_vertex_id"], c["structure"]["to_vertex_id"], c["operation"])
+             for c in out["changes"]}
+    assert {(f, t) for f, t, _ in pairs} == {(subject, "geo:city:x"), ("entity:t:b", subject)}
+    assert (subject, "geo:city:x", "edge_expired") in pairs  # revocations count too
+    assert len(out["changes"]) == 3  # the "a-2" edge (shared prefix) is not included
+    reset_graph_ledger_memory()
 
 
 async def test_enforce_refuses_a_governed_read_before_it_runs(monkeypatch):

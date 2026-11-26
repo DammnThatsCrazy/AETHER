@@ -143,6 +143,9 @@ class LocationRecordOutcome:
     superseded: list[str] = field(default_factory=list)
     graph_edges: int = 0
     unchanged: bool = False
+    #: True when this write made the fact active (it was absent, revoked or
+    #: superseded before), so whoever wrote it may later retract it.
+    created: bool = False
 
 
 async def _consent_receipt(tenant_id: str, subject_id: str) -> Optional[str]:
@@ -206,7 +209,7 @@ def _edge_targets(row: dict) -> list[tuple[Any, str]]:
 
 
 async def _expire_edges(gateway: Any, tenant_id: str, subject_id: str, row: dict,
-                        keep: frozenset = frozenset()) -> None:
+                        keep: frozenset = frozenset(), reason: str = "location_superseded") -> None:
     """Revoke the superseded fact's edges, except those another active fact still needs.
 
     A graph edge is keyed by subject, destination and type, not by role, so a
@@ -220,7 +223,7 @@ async def _expire_edges(gateway: Any, tenant_id: str, subject_id: str, row: dict
             continue
         await gateway.apply(revocation_intent(
             from_vertex_id=subject_id, to_vertex_id=to_id, edge_type=edge_type,
-            reason="location_superseded", tenant_id=tenant_id, operation="edge_expired",
+            reason=reason, tenant_id=tenant_id, operation="edge_expired",
         ))
 
 
@@ -284,7 +287,7 @@ async def record_location_fact(
     await store.record(stored_fact, actor_id=LOCATION_ACTOR)
     outcome = LocationRecordOutcome(
         True, location_id=location_id, stored_precision=stored_fact.precision_class,
-        graph_precision=graph_fact.precision_class, unchanged=was_active,
+        graph_precision=graph_fact.precision_class, unchanged=was_active, created=not was_active,
     )
 
     from shared.graph.graph import get_graph_client
@@ -342,6 +345,42 @@ async def record_location_fact(
     return outcome
 
 
+async def retract_location_fact(
+    tenant_id: str,
+    location_id: str,
+    *,
+    reason: str,
+    actor_id: str = LOCATION_ACTOR,
+    store: Optional[LocationFactRepository] = None,
+    graph_client: Any = None,
+    gateway: Any = None,
+) -> bool:
+    """Withdraw one fact its writer created (e.g. an import rollback).
+
+    The row is soft-revoked (kept, never deleted) and its graph edges expire,
+    except an edge another active fact of the same subject still needs. A fact
+    that is no longer active, or belongs to another tenant, is left alone.
+    Facts it superseded stay superseded; a new observation re-establishes them.
+    """
+    store = store or location_fact_repo
+    row = await store.find_by_id(location_id)
+    if not row or row.get("lifecycle_state") != "active" or row.get("tenant_id") != tenant_id:
+        return False
+    await store.revoke(location_id, actor_id=actor_id, reason=reason, tenant_id=tenant_id)
+    subject_id = row.get("subject_id")
+    remaining = await store.active_facts_for_subject(
+        tenant_id, row.get("subject_type") or "entity", subject_id)
+    keep = frozenset(t for r in remaining if r.get("location_id") != location_id
+                     for t in _edge_targets(r))
+    if gateway is None:
+        from shared.graph.graph import get_graph_client
+        from shared.graph.mutation_gateway import GraphMutationGateway
+
+        gateway = GraphMutationGateway(graph_client=graph_client or get_graph_client())
+    await _expire_edges(gateway, tenant_id, subject_id, row, keep, reason=reason)
+    return True
+
+
 __all__ = [
     "LocationRecordOutcome",
     "OBSERVATION_SEMANTICS",
@@ -352,5 +391,6 @@ __all__ = [
     "country_region",
     "finest_region",
     "location_id_for",
+    "retract_location_fact",
     "record_location_fact",
 ]

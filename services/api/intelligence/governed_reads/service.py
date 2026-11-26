@@ -188,7 +188,9 @@ async def graph_changes(tenant_id: str, subject_id: str, *, since_offset: Option
 
         ledger = GraphMutationLedgerRepository()
     try:
-        rows = await ledger.list_records(tenant_id, aggregate_id=subject_id, limit=limit + 1,
+        # The subject's own node mutations and every edge touching it at either
+        # endpoint (an edge's aggregate id is ``edge_type:from:to``).
+        rows = await ledger.list_records(tenant_id, touching_vertex=subject_id, limit=limit + 1,
                                          since_offset=since_offset)
     except Exception as exc:  # noqa: BLE001
         return {"read": "graph_changes", "tenant_id": tenant_id, "generated_at": _now(),

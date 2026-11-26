@@ -426,6 +426,8 @@ async def _stage_and_mutate(
             "locations_skipped": location_counts["skipped"],
         },
         "created_edges": created_edges,
+        # Facts this commit made active, so a rollback / replay can retract them.
+        "created_location_ids": location_counts["created"],
         "upserted_vertices": [vertex["vertex_id"] for vertex in vertices],
         "bronze_source_tag": commit_id,
         "row_errors": row_errors[:500],
@@ -435,7 +437,7 @@ async def _stage_and_mutate(
     }
 
 
-async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[str, int]:
+async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[str, Any]:
     """Record ``location`` records as declared-address facts on their entity.
 
     Each record names its entity by ``entity_ref`` (the imported external id),
@@ -446,7 +448,7 @@ async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[
     from graph.geo.location_policy import SOURCE_DECLARED_ADDRESS
     from graph.geo.location_producers import record_address
 
-    counts = {"recorded": 0, "skipped": 0}
+    counts: dict[str, Any] = {"recorded": 0, "skipped": 0, "created": []}
     for rec in records:
         if rec.get("primitive") != "location":
             continue
@@ -469,7 +471,25 @@ async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[
             logger.warning("import location row failed: %s", type(exc).__name__)
             outcome = None
         counts["recorded" if outcome is not None and outcome.recorded else "skipped"] += 1
+        if (outcome is not None and outcome.recorded and outcome.created
+                and outcome.location_id not in counts["created"]):
+            counts["created"].append(outcome.location_id)
     return counts
+
+
+async def _retract_commit_locations(tenant_id: str, commit: dict, reason: str) -> int:
+    """Withdraw the location facts (and their edges) a commit created."""
+    from graph.geo.location_authority import retract_location_fact
+
+    retracted = 0
+    for location_id in commit.get("created_location_ids") or []:
+        try:
+            retracted += int(await retract_location_fact(
+                tenant_id, str(location_id), reason=reason,
+                actor_id=f"import:{commit.get('commit_id') or ''}"))
+        except Exception as exc:  # noqa: BLE001 - counted, never fails the rollback
+            logger.warning("import location retraction failed: %s", type(exc).__name__)
+    return retracted
 
 
 async def _record_import_rights_attempt(
@@ -1026,6 +1046,7 @@ async def rollback_import(
     )
 
     revoked = await _revoke_commit_edges(tenant_id, commit, reason)
+    locations_retracted = await _retract_commit_locations(tenant_id, commit, reason)
     vertex_gc = await _garbage_collect_vertices(tenant_id, commit)
 
     bronze_deleted = await bronze_repo.rollback_by_source_tag(
@@ -1039,6 +1060,7 @@ async def rollback_import(
         "edges_revoked": revoked,
         "bronze_deleted": bronze_deleted,
         "semantic_facts_deleted": semantic_deleted,
+        "location_facts_retracted": locations_retracted,
         "vertices_deleted": vertex_gc["deleted"],
         "vertices_retained": vertex_gc["retained"],
         "reason": reason,
@@ -1143,6 +1165,9 @@ async def replay_import(tenant_id: str, import_id: str) -> dict:
         prior = await repo.latest_commit(tenant_id, import_id)
         if prior is not None and not prior.get("rolled_back"):
             await _revoke_commit_edges(tenant_id, prior, "superseded by replay")
+            # Retracted so the replay re-records them as its own (and its own
+            # rollback can withdraw them).
+            await _retract_commit_locations(tenant_id, prior, "superseded by replay")
             await _garbage_collect_vertices(tenant_id, prior)
             await repo.update_commit(tenant_id, prior["commit_id"], rolled_back=True)
 

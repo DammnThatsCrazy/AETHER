@@ -162,6 +162,10 @@ Each parent-run link carries an evidence strength:
 | `inferred` | No explicit reference; the runs share a `trace_id` or `causation_id`, the parent run belongs to the agent's lineage parent (or spawned it), and started no later |
 | `unresolved` | A bare claim: an explicit reference without verification, or one naming a run never observed |
 
+A run that names a parent run not yet observed is stored `unresolved`; when that parent
+run arrives, every run that named it is resolved again (the fold indexes explicit parent
+references, and a checkpoint without that index rebuilds it on load).
+
 A path is as strong as its weakest hop. `GET /v1/agent-lineage/agents/{id}/trail` and
 `GET /v1/agent-lineage/principals/{id}/trail` return it (depth 2 by default, at most 6;
 20 children per run; 500 nodes per response, disclosed when cut). The walk issues one

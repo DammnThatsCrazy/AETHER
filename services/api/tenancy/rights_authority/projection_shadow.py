@@ -10,11 +10,11 @@ Each use is a :class:`ShadowUse` with its own gate (blueprint §16: rollout per
 gate, no global flip):
 
 * **projection reads** (``RIGHTS_PROJECTION_READ_ROLLOUT``): every governed 360
-  frame read, per active source of the tenant, ``render_insights`` to
+  frame read, per source the tenant holds or held a grant for, ``render_insights`` to
   ``tenant_internal`` for that subject. Scheduled off the request path
   (:func:`shadow_frame_read`) so the read gains no latency or failure.
 * **exports** (``RIGHTS_EXPORT_ROLLOUT``): every generated export artifact, per
-  source the exporter reports (``ExportPayload.per_source``), else per active
+  source the exporter reports (``ExportPayload.per_source``), else per granted
   source, ``export`` to ``tenant_export``. Evaluated inside the export job.
 
 Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
@@ -32,7 +32,7 @@ Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
   written (:func:`enforce_export`); a restricted export fails the job and no
   artifact is stored.
 
-A tenant with no active sources has nothing to restrict and is allowed. A decision for the same tenant, use,
+A tenant that never held a grant has nothing to restrict and is allowed. A decision for the same tenant, use,
 scope, source, grant and subject is reused for :data:`DECISION_TTL_SECONDS`, so
 busy reads do not insert a decision row per read per source. Fresh evaluations
 are counted in ``rights_projection_read_shadow``: one row per tenant, use scope
@@ -128,12 +128,17 @@ class RightsRestricted(Exception):
 
 
 async def _active_source_ids(tenant_id: str) -> list[str]:
+    """Every source the tenant has ever held a grant for, whatever its status.
+
+    A revoked, expired or suspended grant does not remove that source's data
+    from what reads and exports draw on, so the source is still decided: the
+    resolver denies it (``grant_revoked``, ``no_grant`` ...). Listing only active
+    grants would drop exactly the sources that must be restricted.
+    """
     from connectors.integrations.data_rights.service import data_rights_service
 
     grants = await data_rights_service.list_grants(tenant_id=tenant_id)
-    sources = sorted({str(g.source_id) for g in grants
-                      if g.source_id and str(getattr(g.status, "value", g.status)).lower() == "active"})
-    return sources
+    return sorted({str(g.source_id) for g in grants if g.source_id})
 
 
 def _summary(decision: Any, source_id: str) -> dict[str, Any]:
@@ -350,7 +355,7 @@ async def shadow_export(
     """Decide ``export`` for each source behind one export artifact; never raises.
 
     The exporter's own per-source breakdown names the sources when it has one;
-    otherwise every active source of the tenant is evaluated.
+    otherwise every source the tenant holds or held a grant for is evaluated.
     """
     declared = sorted(str(s) for s in (per_source or {}) if s)
     source_ids = None

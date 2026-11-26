@@ -33,18 +33,18 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:9a66d16afe50fdcf2a77ffa2eac69bd0376b302e7b61b16e7f03319b316e2df9"
+  "services/api/actions/": "sha256:c9d659700450a7abd258d48551721ada436987ee05b956695daed974300dcf3d"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
-  "services/api/graph/": "sha256:08b08e8c3929e82254f0caf53c7c484ffc5cafe802eaa9681234de1300faffde"
-  "services/api/identity/": "sha256:cf91977fcb593e7a5fe9a72b3e97c1546ac169e8692207cef9fa91382205ec9c"
-  "services/api/ingestion/": "sha256:5adf66836ce399c9f04a508eeae60a8d9c79c3efdb87232636e2744a0ef26529"
-  "services/api/intelligence/": "sha256:042e0aaedc3611f71842374712ff344d8cc13c21c9dc4fb9cd86de482a5a968f"
+  "services/api/graph/": "sha256:a07dc987030876d36d369d09cf980f9165f5ffd308af7a2158ce6db501bdbc33"
+  "services/api/identity/": "sha256:6cdf1d6b5b257ff5e299f31d0a1dcf00f7dd0c5ac87af3d7b44db397ad923e4d"
+  "services/api/ingestion/": "sha256:273ea76bac64d85128190f176029ce6bf459974655b50b4dd2a58262ff9f02b9"
+  "services/api/intelligence/": "sha256:c476492867fd0ccd73c4d3eb347f55b1d25c67bb5f378433b1655f8c83b929dc"
   "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:4b1474e5dcadf4d99da87bd9c599607058bd7758458caa2af3cbe8c64169efd7"
+  "services/api/tenancy/": "sha256:04745ab13830d8c0c97d962fbf3ab576d43d5ce99bc57b26761a2c273865efc0"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -2810,7 +2810,7 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
 | GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
-| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |
@@ -3997,7 +3997,7 @@ list.
 | GET | `/v1/governed-reads/sources/{connection_id}` | One provider connection and its health report. Credential references and configuration values are never returned (`config_keys` only). `404` for another tenant's connection |
 | GET | `/v1/governed-reads/coverage` | Per product 360 surface that is not ready: missing required slots, unmeasured authorities, blocking reason; readiness stages that are not ready |
 | GET | `/v1/governed-reads/lineage/agents/{agent_id}` | The agent's lineage node, ancestors and direct children (sub-agents, `orchestrator/child`) from the lineage fold, with its disclosure; `unknown` for an agent outside the fold |
-| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200) |
+| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject: its own node mutations and every edge write or revocation with it at either endpoint (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200) |
 
 ## Kyber graph history (`/v1/kyber/graph-history/*`)
 
@@ -4197,7 +4197,7 @@ Run-explanation evidence separates `delegation_resolution` (canonical record/par
 
 ### Agent spawn lineage
 
-Agent 360's `spawned_agents` slot is read from the lineage fold's direct children (tasks delegated inside the agent's deployment, `basis: lineage_delegation`) beside graph spawn edges (`basis: graph_spawn_edge`); a complete fold is `available` or `empty`. `agent_subagent_spawned` stays non-emittable by tenant intake.
+Agent 360's `spawned_agents` slot is read from the lineage fold's direct children (tasks delegated inside the agent's deployment, `basis: lineage_delegation`) beside graph spawn edges (`basis: graph_spawn_edge`); a complete fold is `available` or `empty`. The fold is current state, so on a frame anchored in the past (`asOf`) only children first seen by the anchor are listed, the slot is never complete (`degraded` or `unknown`) and it carries `lineage_fold_not_as_of_anchor`. `agent_subagent_spawned` stays non-emittable by tenant intake.
 
 - `GET /v1/agent/agents/{root_agent_ref}/lineage?max_depth=8` (up to 32) — `agent:manage`. Orchestrator to sub-agent tree from `agent_subagent_spawned` facts with run, tool-call and outcome rollups. Source-reported, tenant-scoped, bounded (`truncated` lists applied bounds); it never identifies a controlling person. The spawn and per-agent activity reads are capped (1,000 spawn facts, 200 facts per agent); when a cap bites, `source_truncation` says so and `source_status` is `incomplete` rather than `empty`.
 
@@ -5724,16 +5724,21 @@ under `by_use` and each gate under `modes`; export rows have scope
 stays `shadow` until shadow review). The same decisions are taken before the
 data leaves, and fail closed:
 
-- A governed frame read (`POST /v1/experience360/frames`, Entity and
-  Relationship Records) is decided synchronously before the frame is built.
-  Frames carry no per-source provenance, so enforcement is per frame: when any
-  active source is denied `render_insights`, or its decision or the source list
-  is unavailable, the read answers `403` with
-  `{code: "rights_restricted", use, restricted_sources, reason_codes}`. A
-  tenant with no active sources is allowed. Every active source is decided
-  (up to 1,000; a larger set is refused with
+- A governed frame read (`POST /v1/experience360/frames`) is decided
+  synchronously before the frame is built. Frames carry no per-source
+  provenance, so enforcement is per frame: when any source the tenant holds or
+  held a grant for is denied `render_insights` (a revoked, expired or missing
+  grant is denied `grant_revoked` / `no_grant`, since its retained data is still
+  read), or its decision or the source list is unavailable, the read answers
+  `403` with `{code: "rights_restricted", use, restricted_sources,
+  reason_codes}`. A tenant that never held a grant is allowed. Every such
+  source is decided (up to 1,000; a larger set is refused with
   `source_set_exceeds_evaluation_limit`); shadow evaluates the first 50 and
   reports `truncated` and `sources_total`.
+- An Entity or Relationship Record is decided for the whole Record (scope
+  `record:entity_record` / `record:relationship_record`) before any section,
+  lineage, delegation or attribution read; a `403` from any section's frame
+  also refuses the whole Record, never one degraded section.
 - An export is decided after the artifact is generated and before it is
   written. A restricted export fails the `export.generate` job with error
   `rights_restricted` (result carries the same detail); no artifact is stored.

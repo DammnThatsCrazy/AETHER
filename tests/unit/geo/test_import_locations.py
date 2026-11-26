@@ -88,3 +88,30 @@ async def test_imported_addresses_are_recorded_only_with_policy_and_consent():
         ("declared_address", "geo:city:US-CA:oakland")]
     assert await location_fact_repo.active_facts_for_subject(
         TENANT, "entity", f"entity:{TENANT}:c-2") == []
+
+
+@pytest.mark.asyncio
+async def test_rollback_and_replay_retract_the_location_facts_the_commit_created(_env):
+    # Codex review on #909: imported location facts and edges were not tracked
+    # for rollback, so they outlived the import.
+    from graph.geo.location_facts import location_fact_repo
+    from ingestion.imports.commit import commit_import, replay_import, rollback_import
+
+    client = _env
+    subject = f"entity:{TENANT}:c-1"
+    await _policy(["declared_address"])
+    await _consent(subject)
+    import_id = await _approved_import([("c-1", "US", "CA", "Oakland")])
+    await commit_import(TENANT, import_id)
+    assert len(await location_fact_repo.active_facts_for_subject(TENANT, "entity", subject)) == 1
+
+    replayed = await replay_import(TENANT, import_id)
+    replay_record = replayed.get("commit") or replayed
+    assert len(replay_record.get("created_location_ids") or []) == 1  # the replay owns it now
+    assert len(await location_fact_repo.active_facts_for_subject(TENANT, "entity", subject)) == 1
+
+    out = await rollback_import(TENANT, import_id)
+    assert out["location_facts_retracted"] == 1
+    assert await location_fact_repo.active_facts_for_subject(TENANT, "entity", subject) == []
+    assert [e for e in await client.get_edges(subject, direction="out")
+            if e.edge_type == "LOCATED_AT"] == []

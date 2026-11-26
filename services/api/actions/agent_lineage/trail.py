@@ -92,6 +92,8 @@ class RunTrail:
         self.by_agent: dict[str, set[str]] = defaultdict(set)
         self.by_trace: dict[str, set[str]] = defaultdict(set)
         self.by_causation: dict[str, set[str]] = defaultdict(set)
+        # parent run id -> runs naming it explicitly (the parent may arrive later).
+        self.children_of: dict[str, set[str]] = defaultdict(set)
         self.dirty: set[str] = set()
         self.persisted: set[str] = set()
 
@@ -105,6 +107,8 @@ class RunTrail:
         run = self.runs.get(run_id)
         if run is None:
             run = self.runs[run_id] = _Run(run_id)
+            # Runs that named this one as parent before it arrived resolve now.
+            self.dirty.update(self.children_of.get(run_id, ()))
         self.dirty.add(run_id)
         if agent not in run.agents:
             run.agents.add(agent)
@@ -136,6 +140,7 @@ class RunTrail:
         parent_run = ref(row.get("parent_run_id"))
         if parent_run and parent_run != run_id:
             run.parents[parent_run] = run.parents.get(parent_run, False) or proof
+            self.children_of[parent_run].add(run_id)
         for value, held, index in (
             (ref(row.get("trace_id")), run.traces, self.by_trace),
             (ref(row.get("causation_id")), run.causations, self.by_causation),

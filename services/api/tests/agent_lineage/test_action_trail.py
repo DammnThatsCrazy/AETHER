@@ -188,3 +188,54 @@ def test_streamed_checkpoint_bytes_equal_the_snapshot_document():
     engine.resolve()
     assert json.loads(checkpoint.encode(engine)) == json.loads(
         json.dumps(checkpoint.snapshot(engine), separators=(",", ":")))
+
+
+def _late_parent_facts():
+    child = {"tenant_id": T, "source_event_id": "ev-child", "source_event_type": "agent_tool_invocation_observed",
+             "agent_id": "B", "occurred_at": "2026-11-01T10:05:00+00:00", "source_run_id": "rB1",
+             "parent_run_id": "rA1", "tool_name": "plan", "execution_verification_state": "deployment_verified"}
+    parent = {"tenant_id": T, "source_event_id": "ev-parent", "source_event_type": "agent_tool_invocation_observed",
+              "agent_id": "A", "occurred_at": "2026-11-01T10:00:00+00:00", "source_run_id": "rA1",
+              "tool_name": "search", "execution_verification_state": "deployment_verified"}
+    return child, parent
+
+
+def test_a_parent_run_arriving_later_re_resolves_the_runs_that_named_it():
+    # Codex review on #909: the child was persisted unresolved and never re-marked.
+    child, parent = _late_parent_facts()
+    engine = LineageEngine(T)
+    engine.ingest([child])
+    first = {r["run_id"]: r for r in engine.resolve().runs_upserted}
+    assert first["rB1"]["parent_run_observed"] is False
+    assert first["rB1"]["parent_link_strength"] == "unresolved"
+    engine.ingest([parent])
+    second = {r["run_id"]: r for r in engine.resolve().runs_upserted}
+    assert second["rB1"]["parent_run_observed"] is True
+    assert second["rB1"]["parent_link_strength"] == "verified"
+    assert second["rB1"]["parent_agent_id"] == "A"
+
+
+def test_a_checkpoint_without_the_parent_index_rebuilds_it():
+    import json
+
+    child, parent = _late_parent_facts()
+    engine = LineageEngine(T)
+    engine.ingest([child])
+    engine.resolve()
+    doc = json.loads(checkpoint.encode(engine))
+
+    def strip(value):
+        if isinstance(value, dict):
+            if "$trail" in value:
+                value["$trail"].pop("children_of", None)
+            for item in value.values():
+                strip(item)
+        elif isinstance(value, list):
+            for item in value:
+                strip(item)
+    strip(doc)
+    restored = checkpoint.decode(json.dumps(doc).encode(), LineageEngine(T))
+    assert restored._trail.children_of["rA1"] == {"rB1"}  # noqa: SLF001
+    restored.ingest([parent])
+    upserted = {r["run_id"]: r for r in restored.resolve().runs_upserted}
+    assert upserted["rB1"]["parent_run_observed"] is True

@@ -113,6 +113,17 @@ def _section_state(slots: list[dict[str, Any]]) -> str:
     return sorted(states)[0]
 
 
+def _is_rights_denial(exc: BaseException) -> bool:
+    """A WO-01 rights refusal (``RightsRestricted`` or its 403 ``rights_restricted``)."""
+    from tenancy.rights_authority.projection_shadow import RightsRestricted
+
+    if isinstance(exc, RightsRestricted):
+        return True
+    detail = getattr(exc, "detail", None)
+    return getattr(exc, "status_code", None) == 403 and isinstance(detail, dict) \
+        and detail.get("code") == "rights_restricted"
+
+
 def _unavailable(section: str, surface: str, reason: str) -> dict[str, Any]:
     return {"section": section, "source_surface": surface, "state": "unavailable",
             "slots": [], "reason": reason}
@@ -132,6 +143,8 @@ async def compose_sections(
         try:
             frames[surface] = await frame_builder(surface, subject_kind, subject_id, slots)
         except Exception as exc:  # noqa: BLE001 - one surface failing degrades one section
+            if _is_rights_denial(exc):
+                raise  # a rights denial refuses the whole Record; never degrade it
             frames[surface] = exc
     out = []
     for section, surface, slot_ids in sections:

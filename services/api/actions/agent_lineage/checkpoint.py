@@ -135,6 +135,10 @@ def _dec(value: Any) -> Any:
             for name, item in body.items():
                 if hasattr(trail, name):
                     setattr(trail, name, _dec(item))
+            if "children_of" not in body:  # checkpoint written before the index existed
+                for run_id, run in trail.runs.items():
+                    for parent in run.parents:
+                        trail.children_of[parent].add(run_id)
             return trail
     tag = next(iter(value), None)
     if tag == "$nt":

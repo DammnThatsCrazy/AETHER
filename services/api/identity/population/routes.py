@@ -396,7 +396,10 @@ async def qualify_members(
     if body.dry_run:
         payload["explanations"] = [q.explanation() for q in results]
         return APIResponse(data=payload).to_dict()
-    active = {m.get("entity_id") for m in await membership_repo.get_members(population_id, limit=10_000)}
+    # Direct per-candidate lookups: a capped page of the population could hide a
+    # member past the cap, who would then be re-joined instead of left alone.
+    active = await membership_repo.active_members_among(population_id, candidates,
+                                                        tenant_id=tenant.tenant_id)
     report = await apply_qualification(PopulationMembershipGovernor(graph_client=graph), group,
                                        tenant.tenant_id, results, active)
     return APIResponse(data={**payload, **report}).to_dict()

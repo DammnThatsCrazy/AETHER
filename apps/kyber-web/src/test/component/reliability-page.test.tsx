@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ReliabilityPage } from '@kyber/pages/reliability';
@@ -41,9 +41,10 @@ function renderPage() {
 describe('Reliability Command Center', () => {
   it('renders overview, service/pipeline/queue/incident/runbook/SLO views', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Reliability Command Center')).toBeInTheDocument());
+    // The heading renders while loading too; wait for the loaded overview itself.
+    expect(screen.getByText('Reliability Command Center')).toBeInTheDocument();
     // Overview metrics
-    expect(screen.getByText('Overall status')).toBeInTheDocument();
+    expect(await screen.findByText('Overall status')).toBeInTheDocument();
     expect(screen.getByText('Error Budget Status')).toBeInTheDocument();
     // Tab triggers present for each dashboard
     expect(screen.getByRole('tab', { name: 'Services' })).toBeInTheDocument();

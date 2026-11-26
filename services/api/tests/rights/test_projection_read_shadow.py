@@ -301,3 +301,30 @@ async def test_shadow_reports_when_it_evaluated_only_part_of_the_sources():
         actor="u", resolver=_Resolver(), source_ids=_sources(*sources), repo=_Repo())
     assert out["truncated"] is True and out["sources_total"] == len(sources)
     assert len(out["decisions"]) == S.MAX_SOURCES
+
+
+async def test_sources_with_revoked_grants_are_still_decided(monkeypatch):
+    """A revoked grant does not remove its source's retained data, so the source
+    must still be enumerated, and the resolver denies it (fail closed)."""
+    from connectors.integrations.data_rights import service as rights_service
+    from tenancy.rights_authority.resolver import EffectiveRightsResolver
+
+    grants = [SimpleNamespace(source_id="src-live", status="active"),
+              SimpleNamespace(source_id="src-revoked", status=SimpleNamespace(value="revoked")),
+              SimpleNamespace(source_id=None, status="active")]
+
+    async def list_grants(tenant_id=None, **_):
+        return grants
+    monkeypatch.setattr(rights_service.data_rights_service, "list_grants", list_grants)
+    assert await S._active_source_ids("t1") == ["src-live", "src-revoked"]
+
+    async def no_effective_grant(_tenant, _source):
+        return None  # get_effective_grant: no active authority
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    request, frame_request = _frame()
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_frame_read(request, frame_request,
+                                   resolver=EffectiveRightsResolver(grant_loader=no_effective_grant),
+                                   repo=_Repo())
+    assert "src-revoked" in err.value.restricted
+    assert "no_grant" in err.value.reason_codes

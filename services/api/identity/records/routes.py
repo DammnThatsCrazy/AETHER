@@ -25,6 +25,23 @@ def _tenant_id(request: Request) -> str:
     return str(tenant.tenant_id)
 
 
+async def _govern_record(request: Request, record: str, subject_kind: str, subject_id: str) -> None:
+    """WO-01: decide the whole Record before any section or supplemental read.
+
+    A Record also reads lineage, delegation grants and attribution basis
+    directly (not only through frames), so the rights decision gates the
+    request itself: in ``enforce`` a denied or undecidable source answers 403
+    ``rights_restricted`` and nothing is read.
+    """
+    from tenancy.rights_authority.projection_shadow import RightsRestricted, govern_read
+
+    try:
+        await govern_read(request, scope_id=f"record:{record}", subject_kind=subject_kind,
+                          subject_id=subject_id)
+    except RightsRestricted as exc:
+        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+
+
 def frame_builder_for(request: Request, tenant_id: str):
     """Build one governed 360 frame for the request's tenant and authorization."""
     from shared.intelligence_projections.contracts import Experience360FrameRequest, ProjectionSubject
@@ -76,6 +93,7 @@ async def get_entity_record(
     tenant_id = _tenant_id(request)
     if not entity_id or len(entity_id) > 512 or entity_id.startswith("/") or "//" in entity_id:
         raise HTTPException(status_code=422, detail="entity id must be 1 to 512 characters")
+    await _govern_record(request, "entity_record", subject_kind, entity_id)
     record = await entity_record(
         tenant_id, subject_kind, entity_id,
         frame_builder=frame_builder_for(request, tenant_id), lineage=await get_service())
@@ -93,6 +111,8 @@ async def get_relationship_record(source_entity_id: str, target_entity_id: str, 
     tenant_id = _tenant_id(request)
     if source_entity_id == target_entity_id:
         raise HTTPException(status_code=422, detail="a relationship needs two distinct entities")
+    await _govern_record(request, "relationship_record", "relationship",
+                         f"{source_entity_id}::{target_entity_id}")
     record = await relationship_record(
         tenant_id, source_entity_id, target_entity_id,
         frame_builder=frame_builder_for(request, tenant_id), lineage=await get_service(),

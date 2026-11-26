@@ -379,6 +379,8 @@ class Relationship360Provider:
         live_edges = _live_edge_views(history, edge_events, pair)
         lineage = (await _read_lineage_children(self._lineage_children, request.tenantId, request.subject.id)
                    if request.subject.kind == "agent" else None)
+        if lineage is not None and anchor is not None:
+            lineage = _anchor_lineage(lineage, anchor)
 
         sections = [
             _evidence_section(
@@ -1218,6 +1220,34 @@ async def _read_lineage_children(reader: Any, tenant_id: str, agent: str) -> dic
     return {"node": node, "children": children}
 
 
+def _anchor_lineage(lineage: dict[str, Any], anchor: str) -> dict[str, Any]:
+    """Bound a current-state lineage read to a historical frame's anchor.
+
+    The persisted fold holds the lineage as it is now, not as it was at
+    ``anchor``. Children first seen after the anchor are dropped (and a child
+    with no first-seen time cannot be placed, so it is dropped too). What was
+    revoked or re-parented since the anchor cannot be reversed from the fold, so
+    an anchored read is never reported as complete (``as_of_anchor``).
+    """
+    if lineage.get("error"):
+        return lineage
+    cutoff = _parse_instant(anchor)
+    kept = [c for c in lineage.get("children") or []
+            if cutoff is not None and (seen := _parse_instant(c.get("first_seen"))) is not None
+            and seen <= cutoff]
+    return {**lineage, "children": kept, "as_of_anchor": anchor}
+
+
+def _parse_instant(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _agent_spawned_agents_section(
     events: list[SubjectEvent],
     history: Optional[SubjectHistory],
@@ -1293,7 +1323,9 @@ def _agent_spawned_agents_section(
         }
         for child in children[:_LINEAGE_CHILD_PAGE]
     ]
-    lineage_complete = bool(node) and node.get("lineage_status") == "complete" and not cut
+    anchored = lineage.get("as_of_anchor")
+    lineage_complete = (bool(node) and node.get("lineage_status") == "complete" and not cut
+                        and not anchored)
 
     if lineage_complete and not read_error:
         state = "available" if (lineage_children or spawned_agents) else "empty"
@@ -1312,6 +1344,8 @@ def _agent_spawned_agents_section(
             "stateBasis": "agent_lineage_fold" if lineage_children else "tenant_graph_mutation_ledger_replay",
             "coverage": "partial" if lineage_children else "unknown",
             "coverageReason": (
+                "the lineage fold is current state: children first seen after the anchor are "
+                "excluded and later revocations are not reversed" if anchored and lineage_children else
                 "the lineage page was cut" if cut else
                 f"lineage status is {node.get('lineage_status')}" if node and lineage_children else
                 "the replayed ledger prefix has no completeness watermark"
@@ -1331,6 +1365,8 @@ def _agent_spawned_agents_section(
         warnings = ["no_spawned_agent_edge_observed_in_incomplete_ledger_prefix"]
     if lineage.get("error"):
         warnings.append(str(lineage["error"]))
+    if anchored:
+        warnings.append("lineage_fold_not_as_of_anchor")
 
     return ProjectionSection(
         id="agent_spawned_agents",

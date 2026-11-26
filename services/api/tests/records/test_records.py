@@ -171,3 +171,55 @@ def test_a_deployment_scoped_agent_id_reaches_the_entity_record_route():
     scope = {"type": "http", "path": "/v1/profile/orch/worker/record", "method": "GET", "root_path": ""}
     match, child = route.matches(scope)
     assert match is Match.FULL and child["path_params"]["entity_id"] == "orch/worker"
+
+
+async def test_a_rights_denial_refuses_the_whole_record_and_reads_nothing_else():
+    # Codex review on #909: a 403 from a frame must not degrade to one section
+    # while lineage, grants and attribution are still read directly.
+    from fastapi import HTTPException
+
+    from tenancy.rights_authority.projection_shadow import RightsRestricted
+
+    class _Lineage:
+        async def summary(self, *_a, **_k):
+            raise AssertionError("lineage read after a rights denial")
+
+    denial = RightsRestricted("projection_read", ["src-1"], ["grant_revoked"])
+    for exc in (denial, HTTPException(status_code=403, detail=denial.detail())):
+        async def denied(*_a, _exc=exc):
+            raise _exc
+        with pytest.raises(type(exc)):
+            await R.entity_record(T, "entity", HUMAN, frame_builder=denied, lineage=_Lineage())
+        with pytest.raises(type(exc)):
+            await R.relationship_record(T, "a", "b", frame_builder=denied, lineage=_Lineage(),
+                                        delegations=None)
+
+
+async def test_the_record_route_decides_rights_before_composing(monkeypatch):
+    from fastapi import HTTPException
+
+    from identity.records import routes
+    from tenancy.rights_authority import projection_shadow as S
+
+    seen = []
+
+    async def govern(request, *, scope_id, subject_kind, subject_id, **_):
+        seen.append((scope_id, subject_kind, subject_id))
+        raise S.RightsRestricted("projection_read", ["src-1"], ["no_grant"])
+
+    async def never(*_a, **_k):
+        raise AssertionError("composed after a rights denial")
+
+    monkeypatch.setattr(S, "govern_read", govern)
+    monkeypatch.setattr(R, "entity_record", never)
+    monkeypatch.setattr(R, "relationship_record", never)
+    tenant = SimpleNamespace(tenant_id=T, require_permission=lambda _p: None)
+    request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
+    with pytest.raises(HTTPException) as err:
+        await routes.get_entity_record("ent-1", request, subject_kind="entity")
+    assert err.value.status_code == 403 and err.value.detail["code"] == "rights_restricted"
+    with pytest.raises(HTTPException) as err:
+        await routes.get_relationship_record("a", "b", request)
+    assert err.value.status_code == 403
+    assert seen == [("record:entity_record", "entity", "ent-1"),
+                    ("record:relationship_record", "relationship", "a::b")]
