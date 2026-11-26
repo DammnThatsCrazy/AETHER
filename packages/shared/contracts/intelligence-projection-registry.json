@@ -8003,7 +8003,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing."
         },
         {
           "id": "web2_value",
@@ -8326,7 +8327,8 @@
                 "cluster"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present."
         },
         {
           "id": "economic_facts_and_state",
@@ -10234,7 +10236,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded."
         },
         {
           "id": "journeys",
@@ -10290,7 +10293,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead."
         },
         {
           "id": "risk",
@@ -10312,7 +10316,8 @@
             "entity_registry",
             "graph"
           ],
-          "projectionBindings": []
+          "projectionBindings": [],
+          "partialImplementationReason": "Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded."
         },
         {
           "id": "contracts",

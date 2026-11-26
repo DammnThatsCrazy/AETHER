@@ -25,6 +25,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
     },
+    "commerce_slots": {
+        "account360": ("account_summary",),
+        "campaign360": ("evidence_trace", "journeys"),
+        "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
+    },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
         "execution360": ("actor_attribution", "plan_steps"),
@@ -41,10 +46,8 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 
 #: Unmarked required slots no scenario proves yet (may only shrink).
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('account_summary', 'agents', 'relationships', 'value'),
     "agent360": ('authority_envelope', 'identity'),
-    "campaign360": ('journeys', 'touchpoints'),
-    "commerce360": ('campaign_links', 'evidence_trace', 'purchase', 'value'),
+    "campaign360": ('touchpoints',),
     "communications360": ('campaign_links', 'evidence_trace', 'message_inventory'),
     "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
     "execution360": ('failures',),
@@ -56,7 +59,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "risk360": ('agent_amplification', 'evidence_trace', 'risk_summary', 'source_trust'),
     "signals360": ('evidence_trace', 'freshness', 'signal_summary'),
     "social360": ('communities', 'evidence_trace', 'relationship_map'),
-    "value360": ('evidence_trace', 'value_summary'),
     "workflow360": ('evidence_trace', 'failures', 'runs'),
 }
 

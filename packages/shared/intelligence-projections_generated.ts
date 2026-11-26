@@ -1883,11 +1883,12 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         projectionBindings: []
       },
       {
-        id: 'agents',
-        requirement: 'required',
-        description: 'Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems.',
         canonicalAuthorityRefs: ['entity_registry', 'graph'],
-        projectionBindings: []
+        description: 'Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems.',
+        id: 'agents',
+        partialImplementationReason: 'Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded.',
+        projectionBindings: [],
+        requirement: 'required'
       },
       {
         canonicalAuthorityRefs: ['communication_facts'],
@@ -1979,10 +1980,10 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        id: 'relationships',
-        requirement: 'required',
-        description: 'Entity scoped relationship evidence for the exact account identity.',
         canonicalAuthorityRefs: ['graph', 'relationship_facts'],
+        description: 'Entity scoped relationship evidence for the exact account identity.',
+        id: 'relationships',
+        partialImplementationReason: 'Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded.',
         projectionBindings: [
           {
             projectionId: 'relationship360',
@@ -1990,7 +1991,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             subjectKinds: ['entity'],
             sectionIds: ['evidence', 'interactions', 'summary']
           }
-        ]
+        ],
+        requirement: 'required'
       },
       {
         canonicalAuthorityRefs: ['entity_registry', 'graph', 'risk_outputs'],
@@ -2001,10 +2003,10 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        id: 'value',
-        requirement: 'required',
-        description: 'Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.',
         canonicalAuthorityRefs: ['ai_execution_facts', 'economic_facts'],
+        description: 'Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.',
+        id: 'value',
+        partialImplementationReason: 'Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead.',
         projectionBindings: [
           {
             projectionId: 'economic360',
@@ -2012,7 +2014,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             subjectKinds: ['entity'],
             sectionIds: ['summary']
           }
-        ]
+        ],
+        requirement: 'required'
       }
     ],
     freshnessPolicy: {
@@ -6723,10 +6726,10 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         ]
       },
       {
-        id: 'evidence_trace',
-        requirement: 'required',
-        description: 'Canonical economic, payment, commerce, and conversion evidence references for exact supported subjects.',
         canonicalAuthorityRefs: ['ai_execution_facts', 'canonical_conversions', 'commerce', 'economic_facts', 'payments'],
+        description: 'Canonical economic, payment, commerce, and conversion evidence references for exact supported subjects.',
+        id: 'evidence_trace',
+        partialImplementationReason: 'Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present.',
         projectionBindings: [
           {
             projectionId: 'economic360',
@@ -6734,7 +6737,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             subjectKinds: ['account', 'agent', 'campaign', 'cluster', 'conversion', 'entity', 'episode', 'journey', 'profile', 'source'],
             sectionIds: ['evidence', 'summary']
           }
-        ]
+        ],
+        requirement: 'required'
       },
       {
         canonicalAuthorityRefs: ['ai_execution_facts', 'economic_facts', 'risk_outputs'],
@@ -6847,10 +6851,10 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         ]
       },
       {
-        id: 'value_summary',
-        requirement: 'required',
-        description: 'Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation.',
         canonicalAuthorityRefs: ['ai_execution_facts', 'currency_value_normalization', 'economic_facts'],
+        description: 'Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation.',
+        id: 'value_summary',
+        partialImplementationReason: 'Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing.',
         projectionBindings: [
           {
             projectionId: 'economic360',
@@ -6858,7 +6862,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             subjectKinds: ['agent', 'campaign', 'entity', 'episode', 'journey', 'source'],
             sectionIds: ['summary']
           }
-        ]
+        ],
+        requirement: 'required'
       },
       {
         canonicalAuthorityRefs: ['ai_execution_facts', 'canonical_activity', 'commerce', 'commerce_order_payment_ledger', 'journey_steps', 'payments'],
