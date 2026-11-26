@@ -28,6 +28,7 @@ from shared.intelligence_projections.generated_registry import (
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
 
+from .reducers import REDUCER_HALF_LIFE_DAYS, REDUCER_VERSION, recency_decay
 from .memory_records import (
     MemoryRecordPage,
     ResolvedMemoryRecord,
@@ -100,6 +101,10 @@ class SemanticMemoryRead:
     embeddings_complete: bool = False
     embeddings_truncated: bool = False
     embeddings_next_offset: Optional[int] = None
+    # Exact tenant/event/type joins of active observations' source events to
+    # their unique Bronze ingress record.
+    source_records: tuple[dict[str, Any], ...] = ()
+    source_records_state: str = "unknown"
     warnings: tuple[str, ...] = ()
 
 
@@ -124,11 +129,51 @@ class RepositorySemanticMemoryReader:
         observation_repository: Any = None,
         memory_repository: Any = None,
         metadata_repository: Any = None,
+        source_record_reader: Any = None,
     ) -> None:
         self._gold_repository = gold_repository
         self._observation_repository = observation_repository
         self._memory_repository = memory_repository
         self._metadata_repository = metadata_repository
+        self._source_record_reader = source_record_reader
+
+    async def _read_source_records(
+        self, tenant_id: str, observations: list[dict[str, Any]]
+    ) -> tuple[tuple[dict[str, Any], ...], str]:
+        """Join active observations' source events to unique Bronze records.
+
+        Reuses the exact tenant + event id + event type Bronze join owned by
+        the execution provenance reader; an observation whose source event has
+        no unique matching Bronze row stays unjoined.
+        """
+        events = tuple(
+            sorted(
+                {
+                    (event_id, event_type)
+                    for row in observations
+                    if _status_value(row.get("status")) in _ACTIVE_OBSERVATION_STATUSES
+                    and (event_id := _text(row.get("source_event_id")))
+                    and (event_type := _text(row.get("source_type")))
+                }
+            )
+        )
+        if not events:
+            return (), "empty"
+        reader = self._source_record_reader
+        if reader is None:
+            from actions.agent.execution360_provenance import read_execution_source_provenance
+
+            reader = read_execution_source_provenance
+        try:
+            batch = await reader(
+                tenant_id=tenant_id, events=events, require_observation_envelope=False
+            )
+        except Exception:  # noqa: BLE001 - source joins degrade independently
+            return (), "unknown"
+        if not batch.available or batch.truncated:
+            return (), "unknown"
+        rows = tuple(row for row in batch.rows if row.get("tenantId") == tenant_id)
+        return rows, "available" if batch.scope_known else "degraded"
 
     def _gold_repo(self) -> Any:
         if self._gold_repository is None:
@@ -269,9 +314,18 @@ class RepositorySemanticMemoryReader:
             )
         warnings.extend(metadata_page.warnings)
 
+        source_records: tuple[dict[str, Any], ...] = ()
+        source_records_state = "unknown"
+        if observations_state in {"available", "degraded"}:
+            source_records, source_records_state = await self._read_source_records(
+                tenant_id, observations
+            )
+
         return SemanticMemoryRead(
             gold_state=gold_state,
             gold_state_state=gold_state_state,
+            source_records=source_records,
+            source_records_state=source_records_state,
             observations=tuple(observations),
             observations_state=observations_state,
             observations_complete=observations_complete,
@@ -518,12 +572,32 @@ def _render_memory_slots(
     )
 
     observations_missing = read.observations_state in {"unknown", "degraded"}
+    source_records = {
+        record["sourceEventId"]: record
+        for record in read.source_records
+        if isinstance(record, dict)
+        and record.get("tenantId") == request.tenantId
+        and isinstance(record.get("sourceEventId"), str)
+    }
     source_links: list[dict[str, Any]] = []
+    source_link_refs: dict[str, list[EvidenceRef]] = {}
     for row, evidence in observation_ref_pairs:
         source_event_id = _text(row.get("source_event_id"))
         observation_id = _text(row.get("observation_id"))
         if source_event_id is None or observation_id is None:
             continue
+        record = source_records.get(source_event_id)
+        record_ref = (
+            _to_evidence_ref(record["evidenceRef"])
+            if record is not None
+            and record.get("eventName") == _text(row.get("source_type"))
+            and _instant(record.get("observedAt")) is not None
+            and _instant(record.get("observedAt")) == _instant(row.get("occurred_at"))
+            and isinstance(record.get("evidenceRef"), dict)
+            else None
+        )
+        refs = [evidence] + ([record_ref] if record_ref is not None else [])
+        source_link_refs[observation_id] = refs
         source_links.append(
             {
                 "observationId": observation_id,
@@ -532,15 +606,38 @@ def _render_memory_slots(
                 "occurredAt": _timestamp(row.get("occurred_at")),
                 "modelId": _text(row.get("model_id")),
                 "modelVersion": _text(row.get("model_version")),
-                "evidenceRefs": [evidence.model_dump(mode="json")],
-                "sourceRecordJoined": False,
+                "evidenceRefs": [ref.model_dump(mode="json") for ref in refs],
+                "sourceRecordJoined": record_ref is not None,
+                "sourceRecord": (
+                    {
+                        "authority": "bronze_sdk_events",
+                        "join": "exact_tenant_event_id_and_event_type_unique_bronze_row",
+                        "bronzeSchemaVersion": record.get("bronzeSchemaVersion"),
+                        "observedAt": record.get("observedAt"),
+                        "sourceIdentityVerified": False,
+                    }
+                    if record_ref is not None and record is not None
+                    else None
+                ),
             }
         )
+    all_links_joined = bool(source_links) and all(
+        link["sourceRecordJoined"] for link in source_links
+    )
+    source_record_join_state = (
+        "complete"
+        if all_links_joined and read.source_records_state == "available"
+        else "partial"
+        if any(link["sourceRecordJoined"] for link in source_links)
+        else "unknown"
+    )
     source_link_state = (
         "unknown"
         if observations_missing and not source_links
         else "degraded"
         if observations_missing
+        else "available"
+        if source_record_join_state == "complete"
         else "degraded"
         if source_links
         else "empty"
@@ -590,15 +687,131 @@ def _render_memory_slots(
 
     delta = _as_mapping(state.get("semantic_delta")) or {}
     reducer_half_life = _positive_number(delta.get("half_life_days"))
+    # Per-observation decay and conflict objects are recomputed only when the
+    # Gold row was produced by the reducer this process runs (same version and
+    # half-life); otherwise its weighting cannot be reproduced exactly.
+    reducer_reproducible = bool(
+        supports_current_state
+        and delta.get("reducer_version") == REDUCER_VERSION
+        and reducer_half_life == REDUCER_HALF_LIFE_DAYS
+    )
+    observation_instants = {
+        row_id: instant
+        for row, _ in observation_ref_pairs
+        if (row_id := _text(row.get("observation_id")))
+        and (instant := _instant(row.get("occurred_at"))) is not None
+    }
+    newest_observation_at = max(observation_instants.values(), default=None)
+    decay_items: list[dict[str, Any]] = []
+    if (
+        reducer_reproducible
+        and newest_observation_at is not None
+        and len(observation_instants) == len(observation_ref_pairs)
+    ):
+        for row, evidence in observation_ref_pairs:
+            row_id = _text(row.get("observation_id")) or ""
+            occurred = observation_instants[row_id]
+            decay_items.append(
+                {
+                    "observationId": row_id,
+                    "occurredAt": occurred.isoformat(),
+                    "ageDaysFromNewestObservation": round(
+                        (newest_observation_at - occurred).total_seconds() / 86400.0, 6
+                    ),
+                    "decayWeight": round(recency_decay(occurred, newest_observation_at), 6),
+                    "evidenceRefs": [evidence.model_dump(mode="json")],
+                }
+            )
     decay_state = (
-        "degraded" if supports_current_state and reducer_half_life is not None else "unknown"
+        "available"
+        if decay_items
+        else "degraded"
+        if supports_current_state and reducer_half_life is not None
+        else "unknown"
     )
-    decay_refs = summary_refs if decay_state == "degraded" else []
+    decay_refs = (
+        _dedupe_refs([*summary_refs, *observation_refs])
+        if decay_state == "available"
+        else summary_refs
+        if decay_state == "degraded"
+        else []
+    )
     contradiction = delta.get("contradiction")
+    conflicts: list[dict[str, Any]] = []
+    conflict_objects_reproduced = False
+    if reducer_reproducible and isinstance(contradiction, bool):
+        conflict_objects_reproduced = True
+        if contradiction:
+            distribution = {
+                stance: share
+                for stance, raw_share in (
+                    (_as_mapping(state.get("stance_distribution")) or {}).items()
+                )
+                if (share := _bounded_confidence(raw_share)) is not None
+            }
+            sides = sorted(distribution.items(), key=lambda item: (-item[1], item[0]))[:2]
+            side_items: list[dict[str, Any]] = []
+            for stance, share in sides:
+                members = [
+                    (row, evidence)
+                    for row, evidence in observation_ref_pairs
+                    if _text(row.get("stance")) == stance
+                ]
+                if not members:
+                    conflict_objects_reproduced = False
+                    break
+                side_items.append(
+                    {
+                        "stance": stance,
+                        "weightShare": share,
+                        "observationIds": [
+                            _text(row.get("observation_id")) for row, _ in members
+                        ],
+                        "evidenceRefs": [
+                            evidence.model_dump(mode="json") for _, evidence in members
+                        ],
+                    }
+                )
+            if conflict_objects_reproduced and len(side_items) == 2:
+                conflicts.append(
+                    {
+                        "conflictId": f"stance-split:{side_items[0]['stance']}:{side_items[1]['stance']}",
+                        "kind": "material_stance_split",
+                        "rule": "two_stances_each_hold_material_weight_share",
+                        "basis": "gold_entity_semantic_state.stance_distribution",
+                        "sides": side_items,
+                        "epistemicState": "derived",
+                    }
+                )
+            else:
+                conflict_objects_reproduced = False
     conflict_state = (
-        "degraded" if supports_current_state and isinstance(contradiction, bool) else "unknown"
+        "available"
+        if conflict_objects_reproduced and conflicts
+        else "empty"
+        if conflict_objects_reproduced
+        else "degraded"
+        if supports_current_state and isinstance(contradiction, bool)
+        else "unknown"
     )
-    conflict_refs = summary_refs if conflict_state == "degraded" else []
+    conflict_refs = (
+        _dedupe_refs(
+            [
+                *summary_refs,
+                *(
+                    ref
+                    for conflict in conflicts
+                    for side in conflict["sides"]
+                    for raw_ref in side["evidenceRefs"]
+                    if (ref := _to_evidence_ref(raw_ref)) is not None
+                ),
+            ]
+        )
+        if conflict_state == "available"
+        else summary_refs
+        if conflict_state == "degraded"
+        else []
+    )
 
     if unsupported_subject or temporal_request_unsupported:
         summary_content = _unknown_slot_content(
@@ -613,8 +826,11 @@ def _render_memory_slots(
         source_link_state = "unknown"
         decay_state = "unknown"
         decay_refs = []
+        decay_items = []
         conflict_state = "unknown"
         conflict_refs = []
+        conflicts = []
+        source_record_join_state = "unknown"
 
     memory_state = read.memories_state
     memory_items: list[dict[str, Any]] = []
@@ -972,21 +1188,25 @@ def _render_memory_slots(
                 state=source_link_state,
                 coverage=(
                     "complete"
-                    if source_link_state == "empty"
+                    if source_link_state in {"available", "empty"}
                     else "partial"
                     if source_link_state == "degraded"
                     else "unknown"
                 ),
                 reason=(
-                    "exact_tenant_semantic_observation_source_event_references"
+                    "exact_tenant_semantic_observation_source_events_joined_to_bronze_records"
+                    if source_link_state == "available"
+                    else "exact_tenant_semantic_observation_source_event_references"
                     if source_links
                     else "semantic_observation_source_link_inventory_unavailable"
                     if source_link_state == "unknown"
                     else "no_semantic_observation_source_links_recorded"
                 ),
-                evidence_refs=observation_refs,
+                evidence_refs=_dedupe_refs(
+                    [ref for refs in source_link_refs.values() for ref in refs]
+                ),
                 links=source_links,
-                sourceRecordJoinState="unknown",
+                sourceRecordJoinState=source_record_join_state,
                 observedCount=len(source_links),
                 omittedNonActiveObservationCount=retracted_count,
             ),
@@ -995,33 +1215,63 @@ def _render_memory_slots(
             decay_state,
             _slot_content(
                 state=decay_state,
-                coverage="partial" if decay_state == "degraded" else "unknown",
+                coverage=(
+                    "complete"
+                    if decay_state == "available"
+                    else "partial"
+                    if decay_state == "degraded"
+                    else "unknown"
+                ),
                 reason=(
-                    "reducer_recency_half_life_parameter_only_no_per_memory_decay_score"
+                    "reducer_recency_decay_recomputed_per_active_source_observation"
+                    if decay_state == "available"
+                    else "gold_reducer_version_or_half_life_not_reproducible"
                     if decay_state == "degraded"
                     else "semantic_decay_metadata_unavailable"
                 ),
                 evidence_refs=decay_refs,
+                reducerVersion=_text(delta.get("reducer_version")) if supports_current_state else None,
                 reducerHalfLifeDays=reducer_half_life,
+                decayAnchor=(
+                    {
+                        "kind": "newest_active_source_observation",
+                        "at": newest_observation_at.isoformat(),
+                    }
+                    if decay_items and newest_observation_at is not None
+                    else None
+                ),
+                items=decay_items,
+                epistemicState="derived" if decay_items else "unknown",
                 freshnessReported=_text(state.get("freshness")) if supports_current_state else None,
                 computedAt=_timestamp(state.get("computed_at")) if supports_current_state else None,
-                decayScore=None,
             ),
         ),
         "conflicts": (
             conflict_state,
             _slot_content(
                 state=conflict_state,
-                coverage="partial" if conflict_state == "degraded" else "unknown",
+                coverage=(
+                    "complete"
+                    if conflict_state in {"available", "empty"}
+                    else "partial"
+                    if conflict_state == "degraded"
+                    else "unknown"
+                ),
                 reason=(
-                    "reducer_contradiction_signal_without_conflict_objects"
+                    "reducer_stance_split_reproduced_as_conflict_objects"
+                    if conflict_state == "available"
+                    else "reducer_reports_no_material_stance_split"
+                    if conflict_state == "empty"
+                    else "reducer_contradiction_signal_not_reproducible_as_conflict_objects"
                     if conflict_state == "degraded"
                     else "canonical_conflict_objects_unavailable"
                 ),
                 evidence_refs=conflict_refs,
-                contradictionSignal=contradiction if conflict_state == "degraded" else None,
-                conflicts=[],
-                epistemicState="derived" if conflict_state == "degraded" else "unknown",
+                contradictionSignal=(
+                    contradiction if conflict_state in {"available", "empty", "degraded"} else None
+                ),
+                conflicts=conflicts,
+                epistemicState="derived" if conflict_state != "unknown" else "unknown",
             ),
         ),
         "policy_state": (
@@ -1224,8 +1474,36 @@ def _render_memory_slots(
                     domainSlotIds=["embeddings_meta", "evidence_trace"],
                 )
             )
+    if decay_state == "available" and decay_refs:
+        claims.append(
+            ClaimEnvelope(
+                id=f"memory360:{request.subject.id}:decay",
+                kind="semantic_recency_decay_weights",
+                subject=request.subject,
+                evidenceRefs=decay_refs,
+                claims=[
+                    "Each active source observation's recency decay weight is recomputed with the Gold reducer's version and half-life."
+                ],
+                claimState=EpistemicStatus.DERIVED,
+                domainSlotIds=["decay"],
+            )
+        )
+    if conflict_state == "available" and conflict_refs:
+        claims.append(
+            ClaimEnvelope(
+                id=f"memory360:{request.subject.id}:conflicts",
+                kind="semantic_stance_conflicts",
+                subject=request.subject,
+                evidenceRefs=conflict_refs,
+                claims=[
+                    "The Gold reducer's material stance split is reproduced as conflict objects naming the exact observations on each side."
+                ],
+                claimState=EpistemicStatus.DERIVED,
+                domainSlotIds=["conflicts"],
+            )
+        )
     for link in source_links:
-        refs = [ref for ref in observation_refs if ref.id == link["observationId"]]
+        refs = source_link_refs.get(link["observationId"], [])
         if not refs:
             continue
         claims.append(
@@ -1296,6 +1574,11 @@ def _gold_state_ref(state: dict[str, Any], tenant_id: str) -> Optional[EvidenceR
             f"{quote(tenant_id, safe='')}:{quote(state_id, safe='')}"
         ),
     )
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    text = _timestamp(value)
+    return datetime.fromisoformat(text) if text is not None else None
 
 
 def _observation_ref(row: dict[str, Any]) -> Optional[EvidenceRef]:

@@ -4589,7 +4589,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "id": "conflicts",
                 "requirement": "required",
-                "description": "Derived contradiction signal only; canonical conflict objects remain unknown.",
+                "description": "Derived stance-split conflict objects reproduced from the current Gold reducer contradiction, naming the exact observations on each side.",
                 "canonicalAuthorityRefs": ("semantic_memory_graph",),
                 "projectionBindings": [
                     {
@@ -4603,7 +4603,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "id": "decay",
                 "requirement": "required",
-                "description": "Reducer half-life parameter only; per-memory decay remains unknown.",
+                "description": "Per-observation recency decay weights recomputed with the Gold reducer version and half-life that produced the current state.",
                 "canonicalAuthorityRefs": ("semantic_memory_graph",),
                 "projectionBindings": [
                     {
@@ -4690,7 +4690,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "id": "source_links",
                 "requirement": "required",
-                "description": "Exact tenant scoped semantic observation source event references.",
+                "description": "Exact tenant scoped semantic observation source event references, each joined to its unique same-tenant Bronze event record by event id, type, and time.",
                 "canonicalAuthorityRefs": ("semantic_memory_graph", "source_provenance"),
                 "projectionBindings": [
                     {

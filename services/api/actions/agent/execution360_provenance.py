@@ -65,8 +65,47 @@ def _instant(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def _joined_sdk_record(
+    raw: dict[str, Any], payload: dict[str, Any], *, tenant_id: str, event_id: str,
+    event_type: str, bronze_id: str, schema_version: str,
+) -> dict[str, Any] | None:
+    """Join a validated SDK event row that carries no agentic observation envelope.
+
+    The Bronze row and its stored payload must agree on tenant, event id, event
+    type and event time; nothing about the source's identity is verified.
+    """
+    if (
+        payload.get("event_id") != event_id
+        or payload.get("event_type") != event_type
+        or payload.get("tenant_id") not in (None, tenant_id)
+    ):
+        return None
+    occurred_at = raw.get("event_timestamp")
+    if _instant(occurred_at) is None or _instant(payload.get("timestamp")) != _instant(occurred_at):
+        return None
+    evidence = EvidenceRef(
+        id=event_id,
+        type="event",
+        source="bronze_sdk_events",
+        observedAt=occurred_at,
+        uri=f"store://bronze_sdk_events/{quote(bronze_id, safe='')}",
+    )
+    return {
+        "tenantId": tenant_id,
+        "sourceEventId": event_id,
+        "eventName": event_type,
+        "bronzeSchemaVersion": schema_version,
+        "observedAt": occurred_at,
+        "evidenceRef": evidence.model_dump(mode="json", by_alias=True, exclude_none=True),
+        "classification": "bronze_recorded_sdk_event",
+        "sourceIdentityVerified": False,
+        "externalExecutionVerified": False,
+    }
+
+
 def _joined_record(
-    raw: dict[str, Any], *, tenant_id: str, event_id: str, event_type: str
+    raw: dict[str, Any], *, tenant_id: str, event_id: str, event_type: str,
+    require_observation_envelope: bool = True,
 ) -> dict[str, Any] | None:
     if raw.get("tenant_id") != tenant_id or raw.get("event_id") != event_id:
         return None
@@ -77,6 +116,11 @@ def _joined_record(
     if bronze_id is None or schema_version is None:
         return None
     payload = _mapping(raw.get("payload"))
+    if not require_observation_envelope and "observation_envelope" not in payload:
+        return _joined_sdk_record(
+            raw, payload, tenant_id=tenant_id, event_id=event_id, event_type=event_type,
+            bronze_id=bronze_id, schema_version=schema_version,
+        )
     envelope = _mapping(payload.get("observation_envelope"))
     tenancy = _mapping(envelope.get("tenancy"))
     observation = _mapping(envelope.get("observation"))
@@ -122,9 +166,18 @@ def _joined_record(
 
 
 async def read_execution_source_provenance(
-    *, tenant_id: str, events: tuple[tuple[str, str], ...]
+    *,
+    tenant_id: str,
+    events: tuple[tuple[str, str], ...],
+    require_observation_envelope: bool = True,
 ) -> ExecutionSourceProvenanceRead:
-    """Join exact admitted tenant/event/type keys to unique Bronze records."""
+    """Join exact admitted tenant/event/type keys to unique Bronze records.
+
+    Execution telemetry requires the agentic observation envelope. Readers of
+    other validated SDK events pass ``require_observation_envelope=False``: a
+    row without an envelope is then joined on its stored payload's tenant,
+    event id, event type and event time; a row with one is still checked in full.
+    """
     if not tenant_id:
         return ExecutionSourceProvenanceRead([], False, False, reason="tenant_scope_required")
     if not events:
@@ -187,7 +240,10 @@ async def read_execution_source_provenance(
         if len(candidates) != 1:
             unmatched += 1
             continue
-        record = _joined_record(candidates[0], tenant_id=tenant_id, event_id=event_id, event_type=event_type)
+        record = _joined_record(
+            candidates[0], tenant_id=tenant_id, event_id=event_id, event_type=event_type,
+            require_observation_envelope=require_observation_envelope,
+        )
         if record is None:
             unmatched += 1
             continue

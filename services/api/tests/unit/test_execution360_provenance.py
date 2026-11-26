@@ -136,3 +136,55 @@ async def test_duplicate_schema_versions_and_mismatched_envelopes_remain_unlinke
     assert read.rows == []
     assert read.unmatched_count == 2
     assert read.reason == "source_provenance_exact_join_incomplete"
+
+
+def _sdk_bronze(event_id: str, *, timestamp: str = TIME, payload_type: str = "search_reformulated") -> dict:
+    return {
+        "id": f"bronze-row-{event_id}",
+        "tenant_id": TENANT,
+        "event_id": event_id,
+        "schema_version": "1.0.0",
+        "event_type": "search_reformulated",
+        "event_timestamp": TIME,
+        "payload": {
+            "event_id": event_id,
+            "event_type": payload_type,
+            "tenant_id": TENANT,
+            "timestamp": timestamp,
+            "properties": {"content": "must-not-be-exposed"},
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_sdk_event_without_envelope_joins_only_when_opted_in_and_consistent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setitem(
+        repos._IN_MEMORY_STORES,
+        "bronze_sdk_events",
+        {
+            "ok": _sdk_bronze("sdk-event-1"),
+            "time-drift": _sdk_bronze("sdk-event-2", timestamp="2026-10-25T12:00:01+00:00"),
+            "type-drift": _sdk_bronze("sdk-event-3", payload_type="page"),
+        },
+    )
+    events = tuple((f"sdk-event-{n}", "search_reformulated") for n in (1, 2, 3))
+
+    strict = await read_execution_source_provenance(tenant_id=TENANT, events=events)
+    assert strict.rows == [] and strict.unmatched_count == 3
+
+    read = await read_execution_source_provenance(
+        tenant_id=TENANT, events=events, require_observation_envelope=False
+    )
+    assert [row["sourceEventId"] for row in read.rows] == ["sdk-event-1"]
+    assert read.unmatched_count == 2 and not read.scope_known
+    [record] = read.rows
+    assert record["classification"] == "bronze_recorded_sdk_event"
+    assert record["sourceIdentityVerified"] is False
+    assert record["evidenceRef"]["uri"] == "store://bronze_sdk_events/bronze-row-sdk-event-1"
+    assert "must-not-be-exposed" not in str(record)
