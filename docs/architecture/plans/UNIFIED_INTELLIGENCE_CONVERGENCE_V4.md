@@ -76,7 +76,48 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-09 | Source health, connection detail, lineage traversal, coverage gaps, graph changes as governed reads | Intelligence L5 | P1 | done — `/v1/governed-reads/*`: source health, connection detail (no secrets), coverage gaps, lineage traversal and graph changes (structure only), each rights-gated (WO-01), reporting its own state and limitations, and named Access Kit reads (CLI, MCP, Node) |
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
-| WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging |
+| WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | open — next after WO-08; designed with questions first (see below) |
+
+## WO-13 — Cross-context agent attribution (added 2026-11-26)
+
+Aether does not need to be an agent's harness. It needs to observe what a
+person's agents did across contexts and attribute it honestly: User A
+delegates a shopping task to a Grok agent; in another context asks Claude to
+do something that uses their Phantom or MetaMask wallet on Hyperliquid or
+Polymarket; then a DeepSeek-powered fleet does something suspicious. The
+central graph is human → delegation → agent instance or fleet → task →
+accounts and wallets used → observed actions → outcomes. The model or
+vendor (Grok, Claude, DeepSeek) describes how work was performed; the
+persistent subject is the human and the authority they granted, and an agent
+may act beyond that authority or with unknown authority.
+
+Much of the machinery exists: principal-to-agent lineage and delegation
+evidence, the agent correlation service (tasks, tool calls and outcomes joined
+to independent Shopify, Stripe and Ramp records; join rules that keep a
+time-adjacent run a candidate and need an exact object reference or
+correlation token for a stronger link; gaps reported, not filled), venue
+account and activity adapters (Hyperliquid, Polymarket and others), wallet
+identity evidence, and principal-level risk fan-out. What is not established:
+
+* certified end-to-end coverage per real agent and source: Grok relies on an
+  agent-side report (no public telemetry feed); Ramp, Cloudflare AI Gateway and
+  OpenAI export kinds are uncertified; no certified Claude → Phantom/MetaMask →
+  Hyperliquid/Polymarket task chain;
+* "used this wallet" kept distinct from "controlled its keys", and a wallet
+  transaction close in time to an agent task never presented as caused by it;
+* a human-facing Profile 360 / Agent 360 timeline that shows proven links,
+  candidates and gaps together and answers: what did my agents do, what did I
+  authorize, what did they spend or change, what happened after, what is
+  uncertain;
+* a suspicious-activity finding that shows lineage, shared infrastructure,
+  actions and evidence, and never says "malicious" from unusualness alone;
+* a decision on the bring-your-own-model query feature (users prompting their
+  own models against Aether): keep as an optional way to investigate this
+  graph, narrow it, or retire it.
+
+Process: identify what is needed, how and why, design with questions, then
+build. Not started until WO-08 is complete.
 
 ## Decisions (2026-11-24)
 
