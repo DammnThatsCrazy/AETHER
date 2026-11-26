@@ -3468,3 +3468,50 @@ async def test_agent_social_risk_reaches_allowed_frame_slot(monkeypatch, subject
     assert any(claim.kind == "agent_social_risk_context" for claim in slot.claims)
     assert any(ref.source == "relationship_facts" for ref in slot.evidenceRefs)
     assert slot.state == "degraded"
+
+
+async def test_a_canonical_agent_reads_the_capability_profile_of_its_bound_runtime_ref(monkeypatch):
+    """WO-08: installations are observed under the deployment's runtime ref; a
+    canonical Agent subject reads that ref's profile through its tenant-admin
+    binding, and several bindings stay unknown rather than being picked."""
+    from actions.agent import agent360_provider as A
+    from actions.agent_access_intelligence import authority as auth_mod
+    from actions.agent_access_intelligence import profiles as prof_mod
+
+    asked = []
+
+    async def profile(tenant_id, agent_id):
+        asked.append(agent_id)
+        return {"subject": {"kind": "agent", "id": agent_id}, "profile_known": True,
+                "identity": {"installation_ids": ["inst_1"]}, "reach": {"capabilities": []}}
+
+    async def grants(**_):
+        return []
+
+    monkeypatch.setattr(prof_mod.capability_profile_service, "profile", profile)
+    monkeypatch.setattr(auth_mod.capability_authority_service, "list", grants)
+
+    class Bindings:
+        def __init__(self, refs):
+            self.refs = refs
+
+        async def find_many(self, filters=None, limit=100):
+            return [{"tenant_id": "t", "canonical_agent_entity_id": "agent-c", "status": "active",
+                     "binding_authority": "tenant_admin_explicit", "source_agent_ref": r} for r in self.refs]
+
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings(["agent-src"])
+    batch = await source.capability_access_profile("t", "agent-c", "agent-c")
+    row = batch.rows[0]
+    assert asked == ["agent-src"]
+    assert row["profile"]["subject"] == {"kind": "agent", "id": "agent-c"}
+    assert row["profile"]["runtime_agent_ref"] == "agent-src"
+
+    source._identity_bindings = Bindings(["src-a", "src-b"])
+    ambiguous = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert ambiguous.rows == [] and ambiguous.scope_known is False
+
+    source._identity_bindings = Bindings([])
+    asked.clear()
+    direct = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert asked == ["agent-c"] and direct.rows[0]["profile"]["subject"]["id"] == "agent-c"

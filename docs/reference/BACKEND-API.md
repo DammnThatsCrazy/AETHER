@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:a2652bef4c7bccf0a73da9b2c13b91a42159995ce42b127244de5880a4400dea"
+  "services/api/actions/": "sha256:ea19eede9fa4da5098caea4c1e7a93bac5a9f894b7c7b0d220cf54d8603f8fe6"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
@@ -2468,7 +2468,11 @@ each side (no split reads empty); `source_links` joins each observation's
 source event to its unique same-tenant Bronze row by event id, type and time.
 Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
 events by the same rule as the `source_reported_run_failure` claim, so the
-inventory never contradicts the claim. Profile360's identity state section
+inventory never contradicts the claim. Agent360 reads a canonical Agent's
+capability profile (observed MCP installations and reach) under the runtime
+reference its one active tenant-admin deployment binding maps to it, since
+installations are observed under the reference the deployment reports; several
+active bindings leave the profile unknown rather than picking one. Profile360's identity state section
 evaluates each identity and canonical entity record's own timestamp against
 the contract freshness policy (24 hours); a stale or untimestamped record keeps
 the section degraded, and historical reads are not evaluated. Location360's

@@ -22,6 +22,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "agent360": ("execution_history", "tool_usage"),
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),
     },
+    "agent_identity": {
+        "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
+    },
     "agentic_slots": {
         "execution360": ("failures",),
         "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
@@ -59,7 +62,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 
 #: Unmarked required slots no scenario proves yet (may only shrink).
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "agent360": ('authority_envelope', 'identity'),
     "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
     "identity360": ('devices_sessions', 'policy_redactions'),
     "journey360": ('evidence_trace', 'touchpoints'),

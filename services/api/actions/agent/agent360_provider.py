@@ -577,7 +577,21 @@ class RepositoryAgent360Source:
         from actions.agent_access_intelligence.profiles import capability_profile_service
         from governance.security.repositories import PolicyDecisionRepository
 
-        profile = await capability_profile_service.profile(tenant_id, agent_id)
+        # Installations are observed under the runtime agent reference a deployment
+        # reports. A canonical Agent subject reads the profile of the one runtime
+        # ref its tenant-admin binding maps to it; several bindings are ambiguous
+        # (unknown), never a pick.
+        runtime_ref = agent_id
+        if canonical_agent_entity_id and agent_id == canonical_agent_entity_id:
+            bound = await self._bound_runtime_refs(tenant_id, canonical_agent_entity_id)
+            if bound is None or len(bound) > 1:
+                return Agent360ReadBatch(rows=[], scope_known=False)
+            if bound:
+                runtime_ref = next(iter(bound))
+        profile = await capability_profile_service.profile(tenant_id, runtime_ref)
+        if runtime_ref != agent_id and isinstance(profile, dict):
+            profile = {**profile, "subject": {"kind": "agent", "id": agent_id},
+                       "runtime_agent_ref": runtime_ref}
         grants = await capability_authority_service.list(
             tenant_id=tenant_id,
             agent_id=canonical_agent_entity_id,
@@ -608,6 +622,24 @@ class RepositoryAgent360Source:
             ],
             truncated=truncated,
         )
+
+    async def _bound_runtime_refs(self, tenant_id: str, canonical_agent_entity_id: str) -> Optional[set[str]]:
+        """Runtime source refs actively bound to a canonical Agent; None when unreadable."""
+        try:
+            rows = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical_agent_entity_id,
+                         "status": "active"},
+                limit=3,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not empty
+            return None
+        return {
+            str(row["source_agent_ref"]) for row in rows or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("canonical_agent_entity_id") == canonical_agent_entity_id
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and isinstance(row.get("source_agent_ref"), str) and row["source_agent_ref"].strip()
+        }
 
     async def risk_signals(self, tenant_id: str, agent_id: str, limit: int) -> list[dict[str, Any]]:
         return await self._risks.find_many(
