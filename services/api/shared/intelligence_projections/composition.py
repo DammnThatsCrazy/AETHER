@@ -509,6 +509,16 @@ def _compose_slot_content(
         incomplete_bound_source = True
         reasons.append("slot_partial_implementation")
         reasons.append(partial_implementation_reason)
+    # Disclosed limitations are permanent truths about observed data (bounded
+    # reads, unknown coverage or history). They are always shown on the slot
+    # and never block it: only a partialImplementationReason (a build gap) does.
+    disclosed = [
+        text for text in (slot_definition.get("disclosedLimitations") or ())
+        if isinstance(text, str) and text.strip()
+    ]
+    if disclosed:
+        reasons.append("slot_disclosed_limitations")
+        reasons.extend(disclosed)
     if not isinstance(bindings, list):
         return (
             _slot_result("unknown", reasons + ["invalid_slot_projection_bindings"]),

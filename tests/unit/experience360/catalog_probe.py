@@ -56,6 +56,7 @@ def _read_catalog() -> dict:
                     current = best.get(slot["id"])
                     if current is None or RANK.get(slot["state"], 0) > RANK.get(current["state"], 0):
                         best[slot["id"]] = {"state": slot["state"], "subject": f"{kind}:{subject_id}",
+                                            "evidenceCount": len(slot.get("evidenceRefs") or []),
                                             "reasonCodes": (slot.get("reasonCodes") or [])[:4]}
             if best:
                 catalog[surface_id] = best
@@ -63,6 +64,12 @@ def _read_catalog() -> dict:
 
 
 if __name__ == "__main__":
+    import os
+
+    # Extra default-off flags to measure (comma-separated), switched on before
+    # the journey applies its own manifest flags.
+    for flag in filter(None, (os.environ.get("CATALOG_EXTRA_FLAGS") or "").split(",")):
+        os.environ[flag.strip()] = "true"
     journey = Path(sys.argv[1]).resolve()
     sys.path.insert(0, str(journey.parent))
     TestClient.request = _recording_request

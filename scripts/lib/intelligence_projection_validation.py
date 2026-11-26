@@ -2150,6 +2150,21 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                         sid,
                     )
                 )
+            disclosed = slot.get("disclosedLimitations")
+            if disclosed is not None and (
+                not isinstance(disclosed, list)
+                or not disclosed
+                or not all(isinstance(item, str) and item.strip() for item in disclosed)
+                or not (bindings or direct_authorities)
+            ):
+                violations.append(
+                    Violation(
+                        "product_surface_catalog",
+                        "error",
+                        "disclosedLimitations requires a bound slot and a non-empty list of non-empty strings",
+                        sid,
+                    )
+                )
             if not bindings:
                 if direct_authorities:
                     if slot.get("unboundReason") is not None:

@@ -21,7 +21,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:aee334319fb388eb6d562affb2511e67be63be9ca56b73adf20122a685b79c8e"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:188c4c816a4692f589cf0814ded749afa018e1919ebad31e35cb7bc642e29f9a"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:104ae2ecae1ab3e0ed83a89efa86354ca9f69737764352c15921a40684146a88"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -144,8 +144,9 @@ do not establish connector execution or external effects. A separate credential-
 Jira read-back now verifies the requested issue key, project, and title, with exact
 tenant, subject, dispatch, policy, receipt, provider-site, and payload bindings.
 That producer-to-reader path binds the Journey and Risk actions registry references.
-Both slots remain partial: other providers, complete producer coverage, freshness,
-and independent business outcomes are not established.
+Both slots disclose that other providers, complete producer coverage, freshness,
+and independent business outcomes are not established (`disclosedLimitations`);
+neither is accepted until a seeded scenario proves it.
 Dispatch records now carry an `action.dispatch` policy decision created after
 the authenticated principal's tenant `dispatch` permission check. Journey360
 and Risk360 require that decision to match the dispatch ID, tenant, principal,
@@ -318,8 +319,9 @@ freshness remain unknown. Memory360
 `policy_state` renders exact
 tenant-and-subject historical allow decisions with timestamped consent-policy
 evidence; this records the decision made at memory write time and does not
-evaluate current consent or policy. These joins are partial slot capabilities,
-not surface completion or authority to execute actions.
+evaluate current consent or policy. These joins are bounded slot capabilities
+with disclosed limitations, not surface completion or authority to execute
+actions.
 
 Signals360 `quality` now exposes separate current site-install signal status
 only for an accepted SDK observation with an authenticated server-stamped site

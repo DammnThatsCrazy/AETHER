@@ -28,6 +28,11 @@ BLUEPRINT_PATH = (
 )
 
 
+
+def _limits(slot: dict) -> str:
+    """A slot's stated limits: its build gap and its disclosed limitations."""
+    return " ".join([slot.get("partialImplementationReason") or "", *(slot.get("disclosedLimitations") or ())]).strip()
+
 def _registry() -> dict:
     return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
 
@@ -35,7 +40,7 @@ def _registry() -> dict:
 def test_support_sla_catalog_bounds_local_measurement_claims() -> None:
     support = next(surface for surface in _registry()["productSurfaces"] if surface["id"] == "support360")
     slot = next(slot for slot in support["domainSlots"] if slot["id"] == "sla")
-    reason = slot["partialImplementationReason"]
+    reason = _limits(slot)
     assert "complete bounded explicit start/pause/resume/stop events" in reason
     assert "reported breaches are not measured results" in reason
     assert "source-history completeness, and freshness remain unknown" in reason
@@ -70,7 +75,7 @@ def test_support_mapped_subjects_route_all_owned_slots_without_expanding_risk() 
 def test_communications_reply_catalog_keeps_association_and_outcome_separate() -> None:
     surface = next(item for item in _registry()["productSurfaces"] if item["id"] == "communications360")
     slot = next(item for item in surface["domainSlots"] if item["id"] == "response_events")
-    reason = slot["partialImplementationReason"]
+    reason = _limits(slot)
     assert "explicit In-Reply-To" in reason
     assert "unique evidence-backed target" in reason
     assert "provider account and thread" in reason
@@ -122,6 +127,7 @@ def test_unbound_surface_slot_must_name_its_implementation_gap() -> None:
     )
     slot["projectionBindings"] = []
     slot.pop("partialImplementationReason", None)
+    slot.pop("disclosedLimitations", None)
     slot["unboundReason"] = "canonical_signal_source_provider_not_connected"
 
     assert validate_product_surface_catalog(registry) == []
@@ -191,7 +197,7 @@ def test_agent_and_workflow_resource_reads_are_bound_to_canonical_authority() ->
         assert "resources" in slot["canonicalAuthorityRefs"]
         assert "resources" not in slot.get("unboundCanonicalAuthorityRefs", [])
         assert "authorityGapReason" not in slot
-        reason = slot["partialImplementationReason"].lower()
+        reason = _limits(slot).lower()
         for bounded_limit in (
             "public https mcp",
             "receipt",
@@ -208,7 +214,7 @@ def test_agent_and_workflow_resource_reads_are_bound_to_canonical_authority() ->
 def test_partial_implementation_reason_must_be_nonempty_on_a_bound_slot() -> None:
     registry = _registry()
     risk = next(surface for surface in registry["productSurfaces"] if surface["id"] == "risk360")
-    financial = next(slot for slot in risk["domainSlots"] if slot["id"] == "financial_contagion")
+    financial = next(slot for slot in risk["domainSlots"] if slot["id"] == "source_trust")
     assert financial["partialImplementationReason"]
 
     financial["partialImplementationReason"] = ""
@@ -354,7 +360,7 @@ def test_signals360_binds_exact_subject_risk_and_derived_summary() -> None:
         "subjectKinds": ["event", "observation", "signal", "source", "stream"],
         "sectionIds": ["risk_flags"],
     }]
-    assert "producer coverage" in slots["risk_flags"]["partialImplementationReason"]
+    assert "producer coverage" in _limits(slots["risk_flags"])
     assert slots["signal_summary"]["projectionBindings"] == [
         {
             "projectionId": "signals360",
@@ -450,7 +456,7 @@ def test_episode360_communications_binds_exact_facts_with_partial_message_covera
             "subjectKinds": ["episode"],
         }
     ]
-    assert slot["partialImplementationReason"] == (
+    assert _limits(slot) == (
         "Episode communication facts join by exact typed episode references and preserve evidence, but this does not establish complete message or conversation coverage, source freshness, or provider policy evaluation."
     )
 
@@ -478,7 +484,7 @@ def test_execution360_risk_events_binds_exact_recorded_signals_with_partial_cove
             "subjectKinds": ["agent", "entity", "episode", "execution"],
         }
     ]
-    assert slot["partialImplementationReason"] == (
+    assert _limits(slot) == (
         "bounded_execution_subject_risk_signals_and_assessment_snapshots_joined_to_admitted_lifecycle_executions_producer_coverage_history_freshness_and_causality_unknown"
     )
 
@@ -505,7 +511,7 @@ def test_social360_propagation_binds_governed_paths_but_remains_partial() -> Non
             "subjectKinds": ["entity", "relationship"],
         }
     ]
-    assert slot["partialImplementationReason"] == (
+    assert _limits(slot) == (
         "bounded_observed_paths_have_no_component_measurements_or_completeness_and_freshness_sla"
     )
 
@@ -621,3 +627,14 @@ def test_surfaces_accept_only_subject_kinds_a_slot_serves() -> None:
         "no slot binding serves" in v.message and "anonymous_subject" in v.message
         for v in validate_product_surface_catalog(registry)
     )
+
+
+def test_disclosed_limitations_must_be_nonempty_strings_on_a_bound_slot() -> None:
+    registry = _registry()
+    agent = next(surface for surface in registry["productSurfaces"] if surface["id"] == "agent360")
+    slot = next(item for item in agent["domainSlots"] if item["id"] == "delegation_chain")
+    assert slot["disclosedLimitations"] and "partialImplementationReason" not in slot
+    message = "disclosedLimitations requires a bound slot and a non-empty list of non-empty strings"
+    for bad in ([], [""], ["  "], "not a list"):
+        slot["disclosedLimitations"] = bad
+        assert any(v.message == message for v in validate_product_surface_catalog(registry)), bad

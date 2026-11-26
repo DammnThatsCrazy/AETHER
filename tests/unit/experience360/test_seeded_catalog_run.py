@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "services" / "api"))
 
 from seeded_catalog_run import run  # noqa: E402
-from slot_acceptance import proven_slots  # noqa: E402
+from slot_acceptance import PROOFS, assert_proofs, proven_slots  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -61,3 +61,12 @@ def test_the_catalog_agrees_with_the_ledger_and_the_registry(catalog):
     assert not regressed, f"ledger proofs that no longer hold: {regressed}"
     assert not stale_reason, f"available slots still marked partial: {stale_reason}"
     assert not unrecorded, f"available slots missing from the ledger: {unrecorded}"
+
+
+def test_catalog_proofs_hold_with_evidence(catalog):
+    frames = {surface: [{"id": slot, **read} for slot, read in slots.items()]
+              for surface, slots in catalog["catalog"].items()}
+    assert_proofs("catalog", frames)
+    no_evidence = [f"{surface}.{slot}" for surface, slots in PROOFS["catalog"].items() for slot in slots
+                   if not catalog["catalog"][surface][slot].get("evidenceCount")]
+    assert not no_evidence, f"catalog proofs without evidence: {no_evidence}"

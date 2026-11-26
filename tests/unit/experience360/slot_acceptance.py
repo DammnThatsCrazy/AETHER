@@ -6,8 +6,9 @@ proves (frame key = surface, or ``surface:<subject>`` for journeys that read
 several subjects); every journey test asserts its own entries through
 :func:`assert_proofs`, so a proof that stops holding fails CI.
 
-* A proven slot must not keep a ``partialImplementationReason``: closing a
-  partial slot is removing its reason together with adding its proof.
+* A proven slot must not keep a ``partialImplementationReason`` (a remaining
+  build gap). Its ``disclosedLimitations`` stay: they are shown on every read
+  and bound what the evidence claims, without blocking ``available``.
 * Every required slot with no partial reason must be proven here, or be listed
   in ``AWAITING_PROOF`` (unmarked in the registry but not yet shown available
   by any scenario). That list may only shrink.
@@ -28,6 +29,17 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "agentic_slots": {
         "execution360": ("failures",),
         "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
+    },
+    # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
+    # surface read over the public frames route for the seeded journeys' subjects.
+    "catalog": {
+        "agent360": ("capabilities", "delegation_chain", "evidence_trace", "owner_delegator"),
+        "campaign360": ("signal_sources", "source_classification"),
+        "communications360": ("thread_summary",),
+        "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
+                         "risk_events", "tool_calls"),
+        "journey360": ("agent_interventions",),
+        "profile360": ("agent_delegations", "location_temporal"),
     },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
@@ -60,13 +72,62 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-#: Unmarked required slots no scenario proves yet (may only shrink).
+#: Unmarked required slots no scenario proves yet (may only shrink). The
+#: gap/disclosure split moved disclosure-only slots here: their limits are now
+#: disclosed rather than blocking, so each waits for a seeded proof like any
+#: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
-    "identity360": ('devices_sessions', 'policy_redactions'),
-    "journey360": ('evidence_trace', 'touchpoints'),
-    "social360": ('communities', 'evidence_trace', 'relationship_map'),
-    "workflow360": ('evidence_trace', 'failures', 'runs'),
+    "account360": ('contracts', 'journeys', 'members', 'profiles', 'risk'),
+    "agent360": ('policy_boundary', 'risk_summary'),
+    "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
+    "commerce360": ('cart_checkout', 'exposures', 'risk'),
+    "communications360": (
+        'agent_authorship', 'journey_links', 'participants', 'policy_state', 'profile_links',
+        'response_events', 'risk_flags',
+    ),
+    "episode360": (
+        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'episode_summary',
+        'evidence_trace', 'participants', 'risk_flags', 'sessions', 'timeline', 'touchpoints',
+    ),
+    "execution360": ('authority_check',),
+    "identity360": ('devices_sessions', 'namespace_map', 'policy_redactions', 'wallets'),
+    "journey360": (
+        'attribution', 'communications', 'conversions', 'dropoffs', 'episodes', 'evidence_trace',
+        'recommended_actions', 'touchpoints',
+    ),
+    "location360": (
+        'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
+        'value',
+    ),
+    "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
+    "profile360": (
+        'communications', 'likely_next_states', 'relationships', 'risk_summary', 'session_history',
+        'syndicates', 'value_summary',
+    ),
+    "risk360": (
+        'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
+        'policy_flags', 'propagation_paths', 'social_contagion',
+    ),
+    "signals360": (
+        'campaign_links', 'classification', 'linked_entities', 'normalization', 'quality', 'risk_flags',
+        'source_inventory',
+    ),
+    "social360": (
+        'communities', 'evidence_trace', 'influence_paths', 'multi_hop_paths', 'propagation',
+        'relationship_map', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+    ),
+    "support360": (
+        'agents', 'callbacks', 'case_summary', 'conversation_history', 'evidence_trace', 'journey_links',
+        'participants', 'resolution', 'risk', 'sla',
+    ),
+    "value360": (
+        'attribution_credits', 'confidence', 'conversion_inventory', 'financial_risk', 'ltv',
+        'revenue_events', 'web2_value', 'web3_value',
+    ),
+    "workflow360": (
+        'actions', 'actors', 'agent_steps', 'approvals', 'evidence_trace', 'failures', 'outcomes', 'risk',
+        'runs', 'triggers', 'workflow_summary',
+    ),
 }
 
 

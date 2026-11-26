@@ -1,6 +1,7 @@
 """WO-08: the slot acceptance ledger matches the projection registry.
 
-* A proven slot carries no ``partialImplementationReason``.
+* A proven slot carries no ``partialImplementationReason`` (its
+  ``disclosedLimitations`` stay and are shown on every read).
 * Every unmarked required slot is proven or explicitly awaiting proof, and the
   awaiting list names only unmarked required slots (it may only shrink).
 * Every journey with proofs asserts them in its own test.
@@ -46,5 +47,6 @@ def test_the_accounting_adds_up():
 
 def test_every_journey_with_proofs_asserts_them():
     for journey in PROOFS:
-        source = (HERE / f"test_seeded_{journey}_journey.py").read_text()
+        test_file = "test_seeded_catalog_run.py" if journey == "catalog" else f"test_seeded_{journey}_journey.py"
+        source = (HERE / test_file).read_text()
         assert f'assert_proofs("{journey}"' in source, journey

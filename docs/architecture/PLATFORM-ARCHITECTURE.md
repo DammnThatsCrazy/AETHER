@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:fd93c8dc7627fd9e39def75e27b90af3cead32bf403a9aec6ac2d67301c80ee3"
+  "packages/shared/": "sha256:5a4a7f6555156c47a207677453424fe9d736eeed04b0c9f93f9eddac6344547c"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -724,25 +724,27 @@ Account360 contract evidence requires the billing authority's explicit
 remain partial.
 Profile360's required `risk_summary` slot now binds to Risk360 assessments and
 evidence for exact tenant-scoped entity and Agent subjects. Its freshness is
-evaluated against the tenant's `risk_outputs` source watermark (6 hours); it
-remains degraded while its partial-implementation limits stand.
+evaluated against the tenant's `risk_outputs` source watermark (6 hours). Its
+limits are disclosed on the slot (`disclosedLimitations`) rather than capping
+it; it still needs a persisted assessment to show anything.
 Profile360's required `value_summary` slot now binds to Economic360's exact
 tenant-scoped entity and Agent summary/evidence, and for entity subjects joins
 Outcome360 outcomes recorded for the same-id human (`user`) subject. Freshness is
 evaluated against the `economic_facts` (computed economic results) and
 `ai_execution_facts` watermarks (24 hours; both must be current). Attribution of
-outcomes to economic facts and producer coverage remain unresolved, so it also
-remains degraded.
+outcomes to economic facts and producer coverage remain unresolved; these are
+disclosed on the slot rather than capping it.
 Profile360's required `relationships` slot now reads Relationship360 graph-ledger
 evidence for an exact tenant entity subject; freshness is evaluated against the
 `relationship_facts` watermark (24 hours), while profile/member alias resolution
-and ledger completeness remain unknown, so the slot stays degraded.
+and ledger completeness remain unknown; these are disclosed on the slot rather
+than capping it.
 Profile360's required `location_temporal` slot now reads Geographic360's
 tenant-scoped location evidence and timeline for an exact entity subject. The
 provider marks recorded location observations explicitly; profile alias
 resolution, continuous trajectory, cross-surface completeness, historical
-point-in-time reconstruction, and Profile-specific freshness remain unknown,
-so the slot stays degraded.
+point-in-time reconstruction, and Profile-specific freshness remain unknown;
+these are disclosed on the slot, which seeded scenarios read available.
 Profile360 future-state predictions also rejoin the recorded inference policy
 decision and, for session models, the exact current identity binding before
 projection. A bounded outcome-fact association additionally requires an
@@ -779,7 +781,8 @@ direct subject-scoped fact, and Risk360 must provide an assessed economic,
 payment, or transaction dimension; a generic RiskSignal does not satisfy the
 join. Historical or explicitly ranged value requests remain unknown because Risk360's
 latest assessment read cannot prove a coordinated snapshot, and current
-freshness remains unknown, so successful current joins stay degraded.
+freshness remains unknown; these are disclosed on the slot rather than capping
+a successful current join.
 The Value360 binding requests only Risk360's `financial_risk` section, which
 contains evidence-backed scored financial dimensions and their assessment
 lineage; unrelated findings, poisoning evidence, policy flags, and social

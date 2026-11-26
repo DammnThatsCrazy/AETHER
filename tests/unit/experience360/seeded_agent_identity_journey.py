@@ -28,6 +28,7 @@ AGENT, AGENT_SOURCE = "ai-shopping-agent", "ai-shopping-agent-src"
 RUN = "ai-run-1"
 DELEGATION = "ai-delegation-1"
 MCP_SERVER = "catalog-search"
+WORKFLOW, WORKFLOW_RUN = "ai-shopping-workflow", "ai-workflow-run-1"
 
 
 def _wait_for_outbox(seconds: float = 20.0) -> None:
@@ -81,10 +82,19 @@ def _journey() -> dict:
             "starts_at": "2026-11-01T00:00:00Z",
         })
 
+        call("POST", "/v1/workflows/definitions", {
+            "workflow_id": WORKFLOW, "revision": 1, "name": "Shopping task",
+            "triggers": [{"trigger_id": "manual", "kind": "manual"}],
+            "steps": [{"step_id": "search", "kind": "agent", "label": "Search the catalog",
+                       "agent_ref": AGENT}],
+            "effective_at": "2026-11-01T00:00:00Z",
+        })
+
         def event(seq: int, name: str, at: str, **props) -> dict:
             return {"id": f"ai-agent-{seq}", "type": name, "timestamp": at, "userId": PERSON,
                     "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
-                    "properties": {"runId": RUN, "agentId": AGENT_SOURCE, "delegationId": DELEGATION, **props},
+                    "properties": {"runId": RUN, "agentId": AGENT_SOURCE, "delegationId": DELEGATION,
+                                   "workflowRunId": WORKFLOW_RUN, "workflowId": WORKFLOW, **props},
                     "context": {"agentDeployment": {"deploymentId": deployment},
                                 "library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}}
 
@@ -100,8 +110,12 @@ def _journey() -> dict:
                      {"surfaceId": "agent360", "subject": {"kind": "agent", "id": AGENT}})
         slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
                  for s in frame["slots"]]
+        workflow = call("POST", "/v1/experience360/frames",
+                        {"surfaceId": "workflow360", "subject": {"kind": "workflow_run", "id": WORKFLOW_RUN}})
+        workflow_slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
+                          for s in workflow["slots"]]
     return {"steps": steps, "accepted": accepted.get("accepted"), "events": accepted.get("events"),
-            "frames": {f"agent360:{AGENT}": slots}}
+            "frames": {f"agent360:{AGENT}": slots, f"workflow360:{WORKFLOW_RUN}": workflow_slots}}
 
 
 if __name__ == "__main__":
