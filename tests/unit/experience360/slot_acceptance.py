@@ -25,6 +25,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
     },
+    "comms": {
+        "campaign360": ("evidence_trace", "touchpoints"),
+        "communications360": ("campaign_links", "evidence_trace", "message_inventory"),
+    },
     "commerce_slots": {
         "account360": ("account_summary",),
         "campaign360": ("evidence_trace", "journeys"),
@@ -47,8 +51,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: Unmarked required slots no scenario proves yet (may only shrink).
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "agent360": ('authority_envelope', 'identity'),
-    "campaign360": ('touchpoints',),
-    "communications360": ('campaign_links', 'evidence_trace', 'message_inventory'),
     "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
     "execution360": ('failures',),
     "identity360": ('conflicts', 'devices_sessions', 'policy_redactions'),

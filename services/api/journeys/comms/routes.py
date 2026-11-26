@@ -89,8 +89,16 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
             "participant roster assertions require a configured valid tenant webhook signature"
         )
 
+    # Besides communication lifecycle events, the webhook accepts the same
+    # provider-namespaced profile and catalog records connectors ingest
+    # (``<provider>.profile`` is identity evidence only, ``<provider>.campaign``
+    # / ``.flow`` catalog records). Without profile records a recipient could
+    # never gain the verified provider identity binding that the consent gate
+    # needs to admit their first communication.
+    provider_records = {f"{body.provider}{suffix}" for suffix in (".profile", ".campaign", ".flow")}
     unknown = [e.event_type for e in body.events
-               if e.event_type not in COMMUNICATION_EVENT_TYPES]
+               if e.event_type not in COMMUNICATION_EVENT_TYPES
+               and e.event_type not in provider_records]
     if unknown:
         raise BadRequestError(
             f"unknown communication event type(s): {sorted(set(unknown))[:5]}"
