@@ -25,7 +25,9 @@ Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
   enforcement is at frame granularity: when any source the tenant holds is
   denied the use, or its decision is unavailable (fail closed), the read raises
   :class:`RightsRestricted` and the route answers 403 ``rights_restricted``
-  naming the sources and reason codes;
+  naming the sources and reason codes. Every source is decided in
+  ``enforce`` (up to :data:`MAX_ENFORCED_SOURCES`; a larger set is refused);
+  ``shadow`` evaluates the first :data:`MAX_SOURCES` and reports ``truncated``;
 * an export is decided after the artifact is generated and before it is
   written (:func:`enforce_export`); a restricted export fails the job and no
   artifact is stored.
@@ -57,6 +59,9 @@ logger = logging.getLogger("aether.rights_irrl.projection_shadow")
 
 DECISION_TTL_SECONDS = 300.0
 MAX_SOURCES = 50
+#: In ``enforce`` every source is decided (a skipped source could let its data
+#: out). Past this bound the use is refused rather than partially evaluated.
+MAX_ENFORCED_SOURCES = 1000
 MAX_CACHE_ENTRIES = 20_000
 
 
@@ -128,7 +133,7 @@ async def _active_source_ids(tenant_id: str) -> list[str]:
     grants = await data_rights_service.list_grants(tenant_id=tenant_id)
     sources = sorted({str(g.source_id) for g in grants
                       if g.source_id and str(getattr(g.status, "value", g.status)).lower() == "active"})
-    return sources[:MAX_SOURCES]
+    return sources
 
 
 def _summary(decision: Any, source_id: str) -> dict[str, Any]:
@@ -191,8 +196,14 @@ async def evaluate_shadow(
                        use.name, tenant_id, type(exc).__name__)
         return {"mode": mode, "decisions": [], "would_restrict": [],
                 "error": f"sources_unavailable:{type(exc).__name__}"}
+    total = len(sources)
+    if mode == "enforce" and total > MAX_ENFORCED_SOURCES:
+        # Fail closed: a partial evaluation cannot allow the use.
+        return {"mode": mode, "decisions": [], "would_restrict": [], "sources_total": total,
+                "error": f"source_set_exceeds_evaluation_limit:{total}"}
+    limit = MAX_ENFORCED_SOURCES if mode == "enforce" else MAX_SOURCES
     now = clock()
-    for source_id in sources[:MAX_SOURCES]:
+    for source_id in sources[:limit]:
         try:
             grant = await resolver.governing_grant(tenant_id, source_id)
             grant_ref = str(getattr(grant, "data_rights_grant_id", "") or "")
@@ -223,7 +234,11 @@ async def evaluate_shadow(
     if would_restrict:
         logger.info("%s rights shadow: tenant=%s scope=%s would restrict %d source(s)",
                     use.name, tenant_id, scope_id, len(would_restrict))
-    return {"mode": mode, "decisions": decisions, "would_restrict": would_restrict}
+    result = {"mode": mode, "decisions": decisions, "would_restrict": would_restrict,
+              "sources_total": total}
+    if total > limit:  # shadow only: enforce refused above
+        result["truncated"] = True
+    return result
 
 
 def _raise_if_restricted(use: ShadowUse, result: dict[str, Any]) -> None:

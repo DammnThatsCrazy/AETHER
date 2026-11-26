@@ -76,7 +76,7 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:2bcbddb7fc99127f8213fd1848baa2f81a1a39a223b554f7c93644061983ce61"
+  "packages/shared/": "sha256:342af4bf7575620b84e0d6fce89f1bba4e31257f11af8b3e80263a1be8402f30"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:6752eeb075012aa6865cad358b84b90db292b5b818ec2b494641a50886f4ddac"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -107,7 +107,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
   "services/api/main.py": "sha256:b3105b7eb0c895aceb5d70f0eedfac6dffccacf5887ce322c2ff45eca0272a15"
-  "services/api/middleware/middleware.py": "sha256:2b6e03eade3156c6466ed7537888a90ededaa0a2f41af5695be3bc2e5b0c985e"
+  "services/api/middleware/middleware.py": "sha256:e5490e532318d6ccc0692efa7e44f5aa24be56d5e9884aa506d3fb113941b7ba"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"

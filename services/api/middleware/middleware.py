@@ -68,7 +68,7 @@ _ACCESS_KIT_CAPABILITIES = {
     ("POST", "/v1/experience360/frames"): "experience360.frame.read",
     ("POST", "/v1/profile/resolve"): "profile360.identifier.resolve",
     # Entity / agent and Relationship Records (WO-06), composed from governed frames.
-    ("GET", "/v1/profile/{entity_id}/record"): "records.entity.read",
+    ("GET", "/v1/profile/{entity_id:path}/record"): "records.entity.read",
     ("GET", "/v1/relationships/{source_entity_id}/{target_entity_id}/record"): "records.relationship.read",
     # Governed intelligence reads (WO-09).
     ("GET", "/v1/governed-reads/sources"): "governed.sources.read",

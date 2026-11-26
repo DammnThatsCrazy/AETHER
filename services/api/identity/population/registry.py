@@ -288,6 +288,25 @@ class MembershipRepository(BaseRepository):
             members = [m for m in members if m.get("confidence", 0) >= min_confidence]
         return members
 
+    async def active_members_among(
+        self, population_id: str, entity_ids: list[str], tenant_id: Optional[str] = None,
+    ) -> set[str]:
+        """Which of ``entity_ids`` hold an active membership (direct row lookups).
+
+        Membership row ids are deterministic per (population, entity), so each
+        candidate is read by id: no page of the population can hide a member.
+        """
+        import hashlib
+
+        found: set[str] = set()
+        for entity_id in dict.fromkeys(entity_ids):
+            record_id = hashlib.sha256(f"{population_id}:{entity_id}".encode()).hexdigest()[:24]
+            row = await self.find_by_id(record_id)
+            if (row and _membership_is_active(row)
+                    and (tenant_id is None or row.get("tenant_id") in (None, "", tenant_id))):
+                found.add(entity_id)
+        return found
+
     async def count_active_members(self, population_id: str) -> int:
         """Count *active* memberships (governed materialisation)."""
         rows = await self.find_many(

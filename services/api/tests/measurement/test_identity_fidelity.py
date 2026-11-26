@@ -41,11 +41,22 @@ def test_client_asserted_confidence_never_excludes_in_legacy_mode(hints):
     assert engine.decision_identity_confidence({"identity_confidence": 0.99}) is None
 
 
+SERVER = {"identity_confidence_source": "server_derived"}
+
+
 def test_server_derived_confidence_decides_in_hints_only_mode(hints):
     hints(True)
-    assert _reason({"identity_confidence": 0.1}) == "low_identity_confidence"
-    assert _reason({"identity_confidence": 0.9}) is None
-    assert engine.decision_identity_confidence({"identity_confidence": "0.7"}) == pytest.approx(0.7)
+    assert _reason({**SERVER, "identity_confidence": 0.1}) == "low_identity_confidence"
+    assert _reason({**SERVER, "identity_confidence": 0.9}) is None
+    assert engine.decision_identity_confidence({**SERVER, "identity_confidence": "0.7"}) == pytest.approx(0.7)
+
+
+def test_a_legacy_client_score_is_not_verified_after_the_flag_turns_on(hints):
+    # Codex review on #909: rows projected while hints were off keep the
+    # client's score; the flag alone does not make them server-derived.
+    hints(True)
+    assert engine.decision_identity_confidence({"identity_confidence": 0.99}) is None
+    assert _reason({"identity_confidence": 0.1}) is None
 
 
 def test_unknown_identity_is_included_not_dropped(hints):

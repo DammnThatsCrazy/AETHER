@@ -57,10 +57,14 @@ every location change.
   subject to the place, carrying role, precision and evidence.
 - A new value for a single-valued role (residence, egress, billing, workplace,
   ...) supersedes the old one. The old store row is marked `superseded` and its
-  edge is expired. Nothing is deleted.
+  edge is expired. Nothing is deleted. An edge another active fact still points
+  at (a shipping address in the same city as the old billing address) is kept:
+  edges are keyed by subject, place and type, not by role.
 - Multi-valued roles (shipping addresses, venues, trips) accumulate.
 - A repeat of the same place refreshes the store row and writes nothing to the
-  graph.
+  graph, once its edges were written (`graph_projected_at` on the row). If an
+  earlier attempt failed after the store write, the repeat finishes the
+  (idempotent) graph writes instead of skipping them.
 
 ## Provenance on every fact
 

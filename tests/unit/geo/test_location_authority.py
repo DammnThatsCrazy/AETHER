@@ -191,3 +191,51 @@ async def test_written_facts_carry_provenance_and_conflicts_are_marked():
     old = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
     assert freshness_state({"role": "network_egress", "last_recorded_at": old}) == "stale"
     assert freshness_state({"role": "declared_address", "last_recorded_at": old}) == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_superseding_one_role_keeps_an_edge_another_active_role_still_needs():
+    # Codex review on #909: shipping and billing in one city share a LOCATED_AT
+    # edge; moving only billing must not revoke it from the shipping fact.
+    from graph.geo.location_authority import city_region, record_location_fact
+
+    await _policy(["commerce_address"])
+    await _consent("person-1")
+    client, gateway, _ = _wire()
+    await record_location_fact(_fact(role="shipping_address"), source="commerce_address",
+                               graph_client=client, gateway=gateway)
+    billing = await record_location_fact(_fact(role="billing_address"), source="commerce_address",
+                                         graph_client=client, gateway=gateway)
+    moved = await record_location_fact(
+        _fact(role="billing_address", region=city_region("US", "Austin", "TX")),
+        source="commerce_address", graph_client=client, gateway=gateway)
+    assert moved.superseded == [billing.location_id]
+    live = {e.to_vertex_id for e in await client.get_edges("person-1", direction="out")
+            if e.edge_type == "LOCATED_AT"}
+    assert live == {"geo:city:US-CA:san-francisco", "geo:city:US-TX:austin"}
+
+
+@pytest.mark.asyncio
+async def test_a_retry_finishes_a_projection_that_failed_after_the_store_write():
+    # Codex review on #909: a graph failure after store.record must not leave
+    # the fact active-but-unprojected forever behind the "unchanged" shortcut.
+    from graph.geo.location_authority import record_location_fact
+
+    await _policy(["declared_address"])
+    await _consent("person-1")
+    client, gateway, _ = _wire()
+
+    class FailingGateway:
+        async def apply(self, intent):
+            raise RuntimeError("graph down")
+
+    with pytest.raises(RuntimeError):
+        await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                   graph_client=client, gateway=FailingGateway())
+    retry = await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                       graph_client=client, gateway=gateway)
+    assert not retry.unchanged and retry.graph_edges == 1
+    assert [e.edge_type for e in await client.get_edges("person-1", direction="out")] == ["LOCATED_AT"]
+    again = await record_location_fact(_fact(role="declared_address"), source="declared_address",
+                                       graph_client=client, gateway=gateway)
+    assert again.unchanged and again.graph_edges == 0

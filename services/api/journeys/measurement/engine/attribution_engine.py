@@ -676,17 +676,26 @@ def _find_touchpoint_by_id(
     )
 
 
+#: Per-row provenance marking an ``identity_confidence`` computed by the server.
+SERVER_DERIVED_IDENTITY = "server_derived"
+
+
 def decision_identity_confidence(tp: dict[str, Any]) -> Optional[float]:
     """The identity confidence a decision may use, or ``None`` when unknown.
 
     In legacy SDK mode (subject hints off) Silver holds the client-sent
     ``identityConfidence`` verbatim, so a client could raise its own score; it is
-    never a decision input. With subject hints on, the projector no longer
-    stores client values, and any score present is server-derived.
+    never a decision input. Turning subject hints on stops new client scores,
+    but rows written before the switch keep theirs, so the flag alone proves
+    nothing about a row: a score counts only when the row itself says it was
+    server-derived (``identity_confidence_source == "server_derived"``).
+    Anything else is unknown identity, never verified.
     """
     from config.settings import settings
 
     if not settings.subject_hints.enabled:
+        return None
+    if tp.get("identity_confidence_source") != SERVER_DERIVED_IDENTITY:
         return None
     value = tp.get("identity_confidence")
     try:

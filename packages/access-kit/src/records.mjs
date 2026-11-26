@@ -7,7 +7,7 @@ import { requestAether } from './api.mjs';
 // evidence and limitations the server reported, and activity is split direct /
 // delegated / downstream. The tenant and actor come from the credential.
 
-const entityId = z.string().trim().min(1).max(256);
+const entityId = z.string().trim().min(1).max(512);
 
 export const entityRecordInput = z.object({
   entity_id: entityId,
@@ -26,7 +26,9 @@ export async function getEntityRecord(input, env = process.env) {
   const parsed = entityRecordInput.safeParse(input);
   if (!parsed.success) throw new Error('Invalid input for Access Kit operation records.entity.get.');
   const { entity_id: id, subject_kind: kind } = parsed.data;
-  return requestAether(`/v1/profile/${encodeURIComponent(id)}/record`,
+  // Deployment-scoped agent ids (``orch/worker``) keep "/" as a path separator.
+  const path = id.split('/').map(encodeURIComponent).join('/');
+  return requestAether(`/v1/profile/${path}/record`,
     kind ? { subject_kind: kind } : undefined, env);
 }
 

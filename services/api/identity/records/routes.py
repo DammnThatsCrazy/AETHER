@@ -63,7 +63,8 @@ def frame_builder_for(request: Request, tenant_id: str):
     return build
 
 
-@profile_records_router.get("/{entity_id}/record")
+# ``:path`` because deployment-scoped agent ids contain "/" (``orch/worker``).
+@profile_records_router.get("/{entity_id:path}/record")
 async def get_entity_record(
     entity_id: str, request: Request,
     subject_kind: Literal["entity", "agent"] = Query(default="entity"),
@@ -73,8 +74,8 @@ async def get_entity_record(
     from identity.records.service import entity_record
 
     tenant_id = _tenant_id(request)
-    if not entity_id or len(entity_id) > 256:
-        raise HTTPException(status_code=422, detail="entity id must be 1 to 256 characters")
+    if not entity_id or len(entity_id) > 512 or entity_id.startswith("/") or "//" in entity_id:
+        raise HTTPException(status_code=422, detail="entity id must be 1 to 512 characters")
     record = await entity_record(
         tenant_id, subject_kind, entity_id,
         frame_builder=frame_builder_for(request, tenant_id), lineage=await get_service())

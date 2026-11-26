@@ -39,11 +39,11 @@ test('the two Records are read-only operations with named MCP tools and CLI comm
   assert.deepEqual([...RECORD_TOOL_NAMES].sort(), ['record_entity_get', 'record_relationship_get']);
 });
 
-test('records.entity.get reads the governed record route, encoding the id', async (t) => {
+test('records.entity.get reads the governed record route, keeping scoped agent ids as path segments', async (t) => {
   const calls = installFetch(t);
-  const result = await invokeAccessOperation('records.entity.get', { entity_id: 'agent/1', subject_kind: 'agent' }, env);
+  const result = await invokeAccessOperation('records.entity.get', { entity_id: 'orch/worker 1', subject_kind: 'agent' }, env);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url.pathname, '/v1/profile/agent%2F1/record');
+  assert.equal(calls[0].url.pathname, '/v1/profile/orch/worker%201/record');
   assert.equal(calls[0].url.searchParams.get('subject_kind'), 'agent');
   assert.equal((calls[0].init.method ?? 'GET'), 'GET');
   assert.deepEqual(result.data, { sections: [], activity: { direct: [] } });

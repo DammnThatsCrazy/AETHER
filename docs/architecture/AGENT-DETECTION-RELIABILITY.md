@@ -39,7 +39,7 @@ source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:f1ac1e82dd95a777fdc182b5f5c1451548c9cf3208b5bd0651d99f299910a4fb"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:475c616a34d53351cc0a56792f6dddf93a703103273d5faf247f1bfcfd0b7ea2"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:ada849d63e056894ee6a6007dcfcd71f15e1a9621d5edc34dde885640be4422c"
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:5cb88fcdb807f9dc52e1cf6e3966d81f6b9f4509a5cdc1517300bed6ce1179df"
   "services/api/journeys/measurement/silver_adapters.py": "sha256:084dfd921dce491ec3eceb43d494a3afbb4e7bfdf580486b21b6c512e2266165"
   "services/api/journeys/traffic/agent_verification.py": "sha256:06839e165b37e38db25690424e427419978585ac4105ff836b6adf2bc0171341"
@@ -392,8 +392,10 @@ known and below the minimum. In legacy SDK mode the client's
 `identityConfidence` is ignored for eligibility. With
 `AETHER_SUBJECT_HINTS_ONLY_ENABLED` (on in staging and, by the 2026-11-24
 decision, in the production release manifest) the client sends subject hints, and the server derives the
-score. Credit whose identity is unknown is kept and marked unverified
-(`identity_confidence: null`).
+score. The flag alone does not vouch for a stored score: rows projected before
+it was turned on keep the client's value, so a score counts only when its row
+is marked `identity_confidence_source: server_derived`. Credit whose identity is
+unknown is kept and marked unverified (`identity_confidence: null`).
 
 ## 5. What we can claim now
 

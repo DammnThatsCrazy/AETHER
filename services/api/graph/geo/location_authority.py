@@ -193,16 +193,31 @@ async def _ensure_region_vertex(client: Any, gateway: Any, region: Region) -> No
     ))
 
 
-async def _expire_edges(gateway: Any, tenant_id: str, subject_id: str, row: dict) -> None:
+def _edge_targets(row: dict) -> list[tuple[Any, str]]:
+    """The (edge type, destination) pairs a location fact projects."""
     from shared.graph.graph import EdgeType
-    from shared.graph.mutation_intents import revocation_intent
 
     targets = []
     if (row.get("region") or {}).get("region_id"):
         targets.append((EdgeType.LOCATED_AT, row["region"]["region_id"]))
     if (row.get("jurisdiction") or {}).get("jurisdiction_id"):
         targets.append((EdgeType.UNDER_JURISDICTION, row["jurisdiction"]["jurisdiction_id"]))
-    for edge_type, to_id in targets:
+    return targets
+
+
+async def _expire_edges(gateway: Any, tenant_id: str, subject_id: str, row: dict,
+                        keep: frozenset = frozenset()) -> None:
+    """Revoke the superseded fact's edges, except those another active fact still needs.
+
+    A graph edge is keyed by subject, destination and type, not by role, so a
+    shipping and a billing address in the same city share one ``LOCATED_AT``
+    edge; moving only billing must leave it for shipping (``keep``).
+    """
+    from shared.graph.mutation_intents import revocation_intent
+
+    for edge_type, to_id in _edge_targets(row):
+        if (edge_type, to_id) in keep:
+            continue
         await gateway.apply(revocation_intent(
             from_vertex_id=subject_id, to_vertex_id=to_id, edge_type=edge_type,
             reason="location_superseded", tenant_id=tenant_id, operation="edge_expired",
@@ -281,19 +296,33 @@ async def record_location_fact(
     if fact.role in SINGLE_VALUED_ROLES:
         active = await store.active_facts_for_subject(
             tenant_id, fact.subject_type or "entity", subject_id)
-        for row in active:
-            if row.get("role") == fact.role and row.get("location_id") != location_id:
-                await store.supersede(row["location_id"], superseded_by=location_id,
-                                      tenant_id=tenant_id)
-                await _expire_edges(gateway, tenant_id, subject_id, row)
-                outcome.superseded.append(row["location_id"])
+        replaced = [row for row in active
+                    if row.get("role") == fact.role and row.get("location_id") != location_id]
+        replaced_ids = {row["location_id"] for row in replaced}
+        # Edges still needed by every fact that stays active (other roles, and
+        # the new fact itself), so a shared edge is not revoked from under them.
+        keep = frozenset(
+            target
+            for row in [*(r for r in active if r.get("location_id") not in replaced_ids),
+                        graph_fact.model_dump(mode="json")]
+            for target in _edge_targets(row)
+        )
+        for row in replaced:
+            await store.supersede(row["location_id"], superseded_by=location_id,
+                                  tenant_id=tenant_id)
+            await _expire_edges(gateway, tenant_id, subject_id, row, keep)
+            outcome.superseded.append(row["location_id"])
         if outcome.superseded:
             # The previous value disagreed; the newer one won. Say so on the fact.
             await store.update(location_id, {"tenant_id": tenant_id,
                                              "conflict_state": "superseded_disagreement"})
 
-    if was_active:
-        return outcome  # same place seen again: refreshed in the store, no graph churn
+    if was_active and existing.get("graph_projected_at"):
+        # Same place seen again and its edges were already written: refreshed
+        # in the store, no graph churn. Without the marker an earlier attempt
+        # stopped before projecting, so the (idempotent) graph writes run again.
+        return outcome
+    outcome.unchanged = False
 
     if graph_fact.region is not None:
         await _ensure_region_vertex(client, gateway, graph_fact.region)
@@ -305,6 +334,11 @@ async def record_location_fact(
     for intent in intents:
         await gateway.apply(intent)
     outcome.graph_edges = len(intents)
+    from datetime import datetime, timezone
+
+    # Only now is the projection complete; a failure above leaves no marker.
+    await store.update(location_id, {"tenant_id": tenant_id,
+                                     "graph_projected_at": datetime.now(timezone.utc).isoformat()})
     return outcome
 
 

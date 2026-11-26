@@ -155,7 +155,19 @@ async def test_the_360_catalog_lists_the_records():
 def test_records_are_access_kit_capabilities_readable_by_delegated_mcp():
     from middleware import middleware
 
-    assert middleware._ACCESS_KIT_CAPABILITIES[("GET", "/v1/profile/{entity_id}/record")] == "records.entity.read"
+    assert middleware._ACCESS_KIT_CAPABILITIES[("GET", "/v1/profile/{entity_id:path}/record")] == "records.entity.read"
     route = "/v1/relationships/{source_entity_id}/{target_entity_id}/record"
     assert middleware._ACCESS_KIT_CAPABILITIES[("GET", route)] == "records.relationship.read"
-    assert {"/v1/profile/{entity_id}/record", route} <= middleware._MCP_OAUTH_READ_ROUTES
+    assert {"/v1/profile/{entity_id:path}/record", route} <= middleware._MCP_OAUTH_READ_ROUTES
+
+
+def test_a_deployment_scoped_agent_id_reaches_the_entity_record_route():
+    # Codex review on #909: ``orch/worker`` must not 404 on a single-segment param.
+    from starlette.routing import Match
+
+    from identity.records.routes import profile_records_router
+
+    route = next(r for r in profile_records_router.routes if r.path.endswith("/record"))
+    scope = {"type": "http", "path": "/v1/profile/orch/worker/record", "method": "GET", "root_path": ""}
+    match, child = route.matches(scope)
+    assert match is Match.FULL and child["path_params"]["entity_id"] == "orch/worker"

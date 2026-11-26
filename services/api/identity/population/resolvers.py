@@ -33,12 +33,34 @@ def semantic_fact_resolver(store: Any = None) -> Resolver:
     return resolve
 
 
+MEMBERSHIP_PAGE = 10_000
+
+
 def population_resolver(memberships: Any) -> Resolver:
+    """Membership of each candidate, never inferred from a capped page.
+
+    Repositories with ``active_members_among`` are asked about the candidates
+    directly. Otherwise one page is read; when that page is full, a candidate
+    missing from it is *unknown* (absence cannot be established), not false.
+    """
     async def resolve(tenant_id: str, predicate: Any, entity_ids: list[str]) -> dict[str, PredicateOutcome]:
-        rows = await memberships.get_members(predicate.population_id, limit=10_000)
-        active = {r.get("entity_id") for r in rows if r.get("tenant_id") in (None, tenant_id)}
-        return {e: PredicateOutcome(e in active, (f"population:{predicate.population_id}",) if e in active else ())
-                for e in entity_ids}
+        ref = (f"population:{predicate.population_id}",)
+        direct = getattr(memberships, "active_members_among", None)
+        if callable(direct):
+            active = await direct(predicate.population_id, entity_ids, tenant_id)
+            return {e: PredicateOutcome(e in active, ref if e in active else ()) for e in entity_ids}
+        rows = await memberships.get_members(predicate.population_id, limit=MEMBERSHIP_PAGE,
+                                             include_inactive=True)
+        complete = len(rows) < MEMBERSHIP_PAGE
+        active = {r.get("entity_id") for r in rows
+                  if r.get("tenant_id") in (None, tenant_id)
+                  and (r.get("membership_state") or r.get("status") or "active") == "active"}
+        return {
+            e: (PredicateOutcome(True, ref) if e in active
+                else PredicateOutcome(False) if complete
+                else PredicateOutcome(None, (), "membership page truncated; absence not established"))
+            for e in entity_ids
+        }
     return resolve
 
 

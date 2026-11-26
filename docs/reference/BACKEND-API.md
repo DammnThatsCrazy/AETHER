@@ -38,13 +38,13 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
-  "services/api/graph/": "sha256:e5174110e33ea701c6e68e209ad0f3bab1cbf32be5644838549b19c14656e21c"
-  "services/api/identity/": "sha256:1d8879603cd4f4a00c5b1a8130082ec3e4673814fca9e27af8737f13e1451e21"
+  "services/api/graph/": "sha256:08b08e8c3929e82254f0caf53c7c484ffc5cafe802eaa9681234de1300faffde"
+  "services/api/identity/": "sha256:cf91977fcb593e7a5fe9a72b3e97c1546ac169e8692207cef9fa91382205ec9c"
   "services/api/ingestion/": "sha256:5adf66836ce399c9f04a508eeae60a8d9c79c3efdb87232636e2744a0ef26529"
   "services/api/intelligence/": "sha256:042e0aaedc3611f71842374712ff344d8cc13c21c9dc4fb9cd86de482a5a968f"
-  "services/api/journeys/": "sha256:e4bc9ad77e860eb464cd67452617530d29b2523f76d6ef06c7cdb3e136792c6e"
+  "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:babfc35e288ada2cbe5a07f69a46e4c3101fa30a4721bda3d8504fe069de6616"
+  "services/api/tenancy/": "sha256:4b1474e5dcadf4d99da87bd9c599607058bd7758458caa2af3cbe8c64169efd7"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -2810,7 +2810,7 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
 | GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
-| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |
@@ -3811,7 +3811,7 @@ permission.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| `GET` | `/v1/profile/{entity_id}/record` | read | Entity Record. `subject_kind=entity` (default) or `agent`. Sections by surface (identity, value, risk; for agents also delegation, lineage, execution). `activity.split` separates `direct`, `delegated` and `downstream` activity, keeping the acting agent and on whose behalf (`actor_entity_id`, `through_agent_id`, `acting_for`). An entity's own direct activity lives in its identity and journeys. Access Kit capability `records.entity.read` (CLI `aether records entity`, MCP `record_entity_get`). |
+| `GET` | `/v1/profile/{entity_id}/record` | read | Entity Record. `subject_kind=entity` (default) or `agent`. Sections by surface (identity, value, risk; for agents also delegation, lineage, execution). `activity.split` separates `direct`, `delegated` and `downstream` activity, keeping the acting agent and on whose behalf (`actor_entity_id`, `through_agent_id`, `acting_for`). An entity's own direct activity lives in its identity and journeys. The id may contain `/`, so deployment-scoped agent ids (`orch/worker`) reach the Agent Record. Access Kit capability `records.entity.read` (CLI `aether records entity`, MCP `record_entity_get`). |
 | `GET` | `/v1/relationships/{a}/{b}/record` | read | Relationship Record for a directed pair (subject `a::b`): graph and relationship basis, delegation grants in both directions with `verified` (grantor-asserted), lineage attribution, influence and risk sections. `communications` is `not_available`. `422` when `a == b`. Access Kit capability `records.relationship.read` (CLI `aether records relationship`, MCP `record_relationship_get`). |
 
 ---
@@ -5730,7 +5730,10 @@ data leaves, and fail closed:
   active source is denied `render_insights`, or its decision or the source list
   is unavailable, the read answers `403` with
   `{code: "rights_restricted", use, restricted_sources, reason_codes}`. A
-  tenant with no active sources is allowed.
+  tenant with no active sources is allowed. Every active source is decided
+  (up to 1,000; a larger set is refused with
+  `source_set_exceeds_evaluation_limit`); shadow evaluates the first 50 and
+  reports `truncated` and `sources_total`.
 - An export is decided after the artifact is generated and before it is
   written. A restricted export fails the `export.generate` job with error
   `rights_restricted` (result carries the same detail); no artifact is stored.

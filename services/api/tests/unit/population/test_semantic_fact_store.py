@@ -233,3 +233,37 @@ async def test_sdk_events_without_a_silver_projector_still_record_their_fact(mon
         tenant_id=T, source_service="ingestion.api", outbox_id=None)
     assert await workers._silver_fact_projector(event) is True
     assert recorded and recorded[0][1] == T
+
+
+# ── Codex review on #909: membership is never inferred from a capped page ────
+
+async def test_population_membership_is_looked_up_per_candidate(monkeypatch):
+    from identity.population import resolvers
+    from identity.population.registry import MembershipRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    repo = MembershipRepository()
+    await repo.add_member("pop-1", "member-a", tenant_id="t1")
+    await repo.add_member("pop-1", "other-tenant", tenant_id="t2")
+    # A tiny page proves the direct lookup does not depend on it.
+    monkeypatch.setattr(resolvers, "MEMBERSHIP_PAGE", 1)
+    predicate = type("P", (), {"population_id": "pop-1"})()
+    out = await resolvers.population_resolver(repo)("t1", predicate, ["member-a", "nobody", "other-tenant"])
+    assert out["member-a"].matched is True and out["member-a"].evidence_refs == ("population:pop-1",)
+    assert out["nobody"].matched is False and out["other-tenant"].matched is False
+    reset_in_memory_stores()
+
+
+async def test_a_full_page_makes_absence_unknown_not_false(monkeypatch):
+    from identity.population import resolvers
+
+    class PagedOnly:
+        async def get_members(self, population_id, limit, include_inactive=False):
+            return [{"entity_id": f"e{i}", "tenant_id": "t1"} for i in range(limit)]
+
+    monkeypatch.setattr(resolvers, "MEMBERSHIP_PAGE", 3)
+    predicate = type("P", (), {"population_id": "pop-1"})()
+    out = await resolvers.population_resolver(PagedOnly())("t1", predicate, ["e1", "e99"])
+    assert out["e1"].matched is True
+    assert out["e99"].matched is None and "truncated" in out["e99"].reason

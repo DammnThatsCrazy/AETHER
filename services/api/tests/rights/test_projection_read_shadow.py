@@ -267,3 +267,37 @@ async def test_the_export_job_writes_no_artifact_when_enforce_restricts_it(monke
     outcome = await export_service.generate_export_artifact({"export_type": "rights.test"}, ctx)
     assert outcome.status == "failed" and outcome.error == "rights_restricted"
     assert outcome.result["restricted_sources"] == ["src-b"] and puts == []
+
+
+async def test_enforce_decides_every_source_beyond_the_shadow_cap(monkeypatch):
+    # Codex P1 on #909: a denied source past the first 50 must still restrict.
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    request, frame_request = _frame()
+    sources = [f"src-{i:03d}" for i in range(S.MAX_SOURCES + 10)]
+    resolver = _Resolver(deny={sources[-1]})
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_frame_read(request, frame_request, resolver=resolver,
+                                   source_ids=_sources(*sources), repo=_Repo())
+    assert err.value.restricted == [sources[-1]]
+    assert len(resolver.requests) == len(sources)
+
+
+async def test_enforce_refuses_a_source_set_too_large_to_decide(monkeypatch):
+    monkeypatch.setenv(S.ROLLOUT_ENV_VAR, "enforce")
+    monkeypatch.setattr(S, "MAX_ENFORCED_SOURCES", 5)
+    request, frame_request = _frame()
+    resolver = _Resolver()
+    with pytest.raises(S.RightsRestricted) as err:
+        await S.enforce_frame_read(request, frame_request, resolver=resolver,
+                                   source_ids=_sources(*(f"s{i}" for i in range(6))), repo=_Repo())
+    assert err.value.reason_codes == ["source_set_exceeds_evaluation_limit:6"]
+    assert resolver.requests == []
+
+
+async def test_shadow_reports_when_it_evaluated_only_part_of_the_sources():
+    sources = [f"src-{i:03d}" for i in range(S.MAX_SOURCES + 3)]
+    out = await S.evaluate_projection_read(
+        tenant_id="t1", surface_id="profile360", subject_kind="entity", subject_id="p-1",
+        actor="u", resolver=_Resolver(), source_ids=_sources(*sources), repo=_Repo())
+    assert out["truncated"] is True and out["sources_total"] == len(sources)
+    assert len(out["decisions"]) == S.MAX_SOURCES

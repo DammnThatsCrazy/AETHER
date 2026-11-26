@@ -814,7 +814,7 @@ export const AGENT_CATALOG = {
           "entity_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 512
           },
           "subject_kind": {
             "type": "string",
@@ -843,12 +843,12 @@ export const AGENT_CATALOG = {
           "source_entity_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 512
           },
           "target_entity_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 512
           }
         },
         "required": [
