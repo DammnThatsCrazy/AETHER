@@ -364,8 +364,9 @@ Progress is visible at `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/corre
   the relay and their caches in the same process, while production reconciles in a
   separate worker. Allocating each agent's evidence sets only on first write cut the
   engine from 9.2 to 7.5 KB per agent (measured on a 20k fixture). Further reduction
-  (a compact layout for small sets and rows) is the remaining work before the 1M
-  staging tier.
+  (a compact layout for small sets and rows) is the remaining work before larger
+  fleets. The supported fleet is capped at 250k agents per tenant for this release
+  (decision 2026-11-26); 500k and 1M follow after staging.
 - `resembles_risky_behavior`, `identity_churn` and `coordinated_execution_score` are
   simple heuristics. They are context only and can never raise a principal's level.
 - A source ref bound two ways stays a source ref when a fact's deployment has no known
