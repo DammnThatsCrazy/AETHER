@@ -49,7 +49,7 @@ from connectors.integrations.data_rights.service import (
 )
 from governance.policy.contracts import ConsentPolicyDecision
 from governance.security.contracts import now_iso
-
+from shared.logger.logger import get_logger
 from tenancy.rights_authority.contracts import (
     RightsDecision,
     RightsDecisionRequest,
@@ -57,6 +57,8 @@ from tenancy.rights_authority.contracts import (
 from tenancy.rights_authority.repositories import (
     rights_decision_repository,
 )
+
+logger = get_logger("aether.rights_irrl.resolver")
 
 __all__ = [
     "EffectiveRightsResolver",
@@ -465,7 +467,10 @@ class EffectiveRightsResolver:
             permitted_uses = self._append_granted_use(permitted_uses, family, grant)
             permitted_learning = self._append_granted_learning(permitted_learning, family)
 
-        retention, deletion, survival = self._lifecycle_hints(ownership)
+        _, deletion, survival = self._lifecycle_hints(ownership)
+        retention, retention_ref = await self._retention(request, grant)
+        if retention_ref:
+            consent_evidence = [*consent_evidence, retention_ref]
 
         decision = self._decision(
             request,
@@ -826,12 +831,39 @@ class EffectiveRightsResolver:
 
         return uses, derivations, permitted_learning, permitted_disclosures
 
-    def _lifecycle_hints(self, ownership: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
-        """Advisory lifecycle strings recorded on the decision.
+    async def _retention(self, request: RightsDecisionRequest, grant: Any) -> tuple[str, Optional[str]]:
+        """Effective retention action from the retention authority (blueprint §9).
 
-        Retention/deletion/survival *authority* resolution (blueprint §9) is a
-        later phase; the resolver records conservative placeholders so consumers
-        have a non-empty, non-permissive signal.
+        Decided over the grant's own retention / termination authority and, when
+        the artifact class is a storage resource type, its legal holds and
+        storage policy. Embedded in this decision (not persisted twice). A
+        failure records ``unknown`` rather than a guessed action.
+        """
+        from tenancy.rights_authority.retention_authority import resolve_retention
+
+        try:
+            from shared.storage.manager import policy_for
+
+            resource_type: Optional[str] = request.artifact_class
+            try:
+                policy_for(resource_type)
+            except Exception:  # noqa: BLE001 - not a storage resource type
+                resource_type = None
+            decision = await resolve_retention(
+                request.tenant_id, resource_type, subject_ref=request.subject_ref,
+                grant=grant, persist=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - retention never fails the decision
+            logger.warning("retention authority unavailable: %s", type(exc).__name__)
+            return "unknown", "lifecycle:retention_authority_unavailable"
+        return decision.action, f"lifecycle:{decision.basis}"
+
+    def _lifecycle_hints(self, ownership: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
+        """Termination and survival verbs for the decision's ownership class.
+
+        ``deletion`` and ``survival`` follow the blueprint §3.5 termination table
+        per ownership class. ``retention`` is decided by the retention authority
+        (:meth:`_retention`); the first value returned here is unused.
         """
         if ownership == "generalized_knowledge":
             return "governed", None, "conditional_generalized_derivatives"

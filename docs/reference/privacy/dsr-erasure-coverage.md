@@ -17,7 +17,7 @@ source_hashes:
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
-  "services/api/shared/storage/lifecycle.py": "sha256:f5446beb697cab99031cf464d9dcdb95310ad83870036fe0e5f1baf09d16d712"
+  "services/api/shared/storage/lifecycle.py": "sha256:f3b29c33d13c88baff4ab2049cd5fd3df16ac8d889704cecf7733614bbe5fb31"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
 ---
 
@@ -187,6 +187,11 @@ relay never publishes it. The outbox chain still verifies.
   vertex's personal properties are blanked to null by name. The keys remain.
 - `reward_action_payloads`, ClickHouse Bronze projections, and Data Exchange
   ingress import files are not yet covered.
+- Time-based retention (the storage lifecycle sweep, not DSR erasure) can be
+  checked against the retention authority under `RIGHTS_RETENTION_ROLLOUT`
+  (`off` default, staging `shadow`): the decision is recorded beside each
+  sweep scope and, only in `enforce`, a removal it does not allow is skipped.
+  DSR erasure is unaffected by this gate; legal holds block it as before.
 - The ML training pipeline does not yet record artifacts in
   `dsr_artifact_index`. Until it does, `training_datasets` and `model_artifacts`
   complete on the Gold training-eligibility evidence alone.

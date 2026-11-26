@@ -44,7 +44,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:c476492867fd0ccd73c4d3eb347f55b1d25c67bb5f378433b1655f8c83b929dc"
   "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:04745ab13830d8c0c97d962fbf3ab576d43d5ce99bc57b26761a2c273865efc0"
+  "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -5722,6 +5722,20 @@ breakdown (else per active source): `export` to `tenant_export`, artifact
 `export:{artifact_id}`. The artifact is unchanged. The summary reports each use
 under `by_use` and each gate under `modes`; export rows have scope
 `export:{export_type}`.
+
+Retention follows the same ladder under `RIGHTS_RETENTION_ROLLOUT` (default
+`off`; staging `shadow`). Every rights decision now carries the retention
+authority's action in `retention` (with `lifecycle:<basis>` in its evidence
+refs) instead of a placeholder: the blueprint §9 precedence over the stored
+authorities that exist (an active legal hold, the source grant's state and its
+own `retention_authority` / `termination_authority`, and the storage policy
+when the artifact class is a storage resource type), falling back to the
+retention-safe platform default (`preserve`). Levels with no stored authority
+yet (legal prohibition, contract, source license, tenant rights profile, event
+retention class) are never invented. In `shadow` the storage retention sweep
+records the decision per scope in its report (`retention_authority`: decisions,
+`would_block`, bases); in `enforce` it also skips a removal the decision does
+not allow, and an unavailable decision blocks (fail closed).
 
 **Enforce** (either gate set to `enforce`; off everywhere by default, staging
 stays `shadow` until shadow review). The same decisions are taken before the
