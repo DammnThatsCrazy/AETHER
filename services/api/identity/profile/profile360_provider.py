@@ -40,6 +40,7 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PRODUCT_360_SURFACE_DEFINITIONS,
     PROJECTION_SECTION_STATES,
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
@@ -1851,8 +1852,36 @@ def _safe_entity(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _identity_freshness_max_age(slot_id: str) -> Optional[float]:
+    """The Profile 360 contract's freshness threshold for one identity slot."""
+    policy = PRODUCT_360_SURFACE_DEFINITIONS.get("profile360", {}).get("freshnessPolicy") or {}
+    slot_policy = (policy.get("slots") or {}).get(slot_id) or {}
+    value = slot_policy.get("maxAgeSeconds", policy.get("maxAgeSeconds"))
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+
+def _record_freshness(observed_at: Optional[str], slot_id: str) -> dict[str, Any]:
+    """Evaluate one record timestamp against the contract threshold for ``slot_id``."""
+    max_age = _identity_freshness_max_age(slot_id)
+    age = _age_seconds(observed_at)
+    state = (
+        "unknown"
+        if age is None or max_age is None
+        else "fresh"
+        if age <= max_age
+        else "stale"
+    )
+    return {
+        "state": state,
+        "observedAt": observed_at,
+        "ageSeconds": age,
+        "maxAgeSeconds": max_age,
+        "policy": "profile360_contract_freshness_policy" if max_age is not None else "not_evaluated",
+    }
+
+
 def _age_seconds(observed_at: Optional[str]) -> Optional[float]:
-    """Compute descriptive age only; the provider has no freshness threshold."""
+    """Compute a record's age from its own timestamp."""
     if observed_at is None:
         return None
     try:
@@ -4758,7 +4787,36 @@ class Profile360Provider:
             if history_obj is not None and (history_obj.present or history_obj.event_count)
             else "unknown"
         )
-        freshness_state = "unknown"
+        profile_observed_at = (
+            _safe_text(record.get("updated_at") or record.get("created_at")) if record else None
+        )
+        entity_observed_at = (
+            _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
+            if entity_record
+            else None
+        )
+        # Current reads are evaluated against the Profile 360 contract freshness
+        # threshold from each record's own timestamp; historical reads are not.
+        profile_freshness = (
+            _record_freshness(profile_observed_at, SLOT_ENTITY_IDENTITY)
+            if temporal.as_of is None
+            else {**_record_freshness(None, SLOT_ENTITY_IDENTITY), "observedAt": profile_observed_at}
+        )
+        entity_freshness = (
+            _record_freshness(entity_observed_at, SLOT_KNOWN_UNKNOWN_RESOLUTION)
+            if temporal.as_of is None
+            else {
+                **_record_freshness(None, SLOT_KNOWN_UNKNOWN_RESOLUTION),
+                "observedAt": entity_observed_at,
+            }
+        )
+        freshness_state = (
+            "fresh"
+            if profile_freshness["state"] == "fresh" and entity_freshness["state"] == "fresh"
+            else "stale"
+            if "stale" in {profile_freshness["state"], entity_freshness["state"]}
+            else "unknown"
+        )
 
         summary_state = (
             "degraded"
@@ -4777,7 +4835,7 @@ class Profile360Provider:
             if "available" in {profile_state, entity_state, event_state, history_state}
             else "unknown"
         )
-        if freshness_state == "unknown" and state_state == "available":
+        if freshness_state != "fresh" and state_state == "available":
             state_state = "degraded"
 
         limited_profile = _safe_profile(record) if record else None
@@ -4791,20 +4849,7 @@ class Profile360Provider:
                 "record": _safe_entity(entity_record) if entity_record else None,
                 "source": "entity_registry" if entity_record else None,
                 "evidenceRef": entity_ref.model_dump() if entity_ref else None,
-                "freshness": {
-                    "state": "unknown",
-                    "observedAt": (
-                        _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                        if entity_record
-                        else None
-                    ),
-                    "ageSeconds": _age_seconds(
-                        _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                        if entity_record
-                        else None
-                    ),
-                    "policy": "not_evaluated",
-                },
+                "freshness": entity_freshness,
                 "reason": canonical_entity.reason,
             },
             "canonicalResolution": {
@@ -5026,14 +5071,7 @@ class Profile360Provider:
                             "id": "identity",
                             "state": profile_state,
                             "reason": identity.reason,
-                            "freshness": {
-                                "state": freshness_state,
-                                "observedAt": _safe_text(record.get("updated_at")) if record else None,
-                                "ageSeconds": _age_seconds(
-                                    _safe_text(record.get("updated_at")) if record else None
-                                ),
-                                "policy": "not_evaluated",
-                            },
+                            "freshness": profile_freshness,
                         },
                         {
                             "id": SLOT_KNOWN_UNKNOWN_RESOLUTION,
@@ -5041,25 +5079,15 @@ class Profile360Provider:
                             "authority": "entity_registry",
                             "resolution": identity_content["canonicalResolution"],
                             "reason": canonical_entity.reason,
-                            "freshness": {
-                                "state": "unknown",
-                                "observedAt": (
-                                    _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                                    if entity_record
-                                    else None
-                                ),
-                                "ageSeconds": _age_seconds(
-                                    _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                                    if entity_record
-                                    else None
-                                ),
-                                "policy": "not_evaluated",
-                            },
+                            "freshness": entity_freshness,
                         },
                         {
                             "id": "freshness",
-                            "state": "unknown",
-                            "reason": "No canonical Profile360 freshness policy is available.",
+                            "state": freshness_state,
+                            "reason": (
+                                "Identity and canonical entity records are evaluated from their "
+                                "own timestamps against the Profile 360 contract freshness policy."
+                            ),
                         },
                         {
                             "id": "session_history",
@@ -5086,8 +5114,11 @@ class Profile360Provider:
                     "temporalMode": temporal.mode,
                     "asOf": temporal.as_of,
                     "freshness": {
-                        "state": "unknown",
-                        "reason": "No canonical Profile360 freshness policy is available.",
+                        "state": freshness_state,
+                        "reason": (
+                            "Identity and canonical entity records are evaluated from their own "
+                            "timestamps against the Profile 360 contract freshness policy."
+                        ),
                     },
                 },
                 warnings=[temporal.error] if temporal.error else None,
