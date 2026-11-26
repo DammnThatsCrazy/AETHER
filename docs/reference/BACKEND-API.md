@@ -37,7 +37,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
+  "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:a07dc987030876d36d369d09cf980f9165f5ffd308af7a2158ce6db501bdbc33"
   "services/api/identity/": "sha256:6cdf1d6b5b257ff5e299f31d0a1dcf00f7dd0c5ac87af3d7b44db397ad923e4d"
   "services/api/ingestion/": "sha256:273ea76bac64d85128190f176029ce6bf459974655b50b4dd2a58262ff9f02b9"
@@ -2103,6 +2103,9 @@ authenticated tenant and actor rather than caller-supplied identity:
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain
 source, policy, evidence, completeness, and freshness limitations.
+A slot whose bound projection section is `missing`, `unknown`, `unavailable`,
+`stale` or `degraded` always carries a reason: `bound_projection_section_<state>`
+plus the section's own warnings.
 Workflow360 frame reads may select a historical definition only for an exact
 workflow ID and point-in-time `asOf` anchor from a complete bounded revision
 history. The HTTP definition route above returns the latest revision.

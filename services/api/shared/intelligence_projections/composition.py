@@ -654,6 +654,10 @@ def _compose_slot_content(
                 "degraded",
             }:
                 incomplete_bound_source = True
+                # Say why: the section's own state and warnings, so a slot that
+                # cannot be read is never left without a reason.
+                reasons.append(f"bound_projection_section_{section.state}")
+                reasons.extend(str(w) for w in (section.warnings or []) if w)
             section_evidence: list[EvidenceRef] = []
             if section.state == "available" and section.content is not None:
                 section_payload = {

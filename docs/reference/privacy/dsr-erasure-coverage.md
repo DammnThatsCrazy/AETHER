@@ -12,7 +12,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:5efa2423993f2817275da84fb25008ba2ba81d8b5e300ea76cd7313dae7e9a04"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:48c1663ad19c44589f1d6f8f9efae58283293bbf3c00f9edb1a22187871b5fbc"
-  "services/api/governance/consent/erasure_planes.py": "sha256:f050c2fd767a21619d6141551cea3467fa3fa63b47f423db76039575287dea4f"
+  "services/api/governance/consent/erasure_planes.py": "sha256:969cc0fb0579e54852ab388de6bb702aa194c1ba28f809f48f70ebf9a8557ad7"
   "services/api/governance/dsr_propagation/models.py": "sha256:dc637c93dfb5223b5f45ce3f82e03a25fc0bc92cb0efcc60e415e1fa6c63a619"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
@@ -66,9 +66,16 @@ and database cascade do not create a separate user-subject DSR erasure receipt
 or prove that a DSR request resolved and erased the mapped case.
 
 The DSR names `user_id` (and optionally the SDK `anonymous_id`). Before any
-store is touched, `resolve_subject` reads `identity_aliases` (the `user_id` and
-`anonymous_id` signals are stored un-hashed) for the canonical entity ids that
-represent the subject, plus merge tombstones folded into them. An entity that
+store is touched, `resolve_subject` reads `identity_aliases` for the canonical
+entity ids that represent the subject, plus merge tombstones folded into them.
+It matches every key the resolver stores an alias under
+(`subject_alias_keys`): a `user_id` alias is a tenant-scoped hash of
+`<namespace>:<user_id>` for the tenant namespace, each site namespace the id was
+seen under, and the bare id; an `anonymous_id` alias is the namespaced raw value;
+older rows hold the raw value. (Matching only the raw value found nothing for
+current rows and left an erased person resolvable while the step reported
+`completed`; the seeded release scenario now proves the person answers `404`
+after erasure.) An entity that
 owns the `anonymous_id` alias is included only when it carries no `user_id`
 alias for a different person (a shared device is never erased as this subject).
 The identity planes — which destroy that mapping — run **last**, and only when
@@ -79,7 +86,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 
 | Component | Store(s) | Action | Evidence |
 |---|---|---|---|
-| `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + raw `user_id`/`anonymous_id` signals) | rows deleted |
+| `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + the subject's `user_id` alias keys + unlinked `anonymous_id` aliases; a shared device's alias owned by another person stays) | rows deleted |
 | `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`; `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
 | `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
