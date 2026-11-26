@@ -5071,6 +5071,7 @@ class Profile360Provider:
                             "id": "identity",
                             "state": profile_state,
                             "reason": identity.reason,
+                            "evidenceRef": profile_ref.model_dump() if profile_ref else None,
                             "freshness": profile_freshness,
                         },
                         {
@@ -5079,6 +5080,7 @@ class Profile360Provider:
                             "authority": "entity_registry",
                             "resolution": identity_content["canonicalResolution"],
                             "reason": canonical_entity.reason,
+                            "evidenceRef": entity_ref.model_dump() if entity_ref else None,
                             "freshness": entity_freshness,
                         },
                         {
