@@ -77,11 +77,11 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:342af4bf7575620b84e0d6fce89f1bba4e31257f11af8b3e80263a1be8402f30"
+  "packages/shared/": "sha256:fd93c8dc7627fd9e39def75e27b90af3cead32bf403a9aec6ac2d67301c80ee3"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:6752eeb075012aa6865cad358b84b90db292b5b818ec2b494641a50886f4ddac"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:2522f19be837fdde0ee77b12c7c2a3ee8da693d3ad4dd85d6bb5885d4fe436d9"
+  "services/api/actions/agent/execution360_provider.py": "sha256:db04d369d3169e57ef72e96e3c323283419ef6d9597c4ac7fb00ec226cf18632"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -97,7 +97,7 @@ source_hashes:
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
+  "services/api/identity/account360_provider.py": "sha256:4cae21238b0bd9cfb957fba1f750a35290cc77518da428f76c47add5996ee986"
   "services/api/ingestion/ingestion/replay.py": "sha256:65f898480787b71d14c8f687351844fdf5585cd67664ff5c32699328594b24ce"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -118,7 +118,7 @@ source_hashes:
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:075dd15490f0ead55d8eaaae0c88580d7ea496b1173da190e28c3459ff74cb29"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 # Aether vNext — Architecture Guide
@@ -789,6 +789,9 @@ tenant, agent, source-row, event, schema, and timestamp references; Rights
 source identity, source trust, freshness, and unlinked historical rows remain
 unknown. Execution360 joins current x402 approval-decision evidence to admitted
 run IDs, while non-commerce authorities and historical links remain unknown.
+Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
+events by the same rule as the `source_reported_run_failure` claim, so the
+failure inventory never contradicts the claim it supports.
 Execution360 actor attribution now records the authenticated initiating
 principal separately from the acting agent and links its `USER_ID` only through
 an exact tenant-scoped active alias and active surviving canonical Human

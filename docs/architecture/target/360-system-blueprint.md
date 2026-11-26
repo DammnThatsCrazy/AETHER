@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:aee334319fb388eb6d562affb2511e67be63be9ca56b73adf20122a685b79c8e"
 ---
 
 # 360 System Blueprint
@@ -132,31 +132,31 @@ freshness, conversation-exclusive membership, and business outcomes remain
 unverified.
 
 The count below is from required slots with `partialImplementationReason` in
-the registry on this branch. The other 69 required slots have no partial flag;
+the registry on this branch. The other 56 required slots have no partial flag;
 that fact alone is **not** a runtime completion finding. Every surface has at
 least one explicitly partial required slot, so **0 of 18 surfaces** meet the
 full backend contract today.
 
 | Surface | Required | Explicitly partial | Partial required slots |
 |---|---:|---:|---|
-| Agent360 | 11 | 6 | owner_delegator, delegation_chain, capabilities, policy_boundary, risk_summary, evidence_trace |
-| Execution360 | 11 | 7 | execution_summary, tool_calls, approval_chain, authority_check, latency_cost, risk_events, evidence_trace |
-| Episode360 | 11 | 7 | timeline, touchpoints, communications, agent_handoffs, conversion_events, attribution_links, risk_flags |
-| Profile360 | 13 | 9 | session_history, agent_delegations, communications, syndicates, relationships, value_summary, risk_summary, location_temporal, likely_next_states |
+| Agent360 | 11 | 6 | capabilities, delegation_chain, evidence_trace, owner_delegator, policy_boundary, risk_summary |
+| Execution360 | 11 | 7 | approval_chain, authority_check, evidence_trace, execution_summary, latency_cost, risk_events, tool_calls |
+| Episode360 | 11 | 7 | agent_handoffs, attribution_links, communications, conversion_events, risk_flags, timeline, touchpoints |
+| Profile360 | 13 | 9 | agent_delegations, communications, likely_next_states, location_temporal, relationships, risk_summary, session_history, syndicates, value_summary |
 | Identity360 | 10 | 2 | namespace_map, wallets |
-| Journey360 | 11 | 9 | journey_summary, stages, episodes, agent_interventions, communications, dropoffs, conversions, attribution, recommended_actions |
-| Communications360 | 11 | 7 | participants, profile_links, journey_links, response_events, agent_authorship, policy_state, risk_flags |
-| Risk360 | 12 | 8 | anomaly_events, policy_flags, poisoning_evidence, propagation_paths, financial_contagion, social_contagion, interventions, audit_history |
-| Value360 | 11 | 9 | web2_value, web3_value, conversion_inventory, attribution_credits, revenue_events, ltv, reconciliation, financial_risk, confidence |
-| Social360 | 10 | 7 | multi_hop_paths, syndicates, influence_paths, propagation, social_contagion, trust_edges, risk_edges |
-| Campaign360 | 11 | 6 | source_classification, signal_sources, conversions, cohorts_syndicates, performance, anomalies |
-| Signals360 | 10 | 7 | source_inventory, classification, quality, normalization, linked_entities, campaign_links, risk_flags |
-| Account360 | 11 | 6 | members, profiles, journeys, communications, risk, contracts |
-| Location360 | 11 | 8 | timezone, activity_density, journeys, campaigns, profiles, value, risk, normalization |
-| Workflow360 | 11 | 8 | workflow_summary, triggers, actors, approvals, agent_steps, actions, outcomes, risk |
-| Memory360 | 10 | 4 | memories, cards, embeddings_meta, policy_state |
-| Commerce360 | 11 | 7 | product_offer_summary, catalog_links, exposures, intent, cart_checkout, availability_price, risk |
-| Support360 | 10 | 10 | case_summary, conversation_history, callbacks, participants, sla, journey_links, agents, risk, resolution, evidence_trace |
+| Journey360 | 11 | 9 | agent_interventions, attribution, communications, conversions, dropoffs, episodes, journey_summary, recommended_actions, stages |
+| Communications360 | 11 | 8 | agent_authorship, journey_links, participants, policy_state, profile_links, response_events, risk_flags, thread_summary |
+| Risk360 | 12 | 12 | agent_amplification, anomaly_events, audit_history, evidence_trace, financial_contagion, interventions, poisoning_evidence, policy_flags, propagation_paths, risk_summary, social_contagion, source_trust |
+| Value360 | 11 | 11 | attribution_credits, confidence, conversion_inventory, evidence_trace, financial_risk, ltv, reconciliation, revenue_events, value_summary, web2_value, web3_value |
+| Social360 | 10 | 7 | influence_paths, multi_hop_paths, propagation, risk_edges, social_contagion, syndicates, trust_edges |
+| Campaign360 | 11 | 6 | anomalies, cohorts_syndicates, conversions, performance, signal_sources, source_classification |
+| Signals360 | 10 | 10 | campaign_links, classification, evidence_trace, freshness, linked_entities, normalization, quality, risk_flags, signal_summary, source_inventory |
+| Account360 | 11 | 9 | agents, communications, contracts, journeys, members, profiles, relationships, risk, value |
+| Location360 | 11 | 8 | activity_density, campaigns, journeys, normalization, profiles, risk, timezone, value |
+| Workflow360 | 11 | 8 | actions, actors, agent_steps, approvals, outcomes, risk, triggers, workflow_summary |
+| Memory360 | 10 | 4 | cards, embeddings_meta, memories, policy_state |
+| Commerce360 | 11 | 7 | availability_price, cart_checkout, catalog_links, exposures, intent, product_offer_summary, risk |
+| Support360 | 10 | 10 | agents, callbacks, case_summary, conversation_history, evidence_trace, journey_links, participants, resolution, risk, sla |
 
 Communications360 response events also expose explicit `In-Reply-To` associations
 through bounded exact tenant/provider/account/thread Silver target reads. Only

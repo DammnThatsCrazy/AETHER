@@ -34,19 +34,19 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:c9d659700450a7abd258d48551721ada436987ee05b956695daed974300dcf3d"
+  "services/api/actions/": "sha256:a2652bef4c7bccf0a73da9b2c13b91a42159995ce42b127244de5880a4400dea"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
-  "services/api/graph/": "sha256:a07dc987030876d36d369d09cf980f9165f5ffd308af7a2158ce6db501bdbc33"
-  "services/api/identity/": "sha256:6cdf1d6b5b257ff5e299f31d0a1dcf00f7dd0c5ac87af3d7b44db397ad923e4d"
-  "services/api/ingestion/": "sha256:273ea76bac64d85128190f176029ce6bf459974655b50b4dd2a58262ff9f02b9"
-  "services/api/intelligence/": "sha256:c476492867fd0ccd73c4d3eb347f55b1d25c67bb5f378433b1655f8c83b929dc"
-  "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
+  "services/api/graph/": "sha256:04a852c26b9427b85cae6f0c155c93065af2c928b798f2ded88e55224aed70d2"
+  "services/api/identity/": "sha256:5616a7c55b64d179a3755ae1a5604b17ead5e6d43d5c7b2e1bb70f6248eaa8be"
+  "services/api/ingestion/": "sha256:deea36d30d6bf9859b56f16ffc43c7a664495d47873c9e80c060f5dc62228318"
+  "services/api/intelligence/": "sha256:31169a2e04dac8bc5a968fe95f0644514d69f3f07748905b062e9ef4b69ad6c5"
+  "services/api/journeys/": "sha256:b64763e321e894877e0f2b659fb7267ec72d497e3ba2f68714d9de9df709bf5e"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
+  "services/api/value/": "sha256:5779f51d925c51d8c8f400df62637e5e5561b456f6f824c5cb196309d7359fa6"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2458,6 +2458,25 @@ repository has no canonical context-card or embedding-metadata records;
 optional vector references and semantic pointers do not provide that authority.
 These gaps need tenant-scoped source records with evidence and policy/freshness
 semantics before providers can connect them.
+
+WO-08 slot work (seeded public-route proofs in `tests/unit/experience360/`):
+Memory360 `decay` returns each active observation's recency weight recomputed
+with the Gold reducer's own decay function, only when the Gold row's reducer
+version and half-life match the running reducer; `conflicts` returns the
+reducer's material stance split as conflict objects naming the observations on
+each side (no split reads empty); `source_links` joins each observation's
+source event to its unique same-tenant Bronze row by event id, type and time.
+Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
+events by the same rule as the `source_reported_run_failure` claim, so the
+inventory never contradicts the claim. Profile360's identity state section
+evaluates each identity and canonical entity record's own timestamp against
+the contract freshness policy (24 hours); a stale or untimestamped record keeps
+the section degraded, and historical reads are not evaluated. Location360's
+related slots (`activity_density`, `journeys`, `campaigns`, `profiles`, `value`,
+`risk`) render in their own sections citing only their own authorities, so the
+shared location state section, and with it `place_summary`, `geo_hierarchy`
+and `evidence_trace`, is no longer rejected for citing authorities a slot does
+not declare.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and

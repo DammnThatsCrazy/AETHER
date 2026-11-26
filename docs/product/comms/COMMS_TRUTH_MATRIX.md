@@ -14,9 +14,9 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "services/api/connectors/integrations/connectors/adapters.py": "sha256:f308f8c9b61fb9516998ec4859ab1c3879bda32d8a596d620544961e8f933b9a"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:f1ac1e82dd95a777fdc182b5f5c1451548c9cf3208b5bd0651d99f299910a4fb"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:639734743df3095b14e860048c52db03c7ae3c08615e1f73008874b7a8ef7b79"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
-  "services/api/journeys/measurement/silver_adapters.py": "sha256:084dfd921dce491ec3eceb43d494a3afbb4e7bfdf580486b21b6c512e2266165"
+  "services/api/journeys/measurement/silver_adapters.py": "sha256:52a74f7a143de2a7f289072ead6f045e94b9daf47811f84a96649f4189c9bc52"
 ---
 
 # Communications Intelligence — Repository Truth Matrix (Phase 0)
