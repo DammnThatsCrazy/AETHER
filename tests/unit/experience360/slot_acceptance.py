@@ -22,6 +22,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "agent360": ("execution_history", "tool_usage"),
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),
     },
+    "agentic_slots": {
+        "execution360": ("failures",),
+        "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
+    },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
     },
@@ -47,11 +51,9 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "commerce360": ('campaign_links', 'evidence_trace', 'purchase', 'value'),
     "communications360": ('campaign_links', 'evidence_trace', 'message_inventory'),
     "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
-    "execution360": ('failures',),
     "identity360": ('conflicts', 'devices_sessions', 'policy_redactions'),
     "journey360": ('evidence_trace', 'touchpoints'),
     "location360": ('evidence_trace', 'geo_hierarchy', 'place_summary'),
-    "memory360": ('conflicts', 'decay', 'evidence_trace', 'semantic_summary', 'source_links', 'topics'),
     "profile360": ('identity_spine', 'known_unknown_resolution'),
     "risk360": ('agent_amplification', 'evidence_trace', 'risk_summary', 'source_trust'),
     "signals360": ('evidence_trace', 'freshness', 'signal_summary'),
