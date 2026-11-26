@@ -58,8 +58,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "location360": ('evidence_trace', 'geo_hierarchy', 'place_summary'),
     "memory360": ('conflicts', 'decay', 'evidence_trace', 'semantic_summary', 'source_links', 'topics'),
     "profile360": ('identity_spine', 'known_unknown_resolution'),
-    "risk360": ('agent_amplification', 'evidence_trace', 'risk_summary', 'source_trust'),
-    "signals360": ('evidence_trace', 'freshness', 'signal_summary'),
     "social360": ('communities', 'evidence_trace', 'relationship_map'),
     "workflow360": ('evidence_trace', 'failures', 'runs'),
 }

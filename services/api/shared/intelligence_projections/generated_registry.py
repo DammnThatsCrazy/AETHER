@@ -5194,10 +5194,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "displayName": "Risk 360",
         "domainSlots": [
             {
-                "id": "agent_amplification",
-                "requirement": "required",
-                "description": "Persisted agentic delegation abuse signal only for exact agent subject.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
+                "description": "Persisted agentic delegation abuse signal only for exact agent subject.",
+                "id": "agent_amplification",
+                "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5205,7 +5205,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent",),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "observations", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
@@ -5252,10 +5253,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "evidence_trace",
-                "requirement": "required",
-                "description": "Exact assessment, signal, and source ingress evidence references.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "source_provenance", "transfers"),
+                "description": "Exact assessment, signal, and source ingress evidence references.",
+                "id": "evidence_trace",
+                "partialImplementationReason": "Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5263,7 +5264,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent", "cluster", "contagion_path", "entity", "relationship", "source"),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "id": "execution_exposure",
@@ -5424,10 +5426,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "risk_summary",
-                "requirement": "required",
-                "description": "Exact scoped canonical assessment and dimension state with evidence and confidence.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
+                "description": "Exact scoped canonical assessment and dimension state with evidence and confidence.",
+                "id": "risk_summary",
+                "partialImplementationReason": "Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5435,7 +5437,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent", "cluster", "entity", "relationship", "source"),
                         "sectionIds": ("evidence", "findings", "state", "summary")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "consent_policy_decisions", "entity_graph", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_signals", "social_relationship_evidence_events", "transfers"),
@@ -5453,10 +5456,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "source_trust",
-                "requirement": "required",
-                "description": "Gateway stamped ingress classification for an exact source subject; reliability remains unknown.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_signals", "social_relationship_evidence_events", "source_provenance", "transfers"),
+                "description": "Gateway stamped ingress classification for an exact source subject; reliability remains unknown.",
+                "id": "source_trust",
+                "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5464,7 +5467,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("source",),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             }
         ],
         "freshnessPolicy": {
@@ -5654,10 +5658,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "evidence_trace",
-                "requirement": "required",
-                "description": "Evidence references for bounded derived signal records.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Evidence references for bounded derived signal records.",
+                "id": "evidence_trace",
+                "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5665,13 +5669,14 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("evidence_trace",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
-                "id": "freshness",
-                "requirement": "required",
-                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
+                "id": "freshness",
+                "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5679,7 +5684,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("freshness",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("behavioral_signals", "identity"),
@@ -5742,10 +5748,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "signal_summary",
-                "requirement": "required",
-                "description": "Bounded tenant and entity scoped translator-derived signal records.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Bounded tenant and entity scoped translator-derived signal records.",
+                "id": "signal_summary",
+                "partialImplementationReason": "Reads translator-derived behavioral_signals rows. They exist only after a behavior profile (churn model probability, asset composition or location history) is scored for the entity, which no tenant route seeds; behavioral-engine scan records use another row shape in the same table and are dropped as invalid rather than reinterpreted.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5753,7 +5759,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("signal_summary",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("observations", "source_facts", "source_provenance"),

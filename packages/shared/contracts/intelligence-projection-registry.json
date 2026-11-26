@@ -7062,7 +7062,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof."
         },
         {
           "id": "anomaly_events",
@@ -7213,7 +7214,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available."
         },
         {
           "id": "propagation_paths",
@@ -7351,7 +7353,8 @@
                 "agent"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot."
         },
         {
           "id": "interventions",
@@ -7472,7 +7475,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects."
         },
         {
           "id": "risk_assessment_state",
@@ -9838,7 +9842,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Reads translator-derived behavioral_signals rows. They exist only after a behavior profile (churn model probability, asset composition or location history) is scored for the entity, which no tenant route seeds; behavioral-engine scan records use another row shape in the same table and are dropped as invalid rather than reinterpreted."
         },
         {
           "id": "source_inventory",
@@ -10025,7 +10030,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded."
         },
         {
           "id": "evidence_trace",
@@ -10045,7 +10051,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded."
         }
       ],
       "projectionBindings": [
