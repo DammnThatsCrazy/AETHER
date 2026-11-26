@@ -67,6 +67,19 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
       }),
       evidence: (entityId, input = {}) => invoke('profile360.evidence.get', { ...input, entity_id: entityId }),
     }),
+    governed: Object.freeze({
+      sources: () => invoke('governed.sources', {}),
+      connection: (connectionId) => invoke('governed.connection', { connection_id: connectionId }),
+      coverage: () => invoke('governed.coverage', {}),
+      lineage: (agentId) => invoke('governed.lineage', { agent_id: agentId }),
+      graphChanges: (subjectId, input = {}) => invoke('governed.graph_changes', { ...input, subject_id: subjectId }),
+    }),
+    records: Object.freeze({
+      entity: (entityId, input = {}) => invoke('records.entity.get', { ...input, entity_id: entityId }),
+      relationship: (sourceEntityId, targetEntityId) => invoke('records.relationship.get', {
+        source_entity_id: sourceEntityId, target_entity_id: targetEntityId,
+      }),
+    }),
     continuations: Object.freeze({
       create: async (input) => {
         const result = await createContinuation(input, env, { sourceClient: 'agent' });

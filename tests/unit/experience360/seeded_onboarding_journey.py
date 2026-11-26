@@ -325,11 +325,14 @@ def _journey() -> dict:
             else:
                 auth = {"X-API-Key": server_key}
             user, anonymous = f"{USER}-{sdk_id}", f"{ANONYMOUS}-{sdk_id}"
-            call(sdk, "POST", "/v1/consent/records", {
-                "anonymous_id": anonymous, "user_id": user, "purposes": purposes, "granted": True,
-                "source": f"seeded_onboarding_{sdk_id}", "mode": "opt_in",
-                "idempotency_key": f"seed-onboard-consent-{sdk_id}",
-            }, headers=auth)
+            # An install key records the device's own receipt; consent naming a
+            # person is recorded with the secret key (server-side).
+            receipt = {"anonymous_id": anonymous, "purposes": purposes, "granted": True,
+                       "source": f"seeded_onboarding_{sdk_id}", "mode": "opt_in",
+                       "idempotency_key": f"seed-onboard-consent-{sdk_id}"}
+            if option["key"] != "publishable":
+                receipt["user_id"] = user
+            call(sdk, "POST", "/v1/consent/records", receipt, headers=auth)
             view = "screen" if option["native"] else "page"
             events = [
                 ("identify", "2026-11-23T10:00:00.000Z", {}),

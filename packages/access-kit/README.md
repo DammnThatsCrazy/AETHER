@@ -80,7 +80,7 @@ Supply only the credential required by the command being used:
 | MCP inventory, entity, account, and continuation read tools | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN` with `read` permission; otherwise a saved session from the OS credential store |
 | MCP `continuations_create` | API key or revocable session with `write` permission; the continuation API feature must be enabled |
 | MCP `observe` tool | `AETHER_PUBLISHABLE_KEY` and its bound `AETHER_SITE_ID` |
-| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied |
+| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied. A host that cannot set `Authorization` (Copilot Studio's API-key-in-a-header option) may send the raw key as `X-API-Key: ak_...`; only an API key is read there, and an `Authorization` header always takes precedence |
 | Hosted MCP `observe` tool | Per-request `X-Aether-Observe-Key: pk_...` plus `X-Aether-Site-ID`, alongside the read bearer |
 
 Set at most one explicit tenant read credential: `AETHER_API_KEY` or
@@ -253,6 +253,47 @@ freshness verdict (`fresh`, `stale` or `unknown`) next to its state; a `stale`
 or `unknown` slot is still returned and must not be treated as current. The
 evidence view copies each slot's evidence, provenance, freshness and reason
 codes from the server and leaves out slot content.
+
+## Records
+
+Two named reads return a whole Record in one governed call: everything known
+about one entity (or agent), or what connects two entities. The server composes
+them from existing 360 frames; each slot keeps the state and evidence it
+reported, and entity activity is split direct / delegated / downstream.
+
+```sh
+aether records entity entity_123 --json                     # Entity Record
+aether records entity agent_7 --subject-kind agent --json    # Agent Record
+aether records relationship entity_123 entity_456 --json     # directed pair
+```
+
+```js
+const record = await access.records.entity('entity_123');
+const pair = await access.records.relationship('entity_123', 'entity_456');
+```
+
+MCP hosts get `record_entity_get` and `record_relationship_get`, including over
+the hosted server with delegated OAuth (they need only `read`). The routes are
+`GET /v1/profile/{entity_id}/record` and
+`GET /v1/relationships/{source}/{target}/record`; both are listed in
+`GET /v1/experience360/catalog` under `records`.
+
+## Governed reads
+
+Five named reads answer operational questions about the tenant's own data, each
+with its own state and limitations:
+
+```sh
+aether governed sources --json                    # SDK apps and provider connections
+aether governed connection conn_123 --json        # one connection + health, no secrets
+aether governed coverage --json                   # missing slots per 360 surface
+aether governed lineage orchestrator/child --json # ancestors and sub-agents
+aether governed graph-changes user:t:1 --limit 50 --json
+```
+
+MCP hosts get `governed_sources`, `governed_connection`, `governed_coverage`,
+`governed_lineage` and `governed_graph_changes` (delegated OAuth included); the
+Node client has `access.governed.{sources,connection,coverage,lineage,graphChanges}`.
 
 ## Agent behavior reads
 
@@ -492,7 +533,10 @@ Every POST to the MCP path, including protocol discovery and `tools/list`,
 requires an `Authorization: Bearer` containing an existing Aether secret API
 key (`ak_` plus 24 alphanumeric characters), revocable human session
 (`sess_` plus 48 lowercase hexadecimal characters), or an opt-in Auth0 token
-issued for the exact hosted MCP resource with `access_kit:read`. The handler validates the
+issued for the exact hosted MCP resource with `access_kit:read`. When no
+`Authorization` header is present, the raw secret API key alone may be sent as
+`X-API-Key` (for hosts such as Copilot Studio that set an API key by header
+name); session and OAuth tokens are never read from it. The handler validates the
 credential against the existing tenant-scoped `GET /v1/me` API for each HTTP
 request, then passes the same request-scoped credential to each tool's existing
 API route. Aether revalidates authorization and tenant scope on every API call.

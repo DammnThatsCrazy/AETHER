@@ -33,20 +33,20 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "services/api/actions/": "sha256:b5f42fd6c1e37fe96ddae68ce752cec80bb710a564fb0f9a19bb718f9c98e930"
+  "services/api/actions/": "sha256:c9d659700450a7abd258d48551721ada436987ee05b956695daed974300dcf3d"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:e0682895d149cf749c55fa7e49b2d6840061d477c91631a130eafb970f14462a"
-  "services/api/governance/": "sha256:e10efa8235542f315eab6eb2e4bd993cb4ddc52090f7f7e6ffaf25b6d66ec653"
-  "services/api/graph/": "sha256:f0e51228cbeb2e51898a17833a4fa4d400f4f853adc676063f0ab00a90dd1036"
-  "services/api/identity/": "sha256:1e654270b345266727c5787f01c2bde7a71b9660f0daeba2c284b8d21819b876"
-  "services/api/ingestion/": "sha256:2f3e165a39be52671c339a0fc252ff20fc343ec44e78af0774b59da60e2f8fad"
-  "services/api/intelligence/": "sha256:07202cb37352a48d0bb89256812973c29b03cb9f72a5d8d778fe1deb0ec7e83b"
-  "services/api/journeys/": "sha256:9ca10c0f86af1fec26ca4ab986b8d90b10d1f943d6b14765359a46ef228d6842"
+  "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
+  "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
+  "services/api/graph/": "sha256:a07dc987030876d36d369d09cf980f9165f5ffd308af7a2158ce6db501bdbc33"
+  "services/api/identity/": "sha256:6cdf1d6b5b257ff5e299f31d0a1dcf00f7dd0c5ac87af3d7b44db397ad923e4d"
+  "services/api/ingestion/": "sha256:273ea76bac64d85128190f176029ce6bf459974655b50b4dd2a58262ff9f02b9"
+  "services/api/intelligence/": "sha256:c476492867fd0ccd73c4d3eb347f55b1d25c67bb5f378433b1655f8c83b929dc"
+  "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:fe023dc6b1a7a1847cc75596e14cefdfac70870b050fa5af0a5e7d4b6c3584b3"
+  "services/api/tenancy/": "sha256:04745ab13830d8c0c97d962fbf3ab576d43d5ce99bc57b26761a2c273865efc0"
   "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
-  "services/api/workers/": "sha256:4933683502b4cdc8adafd5ab5b4aacf33a802cbca6e2ba1af8bfd027d19a891b"
+  "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -467,20 +467,31 @@ A publishable key reaches `POST /v1/batch`, `/v1/track`, `/v1/ingest*`,
 `GET /v1/config/sdk/manifest` (its only read, and nothing else under
 `/v1/config`), the two journey-handoff POSTs, the two device-integrity POSTs
 (`/sdk/device-integrity/challenge` and `/verify`), the visitor's consent
-receipt (`POST /v1/consent/records`, which every SDK's `recordReceipt` sends),
+receipt for its own device (`POST /v1/consent/records`, which every SDK's
+`recordReceipt` sends; see below),
 and three native SDK POSTs:
 `/v1/diagnostics/sdk/heartbeat`, `/v1/attribution/deferred/resolve` and
 `/v1/attribution/apple-ads/resolve`. Every request except the manifest read
 must declare a site it is bound to in `X-Aether-Site`
 (`ROUTE_POLICY_SITE_UNDECLARED` / `ROUTE_POLICY_SITE_MISMATCH` otherwise).
-Consent receipts (`/v1/consent/records`) and identity lookups need a secret key.
+A consent receipt sent with a publishable key must carry an `anonymous_id` and
+name no other subject: a `user_id` / `subject_id` that differs from it is
+refused with 403 `publishable_key_consent_device_scope_only` (not rewritten,
+because the receipt's integrity hash covers the subject). The key ships in page
+HTML and app binaries, so it may speak for a device, never grant consent for a
+person. Consent naming a person is recorded with a secret key or server-side.
+The device's receipt still covers that device's identified events: when a person
+has no receipt of their own, consent evaluation uses the receipt recorded for the
+same anonymous id with no subject, and a person's own receipt (an explicit
+denial included) always wins. Consent reads and identity lookups need a secret
+key.
 
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/v1/sdk/sites` | GET | List the tenant's sites (`limit`, `include_revoked`) |
-| `/v1/sdk/sites` | POST | Register a site: `name`, `platform` (`web` default, `ios`, `android`, `react_native`), `origins[]` for web or `app_ids[]` (bundle ID / package name) for native, `environment` |
+| `/v1/sdk/sites` | POST | Register a site: `name`, `platform` (`web` default, `ios`, `android`, `react_native`), `origins[]` for web or `app_ids[]` (bundle ID / package name) for native, `environment`, optional `app_group` (the tenant's sites for one product, e.g. its iOS app and its website; journey handoff tokens bind to it) |
 | `/v1/sdk/sites/{site_id}` | GET | One site plus the keys bound to it and whether it is installable |
-| `/v1/sdk/sites/{site_id}` | PATCH | Rename, re-scope origins (web) or app ids (native), change environment, or revoke |
+| `/v1/sdk/sites/{site_id}` | PATCH | Rename, re-scope origins (web) or app ids (native), change environment or `app_group` (empty string removes it), or revoke |
 | `/v1/sdk/sites/{site_id}` | DELETE | Remove the site; refused with 409 while a publishable key is still bound to it |
 | `/v1/sdk/sites/{site_id}/install` | GET | The install page: snippet with a placeholder key, bound keys, loader URL, and the first-signal expectation |
 | `/v1/sdk/sites/{site_id}/keys` | POST | Mint a publishable key bound to this site; the only response that returns the raw key, and for a web site a pasteable snippet (`snippet` is null for native sites, which configure the key and site id in code) |
@@ -630,6 +641,8 @@ OFF; on in staging, off in production). Drives a new tenant from plan selection 
 the CS-driven onboarding subsystem. Tenant scope comes from the authenticated API
 key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 `docs/reference/source-of-truth/ACTIVATION.md`.
+The one exception is `GET /v1/activation/readiness`, which is mounted in every
+environment.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -640,6 +653,7 @@ key. GETs require `read`; state-changing POSTs require `write`. Full behavior:
 | `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
+| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. It also returns the launch-check view the frontend reads (`checks`, `ready`, `blocking`): checks the chain measures (`api_key_issued`, `sdk_or_connector_configured`, `events_received`, `bronze_write_verified`, `identity_resolution_verified`, `graph_projection_verified`, `profile360_verified`) are decided by evidence and marked `source: measured`; every other check comes from the recorded launch snapshot. Mounted whatever `AETHER_ACTIVATION_ENABLED` says. |
 
 ### Intent-driven activation (WS-3)
 
@@ -1800,7 +1814,10 @@ The same job executes every other DSR propagation component: identity aliases,
 subjects and graph edges; Profile 360 snapshots; Gold feature rows; ML
 training/model assessments; the prediction cache; export and audit-export
 artifacts; tenant view caches; replay envelopes; connector-derived identities;
-derivatives P&L snapshots; Silver facts; and the hash-chained Bronze tier.
+derivatives P&L snapshots; Silver facts; the hash-chained Bronze tier; and
+the domain-module stores (agentic observability, cross-domain accounts and RWA
+holdings, agent correlation observations, and intelligence findings such as
+risk assessments, recommendations and hypotheses naming the subject).
 Bronze rows are erased by chain-preserving tombstone. Reward eligibility
 decisions are retained under legal retention (`skipped_legal_hold`). No step
 is left `pending`, so the request's `overall` becomes `completed`, or
@@ -2062,8 +2079,8 @@ providers; it does not create a separate truth store or write graph state.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads |
-| GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state |
+| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
+| GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state, plus `records`: the Entity / Agent and Relationship Records, each with its route, Access Kit capability and the surfaces and slots it composes per subject kind |
 
 Frame slots carry a freshness verdict when the surface declares
 `freshnessPolicy.slots` (Profile360 today). On a current read, a slot is
@@ -2792,7 +2809,8 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}` | Group details with member count |
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
-| GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, avg confidence) |
+| GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |
@@ -3772,6 +3790,30 @@ never fabricate a fidelity or influence figure.
 Relationship refs and fidelity runs persist on the Computation Substrate (one run
 slot per relationship); see `docs/reference/source-of-truth/COMPUTATION_SUBSTRATE.md`.
 
+## Agent Interface (AX)
+
+What agent tools did in this workspace, read from the tamper-evident audit
+ledger's `access.interaction` rows (one per Access Kit MCP, CLI or server SDK
+call). No new store and no inference. `admin` permission, as for audit trails.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/v1/agent-interface/activity` | admin | Groups interactions by calling client and protocol (counts by outcome, first and last seen, actors, capabilities read) and lists recent calls with `request_id`, `audit_event_id` and whether the row carries an integrity hash. Filters: `outcome`, `protocol`, `client`, `capability`, `since`, `limit` (≤ 200). `client_reported` is the calling tool's own User-Agent, forwarded by the hosted MCP as `x-aether-access-client`; it is evidence of what the client claims, never identity. Scans the newest 2000 rows and says so (`truncated`). |
+
+## Records (C5)
+
+Read-only records composed from governed 360 frames. Every slot goes through the
+same frame runtime and central policy evaluator as `POST /v1/360/frames`, with
+purpose `record`. Records copy slots and never fill them: an unavailable slot
+stays unavailable, with its limitations. A surface that fails or does not apply
+to the subject marks only its own section `unavailable`. Not flag-gated; `read`
+permission.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/v1/profile/{entity_id}/record` | read | Entity Record. `subject_kind=entity` (default) or `agent`. Sections by surface (identity, value, risk; for agents also delegation, lineage, execution). `activity.split` separates `direct`, `delegated` and `downstream` activity, keeping the acting agent and on whose behalf (`actor_entity_id`, `through_agent_id`, `acting_for`). An entity's own direct activity lives in its identity and journeys. The id may contain `/`, so deployment-scoped agent ids (`orch/worker`) reach the Agent Record. Access Kit capability `records.entity.read` (CLI `aether records entity`, MCP `record_entity_get`). |
+| `GET` | `/v1/relationships/{a}/{b}/record` | read | Relationship Record for a directed pair (subject `a::b`): graph and relationship basis, delegation grants in both directions with `verified` (grantor-asserted), lineage attribution, influence and risk sections. `communications` is `not_available`. `422` when `a == b`. Access Kit capability `records.relationship.read` (CLI `aether records relationship`, MCP `record_relationship_get`). |
+
 ---
 
 ## Error Responses
@@ -3909,6 +3951,24 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 
 ---
 
+## Geo: places and location policy (`/v1/geo/*`)
+
+Served from the governed location facts the location authority writes (C3,
+[LOCATION-FACTS.md](../architecture/LOCATION-FACTS.md)). The old "not
+provisioned" stub is retired. Counts are distinct subjects. A place below the
+minimum group size reads `suppressed`, never zero, and its members are never
+listed. The threshold has a floor per role (network egress 5, commerce 10,
+residence or declared address 20). It rises with tenant size, by about 0.1% of
+the tenant's located subjects, up to 25. A tenant may raise it but never lower it.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city`; `geo_id` (a `geo:` place id) is required below `global`. Returns `entity_count` (number or `suppressed`), `children` (only buckets at or above `k`), `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&limit=&offset=` | `read`. Subjects located in one place. `total` is `suppressed` and the list is empty when the place is below `k`. |
+| GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
+| PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
+| POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
+
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 
 Operators holding `kyber.graph.entities.cross_tenant.read` (D3, no tenant scope)
@@ -3919,6 +3979,37 @@ History (the governance audit ledger).
 |---|---|---|
 | GET | `/v1/kyber/graph/entities/search?q=&limit=` | Entities whose id or name-like property contains `q`, across every tenant: `{results: [{tenant_id, vertex_id, vertex_type, display, matched_on}], result_count, tenant_count, tenants_searched, scanned, truncated}`. Walks tenants one at a time with tenant-scoped graph reads (never a whole-graph page filtered afterwards), bounded in total; a cut walk reports `truncated` with `scanned`. |
 | GET | `/v1/kyber/graph/entities/{tenant_id}/{vertex_id}` | One tenant's entity, its properties and same-tenant neighbours; `found: false` when absent |
+
+## Governed reads (`/v1/governed-reads/*`, WO-09)
+
+Tenant reads over existing authorities. Each needs `read`, takes the tenant from
+the credential, passes the WO-01 rights gate for its scope
+(`RIGHTS_PROJECTION_READ_ROLLOUT`: `shadow` records the decision beside the read,
+`enforce` refuses with `403 rights_restricted` before it), is a named Access Kit
+capability (CLI `aether governed ...`, MCP `governed_*`, Node `access.governed.*`;
+delegated OAuth included), and returns `{read, state, limitations, ...}`: a part
+that cannot be read makes the answer `degraded` with the reason, never an empty
+list.
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/v1/governed-reads/sources` | Every SDK app (readiness chain) and provider connection: kind, id, state, last evidence time; `not_healthy` count; readiness `blocking_reasons` |
+| GET | `/v1/governed-reads/sources/{connection_id}` | One provider connection and its health report. Credential references and configuration values are never returned (`config_keys` only). `404` for another tenant's connection |
+| GET | `/v1/governed-reads/coverage` | Per product 360 surface that is not ready: missing required slots, unmeasured authorities, blocking reason; readiness stages that are not ready |
+| GET | `/v1/governed-reads/lineage/agents/{agent_id}` | The agent's lineage node, ancestors and direct children (sub-agents, `orchestrator/child`) from the lineage fold, with its disclosure; `unknown` for an agent outside the fold |
+| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject: its own node mutations and every edge write or revocation with it at either endpoint (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200) |
+
+## Kyber graph history (`/v1/kyber/graph-history/*`)
+
+Operator only (`require_kyber_operator`). Whether each tenant's graph history is
+the truth its projection serves. Responses carry digests, counts and states,
+never graph payloads. See `docs/architecture/GRAPH-HISTORY.md`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/kyber/graph-history` | Fleet: `{tenants: [{tenant_id, promoted, promoted_at, failed_after_promotion, last_run_at, last_run_passed, consecutive_failures, truncated}], totals: {tenants, promoted, failing, failed_after_promotion}}`, failures after promotion first |
+| GET | `/v1/kyber/graph-history/tenants/{tenant_id}` | One tenant: `gateway {global_mode, effective_mode, auto_enforce_on_parity}`, `last_parity`, `promotion`, `checkpoints`, `checkpoint_read_error`, `ready`, `blocking` |
+| POST | `/v1/kyber/graph-history/tenants/{tenant_id}/parity` | 202: queue a `graph.history_parity` job for the tenant through the durable jobs platform |
 
 ## Kyber ML Admin (v8.9.0)
 
@@ -4106,6 +4197,8 @@ Run-explanation evidence separates `delegation_resolution` (canonical record/par
 
 ### Agent spawn lineage
 
+Agent 360's `spawned_agents` slot is read from the lineage fold's direct children (tasks delegated inside the agent's deployment, `basis: lineage_delegation`) beside graph spawn edges (`basis: graph_spawn_edge`); a complete fold is `available` or `empty`. The fold is current state, so on a frame anchored in the past (`asOf`) only children first seen by the anchor are listed, the slot is never complete (`degraded` or `unknown`) and it carries `lineage_fold_not_as_of_anchor`. `agent_subagent_spawned` stays non-emittable by tenant intake.
+
 - `GET /v1/agent/agents/{root_agent_ref}/lineage?max_depth=8` (up to 32) — `agent:manage`. Orchestrator to sub-agent tree from `agent_subagent_spawned` facts with run, tool-call and outcome rollups. Source-reported, tenant-scoped, bounded (`truncated` lists applied bounds); it never identifies a controlling person. The spawn and per-agent activity reads are capped (1,000 spawn facts, 200 facts per agent); when a cap bites, `source_truncation` says so and `source_status` is `incomplete` rather than `empty`.
 
 ### High-cardinality principal and agent lineage
@@ -4119,12 +4212,19 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `GET /v1/agent-lineage/principals/{id}/risk` — Risk360 fan-out assessment. Scale is reported as context and cannot raise the level on its own; `triggered_signals` lists the behavioral evidence.
 - `GET /v1/agent-lineage/principals/{id}/restatements` — what corrections changed.
 - `POST /v1/agent-lineage/principals/{id}/export` — also needs `export` or `admin`. Enqueues the extraction as a job; `GET /v1/agent-lineage/exports/{job_id}` reports it. Each part holds at most 50,000 rows of evidence fields. A part with `rows_remaining: 1` continues with `after` set to its last agent id.
-- `GET /v1/agent-lineage/agents/{id}` — Agent360 lineage block: hierarchy, principals, ancestors, counts, effects, outcomes, evidence. `/counts`, `/descendants` (cursor) and `/ancestors` read parts of it.
+- `GET /v1/agent-lineage/agents/{id}` — Agent360 lineage block: hierarchy, principals, ancestors, counts, effects, outcomes, evidence, and the agent's run count with its five most recent runs. `/counts`, `/descendants` (cursor) and `/ancestors` read parts of it. A sub-agent under a validated deployment has a scoped id such as `orch/worker-7`; the id is a path parameter, so it may contain `/`.
+- `GET /v1/agent-lineage/agents/{id}/trail` — the action trail: the agent's runs (newest first, `runs` per page, cursor), each with tool counts and an action sample, then the child runs linked to it, down `depth` levels (default 2, at most 6). Each child carries `hop_strength` (`verified`, `inferred` or `unresolved`) and `path_strength`, the weakest hop from the top. Spawned agents with no linked run are listed as `unlinked_spawned_agents`; cuts are disclosed.
+- `GET /v1/agent-lineage/principals/{id}/trail` — the trail of each agent the principal directly owns, one page of agents at a time (`page_size` at most 25).
 - `POST /v1/agent-lineage/reconcile` — enqueues the durable `agent_lineage.reconcile` job, which folds new evidence; `full=true` rebuilds and logs restatements. The `agent_lineage_reconcile_sweep` worker runs this hourly per tenant, with a daily full rebuild for facts arriving with old timestamps.
 - Deployment `attestation_public_key` (`POST`/`PATCH /v1/agent/deployments`) — needs `admin` and an authenticated user, and one key per agent. Events signed with its private key are recorded `attested`.
 - `PUT /v1/agent-lineage/agents/{id}/adjudication` — also needs `admin` and an authenticated user. Records a verdict (`confirmed_malicious` or `cleared`) with a reason and evidence. The next reconcile applies it.
-- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds against adjudicated principals. Read-only; no threshold is recommended below 50 labels per class.
+- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds per label source (`human`, `human_and_automated`, `seeded`). It recommends from the strongest source with at least 50 labels per class and names it in `label_basis`; `calibrated` is true only for a human-labelled fit. Read-only.
+- `POST /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration/automated-labels` — `admin` and the Kyber telemetry flag. Labels every principal whose own evidence is unambiguous (calibration only; never a verdict, never raises risk). Reconcile also does this for changed principals.
+- `GET /v1/admin/kyber/agent-lineage/fleet` — Kyber operator. The latest lineage reconcile per tenant (`agent_lineage_fleet_status`): mode, as-of, facts, restatements, `last_ok`, `last_error`, `consecutive_failures`; failing tenants first. `totals` counts tenants, failing, facts applied and restatements.
+- `POST /v1/admin/kyber/agent-lineage/tenants/{tenant}/principals/{principal}/investigations` (201), `GET .../tenants/{tenant}/investigations[/{case_id}]`, `POST .../tenants/{tenant}/investigations/{case_id}/hypotheses/{hypothesis_id}/conclusion` — Kyber operator investigation workflow. Opening freezes the investigation read and turns each cluster into a hypothesis (`inferred`, or `verified` when the engine already implies common control). `conclusion` is `dismissed`, `needs_more_evidence` or `confirmed_common_control` (needs `evidence_refs`, recorded `reviewer_asserted`); `422` otherwise or on a closed case. A conclusion never changes the lineage projection.
+- `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/correction` — progress of a large, resumable lineage correction (`applied`, `total`, `state`); null when none was chunked.
 - `POST /v1/agent-lineage/bindings` — records a tenant's declaration of a principal link. No evidence class is accepted: declarations are stored `TENANT_DECLARED` and resolve as inferred at most.
+- `POST /v1/agent-lineage/bindings/self` — signed-in users only. Takes no entity id: the server resolves the user's verified sign-in email to a canonical entity and records a `DETERMINISTIC_BINDING` claim (`aether_user` namespace), so grants that user makes naming that entity verify. `400` without a session or a verified email, `404` when no entity resolves.
 - `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/principals/{id}/investigation` — `admin` and the Kyber telemetry flag. The operator's first screen in bounded reads, with `/agents`, `/tree` and `/tenants/{tenant}/agents/{id}` for drilldown.
 
 ### Agent behavior read models
@@ -4140,7 +4240,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 ### Journey handoff (flag `JOURNEY_HANDOFF_ENABLED`)
 
 - `POST /sdk/journey-handoff` — SDK key (a site-bound publishable key may call it). Issues a single-use handoff token for a journey/session; requires identity-link consent for the anonymous ID. Identifiers are trimmed; blank ones are a 422.
-- `POST /sdk/journey-handoff/redeem` — SDK key (a site-bound publishable key may call it). Redeems it from the destination session and returns an `explicit_handoff` link; never merges identities. Consent is checked for the destination and re-checked for the token's source subject; every failure, including a revoked source, returns the same 404 and leaves the token unspent.
+- `POST /sdk/journey-handoff/redeem` — SDK key (a site-bound publishable key may call it). Redeems it from the destination session and returns an `explicit_handoff` link; never merges identities. A token is bound to the issuing site's `app_group` when it has one (so a token minted by the iOS app redeems on the website of the same group), otherwise to the site itself; another app's token answers like an unknown one. Consent is checked for the destination and re-checked for the token's source subject; every failure, including a revoked source, returns the same 404 and leaves the token unspent.
 - `GET /sdk/journey-handoff/journeys/{journey_id}` — `read`; not reachable with a publishable key. Handoffs recorded for one journey; an unredeemed token past `expires_at` reads as `expired`.
 
 `GET /v1/journeys/{id}/transitions` now also returns `link_basis` counts (`explicit_handoff` vs `inferred`) for cross-device hops.
@@ -5457,7 +5557,7 @@ template, validate; for an `admin` caller it also approves and enqueues
 | POST | `/v1/data-exchange/imports/{import_id}/preview/identity` | Identity-resolution preview | `write`; delegates to the canonical identity seam. |
 | POST | `/v1/data-exchange/imports/{import_id}/preview/graph` | Graph-mutation preview | `write`; delegates to the canonical commit preview. |
 | POST | `/v1/data-exchange/imports/{import_id}/commit` | Commit the import | `admin`; enqueues the canonical `import.commit` durable job. |
-| POST | `/v1/data-exchange/imports/{import_id}/rollback` | Roll back a committed import | `admin`; uses canonical source-tag rollback. |
+| POST | `/v1/data-exchange/imports/{import_id}/rollback` | Roll back a committed import | `admin`; uses canonical source-tag rollback. The manifest also reports `semantic_facts_deleted`: the import's canonical semantic facts are removed with it. |
 
 For CSV commits, the worker resolves Rights Authority decisions for
 `tenant_lake`, `write_tenant_graph`, and `tenant_insights` against the import's
@@ -5595,6 +5695,53 @@ Grant `rights.decision.read`. Legacy alias: `read`. Rollout gate: `503` when
 `off`. The record must belong to the caller's tenant; unknown or cross-tenant
 records read as `404` (the store is tenant-isolated and the route checks tenant
 equality server-side). Returns the full durable `RightsDecision` row.
+
+### GET `/v1/rights/projection-shadow` — projection-read decisions in shadow (WO-01)
+
+Grant `rights.decision.read`. Tenant-scoped. Reports its own gate,
+`RIGHTS_PROJECTION_READ_ROLLOUT` (`off` | `shadow` | `enforce`, default `off`;
+`warn` runs as `shadow`), not `RIGHTS_AUTHORITY_ROLLOUT`. While the gate is
+`shadow`, every governed 360 frame read (`POST /v1/experience360/frames` and the
+Entity and Relationship Records) schedules, off the request path, one resolver
+decision per active source of the tenant: `render_insights` to `tenant_internal`,
+`artifact_class` `tenant_projection_read`, subject included because consent can
+differ per subject. The decision is recorded and changes nothing; the frame is
+returned exactly as before. A decision for the same tenant, source, grant and
+subject is reused for five minutes. Returns `mode`, `evaluations`,
+`would_restrict`, per surface and source counts with the last decision ref, and
+the restricting reason codes, from `rights_projection_read_shadow` (one row per
+tenant, surface and source; no subject references).
+
+Exports use the same ladder under their own gate, `RIGHTS_EXPORT_ROLLOUT`
+(default `off`; staging `shadow`). Each generated export artifact records, inside
+the export job, one decision per source the exporter reports in its per-source
+breakdown (else per active source): `export` to `tenant_export`, artifact
+`export:{artifact_id}`. The artifact is unchanged. The summary reports each use
+under `by_use` and each gate under `modes`; export rows have scope
+`export:{export_type}`.
+
+**Enforce** (either gate set to `enforce`; off everywhere by default, staging
+stays `shadow` until shadow review). The same decisions are taken before the
+data leaves, and fail closed:
+
+- A governed frame read (`POST /v1/experience360/frames`) is decided
+  synchronously before the frame is built. Frames carry no per-source
+  provenance, so enforcement is per frame: when any source the tenant holds or
+  held a grant for is denied `render_insights` (a revoked, expired or missing
+  grant is denied `grant_revoked` / `no_grant`, since its retained data is still
+  read), or its decision or the source list is unavailable, the read answers
+  `403` with `{code: "rights_restricted", use, restricted_sources,
+  reason_codes}`. A tenant that never held a grant is allowed. Every such
+  source is decided (up to 1,000; a larger set is refused with
+  `source_set_exceeds_evaluation_limit`); shadow evaluates the first 50 and
+  reports `truncated` and `sources_total`.
+- An Entity or Relationship Record is decided for the whole Record (scope
+  `record:entity_record` / `record:relationship_record`) before any section,
+  lineage, delegation or attribution read; a `403` from any section's frame
+  also refuses the whole Record, never one degraded section.
+- An export is decided after the artifact is generated and before it is
+  written. A restricted export fails the `export.generate` job with error
+  `rights_restricted` (result carries the same detail); no artifact is stored.
 
 ### POST `/v1/rights/revocations` — run the §66 revocation pipeline
 

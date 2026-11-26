@@ -14,7 +14,7 @@ source_hashes:
   "services/api/journeys/measurement/routes/integrity.py": "sha256:a0b5704ca62eb3b7fd7bf9e066559c228ecbdc772c16967627713ab690cb6a47"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
   "services/api/repositories/measurement_results_repo.py": "sha256:35a40c028d487f0bbe1b1d19cf3f542c1e0212ff13d40693ad443cbb9ec3f906"
-  "services/api/shared/measurement/compute.py": "sha256:b572af2401ba87547852aa1b44fc5687b66291274a92b1aace752d8e103a90cc"
+  "services/api/shared/measurement/compute.py": "sha256:d2e12e2518394cea733465f54ecee92b88980274490dd639876a3d056bd628f9"
   "services/api/shared/measurement/restatement.py": "sha256:1217bf79afa2c8cb11bd36908aebf616953c382822098f493cc2d8b8a58b8428"
 ---
 
@@ -45,6 +45,10 @@ and every prior value remains visible via the explain surface.
    `value_state`, lineage, sufficiency, uncertainty, and the current restatement
    chain. Confirm the value is genuinely wrong (not merely `insufficient_data`,
    which is the honest state for a below-floor sample — that is not a defect).
+   A rate whose inputs fall outside `[0, 1]` (more conversions than eligible
+   events) is `degraded` with no value. Fractional attributed counts are kept
+   as computed, not truncated, and get no Wilson interval (it needs integral
+   counts). Fix the inputs; restating the value does not resolve either case.
 
 ## Perform the restatement
 

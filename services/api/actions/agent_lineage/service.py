@@ -36,6 +36,7 @@ from ._common import (
 from .config import DEFAULT_CONFIG, PROJECTION_VERSION, LineageConfig
 from .engine import LineageEngine, ResolveResult, compare_rows
 from .evidence import AuthorityRecord, PrincipalBinding
+from .trail import STRENGTHS, weakest
 from .repository import (
     InMemoryLineageRepository,
     LineageRepository,
@@ -56,6 +57,10 @@ RECONCILE_ATTEMPTS = 3
 STALE_AFTER_SECONDS = 6 * 3600.0
 #: Facts read per reconcile. Hitting it is disclosed on every affected summary.
 MAX_FACTS_PER_RECONCILE = 20_000_000
+#: Persist the fold after this many newly applied facts, or this long after the
+#: last checkpoint when anything changed (C4). Rebuilds always checkpoint.
+CHECKPOINT_EVERY_FACTS = 100_000
+CHECKPOINT_EVERY_SECONDS = 15 * 60
 #: Rows per export part, sized so a part of ``EXPORT_COLUMNS`` stays inside the artifact cap.
 EXPORT_PART_ROWS = 50_000
 EXPORT_COLUMNS = (
@@ -87,11 +92,12 @@ async def _delegation_authority(tenant_id: str) -> list[AuthorityRecord]:
 
     repo = DelegationRepository()
     out: list[AuthorityRecord] = []
+    identities = await _authenticated_user_identities(tenant_id)
     offset = 0
     while True:
         page = await repo.find_many(filters={"tenant_id": tenant_id}, limit=DELEGATION_PAGE, offset=offset)
         for row in page:
-            record = authority_from_delegation(tenant_id, row)
+            record = authority_from_delegation(tenant_id, row, identities)
             if record is not None:
                 out.append(record)
         if len(page) < DELEGATION_PAGE:
@@ -99,7 +105,42 @@ async def _delegation_authority(tenant_id: str) -> list[AuthorityRecord]:
         offset += DELEGATION_PAGE
 
 
-def authority_from_delegation(tenant_id: str, row: dict[str, Any]) -> Optional[AuthorityRecord]:
+def _canonical_row(row: dict[str, Any]) -> dict[str, Any]:
+    """A row as the store returns it (JSON round trip), for equality with persisted rows."""
+    import json
+
+    return json.loads(json.dumps(row, default=str))
+
+
+async def _authenticated_user_identities(tenant_id: str) -> dict[str, frozenset[str]]:
+    """Signed-in user id -> canonical entities it is bound to at proof strength.
+
+    Only server-made ``aether_user`` claim bindings at a proof evidence class
+    count (see ``POST /v1/agent-lineage/bindings/self``); the public binding
+    route can only store ``TENANT_DECLARED`` and never upgrades a grant.
+    """
+    from shared.agent_lineage.vocabulary import PRINCIPAL_PROOF_EVIDENCE_CLASSES
+
+    from .repository import PrincipalBindingRepository
+
+    out: dict[str, set[str]] = {}
+    offset = 0
+    repo = PrincipalBindingRepository()
+    while True:
+        page = await repo.find_many(filters={"tenant_id": tenant_id, "namespace": "aether_user"},
+                                    limit=DELEGATION_PAGE, offset=offset)
+        for row in page:
+            user, entity = ref(row.get("claim_ref")), ref(row.get("principal_entity_id"))
+            if (row.get("tenant_id") == tenant_id and user and entity and row.get("kind") == "claim"
+                    and row.get("evidence_class") in PRINCIPAL_PROOF_EVIDENCE_CLASSES):
+                out.setdefault(user, set()).add(entity)
+        if len(page) < DELEGATION_PAGE:
+            return {k: frozenset(v) for k, v in out.items()}
+        offset += DELEGATION_PAGE
+
+
+def authority_from_delegation(tenant_id: str, row: dict[str, Any],
+                              identities: Optional[dict[str, frozenset[str]]] = None) -> Optional[AuthorityRecord]:
     if row.get("tenant_id") != tenant_id:
         return None
     delegation_id = ref(row.get("delegation_id")) or ref(row.get("id"))
@@ -123,7 +164,11 @@ def authority_from_delegation(tenant_id: str, row: dict[str, Any]) -> Optional[A
         revoked_at=epoch(row.get("revoked_at")),
         # Any writer can name any grantor, so a row proves nothing unless the grantor
         # itself made it. Anything else is a declaration and resolves as inferred at most.
-        verified=bool(grantor and row.get("asserted_by_entity_id") == grantor),
+        # A signed-in user whose verified email resolves to the grantor entity
+        # (a server-made aether_user binding) also counts as the grantor.
+        verified=bool(grantor and (
+            row.get("asserted_by_entity_id") == grantor
+            or grantor in (identities or {}).get(ref(row.get("asserted_by_entity_id")) or "", frozenset()))),
         version=2 if row.get("revoked_at") else 1,
         evidence_refs=(f"delegation:{delegation_id}",),
     )
@@ -328,6 +373,7 @@ class AgentLineageService:
         adjudication_loader: Callable[[str], Awaitable[dict[str, str]]] = _agent_adjudications,
         config: LineageConfig = DEFAULT_CONFIG,
         stale_after_seconds: float = STALE_AFTER_SECONDS,
+        checkpoint_store: Any = None,
     ) -> None:
         self.repo = repo
         self._silver_reader = silver_reader
@@ -342,6 +388,10 @@ class AgentLineageService:
         self._stale_after = stale_after_seconds
         self._engines: OrderedDict[str, tuple[LineageEngine, str, int]] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
+        # Persisted fold (C4): load on a cold start, save after rebuilds and
+        # every CHECKPOINT_EVERY_FACTS applied facts or CHECKPOINT_EVERY_SECONDS.
+        self._checkpoints = checkpoint_store
+        self._since_checkpoint: dict[str, tuple[int, float]] = {}
 
     # ── reconciliation ────────────────────────────────────────────────────
 
@@ -359,20 +409,62 @@ class AgentLineageService:
         async with lock:
             for attempt in range(RECONCILE_ATTEMPTS):
                 try:
-                    return await self._reconcile_locked(tenant_id, full)
+                    result = await self._reconcile_locked(tenant_id, full)
                 except StaleLineageGeneration:
                     self._engines.pop(tenant_id, None)
                     if attempt == RECONCILE_ATTEMPTS - 1:
+                        await _record_fleet(tenant_id, None, "stale_generation")
                         raise
+                    continue
+                except Exception as exc:
+                    await _record_fleet(tenant_id, None, type(exc).__name__)
+                    raise
+                await _record_fleet(tenant_id, result, None)
+                return result
         raise AssertionError("unreachable")
 
     async def erase_subject(self, tenant_id: str, refs: Any) -> dict[str, int]:
-        """Erase from the read model under the tenant lock and invalidate every worker's fold."""
+        """Erase from the read model under the tenant lock and invalidate every worker's fold.
+
+        The persisted fold checkpoint holds subject refs, so it is deleted too.
+        """
         lock = self._locks.setdefault(tenant_id, asyncio.Lock())
         async with lock:
             counts = await self.repo.erase_subject(tenant_id, refs)
             self._engines.pop(tenant_id, None)
+            self._since_checkpoint.pop(tenant_id, None)
+            if self._checkpoints is not None:
+                counts = {**counts, "fold_checkpoints": await self._checkpoints.delete_tenant(tenant_id)}
+        from actions.agent_lineage.fleet import erase_investigations
+
+        counts = {**counts, "investigations": await erase_investigations(tenant_id, refs)}
         return counts
+
+    async def _maybe_checkpoint(self, tenant_id: str, engine: LineageEngine, *, generation: int,
+                                alias_key: str, applied: int, force: bool) -> bool:
+        if self._checkpoints is None:
+            return False
+        import time as _time
+
+        facts, since = self._since_checkpoint.get(tenant_id, (0, _time.monotonic()))
+        facts += applied
+        due = force or facts >= CHECKPOINT_EVERY_FACTS or (
+            facts and _time.monotonic() - since >= CHECKPOINT_EVERY_SECONDS)
+        if not due:
+            self._since_checkpoint[tenant_id] = (facts, since)
+            return False
+        try:
+            # An erasure after this read would otherwise persist a stale fold.
+            if await self.repo.erasure_generation(tenant_id) != generation:
+                return False
+            saved = await self._checkpoints.save(
+                engine, generation=generation, alias_key=alias_key,
+                facts_seen=len(engine._seen))  # noqa: SLF001 - same package
+        except Exception as exc:  # noqa: BLE001 - a missed checkpoint only costs a rebuild
+            logger.warning("agent_lineage_checkpoint_failed", extra={"error": type(exc).__name__})
+            return False
+        self._since_checkpoint[tenant_id] = (0, _time.monotonic())
+        return saved is not None
 
     async def _reconcile_locked(self, tenant_id: str, full: bool) -> dict[str, Any]:
         # Read before any evidence: an erasure after this point fails the write below.
@@ -384,6 +476,12 @@ class AgentLineageService:
         cached = self._engines.get(tenant_id)
         rebuild = full or cached is None or cached[1] != alias_key or cached[2] != generation
         engine = LineageEngine(tenant_id, self._config) if rebuild else cached[0]
+        restored = False
+        if rebuild and not full and self._checkpoints is not None:
+            loaded = await self._checkpoints.load(
+                LineageEngine(tenant_id, self._config), generation=generation, alias_key=alias_key)
+            if loaded is not None:
+                engine, rebuild, restored = loaded, False, True
 
         for record in await self._authority_loader(tenant_id):
             engine.upsert_authority(record)
@@ -414,16 +512,30 @@ class AgentLineageService:
         result = engine.resolve()
         if rebuild:
             await self._diff_rebuild(tenant_id, engine, result)
-        await self.repo.apply(result, expected_generation=generation)
+        try:
+            await self.repo.apply(result, expected_generation=generation)
+        except BaseException:
+            # The engine already advanced past this delta. Forget it so the next
+            # reconcile rebuilds and diffs against what was actually persisted:
+            # rows a partial correction already wrote drop out, the rest is
+            # written (resumable corrections, C4).
+            self._engines.pop(tenant_id, None)
+            raise
         self._engines[tenant_id] = (engine, alias_key, generation)
+        checkpointed = await self._maybe_checkpoint(
+            tenant_id, engine, generation=generation, alias_key=alias_key,
+            applied=applied, force=rebuild)
         published = await self._publish_fanout_signals(tenant_id, result, generation)
+        auto_labels = await self._auto_label(tenant_id, result)
         self._engines.move_to_end(tenant_id)
         while len(self._engines) > MAX_CACHED_ENGINES:
             self._engines.popitem(last=False)
         metrics.increment("agent_lineage_reconciled", labels={"mode": "full" if rebuild else "incremental"})
         return {
             "tenant_id": tenant_id,
-            "mode": "full" if rebuild else "incremental",
+            "mode": "full" if rebuild else ("restored" if restored else "incremental"),
+            "checkpointed": checkpointed,
+            "automated_labels": auto_labels,
             "facts_read": facts_read,
             "facts_applied": applied,
             "as_of": result.as_of,
@@ -482,6 +594,26 @@ class AgentLineageService:
             logger.warning("agent_lineage_signal_publish_failed", extra={"error": type(exc).__name__})
             return None
 
+    async def _auto_label(self, tenant_id: str, result: ResolveResult) -> Optional[dict[str, int]]:
+        """Re-evaluate automated calibration labels for principals that changed.
+
+        Best effort: calibration labels never affect lineage, so a failure here
+        is disclosed in the reconcile stats and changes nothing else.
+        """
+        if not result.summaries:
+            return None
+        from .calibration import generate_automated_labels
+
+        try:
+            return await generate_automated_labels(tenant_id, result.summaries)
+        except Exception as exc:  # noqa: BLE001 - calibration is advisory
+            logger.warning("agent_lineage_auto_label_failed", extra={"error": type(exc).__name__})
+            return None
+
+    async def correction_status(self, tenant_id: str) -> Optional[dict[str, Any]]:
+        """Progress of a large, resumable correction (None when none was chunked)."""
+        return await self.repo.correction_status(tenant_id)
+
     async def _diff_rebuild(self, tenant_id: str, engine: LineageEngine, result: ResolveResult) -> None:
         prior = await self.repo.prior_rows(tenant_id)
         if not prior:
@@ -490,6 +622,13 @@ class AgentLineageService:
             prior, engine.rows(), cap=self._config.restatement_row_log_cap,
         )
         result.rows_removed = sorted(set(result.rows_removed) | set(removed))
+        # Rows already persisted with identical content need no write. After a
+        # crash mid-correction this is what makes the rebuild resume: the
+        # chunks that landed match and drop out.
+        result.rows_upserted = [
+            row for row in result.rows_upserted
+            if prior.get((row["principal_entity_id"], row["agent_entity_id"])) != _canonical_row(row)
+        ]
         result.restatements = restatements
         result.restatements_dropped = dropped
         current = {key[1] for key in engine.rows()}
@@ -602,9 +741,10 @@ class AgentLineageService:
         return assess_principal(summary, clusters=clusters)
 
     async def calibration(self, tenant_id: str) -> dict[str, Any]:
-        """Candidate thresholds against this tenant's adjudicated principals. Changes nothing."""
+        """Candidate thresholds by label source (human, automated, seeded). Changes nothing."""
         from intelligence.risk360.fanout import fanout_signals
-        from intelligence.risk360.fanout_calibration import evaluate
+
+        from .calibration import CalibrationLabelRepository, calibration_report, seed_corpus_cached
 
         verdicts = await self._adjudication_loader(tenant_id)
         labels: dict[str, bool] = {}
@@ -619,7 +759,28 @@ class AgentLineageService:
             summary = await self.repo.summary(tenant_id, principal)
             if summary is not None:
                 points.append({"signals": fanout_signals(summary), "confirmed": confirmed})
-        return evaluate(points)
+        automated = []
+        for row in await CalibrationLabelRepository().find_many(
+                filters={"tenant_id": tenant_id, "source": "automated"}, limit=10_000):
+            if row.get("principal_entity_id") in labels:
+                continue  # a human verdict outranks an automated label
+            automated.append({"signals": row.get("signals") or {}, "confirmed": row.get("label") == "malicious"})
+        return calibration_report(human=points, automated=automated, seeded=seed_corpus_cached()["points"])
+
+    async def generate_automated_labels(self, tenant_id: str) -> dict[str, Any]:
+        """Label principals whose own evidence is unambiguous (calibration only)."""
+        from .calibration import generate_automated_labels
+
+        totals = {"written": 0, "skipped_ambiguous": 0}
+        after = None
+        while True:
+            page = await self.repo.list_summaries(tenant_id, after, 500)
+            if not page:
+                return totals
+            counts = await generate_automated_labels(tenant_id, page)
+            for key in totals:
+                totals[key] += counts[key]
+            after = page[-1]["principal_entity_id"]
 
     async def investigation(self, tenant_id: str, principal: str) -> dict[str, Any]:
         """Everything the operator's first screen needs, in bounded reads."""
@@ -682,12 +843,15 @@ class AgentLineageService:
             return {"agent_entity_id": agent, "node": None, "principals": [], "ancestors": [], "counts": counts,
                     "disclosure": counts["disclosure"]}
         ancestors = await self.ancestors(tenant_id, agent)
+        recent_runs = await self.repo.runs_for_agent(tenant_id, agent, None, AGENT_DETAIL_RUNS)
         return {
             "agent_entity_id": agent,
             "node": {k: v for k, v in node.items() if k != "path"},
             "principals": await self.repo.rows_for_agent(tenant_id, agent),
             "ancestors": ancestors["items"],
             "counts": counts,
+            "runs": {"run_count": node.get("agent_run_count"),
+                     "recent": [_public_run(run) for run in recent_runs]},
             "disclosure": _node_disclosure(node),
         }
 
@@ -716,6 +880,111 @@ class AgentLineageService:
             [_public_node(row) for row in rows[:size]], size, _node_disclosure(node), next_cursor,
             total_estimate=node.get("recursive_descendant_count"),
         )
+
+    # ── action trail ──────────────────────────────────────────────────────
+
+    async def trail(
+        self, tenant_id: str, agent: str, *, depth: Optional[int] = None, runs: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Agent → runs → actions → spawned children → their runs, with hop strength.
+
+        Each child run carries the strength of its link to the parent run
+        (``verified`` / ``inferred`` / ``unresolved``); ``path_strength`` is the
+        weakest hop from the requested agent's run down to that run.
+        """
+        depth = _bounded(depth, TRAIL_DEFAULT_DEPTH, TRAIL_MAX_DEPTH, "depth")
+        size = _bounded(runs, TRAIL_DEFAULT_RUNS, TRAIL_MAX_RUNS, "runs")
+        scope = f"trail|{tenant_id}|{agent}"
+        key = decode_cursor(cursor, scope)
+        page = await self.repo.runs_for_agent(tenant_id, agent, tuple(key) if key else None, size + 1)
+        budget = _TrailBudget(TRAIL_NODE_BUDGET)
+        items = await self._trail_tree(tenant_id, page[:size], depth, budget)
+        next_cursor = (encode_cursor(scope, [page[size - 1].get("last_seen") or "", page[size - 1]["run_id"]])
+                       if len(page) > size else None)
+        node = await self.repo.node(tenant_id, agent)
+        disclosure = _node_disclosure(node) if node else _unavailable_disclosure(
+            "agent_not_in_lineage_projection", "unknown")
+        if budget.exhausted:
+            disclosure = {**disclosure, "truncated": True, "truncation_reasons": [
+                *disclosure.get("truncation_reasons", []), f"trail_node_budget:{TRAIL_NODE_BUDGET}"]}
+        out = _page(items, size, disclosure, next_cursor,
+                    total_estimate=node.get("agent_run_count") if node else None)
+        return {**out, "agent_entity_id": agent, "depth": depth, "strengths": list(STRENGTHS)}
+
+    async def principal_trail(
+        self, tenant_id: str, principal: str, *, depth: Optional[int] = None, runs: Optional[int] = None,
+        cursor: Optional[str] = None, page_size: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """The trail of each agent the principal directly owns, one page of agents at a time."""
+        size = min(clamp_page_size(page_size), TRAIL_MAX_AGENTS)
+        scope = f"principal_trail|{tenant_id}|{principal}"
+        key = decode_cursor(cursor, scope)
+        rows = await self.repo.list_rows(tenant_id, principal, {"relationship": "direct"},
+                                         key[0] if key else None, size + 1)
+        items = []
+        for row in rows[:size]:
+            agent_trail = await self.trail(tenant_id, row["agent_entity_id"], depth=depth, runs=runs)
+            items.append({"agent_entity_id": row["agent_entity_id"],
+                          "attribution_class": row.get("attribution_class"),
+                          "runs": agent_trail["items"], "runs_next_cursor": agent_trail["next_cursor"],
+                          "run_count": agent_trail["total_estimate"]})
+        next_cursor = encode_cursor(scope, [rows[size - 1]["agent_entity_id"]]) if len(rows) > size else None
+        return _page(items, size, await self._disclosure(tenant_id, principal), next_cursor)
+
+    async def _trail_tree(
+        self, tenant_id: str, roots: list[dict[str, Any]], depth: int, budget: "_TrailBudget",
+    ) -> list[dict[str, Any]]:
+        """Build the trail one level at a time: one child query per level, not per run."""
+
+        def make(run: dict[str, Any], hop: Optional[str], path: Optional[str],
+                 ancestors: frozenset[str]) -> dict[str, Any]:
+            budget.take()
+            return {"run": _public_run(run), "hop_strength": hop, "path_strength": path,
+                    "children": [], "children_truncated": False,
+                    "_raw": run, "_ancestors": ancestors | {run["run_id"]}}
+
+        top = [make(run, None, None, frozenset()) for run in roots]
+        frontier = list(top)
+        for _ in range(depth):
+            if not frontier:
+                break
+            by_parent = await self.repo.child_runs_many(
+                tenant_id, [node["_raw"]["run_id"] for node in frontier], TRAIL_CHILDREN_PER_RUN + 1)
+            next_frontier: list[dict[str, Any]] = []
+            for node in frontier:
+                children = by_parent.get(node["_raw"]["run_id"], [])
+                node["children_truncated"] = len(children) > TRAIL_CHILDREN_PER_RUN
+                linked_agents: set[str] = set()
+                for child in children[:TRAIL_CHILDREN_PER_RUN]:
+                    if child["run_id"] in node["_ancestors"]:
+                        continue
+                    if budget.exhausted:
+                        node["children_truncated"] = True
+                        break
+                    linked_agents.add(child["agent_entity_id"])
+                    hop = child.get("parent_link_strength") or "unresolved"
+                    built = make(child, hop, weakest(node["path_strength"], hop), node["_ancestors"])
+                    node["children"].append(built)
+                    next_frontier.append(built)
+                # A spawned agent with no run linked to this one is shown, but unlinked.
+                node["unlinked_spawned_agents"] = [
+                    item for item in node["_raw"].get("spawned_agents") or []
+                    if item.get("agent_entity_id") not in linked_agents
+                ]
+                node["_expanded"] = True
+            frontier = next_frontier
+
+        def finish(node: dict[str, Any]) -> dict[str, Any]:
+            if not node.pop("_expanded", False):
+                # Not expanded (depth reached or budget spent): say whether more lies below.
+                node["children_truncated"] = node["children_truncated"] or bool(node["_raw"].get("spawned_agents"))
+            node.pop("_raw")
+            node.pop("_ancestors")
+            node["children"] = [finish(child) for child in node["children"]]
+            return node
+
+        return [finish(node) for node in top]
 
     async def restatements(
         self, tenant_id: str, principal: str, *, cursor: Optional[str] = None, page_size: Optional[int] = None,
@@ -756,6 +1025,42 @@ class AgentLineageService:
         return {"rows": rows, "next_after": None if complete else cursor, "complete": complete}
 
 
+TRAIL_DEFAULT_DEPTH = 2
+TRAIL_MAX_DEPTH = 6
+TRAIL_DEFAULT_RUNS = 5
+TRAIL_MAX_RUNS = 25
+TRAIL_CHILDREN_PER_RUN = 20
+TRAIL_MAX_AGENTS = 25
+TRAIL_NODE_BUDGET = 500
+AGENT_DETAIL_RUNS = 5
+
+
+class _TrailBudget:
+    """Bounds one trail response; what is cut is disclosed, never silently dropped."""
+
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+
+    def take(self) -> None:
+        self.left -= 1
+
+    @property
+    def exhausted(self) -> bool:
+        return self.left <= 0
+
+
+def _bounded(value: Optional[int], default: int, maximum: int, name: str) -> int:
+    if value is None:
+        return default
+    if value < (0 if name == "depth" else 1):
+        raise LineageQueryError(f"{name} out of range")
+    return min(int(value), maximum)
+
+
+def _public_run(run: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in run.items() if k != "tenant_id"}
+
+
 def _apply_aliases(row: dict[str, Any], aliases: AgentAliases) -> dict[str, Any]:
     namespace = aliases.deployment_namespace.get(row.get("deployment_id") or "")
     mapped = None
@@ -793,6 +1098,16 @@ def _node_disclosure(node: dict[str, Any]) -> dict[str, Any]:
     ).model_dump(mode="json")
 
 
+async def _record_fleet(tenant_id: str, result: Optional[dict[str, Any]], error: Optional[str]) -> None:
+    """Kyber fleet status (WO-10); a write failure never changes the reconcile."""
+    try:
+        from actions.agent_lineage.fleet import record_reconcile
+
+        await record_reconcile(tenant_id, result, error=error)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("agent_lineage_fleet_status_not_written", extra={"error": type(exc).__name__})
+
+
 _service: Optional[AgentLineageService] = None
 
 
@@ -804,7 +1119,9 @@ async def get_service() -> AgentLineageService:
 
         pool = await get_pool()
         repo: LineageRepository = PostgresLineageRepository(pool) if pool is not None else InMemoryLineageRepository()
-        _service = AgentLineageService(repo)
+        from .checkpoint import FoldCheckpointStore
+
+        _service = AgentLineageService(repo, checkpoint_store=FoldCheckpointStore())
     return _service
 
 

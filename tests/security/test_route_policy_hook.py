@@ -267,7 +267,9 @@ def test_site_binding_does_not_constrain_a_secret_key():
 def test_publishable_key_reaches_native_sdk_posts_for_its_own_site_only():
     """Native apps ship a site-bound publishable key, so the SDK's heartbeat
     and attribution resolves must admit it, and only as POSTs for its site.
-    Consent receipts and identity lookups stay secret-key surfaces."""
+    Consent reads and identity lookups stay secret-key surfaces; a consent
+    receipt POST is admitted for the key's own site (device scope is enforced by
+    the consent route)."""
     post = _req()
     post.method = "POST"
     post.headers = {"X-Aether-Site": "site_a"}
@@ -289,7 +291,12 @@ def test_publishable_key_reaches_native_sdk_posts_for_its_own_site_only():
             assert _is_denial(_hook()(other_site, path, _PUBLISHABLE)), path
             assert _is_denial(_hook()(undeclared, path, _PUBLISHABLE)), path
             assert _is_denial(_hook()(read, path, _PUBLISHABLE)), path
-        assert _is_denial(_hook()(post, "/v1/consent/records", _PUBLISHABLE))
+        # The visitor's own consent receipt: own site, POST only. The consent
+        # route then refuses any receipt naming an identified subject.
+        assert _hook()(post, "/v1/consent/records", _PUBLISHABLE) is None
+        assert _is_denial(_hook()(other_site, "/v1/consent/records", _PUBLISHABLE))
+        assert _is_denial(_hook()(undeclared, "/v1/consent/records", _PUBLISHABLE))
+        assert _is_denial(_hook()(read, "/v1/consent/records/user-1", _PUBLISHABLE))
         assert _is_denial(_hook()(post, "/v1/diagnostics/sdk/health", _PUBLISHABLE))
         assert _is_denial(_hook()(post, "/v1/attribution/deferred/handoffs", _PUBLISHABLE))
 

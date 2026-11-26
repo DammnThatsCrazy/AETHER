@@ -511,6 +511,11 @@ async def _run_completeness_planes(
             "pattern_discovery",
             "venue_account_links",
             "propagation_runs",
+            "semantic_facts",
+            "agentic_observability_records",
+            "financial_holdings_records",
+            "agent_correlation_records",
+            "intelligence_subject_findings",
         )
     ))
     try:

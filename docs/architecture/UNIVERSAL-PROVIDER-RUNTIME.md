@@ -22,11 +22,11 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
-  "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
+  "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:eca6a40a8f19e021eb4f0dec047d9599fbc2899de27ecd907d95d9296ff3326f"
-  "services/api/connectors/providers/shopify/": "sha256:88349eb08cceead3c13445b9af5ea257d7ce00b8b19c53cfdf834bd93c4bb567"
-  "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
+  "services/api/connectors/providers/": "sha256:91f31b031aaa33afda06027a39f666e9c4bcc9eb619e2651632fecbe03d83110"
+  "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
+  "services/api/main.py": "sha256:b3105b7eb0c895aceb5d70f0eedfac6dffccacf5887ce322c2ff45eca0272a15"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
@@ -473,6 +473,9 @@ payloads — and are operator-gated.
 - Every `AdapterResult` carries `latency_ms`, `provider_request_id`,
   `correlation_id`, and `rate_limit` — observability without extra probes.
 - Certification runs are recorded; a provider's earned readiness is auditable.
+- Tenants and their agents read connection state and the health report through
+  the governed reads (`GET /v1/governed-reads/sources[/{connection_id}]`), which
+  never return the credential reference or configuration values.
 
 ## Limits & follow-on
 
@@ -498,6 +501,10 @@ access, a live run of the `graphql_app` profile over a recent window passed, so
 `read_orders` covers the last 60 days; an unbounded backfill or an older lower
 bound needs `read_all_orders` and is refused without it. The REST profiles have
 no live record of their own.
+Order billing and shipping addresses need the higher protected customer data
+tier (address fields). The orders query asks for them, at country / province /
+city only, when the connection config sets `protected_customer_data_approved:
+true`; otherwise they are never requested ([LOCATION-FACTS.md](LOCATION-FACTS.md)).
 These primitives do not make cutover or commerce graph projection live: both
 legacy and native writers must use the route fence, provider facts need
 authority/reconciliation and projection consumers, and provider replay and

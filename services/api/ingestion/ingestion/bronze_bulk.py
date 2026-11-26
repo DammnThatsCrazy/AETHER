@@ -689,11 +689,18 @@ JOIN jsonb_to_recordset($1::jsonb) AS r(
 # Per-tenant chain tail: the integrity_hash of the last already-chained row,
 # ordered by the same append key the writer chains on. NULL-hash (pre-cutover)
 # rows are excluded so a tenant with only historical rows returns no tail.
+# One LIMIT 1 probe per tenant on ix_bronze_sdk_events_chain_tail: a DISTINCT ON
+# over the tenant's rows read all of them, so every batch slowed as Bronze grew.
 _BRONZE_CHAIN_TAIL_SQL = """
-SELECT DISTINCT ON (tenant_id) tenant_id, integrity_hash
-FROM bronze_sdk_events
-WHERE tenant_id = ANY($1::text[]) AND integrity_hash IS NOT NULL
-ORDER BY tenant_id, created_at DESC, event_id DESC, schema_version DESC
+SELECT t.tenant_id, tail.integrity_hash
+FROM unnest($1::text[]) AS t(tenant_id)
+CROSS JOIN LATERAL (
+    SELECT b.integrity_hash
+    FROM bronze_sdk_events b
+    WHERE b.tenant_id = t.tenant_id AND b.integrity_hash IS NOT NULL
+    ORDER BY b.created_at DESC, b.event_id DESC, b.schema_version DESC
+    LIMIT 1
+) AS tail
 """
 
 _OUTBOX_INSERT_SQL = """
@@ -733,12 +740,17 @@ JOIN jsonb_to_recordset($1::jsonb) AS r(
 # Per-tenant outbox chain tail: the integrity_hash of the last already-chained
 # row, ordered by the same append key the writer chains on. NULL-hash
 # (pre-cutover) rows are excluded so a tenant with only historical rows returns
-# no tail.
+# no tail. One LIMIT 1 probe per tenant on ix_event_outbox_chain_tail.
 _OUTBOX_CHAIN_TAIL_SQL = """
-SELECT DISTINCT ON (tenant_id) tenant_id, integrity_hash
-FROM event_outbox
-WHERE tenant_id = ANY($1::text[]) AND integrity_hash IS NOT NULL
-ORDER BY tenant_id, created_at DESC, event_id DESC, topic DESC
+SELECT t.tenant_id, tail.integrity_hash
+FROM unnest($1::text[]) AS t(tenant_id)
+CROSS JOIN LATERAL (
+    SELECT o.integrity_hash
+    FROM event_outbox o
+    WHERE o.tenant_id = t.tenant_id AND o.integrity_hash IS NOT NULL
+    ORDER BY o.created_at DESC, o.event_id DESC, o.topic DESC
+    LIMIT 1
+) AS tail
 """
 
 

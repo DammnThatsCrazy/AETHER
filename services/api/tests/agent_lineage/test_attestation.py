@@ -104,9 +104,11 @@ def test_only_a_verified_marker_reaches_attested_and_it_makes_a_deterministic_ho
     engine.upsert_authority(AuthorityRecord(
         tenant_id=T, authority_ref="g", grantor_entity_id="human:h", grantee_entity_id="orch", grantor_kind="principal",
     ))
+    # The worker runs inside orch's deployment, so it is scoped under orch.
+    assert row["child_agent_ref"] == "orch/worker"
     engine.ingest([row])
     engine.resolve()
-    assert engine.rows()[("human:h", "worker")]["attribution_class"] == "verified"
+    assert engine.rows()[("human:h", "orch/worker")]["attribution_class"] == "verified"
 
     weak = LineageEngine(T)
     weak.upsert_authority(AuthorityRecord(
@@ -114,7 +116,7 @@ def test_only_a_verified_marker_reaches_attested_and_it_makes_a_deterministic_ho
     ))
     weak.ingest([_project(False)])
     weak.resolve()
-    assert weak.rows()[("human:h", "worker")]["attribution_class"] == "inferred"
+    assert weak.rows()[("human:h", "orch/worker")]["attribution_class"] == "inferred"
 
 
 async def test_ingestion_marks_attested_only_with_a_signature_from_the_registered_key(monkeypatch):

@@ -132,13 +132,14 @@ class CampaignPopulationExplorer:
 
         gross_rev = conv_summary.get("attributed_gross_revenue", 0.0)
         net_rev = conv_summary.get("attributed_net_revenue", 0.0)
-        spend_usd = float(spend_summary.get("total_spend_usd", 0.0))
-        roas = (gross_rev / spend_usd) if spend_usd > 0 else None
+        raw_spend = spend_summary.get("total_spend_usd")
+        spend_usd = float(raw_spend) if raw_spend is not None else None
+        roas = (gross_rev / spend_usd) if spend_usd else None
 
         impressions = int(spend_summary.get("total_impressions", 0) or 0)
         clicks = int(spend_summary.get("total_clicks", 0) or 0)
-        cpm = (spend_usd * 1000 / impressions) if impressions > 0 else None
-        cpc = (spend_usd / clicks) if clicks > 0 else None
+        cpm = (spend_usd * 1000 / impressions) if impressions > 0 and spend_usd is not None else None
+        cpc = (spend_usd / clicks) if clicks > 0 and spend_usd is not None else None
         ctr = (clicks / impressions) if impressions > 0 else None
 
         resolution_rate = (resolved / observed) if observed > 0 else None
@@ -186,6 +187,8 @@ class CampaignPopulationExplorer:
             "channel": campaign.get("channel", ""),
             "period": time_range or {},
             "spend_usd": spend_usd,
+            "spend_state": spend_summary.get("spend_state", "available"),
+            "unconverted_spend_records": spend_summary.get("unconverted_spend_records"),
             "impressions": impressions,
             "clicks": clicks,
             "cpm": cpm,
@@ -560,7 +563,14 @@ class CampaignPopulationExplorer:
                 period_end=before,
                 limit=1000,
             )
-            total_spend = sum(float(r.get("media_spend") or 0) for r in records)
+            from journeys.measurement.repositories.spend_repo import normalized_spend_amount
+
+            # Normalized currency only: an unpriced foreign row is counted as
+            # unconverted, never summed at a fabricated parity.
+            normalized = [normalized_spend_amount(r) for r in records]
+            total_spend = float(sum(a for a in normalized if a is not None))
+            unconverted = sum(1 for r, a in zip(records, normalized)
+                              if a is None and r.get("media_spend") not in (None, "", 0, "0"))
             total_impressions = sum(int(r.get("impressions") or 0) for r in records)
             total_clicks = sum(int(r.get("clicks") or 0) for r in records)
             # Reach is the connector's own distinct-audience estimate for the
@@ -568,8 +578,14 @@ class CampaignPopulationExplorer:
             # denominator in get_overview(). Summed here alongside the other
             # spend-record aggregates rather than queried separately.
             total_reach = sum(int(r.get("reach") or 0) for r in records)
+            converted = sum(1 for a in normalized if a is not None)
+            # Every spend row unconverted: the normalized total is unknown, not 0.
+            all_unconverted = bool(unconverted) and converted == 0
             return {
-                "total_spend_usd": total_spend,
+                "total_spend_usd": None if all_unconverted else total_spend,
+                "unconverted_spend_records": unconverted,
+                "spend_state": ("unavailable" if all_unconverted
+                                else "partial" if unconverted else "available"),
                 "total_impressions": total_impressions,
                 "total_clicks": total_clicks,
                 "total_reach": total_reach,
@@ -578,7 +594,10 @@ class CampaignPopulationExplorer:
         except Exception as exc:
             logger.warning("Spend summary unavailable for campaign=%s: %s", campaign_id, exc)
             return {
-                "total_spend_usd": 0.0,
+                # Unreadable spend is unknown, not zero.
+                "total_spend_usd": None,
+                "unconverted_spend_records": None,
+                "spend_state": "unavailable",
                 "total_impressions": 0,
                 "total_clicks": 0,
                 "total_reach": 0,

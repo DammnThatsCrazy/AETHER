@@ -10,6 +10,10 @@ source_files:
   - services/api/graph/temporal360/history_replay.py
   - services/api/graph/temporal360/parity.py
   - services/api/repositories/graph_mutation_ledger.py
+  - services/api/graph/temporal360/enforcement.py
+  - services/api/graph/temporal360/history_checkpoints.py
+  - services/api/graph/temporal360/history_health.py
+  - services/api/graph/temporal360/kyber_routes.py
 canonical_owner: backend@aether
 estimated_read_minutes: 7
 toc_depth: 2
@@ -37,9 +41,29 @@ The ledger is append-only, so knowledge time only moves forward.
   changes the answer, even when its `valid_from` is earlier.
 - **KNOWN_NOW** replays the full ledger.
 
-Replay works on knowledge time. Valid time is stored on every version. A
-reconstruction exposes it per event (`SubjectEvent.valid_from`), but valid time
-never filters a reconstruction.
+Replay works on knowledge time. Valid time is stored on every version and
+exposed per event (`SubjectEvent.valid_from`).
+
+**Valid-time selection.** `GraphHistoryReplay.valid_as_of(tenant, valid_at,
+known_at=None)` answers "what held in the world at *v*, as Aether knew it at
+τ?" (τ omitted means now). Knowledge time selects the rows (the prefix closed
+at τ). Valid time then selects and orders them:
+
+- A row is in effect from its `valid_from`, falling back to `recorded_at` when
+  the source gave no world time.
+- Rows that take effect after *v* are excluded and counted in
+  `future_valid_rows`, even when Aether already knew about them.
+- An asserting row (`node_created`, `node_versioned`, `node_restored`,
+  `edge_created`, `edge_versioned`) whose own `valid_to` is at or before *v*
+  had stopped holding and is skipped.
+- Rows apply in valid-time order, with ledger order breaking ties. A
+  late-arriving backfill therefore lands where it held in the world.
+
+`subject_history(..., valid_at=)` applies the same selection to one subject.
+Projection and frame requests carry an optional `validAt` (zoned ISO-8601),
+which Temporal 360 passes to both of its reads, so a comparison holds the world
+instant fixed and varies only what Aether knew. Erasure redaction applies
+unchanged.
 
 ## Change semantics
 
@@ -97,12 +121,52 @@ a tenant whose whole history was written in shadow.
 when all four conditions hold:
 
 1. No direct graph writers.
-2. The production gateway mode is `enforce`.
+2. Enforce is active: the production gateway mode is `enforce`, or it is
+   `shadow` with auto-enforcement on and parity verified.
 3. Parity is verified.
 4. The digest is verified.
 
 Conditions 3 and 4 come from `config/release/evidence/graph_history_parity.json`,
-which a staging run writes. Staging runs in `shadow`; production stays `off`.
+which a staging run writes. Staging runs in `shadow`; production stays `off`
+until staging records that evidence.
+
+**Automatic enforcement.** While the global mode is `shadow`, a passing
+`graph.history_parity` run promotes that tenant: parity verified, digest
+verified, and the ledger read without truncation
+(`graph/temporal360/enforcement.py`, table `graph_gateway_promotions`). The
+gateway then writes that tenant through `enforce`. Promotions are read through a
+60-second in-process cache. If the lookup fails, the write keeps its shadow
+behaviour. A later failed run does not demote a promoted tenant. It is recorded
+as `last_parity_failed` for operators, because a mismatch after promotion means
+something wrote around the gateway. `AETHER_MUTATION_GATEWAY_AUTO_ENFORCE`
+(default on) turns auto-enforcement off.
+
+## Operator view (Kyber)
+
+Every `graph.history_parity` run, passing or failing, also writes the tenant's
+latest result to `graph_history_parity_status` (one row per tenant:
+ledger rows, last offset, both digests, parity / digest verified, truncated,
+`passed`, `runs`, `consecutive_failures`, `promoted`). A run passes only when
+parity and digest both verify and the ledger was read without truncation. So a
+tenant that fails before it was ever promoted is still visible, with why.
+
+`graph/temporal360/history_health.py` combines that row with the gateway
+promotion and the checkpoint descriptors:
+
+- **Tenant health:** the gateway (global mode, the tenant's effective mode,
+  whether auto-enforce is on), the last parity run, the promotion, the
+  checkpoints newest first, and `ready`. `ready` is true only when the
+  effective mode is `enforce` and the last run passed. `blocking` names what
+  stands in the way: `gateway_<mode>`, `no_parity_run`, `last_parity_failed` or
+  `parity_truncated`. A checkpoint read failure is reported as
+  `checkpoint_read_error`, not hidden.
+- **Fleet:** every tenant with a run or a promotion. Tenants that failed after
+  promotion come first, then the other failing ones. Totals count tenants,
+  promoted, failing and failed after promotion.
+
+Kyber serves these at `/v1/kyber/graph-history` (operator only: fleet, tenant
+health, and `POST .../parity` to queue a run) on the Graph History page. Nothing
+here reads graph payloads; it reports digests, counts and states.
 
 ## Replay cost
 
@@ -120,3 +184,24 @@ mutations took 6.9s. It now uses an edge-key index. Interactive reads are
 practical up to roughly 100k mutations per tenant. Tenants beyond that need
 checkpoint materialization: replay from a stored checkpoint state, not from row
 zero.
+
+**Checkpoints.** `graph/temporal360/history_checkpoints.py` stores the raw
+replay state after a ledger prefix (offset, `recorded_through`, row count,
+digest) through the storage manager (resource `graph_history_checkpoints`,
+zstd; descriptor rows in the `graph_history_checkpoints` table, eight kept per
+tenant):
+
+- **Writing.** The internal job `graph.history_checkpoint` writes one when
+  50,000 rows (configurable) have accumulated since the last.
+- **Reading.** A whole-tenant KNOWN_THEN read at τ resumes from the newest
+  checkpoint with `recorded_through <= τ`, then replays only the rows after its
+  offset that were recorded by τ. So a row written out of order still counts,
+  and the result is digest-identical to a full replay (tested).
+- **Validation.** On load the state digest is recomputed; a mismatch discards
+  the checkpoint and replay runs in full. With externalization off, saving is a
+  no-op.
+- **Erasure.** A checkpoint holds raw payloads, like the rows it summarizes,
+  and serving still applies structure-only redaction. Every tenant erasure
+  deletes all of that tenant's checkpoints (graph edges plane,
+  `graph_history_checkpoints_deleted`), so no stored snapshot outlives an
+  erasure.

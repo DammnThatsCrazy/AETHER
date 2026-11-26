@@ -26,6 +26,18 @@ source_files:
   - services/api/alembic/versions/20261030_model_governance_evaluations_approvals.py
   - services/api/alembic/versions/20261030_merge_authority_heads.py
   - services/api/alembic/versions/20261104_merge_value_behavior_heads.py
+  - services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py
+  - services/api/alembic/versions/20261125_agent_lineage_runs.py
+  - services/api/alembic/versions/20261126_delegations_jsonb_table.py
+  - services/api/alembic/versions/20261127_agent_exec_dropped_columns.py
+  - services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py
+  - services/api/alembic/versions/20261129_semantic_facts.py
+  - services/api/alembic/versions/20261130_agent_lineage_corrections.py
+  - services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py
+  - services/api/alembic/versions/20261202_runtime_history_lineage_tables.py
+  - services/api/alembic/versions/20261203_rights_projection_read_shadow.py
+  - services/api/alembic/versions/20261204_graph_history_parity_status.py
+  - services/api/alembic/versions/20261205_agent_lineage_fleet_investigations.py
   - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
@@ -40,7 +52,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:58e2ed6c49220a7e31bec5fd6dcf39a86899b17a268eb66d3b0293ab3d7d1b81"
+  "config/storage_policies.yaml": "sha256:5efa2423993f2817275da84fb25008ba2ba81d8b5e300ea76cd7313dae7e9a04"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -53,6 +65,18 @@ source_hashes:
   "services/api/alembic/versions/20261030_merge_authority_heads.py": "sha256:62aa6a6049c5f58b668cb788c36529902541581944d4dc5593f15105a4e539f2"
   "services/api/alembic/versions/20261030_model_governance_evaluations_approvals.py": "sha256:bb313b4f28028cca340689dbd67154cd9c02810ba08d31c3a0b8a48a98a3e842"
   "services/api/alembic/versions/20261104_merge_value_behavior_heads.py": "sha256:1a84e8f75dfc529b50d8d82f4dc83de87fe5499c4370b2d2580b4f315e39d52c"
+  "services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py": "sha256:5d5b9ca33c9b3a6d3fc5446d22ad436de145d1cb5f5e5cc7208061955922d9fe"
+  "services/api/alembic/versions/20261125_agent_lineage_runs.py": "sha256:afde1fd5a14463ec039862d13f4a88b714ef376d11c1fad26980bf7219ff0b38"
+  "services/api/alembic/versions/20261126_delegations_jsonb_table.py": "sha256:a9b7d2e645a399af514532ed32de553afc52b1a327b820331b94818c2f564476"
+  "services/api/alembic/versions/20261127_agent_exec_dropped_columns.py": "sha256:a81bfd342d090bd27244a4b182d3bdaed8d870be0c7cd5378ec9f7f5d980cff4"
+  "services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py": "sha256:fa1e63ee1d0bdcc5491ab5951f2aeae31a60b31f714d9d0215de3e9f920d0a8c"
+  "services/api/alembic/versions/20261129_semantic_facts.py": "sha256:60e4d50d41a05179bcc851d667eeb914a590855da2ad72487eb518ae91788150"
+  "services/api/alembic/versions/20261130_agent_lineage_corrections.py": "sha256:0c3f713249ef6fabc9bae52ff2a0048a60b631919f9f0ece7793a9c9370781f5"
+  "services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py": "sha256:4701aa8d562f5cc8db50ed4a3fad9a66a55dec83a3df99f7318fb058ca1ec802"
+  "services/api/alembic/versions/20261202_runtime_history_lineage_tables.py": "sha256:70eb8e44866029ead6f3fdd9bd8f2b0cb2f262d7276a0893d2bce13071aa4f21"
+  "services/api/alembic/versions/20261203_rights_projection_read_shadow.py": "sha256:c8fdd5f92334b367ef8e77bd607c1d14d7d4c91d6376ed6ca87e8253727e3142"
+  "services/api/alembic/versions/20261204_graph_history_parity_status.py": "sha256:bd7db75e0acb7b07a8e5fa8c9e7520501873e5bf7aea31826dfbe7afc76c7a40"
+  "services/api/alembic/versions/20261205_agent_lineage_fleet_investigations.py": "sha256:48bac5ae22ee78641c75e12020add6784fa60b11658b35b4f3b6f73989597d73"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
@@ -179,7 +203,8 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `risk_poisoning_evidence` | `RiskPoisoningEvidenceRepository` | Typed tenant-scoped risk evidence and append-only lifecycle/restatement history |
 | `risk_intervention_records` | `RiskInterventionRepository` | Exact tenant/subject intervention decision and reported outcome records; the row alone does not prove action execution |
 | `workflow_definition_revisions` | workflow definition authority | Immutable tenant-scoped revisions and idempotent content replay; persisted creation time is returned on replay. A bounded exact-tenant history read selects the highest revision created and effective by an `asOf` instant, with malformed or truncated history unknown. |
-| `delegations` | `DelegationRepository` | Scoped, time-bound, revocable entity-to-entity delegations (hot-path Redis-cached) |
+| `delegations` | `DelegationRepository` | Scoped, time-bound, revocable entity-to-entity delegations (hot-path Redis-cached). JSONB table owned by `20261126_delegations_jsonb_table`, with expression indexes on `(tenant_id, grantee_entity_id)` and `(tenant_id, grantor_entity_id)` |
+| `actor_delegations` | none (unused) | The initial schema's actor-trust delegation table (uuid actors, `text[]` scope, signature), renamed from `delegations` by `20261126_delegations_jsonb_table` because it collided with `DelegationRepository`; rows, indexes and constraints are kept under `actor_` names |
 | `payment_intents` | `PaymentIntentRepository` | Pre-execution economic decisions: quotes, retries, budget eval, authorizations, settlements — full intent-to-outcome chain, tenant-scoped; authorization and execution references are retained on the source row when explicitly supplied |
 | `settlement_events` | `SettlementEventRepository` | Settlement attempts and terminal outcomes for PaymentIntent records, tenant-scoped |
 | `economic_resources` | `EconomicResourceRepository` | Purchasable capabilities: inference, GPU compute, APIs, data, memory |
@@ -503,6 +528,79 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261105_principal_agent_lineage` creates the derived, rebuildable lineage read model:
   `principal_agent_lineage`, its summary and cluster tables, `agent_lineage_nodes`,
   `agent_lineage_restatements`, plus tenant-declared `agent_lineage_principal_bindings`.
+- `20261124_agent_lineage_fold_checkpoints` indexes the latest persisted lineage fold per
+  tenant (`agent_lineage_fold_checkpoints`); the fold itself is a zstd object written
+  through the storage manager. `20261125_agent_lineage_runs` adds the action-trail run
+  read model `agent_lineage_runs` (one row per observed run, keyed `(tenant_id, run_id)`,
+  indexed by agent and by parent run). Both are derived, rebuildable and erased by the
+  `agent_lineage_projection` DSR component.
+- `20261126_delegations_jsonb_table` resolves a table-name collision: the initial schema
+  created an actor-trust `delegations` table, so on any database built by
+  `alembic upgrade head` every `DelegationRepository` call failed (`column "data" does not
+  exist`). The upgrade inspects the existing columns: an actor-trust table is renamed to
+  `actor_delegations` with its rows, indexes and constraints; a JSONB table that the
+  repository created first is kept with its grants and only gains the lookup indexes.
+  Downgrade reverses the rename only while `delegations` holds no grants.
+- `20261127_agent_exec_dropped_columns` adds the agent execution fields the projector
+  emitted but `silver_agent_execution_facts` had no column for, so the generic Silver
+  writer dropped them: `risk_level` and `provider` (read by the lineage engine for
+  high-risk action and provider counts), `reason_codes` (JSONB), `resource_uri`,
+  `surface` and `sequence_key`. A guard test runs the table's migrations and fails when
+  the projector emits a key with no column.
+- `20261128_ingestion_chain_tail_indexes` adds partial indexes
+  `ix_bronze_sdk_events_chain_tail` and `ix_event_outbox_chain_tail` (tenant, then the
+  chain append order, where `integrity_hash` is set), built `CONCURRENTLY`. Each ingest
+  batch reads every tenant's last chained hash; the old `DISTINCT ON` read the tenant's
+  whole history, so batches slowed as Bronze grew. The lookup is now a `LIMIT 1` probe per
+  tenant on these indexes.
+- `20261129_semantic_facts` creates `semantic_facts`, the persisted canonical semantic
+  facts (`(tenant_id, fact_id)` primary key, so a replay keeps one copy). It is indexed
+  by actor + action + time, by on-behalf-of principal, and by object. The stream projector
+  writes the event's fact on a best-effort basis (`semantic_fact_write_failed_total` on
+  failure; projection never fails for it). `scripts/backfill_semantic_facts.py` replays
+  Bronze and counts externalized rows it cannot read. Population qualification counts
+  facts from this table. It is erased by the `semantic_facts` DSR component (actor,
+  principal or object ref), and its storage policy lives in `config/storage_policies.yaml`
+  (`semantic_facts`, as does the action-trail `agent_lineage_runs`).
+- `20261130_agent_lineage_corrections` adds progress columns to
+  `agent_lineage_tenant_state` (`correction_id`, `correction_applied`,
+  `correction_total`, `correction_started_at`, `correction_finished_at`). A
+  lineage result with more than 20,000 row changes is applied as a resumable
+  correction in chunks, each in its own transaction that records progress. The
+  `agent_lineage_calibration_labels` table holds seeded and
+  automated calibration labels (never human verdicts).
+- `20261201_spend_exchange_rate_nullable` drops the `1.0` default and the NOT NULL
+  constraint on `spend_records.exchange_rate`, so a foreign-currency spend row
+  without a known rate stores NULL (unconverted) instead of a fabricated parity,
+  matching `canonical_conversions`.
+- Graph history (C2) adds two `BaseRepository` tables:
+  `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
+  `enforce` by a passing parity run, with `last_parity_failed`) and
+  `graph_history_checkpoints` (up to eight checkpoints per tenant: ledger
+  offset, `recorded_through`, row count, digest and the storage descriptor).
+  The checkpoint states themselves are externalized through the storage
+  manager under the `graph_history_checkpoints` policy (zstd) and are deleted
+  by every tenant erasure.
+- `20261202_runtime_history_lineage_tables` declares the runtime-created
+  `graph_history_checkpoints`, `graph_gateway_promotions` and
+  `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
+  shape, so the storage-policy inventory sees them and runtime bootstrap
+  changes nothing.
+- `20261203_rights_projection_read_shadow` creates `rights_projection_read_shadow`
+  (WO-01): one row per tenant, surface and source counting the resolver's shadow
+  evaluations of governed 360 reads (evaluations, would-restrict count, last
+  decision ref, reason codes). It holds no subject references.
+- `20261204_graph_history_parity_status` creates `graph_history_parity_status`
+  in the `BaseRepository` shape: the latest `graph.history_parity` result per
+  tenant (digests, counts, pass / fail, run and failure counts) for the Kyber
+  Graph History page. It holds no subject references or graph payloads
+  (`standard`, hard delete).
+- `20261205_agent_lineage_fleet_investigations` creates
+  `agent_lineage_fleet_status` (latest lineage reconcile per tenant, counts and
+  errors only) and `agent_lineage_investigations` (Kyber cases on a tenant
+  principal with reviewer conclusions; names a principal and sample agent ids,
+  so it is erased with them by the `agent_lineage_projection` plane), both in
+  the `BaseRepository` shape (`standard`, hard delete).
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

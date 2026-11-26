@@ -127,7 +127,7 @@ const tenantReadinessCheckSchema = z.object({
   evidence: z.unknown().optional(),
 });
 
-/** Typed payload returned by GET /v1/tenant/readiness. */
+/** Launch-check view of GET /v1/activation/readiness (the one readiness chain). */
 export const tenantReadinessResponseSchema = z.object({
   tenant_id: z.string(),
   checks: z.array(tenantReadinessCheckSchema),
@@ -513,7 +513,9 @@ export const api = {
 
   // ── Tenant launch readiness (read-only, tenant-scoped) ─────────────────────
   readiness: {
-    snapshot: () => restClient.get('/v1/tenant/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
+    // One readiness chain: the launch-check view of GET /v1/activation/readiness
+    // (measured checks decided by evidence, recorded checks for the rest).
+    snapshot: () => restClient.get('/v1/activation/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
     trustStates: () => restClient.get('/v1/tenant/readiness/trust-states', wrap(unknownSchema)).then(r => r.data),
   },
 
@@ -2157,7 +2159,8 @@ export const api = {
           level: string;
           geo_id: string | null;
           geo_name: string | null;
-          entity_count: number;
+          /** Distinct subjects; 'suppressed' when the place is below the minimum group size. */
+          entity_count: number | 'suppressed';
           tier_distribution: Record<string, number>;
           avg_edges_per_entity: number | null;
           conversion_rate: number | null;
@@ -2170,6 +2173,7 @@ export const api = {
             anomaly_flags: number;
           }>;
           computed_at: string | null;
+          suppression?: { k: number; suppressed_buckets: number; rule: string };
         }),
 
     /** Entities at a specific geographic location, paginated. */
@@ -2184,7 +2188,9 @@ export const api = {
             risk_score: number | null;
             last_active_at: string | null;
           }>;
-          total: number;
+          /** 'suppressed' when the place is below the minimum group size (nobody is listed). */
+          total: number | 'suppressed';
+          suppression?: { k: number };
         }),
   },
 

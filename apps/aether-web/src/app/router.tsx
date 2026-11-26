@@ -184,6 +184,7 @@ export function AppRouter() {
                 <Route path="/settings/data-exchange" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/notification-preferences" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/webhooks" element={<PageSuspense><SettingsPage /></PageSuspense>} />
+                <Route path="/settings/agents" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/integrations/connectors" element={<PageSuspense><ConnectorsPage /></PageSuspense>} />
                 <Route path="/notifications" element={<PageSuspense><NotificationCenterPage /></PageSuspense>} />
                 <Route path="/onboarding/implementation" element={<PageSuspense><OnboardingPage /></PageSuspense>} />

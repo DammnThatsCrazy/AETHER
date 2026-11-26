@@ -70,19 +70,31 @@ async def _require_link_consent(tenant_id: str, anonymous_id: str) -> None:
         raise BadRequestError(reason or "identity_link_consent_required")
 
 
-def _scope(request: Request, requested_app: Optional[str]) -> tuple[str, str]:
+async def _scope(request: Request, requested_app: Optional[str]) -> tuple[str, str]:
+    """The tenant and the app namespace a handoff token is bound to.
+
+    The namespace is the authenticated site, unless the tenant grouped that
+    site with others into one app (``app_group`` on the site, e.g. its iOS app
+    and its website). Sites are single-platform, so without a group a token
+    minted on mobile could never be redeemed on the web. Tokens never cross
+    groups: a different app still answers like an unknown token.
+    """
     from ingestion.sdk.routes import _authenticated_app_scope
+    from ingestion.sdk_distribution.sites import SDKSiteRepository
 
     namespace, error = _authenticated_app_scope(request, requested_app)
     if error or not namespace:
         raise BadRequestError(error or "sdk_app_scope_unavailable")
-    return str(request.state.tenant.tenant_id), namespace
+    tenant_id = str(request.state.tenant.tenant_id)
+    site = await SDKSiteRepository().get(tenant_id, namespace)
+    group = (site or {}).get("app_group")
+    return tenant_id, f"group:{group}" if group else namespace
 
 
 @router.post("")
 async def issue(body: IssueRequest, request: Request) -> dict:
     _require_enabled()
-    tenant_id, namespace = _scope(request, body.tenant_app_key)
+    tenant_id, namespace = await _scope(request, body.tenant_app_key)
     await _require_link_consent(tenant_id, body.anonymous_id)
     issued = await issue_handoff(
         tenant_id=tenant_id, app_namespace=namespace, journey_id=body.journey_id,
@@ -96,7 +108,7 @@ async def issue(body: IssueRequest, request: Request) -> dict:
 @router.post("/redeem")
 async def redeem(body: RedeemRequest, request: Request) -> dict:
     _require_enabled()
-    tenant_id, namespace = _scope(request, body.tenant_app_key)
+    tenant_id, namespace = await _scope(request, body.tenant_app_key)
     await _require_link_consent(tenant_id, body.anonymous_id)
     # The source subject's consent can lapse between issuance and redemption, and
     # redemption creates an explicit cross-session link carrying its identifiers,

@@ -5936,7 +5936,7 @@ class Agent360Provider:
             {
                 "slot": "spawned_agents",
                 "state": "unknown",
-                "reason": "spawned-agent graph relationships are delegated to Relationship360 and may remain incomplete without a ledger coverage watermark",
+                "reason": "sub-agents are read by Relationship360 from the agent lineage fold (tasks delegated inside the deployment) and from graph spawn edges; a partial fold or a ledger-only answer stays degraded",
             },
         ]
 

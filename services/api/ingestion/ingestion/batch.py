@@ -305,6 +305,15 @@ class EventContext(BaseModel):
     agentDeployment: Optional[dict[str, Any]] = None
     agent_deployment: Optional[dict[str, Any]] = None
 
+    # Agent lineage context blocks (packages/shared/observation-envelope.ts),
+    # declared on agent events by the event registry and read by the agent
+    # execution projector. They are source claims and references, never trusted
+    # identity: verification comes only from the deployment registry.
+    actor_context: Optional[dict[str, Any]] = None
+    authority_context: Optional[dict[str, Any]] = None
+    execution_context: Optional[dict[str, Any]] = None
+    protocol_context: Optional[dict[str, Any]] = None
+
 
 class BaseEvent(BaseModel):
     id: str = Field(..., min_length=1, max_length=128, description="Client-generated unique event ID")

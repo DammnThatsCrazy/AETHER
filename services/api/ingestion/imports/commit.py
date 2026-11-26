@@ -391,6 +391,11 @@ async def _stage_and_mutate(
                 rights_evidence.graph_propagation,
             )
 
+            # Declared addresses (``location`` records) become governed location
+            # facts on the imported entity: tenant policy + subject consent gated,
+            # country / region / city only (C3). Best-effort per row.
+            location_counts = await _record_import_locations(tenant_id, all_records)
+
             # Silver is an analytical projection and receives its own required
             # tenant_insights admission before this best-effort write.
             silver_rows = await _project_silver(
@@ -398,6 +403,9 @@ async def _stage_and_mutate(
                 int(mapping.get("version", 1)), all_records,
                 rights_evidence.decision_refs,
             )
+            # Canonical semantic facts for the committed rows (WO-03). Derived
+            # and rebuildable from the commit, so a failure never fails it.
+            await _record_import_semantic_facts(tenant_id, import_id, all_records)
     except ImportRightsDenied as exc:
         await _record_import_rights_attempt(repo, tenant_id, import_id, exc.evidence)
         raise
@@ -414,8 +422,12 @@ async def _stage_and_mutate(
             "edges": len(created_edges),
             "silver_rows": silver_rows,
             "row_errors": len(row_errors),
+            "locations_recorded": location_counts["recorded"],
+            "locations_skipped": location_counts["skipped"],
         },
         "created_edges": created_edges,
+        # Facts this commit made active, so a rollback / replay can retract them.
+        "created_location_ids": location_counts["created"],
         "upserted_vertices": [vertex["vertex_id"] for vertex in vertices],
         "bronze_source_tag": commit_id,
         "row_errors": row_errors[:500],
@@ -423,6 +435,61 @@ async def _stage_and_mutate(
         "rights_decision_refs": rights_evidence.decision_refs,
         "rights_source_grant_ref": rights_evidence.source_grant_ref,
     }
+
+
+async def _record_import_locations(tenant_id: str, records: list[dict]) -> dict[str, Any]:
+    """Record ``location`` records as declared-address facts on their entity.
+
+    Each record names its entity by ``entity_ref`` (the imported external id),
+    so the fact attaches to the imported entity's vertex. A record the policy,
+    consent or coarsening rejects is counted as skipped; one failure never
+    fails the commit.
+    """
+    from graph.geo.location_policy import SOURCE_DECLARED_ADDRESS
+    from graph.geo.location_producers import record_address
+
+    counts: dict[str, Any] = {"recorded": 0, "skipped": 0, "created": []}
+    for rec in records:
+        if rec.get("primitive") != "location":
+            continue
+        f = rec.get("fields") or {}
+        entity_ref = f.get("entity_ref")
+        if not entity_ref:
+            counts["skipped"] += 1
+            continue
+        try:
+            outcome = await record_address(
+                tenant_id, entity_id=_vid("entity", tenant_id, str(entity_ref)),
+                role="declared_address",
+                address={"country": f.get("country"), "region": f.get("region"),
+                         "city": f.get("city")},
+                source=SOURCE_DECLARED_ADDRESS, provider="import",
+                observed_at=f.get("observed_at"),
+                source_record_id=rec.get("bronze_record_id"),
+            )
+        except Exception as exc:  # noqa: BLE001 - one row never fails the commit
+            logger.warning("import location row failed: %s", type(exc).__name__)
+            outcome = None
+        counts["recorded" if outcome is not None and outcome.recorded else "skipped"] += 1
+        if (outcome is not None and outcome.recorded and outcome.created
+                and outcome.location_id not in counts["created"]):
+            counts["created"].append(outcome.location_id)
+    return counts
+
+
+async def _retract_commit_locations(tenant_id: str, commit: dict, reason: str) -> int:
+    """Withdraw the location facts (and their edges) a commit created."""
+    from graph.geo.location_authority import retract_location_fact
+
+    retracted = 0
+    for location_id in commit.get("created_location_ids") or []:
+        try:
+            retracted += int(await retract_location_fact(
+                tenant_id, str(location_id), reason=reason,
+                actor_id=f"import:{commit.get('commit_id') or ''}"))
+        except Exception as exc:  # noqa: BLE001 - counted, never fails the rollback
+            logger.warning("import location retraction failed: %s", type(exc).__name__)
+    return retracted
 
 
 async def _record_import_rights_attempt(
@@ -583,6 +650,20 @@ async def _project_silver(
         return await SilverFactWriter().persist([result])
     except Exception as exc:  # pragma: no cover — Silver hiccup must not fail a commit
         logger.debug("import silver projection skipped: %s", exc)
+        return 0
+
+
+async def _record_import_semantic_facts(tenant_id: str, import_id: str, records: list[dict]) -> int:
+    """Interpret committed rows as semantic facts; never raises."""
+    if not records:
+        return 0
+    try:
+        from shared.semantic.store import record_import_records
+
+        return await record_import_records(records, tenant_id=tenant_id, import_id=import_id,
+                                           committed_at=_now_iso())
+    except Exception as exc:  # noqa: BLE001 - derived store; a replay rebuilds it
+        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
         return 0
 
 
@@ -965,14 +1046,21 @@ async def rollback_import(
     )
 
     revoked = await _revoke_commit_edges(tenant_id, commit, reason)
+    locations_retracted = await _retract_commit_locations(tenant_id, commit, reason)
     vertex_gc = await _garbage_collect_vertices(tenant_id, commit)
 
     bronze_deleted = await bronze_repo.rollback_by_source_tag(
         commit.get("bronze_source_tag", commit_id), tenant_id=tenant_id
     )
+    # The import's semantic facts go with it (WO-03); a later commit re-derives them.
+    from shared.semantic.store import SemanticFactStore
+
+    semantic_deleted = await SemanticFactStore().delete_import(tenant_id, import_id)
     manifest = {
         "edges_revoked": revoked,
         "bronze_deleted": bronze_deleted,
+        "semantic_facts_deleted": semantic_deleted,
+        "location_facts_retracted": locations_retracted,
         "vertices_deleted": vertex_gc["deleted"],
         "vertices_retained": vertex_gc["retained"],
         "reason": reason,
@@ -1077,6 +1165,9 @@ async def replay_import(tenant_id: str, import_id: str) -> dict:
         prior = await repo.latest_commit(tenant_id, import_id)
         if prior is not None and not prior.get("rolled_back"):
             await _revoke_commit_edges(tenant_id, prior, "superseded by replay")
+            # Retracted so the replay re-records them as its own (and its own
+            # rollback can withdraw them).
+            await _retract_commit_locations(tenant_id, prior, "superseded by replay")
             await _garbage_collect_vertices(tenant_id, prior)
             await repo.update_commit(tenant_id, prior["commit_id"], rolled_back=True)
 

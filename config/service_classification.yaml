@@ -33,6 +33,7 @@ services:
   agent: {class: experimental, stage: intelligence, reason: "agent orchestration, task management and worker coordination"}
   agent_access_intelligence: {class: experimental, stage: intelligence, reason: "agent capability catalog, authority and governance"}
   agent_behavior: {class: experimental, stage: intelligence, reason: "derived, rebuildable agent behavior projections over canonical agent facts (ADR-AB-001)"}
+  agent_interface: {class: beta, stage: product, reason: "Agent Interface read over the access audit ledger: agent clients, reads, outcomes, evidence"}
   agent_lineage: {class: experimental, stage: intelligence, reason: "derived, rebuildable principal to agent lineage read model over canonical evidence"}
   agent_correlation: {class: experimental, stage: intake, reason: "observation-only cross-role agent correlation routes, MCP tools, and evidence-graded graph links"}
   agent_comm_observability: {class: experimental, stage: intake, reason: "observation-only agent communication routes"}
@@ -88,6 +89,7 @@ services:
   geo: {class: experimental, stage: graph, reason: "geographic intelligence pipeline (returns null until provisioned)"}
   geographic360: {class: beta, stage: product, reason: "Geographic360 intelligence projection provider"}
   governance: {class: internal, stage: control-plane, reason: "governance decision evaluation and audit routes"}
+  governed_reads: {class: beta, stage: product, reason: "governed reads of source health, connections, coverage, lineage and graph changes (WO-09)"}
   identity: {class: core, stage: resolution, reason: "backend-owned identity resolution authority"}
   imports: {class: core, stage: intake, reason: "tenant file import engine"}
   incentive_context: {class: beta, stage: intelligence, reason: "Social360 incentive context resolution"}
@@ -139,6 +141,7 @@ services:
   realtime: {class: beta, stage: product, reason: "Profile 360 real-time fan-out over SSE and WebSocket"}
   recommendations: {class: beta, stage: action, reason: "retarget recommendation engine and executor"}
   reconciliation: {class: core, stage: control-plane, reason: "data-availability and dimension-state reconciliation"}
+  records: {class: beta, stage: product, reason: "Entity and Relationship Records composed from governed 360 frames (C5)"}
   registration: {class: core, stage: tenant, reason: "public tenant registration and key recovery"}
   relationship_fidelity: {class: experimental, stage: graph, reason: "Social360 relationship fidelity orchestration"}
   relationship_intelligence: {class: experimental, stage: graph, reason: "Social360 relationship intelligence read surfaces"}

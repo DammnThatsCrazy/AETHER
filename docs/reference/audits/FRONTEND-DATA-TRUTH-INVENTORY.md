@@ -23,9 +23,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:ffbec0f403d693baae3a5109936eda5c8894116ee4a666d53d1ee76f1690f5de"
+  "apps/aether-web/": "sha256:3195372d1012d2aa69103bc483a6e2043bb28b12c76ee575cc346bfd6f1c5562"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:7168500997f853e2d8485e83ef4a08fc770903dd6c0020230462dfc292e959d2"
+  "apps/kyber-web/": "sha256:f739fdbd289ce097abd58f1b5fba755f19a50f671aa8b67ab7781f30e78f0f65"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -84,6 +84,25 @@ evidence count exactly as `POST /v1/experience360/frames` returns them; a
 surface that fails shows its own error without hiding the others, and slot
 content is never formatted in the client.
 
+The user profile's identity confidence is the server's `overall_confidence`;
+when it is null (no scored identity cluster) the page shows "not scored", never
+0%.
+
+The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
+as returned: counts come from audit ledger rows, a truncated scan says so, and
+tool names are shown as what each tool reported about itself.
+
+Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.
+
+Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
+and the tenant read as returned: pass / fail, readiness and blocking reasons are
+the server's, a missing run shows "No run" (never a pass), and a checkpoint
+read failure is named in the table rather than shown as no checkpoints.
+
+Settings → AI Agents reads no tenant data. Its harness list, earned status and
+config shapes are the generated agent catalog, built from the live MCP server.
+It never shows or stores a key.
+
 The pages rebuilt from the Claude Design handoff (Home, onboarding, Profiles,
 Profile 360, Graph, Campaigns, Campaign 360, Geography, Value, Agents,
 Settings, Signals, Risk, Syndicates, Relationships, Communications, Journeys
@@ -92,7 +111,9 @@ counters. Every figure comes from an existing tenant read, and a design element
 with no backing read is omitted or shown as not reported. The only static data
 they add is base geography for the Graph globe and the Geography dot map
 (continent outlines, a land bitmask, country centroids); it places tenant
-locations and carries no tenant or operational values.
+locations and carries no tenant or operational values. The Geography page's
+counts come from `/v1/geo/summary` and `/v1/geo/entities` over governed location
+facts; a place below the minimum group size shows as suppressed, never as zero.
 
 The generated artifact distinguishes:
 

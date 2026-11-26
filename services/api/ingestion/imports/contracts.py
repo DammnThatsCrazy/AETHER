@@ -75,6 +75,7 @@ ImportPrimitive = Literal[
     "evidence",
     "metric",
     "governance_fact",
+    "location",
     "unmapped_record",
 ]
 
@@ -87,6 +88,7 @@ IMPORT_PRIMITIVES: tuple[str, ...] = (
     "evidence",
     "metric",
     "governance_fact",
+    "location",
     "unmapped_record",
 )
 
@@ -108,6 +110,9 @@ IMPORT_PRIMITIVE_FIELDS: dict[str, tuple[str, ...]] = {
         "expires_at",
         "scope",
     ),
+    # A declared address (country / region / city only) for an imported entity.
+    # Recorded as a governed location fact, gated by tenant policy + consent (C3).
+    "location": ("entity_ref", "country", "region", "city", "observed_at"),
     "unmapped_record": ("raw",),
 }
 

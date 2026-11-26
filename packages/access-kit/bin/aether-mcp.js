@@ -14,6 +14,8 @@ import { registerEntityTools } from '../src/entity-tools.mjs';
 import { registerAccountContextTool } from '../src/account-context-tools.mjs';
 import { registerAccessOperationTools } from '../src/access-operation-tools.mjs';
 import { registerProfile360Tools } from '../src/profile360-tools.mjs';
+import { registerRecordTools } from '../src/records-tools.mjs';
+import { registerGovernedTools } from '../src/governed-tools.mjs';
 import { registerContinuationTools } from '../src/continuation-tools.mjs';
 import { registerAgentBehaviorTools } from '../src/agent-behavior-tools.mjs';
 import { invokeAccessOperation } from '../src/access-operations.mjs';
@@ -114,6 +116,11 @@ export function createAccessMcpServer(
   registerAccessOperationTools(server, accessEnv);
   // Profile360 reads need only `read`, so delegated OAuth callers get them too.
   registerProfile360Tools(server, accessEnv);
+  // Records are read-only compositions of governed frames, so delegated OAuth
+  // callers get them too.
+  registerRecordTools(server, accessEnv);
+  // Governed intelligence reads need only `read` as well.
+  registerGovernedTools(server, accessEnv);
   // The delegated MCP OAuth token carries a read-only scope. Do not even
   // advertise continuation state tools to that caller; API key and human
   // session callers still receive server-side read/write permission checks.

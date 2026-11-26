@@ -4427,13 +4427,15 @@ _SEMANTIC_SENSITIVITIES = ("public", "tenant_internal", "sensitive", "restricted
 _SEMANTIC_FIELD_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _SEMANTIC_PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
 _PROVIDER_EVENT_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+# Import primitives with a semantic interpretation (ingestion/imports/contracts.py).
+_SEMANTIC_IMPORT_PRIMITIVES = frozenset({"action", "entity", "identifier", "resource"})
 
 # TS twin of shared/semantic/fact.py::SemanticFact (camelCase wire shape).
 _SEMANTIC_FACT_FIELDS: tuple[tuple[str, str, bool], ...] = (
     ("factId", "string", True),
     ("tenantId", "string", True),
     ("action", "SemanticAction", True),
-    ("binding", "'registry' | 'fallback'", True),
+    ("binding", "'registry' | 'derived' | 'fallback'", True),
     ("actor", "SemanticActor", True),
     ("object", "SemanticEntityRef", True),
     ("value", "SemanticValue", False),
@@ -4499,6 +4501,13 @@ def validate_semantic_core(reg: dict, ctx: dict) -> None:
             _fail(f"semantic-core binding {bid}: {event_type!r} is not in event-registry.json")
         if source == "provider" and not _PROVIDER_EVENT_TYPE_RE.match(str(event_type)):
             _fail(f"semantic-core binding {bid}: provider event type must be domain.resource.action")
+        if source == "import" and event_type not in _SEMANTIC_IMPORT_PRIMITIVES:
+            _fail(f"semantic-core binding {bid}: import event type must be an interpreted import "
+                  f"primitive {sorted(_SEMANTIC_IMPORT_PRIMITIVES)}")
+        if source in ("mcp", "cli") and event_type != "access.interaction":
+            _fail(f"semantic-core binding {bid}: {source} bindings interpret `access.interaction`")
+        if source == "webhook":
+            _fail(f"semantic-core binding {bid}: webhook deliveries use the provider bindings")
         if binding.get("action") not in actions:
             _fail(f"semantic-core binding {bid}: unknown action {binding.get('action')!r}")
         if binding.get("objectKind") not in kinds:
@@ -4514,11 +4523,50 @@ def validate_semantic_core(reg: dict, ctx: dict) -> None:
             _fail(f"semantic-core binding {bid}: valueAmount and valueCurrency go together")
         if "qualifyObjectId" in binding and not isinstance(binding["qualifyObjectId"], bool):
             _fail(f"semantic-core binding {bid}: qualifyObjectId must be a boolean")
+    rules = reg.get("derivation") or {}
+    for verb, action in (rules.get("verbActions") or {}).items():
+        if action not in actions:
+            _fail(f"semantic-core derivation: verb {verb!r} maps to unknown action {action!r}")
+    for table in ("nounKinds", "secondaryNounKinds", "familyKinds"):
+        for token, kind in (rules.get(table) or {}).items():
+            if kind not in kinds:
+                _fail(f"semantic-core derivation.{table}: {token!r} maps to unknown kind {kind!r}")
+    reg["_derivedBindings"] = _derive_semantic_bindings(reg, ctx["semantic_sdk_events"])
+
+
+def _derive_semantic_bindings(reg: dict, events: list[dict]) -> list[dict]:
+    """Expand ``derivation`` for SDK event types with no explicit binding (WO-03)."""
+    rules = reg.get("derivation") or {}
+    verbs, nouns, families = (rules.get("verbActions") or {}, rules.get("nounKinds") or {},
+                              rules.get("familyKinds") or {})
+    secondary = rules.get("secondaryNounKinds") or {}
+    explicit = {b["eventType"] for b in reg.get("bindings") or [] if b.get("source") == "sdk"}
+    derived = []
+    for event in sorted(events, key=lambda e: e["type"]):
+        name = event["type"]
+        if name in explicit or event.get("status") == "deprecated":
+            continue
+        tokens = name.split("_")
+        action = next((verbs[t] for t in reversed(tokens) if t in verbs), reg["fallbackAction"])
+        noun = next((t for t in tokens if t in nouns), None)
+        if noun is None:
+            noun = next((t for t in tokens if t in secondary), None)
+            kind = secondary[noun] if noun else families.get(event.get("family"), "event")
+        else:
+            kind = nouns[noun]
+        stem = noun or kind
+        camel = stem.split("_")[0] + "".join(part.title() for part in stem.split("_")[1:])
+        paths = list(dict.fromkeys([f"properties.{stem}_id", f"properties.{camel}Id",
+                                    f"properties.{kind}_id", "properties.id"]))
+        derived.append({"id": f"sdk:{name}", "source": "sdk", "eventType": name, "action": action,
+                        "objectKind": kind, "objectId": paths, "derived": True})
+    return derived
 
 
 def _semantic_binding_rows(reg: dict) -> list[dict]:
     rows = []
-    for binding in sorted(reg["bindings"], key=lambda b: b["id"]):
+    for binding in sorted(list(reg["bindings"]) + list(reg.get("_derivedBindings") or []),
+                          key=lambda b: b["id"]):
         rows.append({
             "id": binding["id"],
             "source": binding["source"],
@@ -4529,6 +4577,7 @@ def _semantic_binding_rows(reg: dict) -> list[dict]:
             "valueAmount": list(binding.get("valueAmount") or []),
             "valueCurrency": list(binding.get("valueCurrency") or []),
             "qualifyObjectId": bool(binding.get("qualifyObjectId", False)),
+            "derived": bool(binding.get("derived", False)),
         })
     return rows
 
@@ -4612,10 +4661,17 @@ def gen_semantic_core_py(reg: dict) -> str:
     bindings = {row["id"]: {k: v for k, v in row.items() if k != "id"} for row in _semantic_binding_rows(reg)}
     lines.append("SEMANTIC_BINDINGS: dict[str, dict] = " + _py_literal(bindings))
     lines.append("")
+    rules = reg.get("derivation") or {}
+    derivation = {table: dict(sorted((rules.get(table) or {}).items()))
+                  for table in ("verbActions", "nounKinds", "secondaryNounKinds", "familyKinds")}
+    lines.append("# Derivation rules for event names with no explicit binding; import action")
+    lines.append("# types are derived at runtime with the same rules as SDK event types.")
+    lines.append("SEMANTIC_DERIVATION: dict[str, dict[str, str]] = " + _py_literal(derivation))
+    lines.append("")
     lines.append("__all__ = [")
     for name in ("SEMANTIC_ACTIONS", "SEMANTIC_ACTOR_KINDS", "SEMANTIC_BINDINGS",
-                 "SEMANTIC_CORE_CONTRACT_VERSION", "SEMANTIC_ENTITY_KINDS", "SEMANTIC_FALLBACK_ACTION",
-                 "SEMANTIC_FIELDS", "SEMANTIC_SOURCE_TYPES"):
+                 "SEMANTIC_CORE_CONTRACT_VERSION", "SEMANTIC_DERIVATION", "SEMANTIC_ENTITY_KINDS",
+                 "SEMANTIC_FALLBACK_ACTION", "SEMANTIC_FIELDS", "SEMANTIC_SOURCE_TYPES"):
         lines.append(f'    "{name}",')
     lines.append("]")
     lines.append("")
@@ -4648,7 +4704,7 @@ def gen_semantic_core_md(reg: dict) -> str:
 def _summary_semantic_core(reg: dict) -> str:
     return (
         f"semantic-core v{reg['contractVersion']} — {len(reg['actions'])} actions, "
-        f"{len(reg['entityKinds'])} entity kinds, {len(reg['bindings'])} bindings"
+        f"{len(reg['entityKinds'])} entity kinds, {len(reg['bindings'])} bindings + {len(reg.get('_derivedBindings') or [])} derived"
     )
 
 
@@ -4861,6 +4917,7 @@ def _load_context() -> dict:
         "filter_operators": _ts_filter_operators(),
         "filter_field_categories": set(filter_reg["categories"]),
         "semantic_sdk_event_types": {e["type"] for e in event_reg["events"]},
+        "semantic_sdk_events": list(event_reg["events"]),
     }
     # The intelligence-projection validator receives the SAME cross-registry
     # context the standalone lib computes. Delegating (and caching) means the

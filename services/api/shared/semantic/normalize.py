@@ -1,13 +1,24 @@
 """Turn source events into :class:`SemanticFact` (Semantic Spine 1 / U4).
 
-Two sources are covered here, through the same registry bindings:
+Every source type has an interpreter, all through the same registry bindings:
 
 * :func:`fact_from_sdk_event` — an SDK event envelope (``type``, ``id`` or
   ``messageId``, ``timestamp``, ``userId``/``anonymousId``, ``properties``,
   ``context``).
 * :func:`fact_from_provider_event` — a canonical provider ``AetherEvent``
   payload (``event_type``, ``provider``, ``account_id``, ``data``,
-  ``context``, ...).
+  ``context``, ...). A delivery whose ``context.acquisition_mode`` is
+  ``webhook`` is a ``webhook`` fact; it keeps the provider fact id, so one
+  record seen by webhook and again by a poll is one fact.
+* :func:`fact_from_import_record` — one committed import record. ``action``
+  rows are behaviour: the action is derived from ``action_type`` with the same
+  rules as SDK event names. ``entity``, ``resource`` and ``identifier`` rows are
+  declarations. A declared type that names no known kind is not interpreted
+  (``None``), never given an invented kind.
+* :func:`fact_from_access_interaction` — one Access Kit call over MCP or the
+  CLI: ``invoked`` (``failed`` when blocked or failed) on a ``tool`` object
+  named by the capability. The actor is the authenticated principal; the
+  client name is self-reported context, never identity.
 
 A binding names the action, the object kind and the source paths for the
 object id and value. An event type with no binding becomes an ``observed``
@@ -38,7 +49,12 @@ from shared.semantic.fact import (
     SemanticValue,
     fact_id_for,
 )
-from shared.semantic.generated_registry import SEMANTIC_BINDINGS, SEMANTIC_FALLBACK_ACTION
+from shared.semantic.generated_registry import (
+    SEMANTIC_BINDINGS,
+    SEMANTIC_DERIVATION,
+    SEMANTIC_ENTITY_KINDS,
+    SEMANTIC_FALLBACK_ACTION,
+)
 
 _AGENT_ACTOR_KINDS = frozenset({"agent", "ai_agent"})
 _SERVICE_ACTOR_KINDS = frozenset({"service", "system", "integration"})
@@ -126,13 +142,18 @@ def _build(
     context: dict[str, str],
     provider: Optional[str] = None,
     account_id: Optional[str] = None,
+    id_source_type: Optional[str] = None,
+    action: Optional[str] = None,
+    derived: Optional[bool] = None,
 ) -> Optional[SemanticFact]:
+    if derived is None:
+        derived = bool(binding and binding.get("derived"))
     try:
         return SemanticFact(
-            fact_id=fact_id_for(tenant_id, source_type, source_record_id, event_type),
+            fact_id=fact_id_for(tenant_id, id_source_type or source_type, source_record_id, event_type),
             tenant_id=tenant_id,
-            action=binding["action"] if binding else SEMANTIC_FALLBACK_ACTION,
-            binding="registry" if binding else "fallback",
+            action=action or (binding["action"] if binding else SEMANTIC_FALLBACK_ACTION),
+            binding=("derived" if derived else "registry") if binding else "fallback",
             actor=actor,
             object=obj,
             value=value if binding else None,
@@ -234,9 +255,12 @@ def fact_from_provider_event(payload: dict[str, Any]) -> Optional[SemanticFact]:
         actor = SemanticActor(kind="person", ref=SemanticEntityRef(kind="person", id=qualify(customer)))
     else:
         actor = SemanticActor(kind="unknown")
+    context = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+    via_webhook = str(context.get("acquisition_mode") or "").lower() == "webhook"
     return _build(
         tenant_id=tenant,
-        source_type="provider",
+        source_type="webhook" if via_webhook else "provider",
+        id_source_type="provider",
         source_record_id=record_id,
         event_type=event_type,
         binding=binding,
@@ -245,10 +269,176 @@ def fact_from_provider_event(payload: dict[str, Any]) -> Optional[SemanticFact]:
         value=_value(payload, binding) if binding else None,
         occurred_at=occurred_at,
         observed_at=payload.get("observed_at"),
-        context=_context({"surface": "provider"}),
+        context=_context({"surface": "provider",
+                          "acquisition_mode": context.get("acquisition_mode")}),
         provider=provider,
         account_id=account_id,
     )
 
 
-__all__ = ["fact_from_provider_event", "fact_from_sdk_event", "qualified_provider_id"]
+# ── Derivation (shared with the generator's SDK derived bindings) ─────────────
+
+def derive_action_and_kind(name: str, family: Optional[str] = None) -> tuple[str, str, bool]:
+    """(action, object kind, whether a verb matched) for an unbound event name.
+
+    The same rules the generator applies to SDK event types without a binding:
+    the last verb token with an equivalent action, the first noun token's kind,
+    else a secondary noun, else the family default, else ``event``.
+    """
+    verbs = SEMANTIC_DERIVATION.get("verbActions", {})
+    nouns = SEMANTIC_DERIVATION.get("nounKinds", {})
+    secondary = SEMANTIC_DERIVATION.get("secondaryNounKinds", {})
+    families = SEMANTIC_DERIVATION.get("familyKinds", {})
+    tokens = [t for t in str(name or "").strip().lower().replace("-", "_").replace(".", "_")
+              .replace(" ", "_").split("_") if t]
+    verb = next((verbs[t] for t in reversed(tokens) if t in verbs), None)
+    noun = next((t for t in tokens if t in nouns), None)
+    if noun is not None:
+        kind = nouns[noun]
+    else:
+        second = next((t for t in tokens if t in secondary), None)
+        kind = secondary[second] if second else families.get(family or "", "event")
+    return verb or SEMANTIC_FALLBACK_ACTION, kind, verb is not None
+
+
+# ── Imports ────────────────────────────────────────────────────────────────────
+
+_KIND_SYNONYMS = {
+    "customer": "person", "user": "person", "contact": "person", "member": "person",
+    "lead": "person", "individual": "person", "people": "person",
+    "company": "organization", "account": "organization", "business": "organization",
+    "org": "organization", "organisation": "organization",
+    "item": "product", "sku": "product", "variant": "product",
+}
+
+
+def _declared_kind(declared: Any, default: str) -> Optional[str]:
+    """Kind for a declared entity / resource type; ``None`` for an unknown type."""
+    text = str(declared or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if not text or text in ("entity", "resource"):
+        return default
+    if text in SEMANTIC_ENTITY_KINDS and text != "event":
+        return text
+    return _KIND_SYNONYMS.get(text)
+
+
+def fact_from_import_record(
+    record: dict[str, Any],
+    *,
+    tenant_id: str,
+    import_id: str,
+    committed_at: Any,
+) -> Optional[SemanticFact]:
+    """Interpret one committed import record (``{primitive, row, fields, file_id}``)."""
+    if not isinstance(record, dict) or not tenant_id or not import_id:
+        return None
+    primitive = str(record.get("primitive") or "")
+    binding = SEMANTIC_BINDINGS.get(f"import:{primitive}")
+    fields = record.get("fields") if isinstance(record.get("fields"), dict) else {}
+    if binding is None or record.get("row") is None:
+        return None
+    record_id = f"{import_id}:{record.get('file_id') or 'inline'}:{record['row']}:{primitive}"
+    native = _first_text(record, binding["objectId"])
+    entity_ref = _first_text(fields, ("entity_ref",))
+    action, derived, occurred_at = None, False, committed_at
+    actor = SemanticActor(kind="service", ref=SemanticEntityRef(kind="service", id=f"import:{import_id}"))
+    event_type = primitive
+    if primitive == "action":
+        action_type = _first_text(fields, ("action_type",))
+        if not action_type:
+            return None
+        action, kind, derived = derive_action_and_kind(action_type)
+        event_type = action_type
+        occurred_at = fields.get("occurred_at") or committed_at
+        resource_ref = _first_text(fields, ("resource_ref",))
+        obj = (SemanticEntityRef(kind=kind, id=resource_ref) if resource_ref
+               else SemanticEntityRef(kind="event", id=record_id))
+        if entity_ref:
+            actor = SemanticActor(kind="person", ref=SemanticEntityRef(kind="person", id=entity_ref))
+    else:
+        if not native:
+            return None
+        if primitive == "identifier":
+            kind = binding["objectKind"]
+        else:
+            declared = fields.get("entity_type" if primitive == "entity" else "resource_type")
+            kind = _declared_kind(declared, binding["objectKind"])
+            if kind is None:
+                return None
+        obj = SemanticEntityRef(kind=kind, id=native)
+    return _build(
+        tenant_id=tenant_id,
+        source_type="import",
+        source_record_id=record_id,
+        event_type=event_type,
+        binding=binding,
+        actor=actor,
+        obj=obj,
+        value=None,
+        occurred_at=occurred_at,
+        observed_at=committed_at,
+        context=_context({"surface": "import", "import_id": import_id,
+                          "identifier_type": fields.get("identifier_type") if primitive == "identifier" else None}),
+        action=action,
+        derived=derived,
+    )
+
+
+# ── MCP / CLI ──────────────────────────────────────────────────────────────────
+
+_ACCESS_PROTOCOL_SOURCES = {"mcp": "mcp", "cli": "cli"}
+_ACTOR_KIND_BY_TYPE = {"user": "person", "human": "person", "person": "person",
+                       "agent": "agent", "service": "service", "api_key": "service",
+                       "system": "service", "integration": "service"}
+
+
+def fact_from_access_interaction(
+    metadata: dict[str, Any],
+    *,
+    tenant_id: str,
+    record_id: str,
+    actor_id: Optional[str],
+    actor_type: Optional[str],
+    occurred_at: Any,
+) -> Optional[SemanticFact]:
+    """Interpret one audited Access Kit interaction (MCP or CLI only)."""
+    if not isinstance(metadata, dict) or not tenant_id or not record_id:
+        return None
+    source_type = _ACCESS_PROTOCOL_SOURCES.get(str(metadata.get("protocol") or ""))
+    if source_type is None:
+        return None
+    binding = SEMANTIC_BINDINGS.get(f"{source_type}:access.interaction")
+    capability = _first_text(metadata, ("capability_id",))
+    if binding is None or not capability:
+        return None
+    kind = _ACTOR_KIND_BY_TYPE.get(str(actor_type or "").lower())
+    actor = (SemanticActor(kind=kind, ref=SemanticEntityRef(kind=kind, id=str(actor_id)))
+             if kind and actor_id else SemanticActor(kind="unknown"))
+    outcome = str(metadata.get("outcome") or "")
+    return _build(
+        tenant_id=tenant_id,
+        source_type=source_type,
+        source_record_id=record_id,
+        event_type="access.interaction",
+        binding=binding,
+        actor=actor,
+        obj=SemanticEntityRef(kind="tool", id=capability),
+        value=None,
+        occurred_at=occurred_at,
+        observed_at=occurred_at,
+        context=_context({"surface": source_type, "outcome": outcome or None,
+                          "operation": metadata.get("operation"),
+                          "interaction_class": metadata.get("interaction_class"),
+                          "client_reported": metadata.get("client_reported")}),
+        action="failed" if outcome in ("blocked", "failed") else None,
+    )
+
+
+__all__ = [
+    "derive_action_and_kind",
+    "fact_from_access_interaction",
+    "fact_from_import_record",
+    "fact_from_provider_event",
+    "fact_from_sdk_event",
+    "qualified_provider_id",
+]

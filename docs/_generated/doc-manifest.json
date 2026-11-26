@@ -666,6 +666,22 @@
       ]
     },
     {
+      "path": "docs/architecture/LOCATION-FACTS.md",
+      "title": "Location Facts (C3)",
+      "slug": "architecture/location-facts",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 6,
+      "toc_depth": 2,
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/MODEL-EXTRACTION-DEFENSE.md",
       "title": "Model Extraction Defense",
       "slug": "ai/extraction-defense",
@@ -2589,6 +2605,20 @@
       "path": "docs/architecture/plans/TENANT_PROPAGATION_DERIVATIVES_SLICE.md",
       "title": "Tenant Propagation Lens — Derivatives and Event-Contract Slice",
       "slug": "plans/tenant-propagation-derivatives-slice",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/UNIFIED_INTELLIGENCE_CONVERGENCE_V4.md",
+      "title": "Unified Intelligence Convergence & 360 Completion — Work Order v4",
+      "slug": "plans/unified-intelligence-convergence-v4",
       "section": "architecture",
       "visibility": "I",
       "audience": [
@@ -7356,6 +7386,19 @@
       "estimated_read_minutes": 15,
       "toc_depth": 3,
       "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/product/productization/agent-lineage-e2e-proof.md",
+      "title": "Agent Lineage End-to-End Proof Ledger",
+      "slug": "operations/agent-lineage-e2e-proof-ledger",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0-alpha.0"
     },
     {
       "path": "docs/product/productization/agent-lineage-scale-proof-ledger.md",

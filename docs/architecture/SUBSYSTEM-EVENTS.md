@@ -27,7 +27,7 @@ source_hashes:
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/ingestion/validation.py": "sha256:e1b0f93623d488060b70de9c217062bb52b77ba2dbfe8c632c040e4953a963ee"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
@@ -146,6 +146,12 @@ Silver preserves the event timeline and run explanation reports which evidence
 was not observed. Graph projection links bounded action and policy-decision
 records to a tenant-scoped run through the retryable graph-writer outbox.
 Optional payment, settlement and delegation IDs remain source references.
+Under a validated deployment the projector keeps a sub-agent's claimed id scoped to the
+deployment's registered agent (`orch` claiming `worker-7` is stored as `orch/worker-7`),
+and scopes parent, child, root and agent delegation-target references the same way, so
+a deployment can describe only agents in its own namespace. `/v1/batch` accepts the
+registry-declared `actor_context`, `authority_context`, `execution_context` and
+`protocol_context` blocks on agent events; they are source claims and references.
 Economic links require exact same-tenant records with server-owned x402
 provenance and the validated deployment agent reference; reported payment
 values are not accepted as facts. For delegation, the tenant-admin binding

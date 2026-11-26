@@ -13,8 +13,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
-  "packages/shared/contracts/semantic-core-registry.json": "sha256:ca356765772b3bb64760f174c1ae23443684669cd33f9dfffbe8b7b017913442"
-  "services/api/shared/semantic/": "sha256:2fbb3b2918fd2d424d10d6f782f5a205b97ff6d6cbff77ff4ad4de913cb6096d"
+  "packages/shared/contracts/semantic-core-registry.json": "sha256:66c3055a8e5c253940a4808962b8e679f77bb00437aa39709ca057b3d2b48c35"
+  "services/api/shared/semantic/": "sha256:ab46da9facfdc8bdd4b3c0155269dcb91b1dcda7b7d9f4ef21c7ed4ad913184d"
 ---
 
 # Semantic Core
@@ -41,6 +41,8 @@ computation, entitlements and surfaces.
 | Generated table | `docs/_generated/semantic-core-table.md` |
 | Fact models | `services/api/shared/semantic/fact.py` |
 | Interpreters | `services/api/shared/semantic/normalize.py` |
+| Fact store | `services/api/shared/semantic/store.py` (`semantic_facts`) |
+| Bronze backfill | `services/api/shared/semantic/backfill.py`, CLI `scripts/backfill_semantic_facts.py` |
 | Tests | `services/api/tests/unit/test_semantic_core.py` |
 
 Regenerate with `python scripts/generate_platform_contracts.py`; the generator
@@ -73,7 +75,8 @@ The full lists are in the generated table.
 
 - `fact_id`: deterministic from tenant, source type, source record and source
   event type, so a replay yields the same id.
-- `action` and `binding`: `registry` when a binding matched, `fallback`
+- `action` and `binding`: `registry` when a curated binding matched,
+  `derived` when a binding derived by the registry's rules matched, `fallback`
   otherwise.
 - `actor`: kind, reference and, for agents, `on_behalf_of` (the principal).
 - `object`: a `SemanticEntityRef` (`kind`, `id`, optional `label`).
@@ -94,8 +97,21 @@ cover the core SDK commerce, identity, page/screen, form, feature, journey,
 message, agent and entitlement events, and every canonical provider
 `commerce.*` event.
 
-- An event type with no binding becomes an `observed` fact on an `event`
-  object, so unmapped coverage is visible rather than silent.
+- Every active SDK event type in `event-registry.json` has a binding (WO-03).
+  The ones without a curated binding get a **derived** binding, expanded by the
+  generator from the registry's `derivation` rules: the action is the last
+  verb token of the event name that has an equivalent action (a trailing
+  `observed` does not hide an earlier verb, so `agent_message_sent_observed`
+  is `sent`); verbs without an equivalent keep `observed`. The object kind is
+  the first noun token (`payment_initiated` is a `payment`), else an `agent`
+  token, else the family default, else `event`; object ids are read from
+  `properties.{noun}_id`, `properties.{noun}Id`, `properties.{kind}_id` and
+  `properties.id`. Derived facts are labelled `binding: derived`, and a curated
+  binding always wins. The rules are closed-vocabulary and validated by the
+  generator; 40 SDK event types are curated and 409 derived.
+- An event type outside the registry (and a non-canonical provider event type)
+  becomes an `observed` fact on an `event` object, so unmapped coverage is
+  visible rather than silent.
 - When a binding matches but no object id is present, the action is kept and
   the object is the source record (kind `event`).
 - Provider products and customers are qualified
@@ -104,6 +120,41 @@ message, agent and entitlement events, and every canonical provider
 - The SDK `commerceOrderRef` and the provider `commerce_order_ref` are tried
   first for orders, so an SDK order and the provider's order for the same
   purchase name the same object.
+
+## Source interpreters
+
+Every source type has an interpreter in `shared/semantic/normalize.py`, all
+through the registry bindings:
+
+| Source | Interpreter | Facts |
+|---|---|---|
+| `sdk` | `fact_from_sdk_event` | Every SDK event the stream projector receives |
+| `provider` / `webhook` | `fact_from_provider_event` | Every provider delivery. One whose `context.acquisition_mode` is `webhook` is a `webhook` fact; it keeps the provider fact id, so the same record seen by webhook and again by a poll is one fact |
+| `import` | `fact_from_import_record` | Every committed import row with a meaning (bindings `import:action`, `import:entity`, `import:resource`, `import:identifier`) |
+| `mcp` / `cli` | `fact_from_access_interaction` | Every audited Access Kit call over MCP or the CLI |
+
+- **Imports.** An `action` row is behaviour: its action comes from
+  `action_type` through the same `derivation` rules as SDK event names (the
+  generator emits them as `SEMANTIC_DERIVATION`, and a test pins the runtime
+  rules to every generated derived binding). The actor is the row's
+  `entity_ref`, the object its `resource_ref` (kind from the action type's
+  noun), and the time its `occurred_at`. An action type with no mapped verb is
+  `observed` and marked `registry`, not `derived`. `entity` and `resource` rows
+  are `created` declarations whose kind comes from the declared type (customer
+  / user / contact are `person`, company / account are `organization`); a type
+  that names no known kind is not interpreted rather than given one.
+  `identifier` rows are `identified` on the person. `location`, `metric`,
+  `evidence`, `governance_fact`, `relationship` and `unmapped_record` rows are
+  not facts (locations are governed location facts; the others are graph or
+  evidence records). Record ids are `{import_id}:{file_id}:{row}:{primitive}`,
+  so a replay upserts the same facts, and an import rollback deletes them.
+- **MCP / CLI.** `invoked` on a `tool` object named by the capability id;
+  `failed` when the call was blocked or failed. The actor is the authenticated
+  principal from the audit row (a user is a `person`, an API key or service a
+  `service`); the client name the tool reports about itself is context
+  (`client_reported`), never identity. The middleware records the fact off the
+  request path after the audit row is written; a write failure never changes
+  the call.
 
 ## Converged entity reference
 
@@ -124,8 +175,19 @@ same facts compare equal and a stale projection is detectable.
 
 ## Not yet
 
-- Facts are produced by pure functions; they are not persisted or emitted on
-  the outbox yet (Spine 2).
-- Import, webhook, MCP and CLI sources reuse the SDK or provider shapes today;
-  dedicated interpreters come with Spine 2.
-- No 360 surface reads facts or stamps yet.
+- Facts are persisted in `semantic_facts` by `SemanticFactStore`
+  (`upsert_many` is idempotent on fact id, `count_by_actor` counts by actor and
+  action over an optional window and object, and `erase_subject` serves DSR).
+  The stream projector records the fact of every SDK event it receives (also
+  when no Silver projector handles the type) and of every provider delivery
+  (whose Silver projections stay deferred), on a best-effort basis that never
+  fails projection; a Bronze backfill replays SDK history. Import commits and
+  MCP / CLI interactions record theirs as described above. Facts are not
+  emitted on the outbox yet.
+- Readers: population qualification (`semantic_fact` predicates) and Profile
+  360, whose `state` section carries a `canonical_activity` dimension
+  (authority `semantic_facts`): the subject's facts, performed by it or on its
+  behalf, counted by action, source type and object kind, with first / last
+  time and up to five fact ids, bounded by `asOf` on an as-of read. It is
+  `unknown` with a reason when there are none and `degraded` when the store
+  cannot be read. No other 360 surface reads facts or stamps yet.

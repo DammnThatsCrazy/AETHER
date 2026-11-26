@@ -45,6 +45,7 @@ const IntelligenceQualityPage = lazy(() => import('@kyber/pages/intelligence-qua
 const ConnectorsPage = lazy(() => import('@kyber/pages/connectors').then(m => ({ default: m.ConnectorsPage })));
 const DuneFeederPage = lazy(() => import('@kyber/pages/dune-feeder').then(m => ({ default: m.DuneFeederPage })));
 const RevenueOperationsPage = lazy(() => import('@kyber/pages/revenue-operations').then(m => ({ default: m.RevenueOperationsPage })));
+const GraphHistoryPage = lazy(() => import('@kyber/pages/graph-history').then(m => ({ default: m.GraphHistoryPage })));
 const JourneyHealthPage = lazy(() => import('@kyber/pages/journey-health').then(m => ({ default: m.JourneyHealthPage })));
 const RewardsHealthPage = lazy(() => import('@kyber/pages/rewards').then(m => ({ default: m.RewardsHealthPage })));
 const RewardsDrilldownPage = lazy(() => import('@kyber/pages/rewards').then(m => ({ default: m.RewardsDrilldownPage })));
@@ -169,6 +170,7 @@ export function AppRouter() {
                 <Route path="/kyber-exceptions" element={<PageSuspense><KyberExceptionsPage /></PageSuspense>} />
                 <Route path="/kyber-commands" element={<PageSuspense><KyberCommandsPage /></PageSuspense>} />
                 <Route path="/reliability" element={<PageSuspense><ReliabilityPage /></PageSuspense>} />
+                <Route path="/graph-history" element={<PageSuspense><GraphHistoryPage /></PageSuspense>} />
                 <Route path="/journey-health" element={<PageSuspense><JourneyHealthPage /></PageSuspense>} />
                 <Route path="/reliability/incidents/:incidentId" element={<PageSuspense><ReliabilityPage /></PageSuspense>} />
                 <Route path="/intelligence-quality" element={<PageSuspense><IntelligenceQualityPage /></PageSuspense>} />

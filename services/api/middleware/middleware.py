@@ -16,9 +16,11 @@ Public paths (health, docs) bypass everything from step 3 onward.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import base64
 import json
+import re
 import threading
 import time
 import uuid
@@ -65,6 +67,15 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/continuations/{continuation_id}"): "continuations.get",
     ("POST", "/v1/experience360/frames"): "experience360.frame.read",
     ("POST", "/v1/profile/resolve"): "profile360.identifier.resolve",
+    # Entity / agent and Relationship Records (WO-06), composed from governed frames.
+    ("GET", "/v1/profile/{entity_id:path}/record"): "records.entity.read",
+    ("GET", "/v1/relationships/{source_entity_id}/{target_entity_id}/record"): "records.relationship.read",
+    # Governed intelligence reads (WO-09).
+    ("GET", "/v1/governed-reads/sources"): "governed.sources.read",
+    ("GET", "/v1/governed-reads/sources/{connection_id}"): "governed.connection.read",
+    ("GET", "/v1/governed-reads/coverage"): "governed.coverage.read",
+    ("GET", "/v1/governed-reads/lineage/agents/{agent_id:path}"): "governed.lineage.read",
+    ("GET", "/v1/governed-reads/graph/changes"): "governed.graph_changes.read",
 }
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
@@ -214,6 +225,48 @@ def _token_declares_mcp_audience(token: str) -> bool:
         return False
 
 
+_ACCESS_CLIENT_RE = re.compile(r"^[\x20-\x7e]{1,128}$")
+
+
+def _access_client_label(value: Optional[str]) -> Optional[str]:
+    """A printable, bounded client label (the harness User-Agent), or None."""
+    if not value:
+        return None
+    label = " ".join(value.split())[:128]
+    return label if _ACCESS_CLIENT_RE.match(label) else None
+
+
+_pending_semantic_facts: set[asyncio.Task] = set()
+
+
+def _schedule_access_semantic_fact(metadata: dict[str, Any], tenant_id: str, record_id: str,
+                                   actor_id: Any, actor_type: Any) -> None:
+    """Record the MCP / CLI interaction's semantic fact off the request path (WO-03)."""
+    if metadata.get("protocol") not in ("mcp", "cli"):
+        return
+
+    async def _write() -> None:
+        try:
+            from datetime import datetime, timezone
+
+            from shared.semantic.store import record_access_interaction
+
+            await record_access_interaction(
+                metadata, tenant_id=tenant_id, record_id=record_id,
+                actor_id=str(actor_id) if actor_id else None,
+                actor_type=str(actor_type) if actor_type else None,
+                occurred_at=datetime.now(timezone.utc).isoformat())
+        except Exception as exc:  # noqa: BLE001 - derived store; the audit row is the record
+            logger.warning("access interaction semantic fact not written (%s)", type(exc).__name__)
+
+    try:
+        task = asyncio.get_running_loop().create_task(_write())
+    except RuntimeError:
+        return
+    _pending_semantic_facts.add(task)
+    task.add_done_callback(_pending_semantic_facts.discard)
+
+
 async def _record_access_interaction(request: Request, response: Response) -> dict[str, str]:
     """Best-effort audit, non-billable metering, and event publication for Access Kit calls."""
     surface = request.headers.get("x-aether-access-surface", "")
@@ -265,7 +318,12 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         "outcome": outcome,
         "http_status": status,
         "request_id": request_id,
+        "credential_class": str(getattr(tenant, "credential_class", "") or "legacy"),
     }
+    client = _access_client_label(request.headers.get("x-aether-access-client"))
+    if client:
+        # Self-reported by the calling agent client; evidence, never identity.
+        metadata["client_reported"] = client
     references: dict[str, str] = {}
 
     try:
@@ -285,6 +343,8 @@ async def _record_access_interaction(request: Request, response: Response) -> di
             metadata=metadata,
         )
         references["X-Aether-Audit-Event-ID"] = str(audit_event.audit_event_id)
+        _schedule_access_semantic_fact(metadata, tenant.tenant_id, str(audit_event.audit_event_id),
+                                       actor.actor_id, actor.actor_type)
     except Exception as exc:  # telemetry must not change an authorized result
         logger.warning("access interaction audit write failed (%s)", type(exc).__name__)
 
@@ -1350,9 +1410,12 @@ _SDK_DEVICE_INTEGRITY_PATHS = frozenset(
 #     identifier the app presents, and answers unmatched, expired and consumed
 #     handoffs identically, so it is no oracle;
 #   * Apple Ads resolve exchanges a token only the device's AdServices issues.
-# Canonical consent receipts (/v1/consent/records) and identity lookups stay
-# off this list: they assert or read compliance and identity state, which a
-# key anyone can lift out of an app binary must not do.
+#   * the consent receipt POST records the visitor's own receipt (the SDK's
+#     recordReceipt); the consent route refuses any receipt from a publishable
+#     key that names an identified subject, so a lifted key can only speak for
+#     a device's anonymous id, never grant consent for a person.
+# Consent reads and identity lookups stay off this list: they read compliance
+# and identity state, which a key anyone can lift out of an app binary must not.
 # The SDK manifest is public-safe configuration (see the site check below), and
 # every SDK reads it on start. A publishable key may GET it and nothing else
 # under /v1/config.
@@ -1360,8 +1423,8 @@ _PUBLISHABLE_MANIFEST_PATH = "/v1/config/sdk/manifest"
 
 _PUBLISHABLE_SDK_POST_PATHS = frozenset({
     "/v1/diagnostics/sdk/heartbeat",
-    # Every SDK records the visitor's consent receipt with its install key
-    # (recordReceipt); the site binding above still applies.
+    # Device-scoped receipts only (enforced by the consent route); the site
+    # binding above still applies.
     "/v1/consent/records",
     "/v1/attribution/deferred/resolve",
     "/v1/attribution/apple-ads/resolve",

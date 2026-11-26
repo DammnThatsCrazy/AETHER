@@ -105,9 +105,12 @@ Landed on `development`: gateway `shadow` on staging; structure-only erasure in
 KNOWN_THEN prefix plus a `truncated` flag; linear replay; the parity job
 `graph.history_parity`; `historical_reconstruction_ready` in
 `production_status`; and the L3 semantics in
-[GRAPH-HISTORY.md](../GRAPH-HISTORY.md). Still open: recording staging parity
-evidence, then `enforce`; checkpoint materialization for tenants with more than
-about 100k mutations; and valid-time selection.
+[GRAPH-HISTORY.md](../GRAPH-HISTORY.md). Since then: valid-time selection
+(`valid_as_of`, `validAt` on projection and frame requests), checkpoint
+materialization (`graph.history_checkpoint`, digest-identical resume, purged on
+erasure) and automatic per-tenant enforce on a passing parity run. Still open:
+recording staging parity evidence (credential step), then production `shadow`
+with auto-enforce.
 
 - Turn on gateway `shadow` on staging, then `enforce` once ledger/projection
   parity and the replay digest are verified. Add a readiness check
@@ -123,6 +126,15 @@ about 100k mutations; and valid-time selection.
   customer-facing time travel.
 
 ### C3 — Spatial facts into the graph
+
+Landed on `development`: the location policy, the authority and the producers
+([LOCATION-FACTS.md](../LOCATION-FACTS.md)); the store versioned in place;
+`/v1/geo` served from facts with suppression; Geographic 360 `as_of` on graph
+history; cluster geography from member facts; the CSV import `location`
+primitive; Shopify addresses behind the Protected Customer Data flag; and the
+confidence, semantics, resolver, policy, rights, conflict and freshness fields
+on `LocationFact`.
+
 - Extend `LocationFact` (confidence, recorded/superseded time, resolver and
   policy versions, rights reference, timezone context, observation semantics,
   conflict and freshness state).
@@ -135,6 +147,19 @@ about 100k mutations; and valid-time selection.
   privacy aggregation.
 
 ### C4 — Agent lineage at a million
+
+Landed on `development` ([HIGH-CARDINALITY-AGENT-LINEAGE.md](../HIGH-CARDINALITY-AGENT-LINEAGE.md)):
+the fold checkpointed per tenant to the object store with a per-branch index;
+database aggregates and paged lists for the operator overview; the action trail
+(`agent_lineage_runs`, `/agents/{id}/trail`, `/principals/{id}/trail`, Agent360
+recent runs) with verified / inferred / unresolved hops; deployment-scoped
+sub-agent ids; and the end-to-end proof through `/v1/batch`, Bronze, the outbox
+relay, Silver, reconcile, checkpoint restore and concurrent readers. The proof
+found and fixed four production gaps: the `delegations` table collision, Silver
+dropping `risk_level` and `provider`, `/v1/batch` rejecting the lineage context
+blocks, and sub-agents collapsing into their deployment's agent. 500k and 1M,
+with the real broker, remain for staging. Root revocations as resumable bulk
+corrections are not built yet.
 - Persist the lineage fold with per-tenant, per-branch checkpoints; update
   rollups and clusters incrementally; run root revocations as resumable bulk
   corrections with visible progress and freshness.
@@ -178,6 +203,15 @@ about 100k mutations; and valid-time selection.
 | Staging graph history | Gateway in **shadow** on staging (`runtime.flags.task_settings` in the staging manifest, read by the ECS module); production stays `off`; enforce after parity and replay digest are verified |
 | Erasure under KNOWN_THEN | **Structure only**: history shows that a fact, relationship or mutation existed (IDs, times, actor, reason); since-erased personal payloads stay hidden under current erasure and authorization |
 | Order after C1 | All of C2–C6, in plan order, landing on development and validated before each staging PR |
+| Erasure mark (C2) | Erasure writes a ledger tombstone for the subject vertex; history hides payloads of tombstoned aggregates |
+| Digests (C2) | Integrity digest covers the raw ledger state; the served view carries its own digest |
+| Location sources (C3) | Network egress, commerce addresses, context capsule, declared address; none writes unless the tenant enabled it and the subject consented to `location` |
+| Location in the graph (C3) | Platform-owned `Region` vertices, tenant `LOCATED_AT` edges; supersede, never delete |
+| Location precision (C3) | The graph holds country / region / city only; finer detail stays in the location store, only with tenant opt-in + rights, shown only to `location:fine_read` |
+| Lineage fold (C4) | Checkpoint each tenant's fold state + Silver cursor to object storage (checksummed, structured, never pickle), with a per-root-branch index; erasure or alias change invalidates it |
+| Action trail (C4) | Verified = explicit parent run / child ref from a verified deployment; inferred = shared trace / causation id; unresolved = bare claim; the weakest hop decides a chain |
+| Scale proofs (C4) | 250k end to end locally now; 500k and 1M (one legitimate, one abusive fleet) on staging |
+| Small groups (C3) | Suppress below k: role floor (egress 5, commerce 10, residence/declared 20), rising ~0.1% of tenant subjects, cap 25; tenants may raise, never lower |
 
 ## 5. Do not build
 

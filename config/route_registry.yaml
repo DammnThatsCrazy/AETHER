@@ -36,6 +36,8 @@ sensitive_domains:
   - account-lifecycle
   - security
   - audit
+  # Agent Interface reads the access audit ledger (clients, reads, outcomes).
+  - agent-interface
   - dsr
   - exports
   - governance
@@ -148,6 +150,7 @@ known_prefixes:
   - /v1/account-lifecycle
   - /v1/account
   - /v1/agent
+  - /v1/agent-interface
   - /v1/agent-lineage
   - /v1/agents
   - /v1/analytics
@@ -205,6 +208,7 @@ known_prefixes:
   - /v1/fraud360
   - /v1/geo
   - /v1/governance
+  - /v1/governed-reads
   - /v1/graph
   - /v1/guardrails
   - /v1/health
@@ -431,6 +435,14 @@ kyber_routes:
     capability: kyber.command.rebuild
     disclosure: D4
     action_class: 3
+  - route: "GET /v1/kyber/graph-history"
+    capability: kyber.platform.health.read
+    disclosure: D1
+    action_class: 0
+  - route: "GET /v1/kyber/graph-history/tenants/{tenant_id}"
+    capability: kyber.platform.health.read
+    disclosure: D1
+    action_class: 0
   - route: "GET /v1/kyber/jobs/timeline"
     capability: kyber.platform.health.read
     disclosure: D1
@@ -683,6 +695,10 @@ kyber_routes:
     action_class: 0
 
   # ── Command plane (bounded, tenant-scoped operator actions) ───────────────
+  - route: "POST /v1/kyber/graph-history/tenants/{tenant_id}/parity"
+    capability: kyber.command.requeue
+    disclosure: D4
+    action_class: 2
   - route: "POST /v1/kyber/jobs/{job_id}/requeue"
     capability: kyber.command.requeue
     disclosure: D4

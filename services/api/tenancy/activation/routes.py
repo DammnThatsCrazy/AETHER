@@ -9,6 +9,7 @@ tenant is read from ``request.state.tenant`` — never from the body):
     POST /v1/activation/create-sdk-keys   Mint API keys (raw key returned once)
     POST /v1/activation/test-event        Send one event through real ingestion
     GET  /v1/activation/first-value       Evaluate first value from Bronze rows
+    GET  /v1/activation/readiness         One readiness chain (always mounted, see readiness_router)
     POST /v1/activation/complete          Finish (only when first_value_ready)
 
 WS-3 (intent-driven activation, additive): goals → recommended connect steps
@@ -43,6 +44,10 @@ from .service import ActivationService
 logger = get_logger("aether.activation.routes")
 
 router = APIRouter(prefix="/v1/activation", tags=["Activation"])
+
+# The readiness chain is mounted on its own router, unconditionally: Home,
+# Explore and onboarding read it even where the activation FSM is disabled.
+readiness_router = APIRouter(prefix="/v1/activation", tags=["Activation"])
 
 _service = ActivationService()
 
@@ -186,4 +191,20 @@ async def activation_connect_action(
         credential=body.credential,
         since=body.since,
     )
+    return APIResponse(data=data).to_dict()
+
+
+@readiness_router.get("/readiness")
+async def activation_readiness(request: Request) -> dict:
+    """The single readiness contract: ordered stages, per-app entries, per-360 states.
+
+    Composed from activation status, the SDK fleet, the durable spine and the
+    canonical stores. A failing source becomes a blocking reason, not an error.
+    """
+    from tenancy.activation.readiness import build_readiness, default_sources
+
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.READ)
+    sources = getattr(request.app.state, "activation_readiness_sources", None) or default_sources()
+    data = await build_readiness(str(tenant.tenant_id), sources)
     return APIResponse(data=data).to_dict()

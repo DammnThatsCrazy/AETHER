@@ -36,8 +36,14 @@ column types, and the barrel export).
   analyzing → analyzed → mapping → mapped → validating → validated →
   review_required → approved → committing → committed`, with terminal states
   `committed`, `partially_committed`, `failed`, `cancelled`, `rolled_back`.
-- **Primitives** (9): `entity`, `identifier`, `action`, `relationship`,
-  `resource`, `evidence`, `metric`, `governance_fact`, and `unmapped_record`.
+- **Primitives** (10): `entity`, `identifier`, `action`, `relationship`,
+  `resource`, `evidence`, `metric`, `governance_fact`, `location`, and `unmapped_record`.
+A `location` record (`entity_ref`, `country`, `region`, `city`, `observed_at`)
+becomes a declared-address location fact on the imported entity at commit. It
+is written only when the tenant enabled `declared_address` and the subject
+consented to `location`, and only country / region / city are kept. The commit
+counts `locations_recorded` and `locations_skipped`
+([LOCATION-FACTS.md](../../architecture/LOCATION-FACTS.md)).
   A row that maps to no primitive is preserved as an `unmapped_record` — never
   silently dropped. Each primitive has a fixed set of target fields
   (`IMPORT_PRIMITIVE_FIELDS`); a mapping targeting an unknown field is rejected.

@@ -100,6 +100,11 @@ NON_SURFACE: dict[str, str] = {
     "/settings/notification-preferences": (
         "tenant self-configuration (notification quiet-hours / timezone / severity)"
     ),
+    "/settings/agents": (
+        "tenant self-configuration (connect the tenant's own AI agents from the "
+        "generated agent catalog); operator agent access is reviewed in the "
+        "Agent Interface and audit ledger, not a tenant mirror"
+    ),
     "/settings/sdk-fleet": (
         "tenant's own SDK fleet (installed packages / versions / activity); "
         "operator equivalent is per-tenant SDK telemetry, not a tenant mirror"

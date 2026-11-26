@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:026f39735a8e7225a5e733abeda50f3ac645dd25369c140c36d791c86ae9466c"
-  "apps/kyber-web/src/": "sha256:0ffc27186db93074b8fece94ab3a1cd8d98296c41bac3dd9c0a3a731bc7e3f93"
+  "apps/aether-web/src/": "sha256:1b6eddda85e4dfa8b18f12dc60706d5f2d534825ab4d49eb11e8a783e7b2eea5"
+  "apps/kyber-web/src/": "sha256:f6d0046be35e2b8c0542783270658feaf92c98ca28445c5c2185e718034f23aa"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
 
@@ -89,7 +89,7 @@ the root.
   is shown as a wait message built from `retry_after_seconds`
   (`features/auth/rate-limit.ts`) rather than as a wrong password or code. Login
   mirrors the public website's portal (shared `AuthPortal*` primitives in
-  `@aether/ui`, also used by Kyber's operator login; Kyber's session banners, including **Step-up required** with **Re-verify with Google**, are mounted once in its app shell so they show on every console page; Kyber's **System Sources** page (`/system-sources`) lists Olympus-owned sources in full and tenant sources aggregated by provider, from `GET /v1/admin/kyber/provider-connections/system-sources`) and is email-first; the
+  `@aether/ui`, also used by Kyber's operator login; Kyber's session banners, including **Step-up required** with **Re-verify with Google**, are mounted once in its app shell so they show on every console page; Kyber's **Agent Lineage** page also lists the lineage fleet (latest reconcile per tenant, failures first) and the principal's investigation cases, where an operator opens a case and concludes each common-control hypothesis (confirming needs evidence references; a conclusion never changes the lineage attribution); Kyber's **Graph History** page (`/graph-history`) shows each tenant's last history parity run, gateway effective mode and promotion, replay checkpoints and readiness blockers, from `GET /v1/kyber/graph-history[/tenants/{id}]`, and can queue a parity run; Kyber's **System Sources** page (`/system-sources`) lists Olympus-owned sources in full and tenant sources aggregated by provider, from `GET /v1/admin/kyber/provider-connections/system-sources`) and is email-first; the
   website's "Sign in" link `/app/signin` redirects to `/login`. Google and Apple
   (full-width) and Microsoft and Slack (compact) appear for each social
   connection listed in `VITE_AUTH0_SOCIAL_CONNECTIONS`
@@ -158,8 +158,11 @@ the root.
 - **Recommendation cards** — pending retargeting / campaign actions for the tenant to approve
 - **Suggestion feed** — OODA-driven prioritised recommendations with helpful/not helpful/dismiss feedback
 - Campaign management, attribution dashboards, Campaign 360 (`/campaigns/:id`) — per-campaign overview, population, clusters, conversions, and attribution with referral/source-class rollups; communication rates expose governed value state, sample sufficiency, Wilson uncertainty, and lineage, and the tenant UI withholds values that do not meet the registry minimum sample. Campaign 360 also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`): they render typed projection section states for the campaign focus (available/degraded/empty …), never recomputing projection content
+- User profile identity confidence renders the server's value, and shows "not scored" when `overall_confidence` is null (no scored cluster). It never shows 0%.
 - Profile360 and Journey Explorer source evidence — journey steps surface AI provider/product, mediation type, verification, confidence, classifier version, attribution eligibility, and attributed net revenue when backed by active credits; excluded crawler/scanner noise remains counted in journey quality metadata. Journey Explorer also renders exact-reference commerce operation links with source roles and relations, and explicitly states that the evidence does not imply settlement or add operation amounts to journey value.
 - API key management, plan management, usage metering
+- Agents (`/agent-access`) adds **Agent tools connected to Aether**: tools that called the workspace through MCP, CLI or the server SDK, with outcomes, what they read and each call's request and audit references, from `GET /v1/agent-interface/activity` (admin only; a non-admin sees why). Tool names are labelled as self-reported.
+- Settings → Connections & Data → **AI Agents** (`/settings/agents`) — connect any MCP harness (Claude, ChatGPT, OpenAI Responses, Codex CLI, Gemini CLI and custom Gemini agents, Copilot, Copilot Studio, Grok, Muse, Cursor, Devin). Harnesses, earned status (conformant / unverified), config shapes and transport availability come from the generated agent catalog (`@olympuslabs/aether-shared/agent-catalog`); the endpoint is built from the app's own API origin, and the page never shows or stores a key.
 - Webhook endpoint management — create, signed-test, rotate the write-only
   signing secret, inspect bounded delivery history, and delete tenant-owned
   Access Kit interaction endpoints. New endpoints stay inactive until a test
@@ -420,7 +423,7 @@ permissions. Raw keys are shown once, and a key
 counts as ready only after the visitor confirms storing it (remembered per key
 id in the browser). Activation proves first value from any ingestion path —
 SDK or site-key events, connector syncs, imports — so skipping SDKs never blocks
-completion), and **Graph** (stages from `/v1/tenant/readiness` checks, 24-hour counts
+completion), and **Graph** (stages from the launch checks of the one readiness chain, `GET /v1/activation/readiness`, 24-hour counts
 from `/v1/analytics/dashboard/summary`; "Open home" is enabled only once first
 value is ready, and completes activation first). The step a visitor resumes at
 is derived from the activation record, with SDK selections told apart by

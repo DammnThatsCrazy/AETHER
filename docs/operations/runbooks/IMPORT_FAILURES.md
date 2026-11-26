@@ -17,14 +17,14 @@ reviewed_source_commits:
     reason: "Reviewed commit failure and retry handling for missing graph-ledger Rights ancestry, including repair of an already projected same-commit edge."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/imports/commit.py": "sha256:000e30ded1288e64d9a64a46f52b7078fa6d76207c263fee3978195b6b3d6be9"
+  "services/api/ingestion/imports/commit.py": "sha256:d788a55d0ec80dc0aff8a2d1786e9d14c3c0a1967aa4746f60ca923e183221e2"
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
   "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
-  "services/api/repositories/graph_mutation_ledger.py": "sha256:fb9d49ef90e2403106ec314ef716208beb23a787bdadd034f3f7e0c5abcc29b3"
+  "services/api/repositories/graph_mutation_ledger.py": "sha256:e21bf715cd4d5fd1d0e1e0e4d2051a2f81b295946d3100d87cbec292370c1f13"
   "services/api/repositories/imports_repo.py": "sha256:6bdc0f6089e66d63b93456e5cf99b79653b896a338e3548f19551c48ae3c4f0e"
   "services/api/shared/graph/graph.py": "sha256:455fee6db2e5a19392a8fd86e9084b41a5fe26291f139952a70a54ed1bce089d"
-  "services/api/shared/graph/mutation_gateway.py": "sha256:bf7659e48167ca5390ba29ab7d51c391a041b3c2b16c52c0b8d5529fecf38244"
+  "services/api/shared/graph/mutation_gateway.py": "sha256:69452d84207d19d028a52e087958df50e35b1ffdbfa3bc84ec6f0eba62700c9b"
 ---
 
 # Runbook — Tenant Import Failures
@@ -236,7 +236,15 @@ tenant — the uploaded file bytes are never touched, so the import can be
 corrected and re-committed via **replay**. A commit with more than 10,000
 matching Bronze rows is refused before graph or Bronze mutation; escalate the
 case for an approved recovery plan rather than deleting rows directly.
-This import rollback does not remove the commit's best-effort
+Rollback deletes the import's canonical semantic facts
+(`semantic_facts_deleted` in the rollback manifest; a later commit or replay
+re-derives them). It retracts the declared-address location facts the commit
+made active (soft revoke, `location_facts_retracted`) and expires their
+`LOCATED_AT` / `UNDER_JURISDICTION` edges unless another active fact of the same
+entity still needs the edge. A fact that was already active before the commit is
+left alone, and a fact the import superseded is not reinstated (a new
+observation re-establishes it). Replay retracts the prior commit's location
+facts before re-staging, so the replay commit owns them. It does not remove the commit's best-effort
 `silver_import_facts` projection; do not treat rollback success as proof of
 Silver cleanup. Escalate any required Silver cleanup for an approved recovery
 plan.

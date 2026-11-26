@@ -31,6 +31,7 @@ import hashlib
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Query
+from pydantic import BaseModel, Field
 
 from dependencies.providers import get_graph, get_producer
 from shared.common.common import (
@@ -346,6 +347,64 @@ async def add_members(
     }).to_dict()
 
 
+class QualifyRequest(BaseModel):
+    """Candidates to qualify against the population's current definition (C6)."""
+
+    entity_ids: list[str] = Field(min_length=1, max_length=1000)
+    dry_run: bool = True
+
+
+@router.post("/groups/{population_id}/qualify")
+async def qualify_members(
+    population_id: str,
+    body: QualifyRequest,
+    request: Request,
+    graph: GraphClient = Depends(get_graph),
+):
+    """Evaluate candidates against the typed definition and explain each verdict.
+
+    ``dry_run`` (default) only explains. Otherwise qualified candidates join and
+    current members who no longer qualify leave, through the governed membership
+    path; an *unknown* verdict changes nothing.
+    """
+    from identity.population.qualification import (
+        QualificationError,
+        apply_qualification,
+        compile_definition,
+        evaluate,
+    )
+    from identity.population.resolvers import default_resolvers
+
+    tenant = request.state.tenant
+    tenant.require_permission("read" if body.dry_run else "write")
+    group = await _require_owned_group(population_id, tenant.tenant_id)
+    try:
+        plan = compile_definition(group.get("definition") or {})
+    except QualificationError as exc:
+        raise BadRequestError(f"population definition cannot be qualified: {exc}") from exc
+    if population_id in plan.population_refs:
+        raise BadRequestError("a population definition cannot reference itself")
+    candidates = sorted(set(body.entity_ids))
+    results = await evaluate(plan, tenant.tenant_id, candidates, default_resolvers(membership_repo))
+    payload: dict = {
+        "population_id": population_id,
+        "definition_version": group.get("definition_version"),
+        "adapted_from_legacy": plan.definition.adapted_from_legacy,
+        "predicate_kinds": sorted(plan.kinds),
+        "dry_run": body.dry_run,
+    }
+    if body.dry_run:
+        payload["explanations"] = [q.explanation() for q in results]
+        return APIResponse(data=payload).to_dict()
+    # Direct per-candidate lookups: a capped page of the population could hide a
+    # member past the cap, who would then be re-joined instead of left alone.
+    active = await membership_repo.active_members_among(population_id, candidates,
+                                                        tenant_id=tenant.tenant_id)
+    report = await apply_qualification(PopulationMembershipGovernor(graph_client=graph), group,
+                                       tenant.tenant_id, results, active)
+    return APIResponse(data={**payload, **report}).to_dict()
+
+
 @router.delete("/groups/{population_id}/members/{entity_id}")
 async def remove_member(
     population_id: str,
@@ -401,20 +460,23 @@ async def group_intelligence(population_id: str, request: Request):
 
     # Aggregate membership evidence
     basis_distribution: dict[str, int] = {}
-    confidence_sum = 0.0
+    scores: list[float] = []
     for m in members:
         basis = m.get("basis", "unknown")
         basis_distribution[basis] = basis_distribution.get(basis, 0) + 1
-        confidence_sum += m.get("confidence", 0.0)
+        if m.get("confidence") is not None:
+            scores.append(float(m["confidence"]))
 
-    avg_confidence = confidence_sum / max(len(members), 1)
+    # Unscored members are unknown, not 0; no scores at all is null, not 0.
+    avg_confidence = sum(scores) / len(scores) if scores else None
 
     return APIResponse(data={
         "population_id": population_id,
         "name": group.get("name"),
         "type": group.get("population_type"),
         "member_count": len(members),
-        "avg_confidence": round(avg_confidence, 4),
+        "avg_confidence": round(avg_confidence, 4) if avg_confidence is not None else None,
+        "scored_member_count": len(scores),
         "membership_basis_distribution": basis_distribution,
         "definition": group.get("definition", {}),
         "metadata": group.get("metadata", {}),

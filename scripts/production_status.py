@@ -1115,6 +1115,17 @@ def _manifest_gateway_mode(profile: str) -> str:
     return str(settings.get(GATEWAY_MODE_SETTING) or "off")
 
 
+def _manifest_auto_enforce(profile: str) -> bool:
+    path = ROOT / "config/release/feature_flags" / f"{profile}.yaml"
+    if not path.exists():
+        return True
+    import yaml
+
+    data = yaml.safe_load(path.read_text()) or {}
+    settings = (((data.get("runtime") or {}).get("flags") or {}).get("task_settings")) or {}
+    return str(settings.get("AETHER_MUTATION_GATEWAY_AUTO_ENFORCE", "true")).lower() not in ("false", "0", "no")
+
+
 def historical_reconstruction_readiness() -> dict:
     """``historical_reconstruction_ready``: writers migrated, enforce active,
     parity verified, digest verified. Every condition must hold."""
@@ -1129,7 +1140,12 @@ def historical_reconstruction_readiness() -> dict:
     evidence = json.loads(evidence_path.read_text()) if evidence_path.exists() else {}
     conditions = {
         "writers_migrated": not direct_writers,
-        "enforce_active": modes["production"] == "enforce",
+        # Enforce is active when the manifest says so, or when production runs
+        # shadow with auto-enforcement and parity is verified (each verified
+        # tenant is then written through enforce).
+        "enforce_active": modes["production"] == "enforce" or (
+            modes["production"] == "shadow" and _manifest_auto_enforce("production")
+            and evidence.get("parity_verified") is True and evidence.get("digest_verified") is True),
         "parity_verified": evidence.get("parity_verified") is True,
         "digest_verified": evidence.get("digest_verified") is True,
     }
@@ -1142,7 +1158,8 @@ def historical_reconstruction_readiness() -> dict:
             f"evidence in {GRAPH_HISTORY_EVIDENCE}"
         )
     if not conditions["enforce_active"]:
-        next_steps.append("after verified parity, set the production gateway mode to enforce")
+        next_steps.append("after verified parity, set the production gateway mode to shadow "
+                          "(auto-enforce promotes each verified tenant) or to enforce")
     return {
         "historical_reconstruction_ready": all(conditions.values()),
         "conditions": conditions,

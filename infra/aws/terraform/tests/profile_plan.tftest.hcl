@@ -1165,6 +1165,10 @@ run "access_mcp_service_on_staging_requires_repository" {
     log_retention_days      = 3
     enable_access_mcp       = true
     access_mcp_image_digest = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    # Explicit: the CI job loads the profile's tfvars as profile.auto.tfvars,
+    # and production.tfvars provisions the repository. This run checks the
+    # service without one, so it must not inherit that default.
+    enable_access_mcp_repository = false
   }
 
   expect_failures = [var.enable_access_mcp]

@@ -1,0 +1,1627 @@
+// =============================================================================
+// Aether agent operation catalog
+// DO NOT EDIT — generated from the live MCP server factory.
+// Run: node packages/access-kit/scripts/generate-agent-catalog.mjs
+// =============================================================================
+
+export type AgentHarnessStatus = 'certified' | 'conformant' | 'documented';
+
+export const AGENT_CATALOG = {
+  "schema_version": "1",
+  "catalog_kind": "aether_agent_operation_catalog",
+  "authorization": "server_decides_per_request",
+  "endpoints": {
+    "mcp_url": "https://api.olympuslabsml.com/v1/access/mcp",
+    "api_url": "https://api.olympuslabsml.com",
+    "docs_url": "https://docs.olympuslabsml.com"
+  },
+  "transports": {
+    "hosted_streamable_http": {
+      "path": "/v1/access/mcp",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "auth": [
+        "bearer_api_key",
+        "bearer_human_session",
+        "oauth_access_kit_read"
+      ],
+      "stateful_sessions": false,
+      "availability": "pending_enablement"
+    },
+    "local_stdio": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "-p",
+        "@olympuslabs/aether-access-kit",
+        "aether-mcp"
+      ],
+      "env": [
+        "AETHER_API_URL",
+        "AETHER_API_KEY"
+      ],
+      "availability": "pending_npm_release"
+    },
+    "rest": {
+      "availability": "live"
+    }
+  },
+  "caller_classes": [
+    {
+      "id": "api_key",
+      "description": "Tenant API key or human session bearer. Reads, continuations and agent behavior reads (agent:manage is checked by the API).",
+      "tools": [
+        "access_invoke_read",
+        "access_operations_list",
+        "account_context",
+        "agent_access_capabilities_list",
+        "agent_access_capabilities_overview",
+        "agents_behavior",
+        "agents_decision",
+        "continuations_create",
+        "continuations_get",
+        "entities_get",
+        "entities_list",
+        "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
+        "profile360_evidence_get",
+        "profile360_get",
+        "profile360_search",
+        "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
+        "usage_summary"
+      ]
+    },
+    {
+      "id": "api_key_with_intake",
+      "description": "As api_key, plus a site-bound publishable intake key in X-Aether-Observe-Key and X-Aether-Site-Id, which adds the observe tool.",
+      "tools": [
+        "access_invoke_read",
+        "access_operations_list",
+        "account_context",
+        "agent_access_capabilities_list",
+        "agent_access_capabilities_overview",
+        "agents_behavior",
+        "agents_decision",
+        "continuations_create",
+        "continuations_get",
+        "entities_get",
+        "entities_list",
+        "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
+        "observe",
+        "profile360_evidence_get",
+        "profile360_get",
+        "profile360_search",
+        "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
+        "usage_summary"
+      ]
+    },
+    {
+      "id": "delegated_oauth",
+      "description": "Delegated OAuth token for the MCP resource with the access_kit:read scope. Named read routes only; no continuations, agent behavior or observe.",
+      "tools": [
+        "access_invoke_read",
+        "access_operations_list",
+        "account_context",
+        "agent_access_capabilities_list",
+        "agent_access_capabilities_overview",
+        "entities_get",
+        "entities_list",
+        "entities_neighborhood",
+        "governed_connection",
+        "governed_coverage",
+        "governed_graph_changes",
+        "governed_lineage",
+        "governed_sources",
+        "profile360_evidence_get",
+        "profile360_get",
+        "profile360_search",
+        "profile360_slot_get",
+        "record_entity_get",
+        "record_relationship_get",
+        "usage_summary"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "access_invoke_read",
+      "title": "Invoke a supported Access Kit read",
+      "description": "Invoke one closed-list read operation through its owning Aether tenant API. Operation metadata is adapter support only; it does not grant access. The server resolves tenant and actor, checks the operation’s declared required_server_permission, and returns the authoritative result and interaction references.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "enum": [
+              "account.context",
+              "entities.list",
+              "entities.get",
+              "entities.neighborhood",
+              "agent_access.observed.list",
+              "agent_access.observed.overview",
+              "agent_access.observed.get",
+              "agents.behavior",
+              "agents.decision",
+              "experience360.frame.get",
+              "profile360.get",
+              "profile360.slot.get",
+              "profile360.evidence.get",
+              "profile360.search",
+              "records.entity.get",
+              "records.relationship.get",
+              "governed.sources",
+              "governed.connection",
+              "governed.coverage",
+              "governed.lineage",
+              "governed.graph_changes",
+              "usage.summary"
+            ]
+          },
+          "input": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "access_operations_list",
+      "title": "List supported Access Kit read operations",
+      "description": "List this adapter’s closed set of supported read operations. This static list is not a tenant grant or an Aether server capability registry; the owning API authorizes every invocation.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "account_context",
+      "title": "Read account context",
+      "description": "Read the authenticated account name, plan limits, billing status, API key count, and caller admin flag. Uses the existing read-protected /v1/me route; tenant identity comes only from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or the local OS credential store after aether auth login. Omits tenant and graph IDs, contact email, and payment-provider IDs. This is account context, not a readiness or diagnostic assessment.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_access_capabilities_list",
+      "title": "List observed agent access capabilities",
+      "description": "Read this tenant’s observed third-party agent access inventory. These records are evidence, not grants or executable Aether tools. Tenant scope comes from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or from the local OS credential store after aether auth login.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_access_capabilities_overview",
+      "title": "Summarize observed capabilities",
+      "description": "Read this tenant’s observed third-party agent access inventory summary. This does not grant or invoke any Aether capability.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "agents_behavior",
+      "title": "Read an agent behavior read model",
+      "description": "Read the Agent360 behavior read model for one source-reported agent ref through GET /v1/agent/agents/{agent_ref}/behavior. Every section states available, partial, or unavailable and keeps its evidence; inferred behavior is never verified fact and the agent ref is not an identity resolution. The API requires agent:manage and decides tenant scope.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "agent_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agents_decision",
+      "title": "Read one reconstructed agent decision",
+      "description": "Read one reconstructed decision envelope with attribution, responsibility roles, and a labelled counterfactual through GET /v1/agent/agents/{agent_ref}/decisions/{decision_id}. A decision owned by another agent or tenant is not found. The API requires agent:manage.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "decision_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "agent_ref",
+          "decision_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "continuations_create",
+      "title": "Save an entity continuation",
+      "description": "Create a tenant-owned, principal-owned continuation for one entity. This is a governed state write through /v1/continuations, not an external action. Requires server write permission and a caller-stable idempotency key; returns a durable handle and replay marker.",
+      "read_only": false,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "idempotency_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          }
+        },
+        "required": [
+          "title",
+          "entity_id",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "continuations_get",
+      "title": "Read a saved continuation",
+      "description": "Read back a continuation owned by the authenticated tenant principal. Returns only a bounded title, entity references, state revision, and server request evidence.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "continuation_id": {
+            "type": "string",
+            "pattern": "^cont_[a-f0-9]{32}$"
+          }
+        },
+        "required": [
+          "continuation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "entities_get",
+      "title": "Get a tenant entity",
+      "description": "Read one entity through the existing tenant-scoped /v1/entities/{entity_id} API. Tenant scope comes from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or from the local OS credential store after aether auth login; tenant IDs and arbitrary metadata are omitted.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "entities_list",
+      "title": "List tenant entities",
+      "description": "List a bounded page of entities belonging to the authenticated tenant. Explicit offset enables stable paging through the read-protected /v1/entities API. Results omit tenant IDs and arbitrary metadata.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "entities_neighborhood",
+      "title": "Read a bounded entity neighborhood",
+      "description": "Read at most 50 one-hop neighbors of one entity through the authenticated tenant graph API. Returns only entity IDs, types, display names, and relationship types. Tenant and permission decisions remain with the API; this tool cannot traverse further or select a tenant.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_connection",
+      "title": "Read a connection",
+      "description": "One provider connection and its health report. Credential references and configuration values are never returned.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "connection_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_coverage",
+      "title": "Read coverage gaps",
+      "description": "Which product 360 surfaces are missing required slots or could not be measured, and which readiness stages are not ready.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_graph_changes",
+      "title": "Read graph changes",
+      "description": "Mutation ledger rows for one graph subject (offset, operation, times and structural keys, never fact properties). Page with since_offset.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "since_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "subject_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_lineage",
+      "title": "Traverse agent lineage",
+      "description": "An agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with the fold's disclosure. Agent ids of sub-agents look like orchestrator/child.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "governed_sources",
+      "title": "Read source health",
+      "description": "Every SDK app and provider connection for this tenant with its state and last evidence time, plus readiness blocking reasons. Read the state and limitations: a degraded answer means part of the picture could not be read.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "observe",
+      "title": "Send a canonical observation",
+      "description": "Send one custom application track event through Aether POST /v1/batch. For local stdio, configure AETHER_PUBLISHABLE_KEY and its bound AETHER_SITE_ID. For hosted MCP, provide request-scoped X-Aether-Observe-Key and X-Aether-Site-ID headers on each MCP request. Aether validates the key/site binding and returns accepted, duplicate, or rejected decisions; no tenant override is accepted.",
+      "read_only": false,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "event_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "anonymous_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "properties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "event_name",
+          "event_id",
+          "session_id",
+          "anonymous_id",
+          "sequence"
+        ]
+      }
+    },
+    {
+      "name": "profile360_evidence_get",
+      "title": "Read Profile360 evidence",
+      "description": "Read the evidence trace behind a Profile360 frame or selected slots: evidence references, provenance, claim evidence, freshness and reason codes. Slot content is omitted; use it to audit or cite a profile claim.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slots": {
+            "minItems": 1,
+            "maxItems": 19,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "identity_spine",
+                "known_unknown_resolution",
+                "session_history",
+                "journey_participation",
+                "agent_delegations",
+                "communications",
+                "syndicates",
+                "relationships",
+                "value_summary",
+                "risk_summary",
+                "location_temporal",
+                "likely_next_states",
+                "evidence_trace",
+                "entity_identity",
+                "observed_state_and_activity",
+                "evidence_and_limitations",
+                "relationship_context",
+                "risk_context",
+                "economic_value_context"
+              ]
+            }
+          },
+          "subject_kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "agent"
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "profile360_get",
+      "title": "Read a Profile360 frame",
+      "description": "Read the governed Profile360 frame for one entity: identity, sessions, journeys, delegations, communications, relationships, value, risk, location and predictions. Each slot carries its server-reported state, a freshness verdict (fresh, stale or unknown) and evidence. Partial, unknown and suppressed slots are returned as-is and must not be read as complete.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "subject_kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "agent"
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "include_evidence": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "profile360_search",
+      "title": "Find a Profile360 entity by identifier",
+      "description": "Resolve exactly one identifier (email, wallet, device, session, social or customer) to the canonical entity ID for this tenant. Use the returned entity_id with profile360_get. Returns 404 when nothing resolves; never guesses.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "wallet": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "device": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "social": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "customer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "profile360_slot_get",
+      "title": "Read selected Profile360 slots",
+      "description": "Read up to 8 named Profile360 slots with evidence (for example risk_summary, value_summary, relationships). Cheaper than a full frame when only a few facets are needed.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slots": {
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "identity_spine",
+                "known_unknown_resolution",
+                "session_history",
+                "journey_participation",
+                "agent_delegations",
+                "communications",
+                "syndicates",
+                "relationships",
+                "value_summary",
+                "risk_summary",
+                "location_temporal",
+                "likely_next_states",
+                "evidence_trace",
+                "entity_identity",
+                "observed_state_and_activity",
+                "evidence_and_limitations",
+                "relationship_context",
+                "risk_context",
+                "economic_value_context"
+              ]
+            }
+          },
+          "subject_kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "agent"
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "entity_id",
+          "slots"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "record_entity_get",
+      "title": "Read an Entity or Agent Record",
+      "description": "Read everything known about one entity (or an agent, with subject_kind agent) in one governed read: sections composed from 360 frames with each slot's server-reported state and evidence, and activity split into direct, delegated (through an agent) and downstream. Partial and unknown slots are returned as-is and must not be read as complete.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "subject_kind": {
+            "type": "string",
+            "enum": [
+              "entity",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "record_relationship_get",
+      "title": "Read a Relationship Record",
+      "description": "Read what connects two entities, in one governed read: relationship graph, influence and risk sections from 360 frames, grants in both directions and lineage attribution between them. The pair is directed: source then target.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "source_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "target_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "source_entity_id",
+          "target_entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "usage_summary",
+      "title": "Read Access Kit usage summary",
+      "description": "Read the authenticated tenant’s non-billable Access Kit interaction count for the current billing period. This is a read-only projection of Aether billing usage and does not expose other usage dimensions or tenant identifiers.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "operations": [
+    {
+      "id": "account.context",
+      "description": "Read the authenticated account context.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/me",
+      "owner": "tenancy",
+      "cli": "aether account context",
+      "mcp": "account_context",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "entities.list",
+      "description": "Read a bounded tenant entity page; explicit offset uses stable ordering.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/entities",
+      "owner": "identity",
+      "cli": "aether entities list",
+      "mcp": "entities_list",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "entities.get",
+      "description": "Read one entity through the tenant identity API.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/entities/{entity_id}",
+      "owner": "identity",
+      "cli": "aether entities show",
+      "mcp": "entities_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "entities.neighborhood",
+      "description": "Read up to 50 one-hop neighbors of one tenant entity.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/entities/{entity_id}/neighborhood",
+      "owner": "identity",
+      "cli": "aether entities neighborhood",
+      "mcp": "entities_neighborhood",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agent_access.observed.list",
+      "description": "Read observed third-party agent access inventory; records are not executable grants.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/capability-catalog",
+      "owner": "agent_access_intelligence",
+      "cli": "aether agents capabilities list",
+      "mcp": "agent_access_capabilities_list",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agent_access.observed.overview",
+      "description": "Read a summary of observed third-party agent access.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/capability-catalog/overview",
+      "owner": "agent_access_intelligence",
+      "cli": "aether agents capabilities overview",
+      "mcp": "agent_access_capabilities_overview",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agent_access.observed.get",
+      "description": "Read one observed third-party agent access record.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/capability-catalog/{capability_id}",
+      "owner": "agent_access_intelligence",
+      "cli": "aether agents capabilities show",
+      "mcp": null,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agents.behavior",
+      "description": "Read the evidence-qualified Agent360 behavior read model for one source-reported agent ref; not an identity resolution.",
+      "operation": "query",
+      "required_server_permission": "agent:manage",
+      "api": "GET /v1/agent/agents/{agent_ref}/behavior",
+      "owner": "agent_behavior",
+      "cli": "aether agents behavior show",
+      "mcp": "agents_behavior",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agents.decision",
+      "description": "Read one reconstructed agent decision with attribution, responsibility roles, and a labelled counterfactual.",
+      "operation": "query",
+      "required_server_permission": "agent:manage",
+      "api": "GET /v1/agent/agents/{agent_ref}/decisions/{decision_id}",
+      "owner": "agent_behavior",
+      "cli": "aether agents decisions show",
+      "mcp": "agents_decision",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "experience360.frame.get",
+      "description": "Read one governed 360 frame for a subject; slot status, evidence, and partial or unknown results are returned exactly as the server reports them.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360_projection",
+      "cli": "aether experience360 frame get",
+      "mcp": null,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "profile360.get",
+      "description": "Read the full governed Profile360 frame for one entity: every slot with its server-reported state, per-slot freshness verdict, evidence and limitations.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360_projection",
+      "cli": "aether profile360 get",
+      "mcp": "profile360_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "profile360.slot.get",
+      "description": "Read up to 8 named Profile360 slots (for example risk_summary or value_summary) with evidence, without composing the whole frame.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360_projection",
+      "cli": "aether profile360 slots",
+      "mcp": "profile360_slot_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "profile360.evidence.get",
+      "description": "Read the evidence trace for a Profile360 frame or selected slots: evidence references, provenance, claim evidence, freshness and reason codes as reported by the server; slot content is omitted.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360_projection",
+      "cli": "aether profile360 evidence",
+      "mcp": "profile360_evidence_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "profile360.search",
+      "description": "Resolve exactly one known identifier (email, wallet, device, session, social or customer) to the canonical entity ID to open with profile360.get. The identifier is sent in the request body.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/profile/resolve",
+      "owner": "identity_profile",
+      "cli": "aether profile360 search",
+      "mcp": "profile360_search",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "records.entity.get",
+      "description": "Read the Entity Record (or Agent Record with subject_kind agent) for one subject: identity, relationships, communications, journeys, delegation, value, outcomes and risk sections composed from governed 360 frames, each slot with its server-reported state and evidence, plus activity split direct / delegated / downstream.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/profile/{entity_id}/record",
+      "owner": "identity_records",
+      "cli": "aether records entity",
+      "mcp": "record_entity_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "records.relationship.get",
+      "description": "Read the Relationship Record for a directed pair of entities: relationship graph, influence and risk sections composed from governed 360 frames, grants both ways and lineage attribution between them.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/relationships/{source_entity_id}/{target_entity_id}/record",
+      "owner": "identity_records",
+      "cli": "aether records relationship",
+      "mcp": "record_relationship_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.sources",
+      "description": "Read the health of every source: each SDK app and provider connection with its state and last evidence time, plus readiness blocking reasons. Reports its own state and limitations.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/sources",
+      "owner": "governed_reads",
+      "cli": "aether governed sources",
+      "mcp": "governed_sources",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.connection",
+      "description": "Read one provider connection and its health report. Credential references and configuration values are never returned (only config keys).",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/sources/{connection_id}",
+      "owner": "governed_reads",
+      "cli": "aether governed connection",
+      "mcp": "governed_connection",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.coverage",
+      "description": "Read coverage gaps: per product 360 surface, the required slots missing and the authorities that could not be measured, plus readiness stages that are not ready.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/coverage",
+      "owner": "governed_reads",
+      "cli": "aether governed coverage",
+      "mcp": "governed_coverage",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.lineage",
+      "description": "Traverse agent lineage: an agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with its disclosure.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/lineage/agents/{agent_id}",
+      "owner": "governed_reads",
+      "cli": "aether governed lineage",
+      "mcp": "governed_lineage",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "governed.graph_changes",
+      "description": "Read graph changes for one subject from the mutation ledger: offset, operation, times and structural keys only (no fact properties), paged by ledger offset.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/governed-reads/graph/changes",
+      "owner": "governed_reads",
+      "cli": "aether governed graph-changes",
+      "mcp": "governed_graph_changes",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "usage.summary",
+      "description": "Read the current non-billable Access Kit interaction count.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/billing/usage/summary",
+      "owner": "billing_usage",
+      "cli": "aether usage summary",
+      "mcp": "usage_summary",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    }
+  ],
+  "harnesses": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code",
+      "vendor": "Anthropic",
+      "kind": "cli",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "shell",
+        "snippet": "claude mcp add --transport http aether {{MCP_URL}} --header \"Authorization: Bearer $AETHER_API_KEY\""
+      },
+      "stdio": {
+        "format": "shell",
+        "snippet": "claude mcp add --transport stdio aether --env AETHER_API_KEY=$AETHER_API_KEY -- npx -y -p @olympuslabs/aether-access-kit aether-mcp"
+      },
+      "note": null,
+      "doc_url": "https://code.claude.com/docs/en/mcp"
+    },
+    {
+      "id": "claude_desktop",
+      "name": "Claude (desktop and web)",
+      "vendor": "Anthropic",
+      "kind": "desktop",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "oauth",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "ui",
+        "snippet": "Settings → Connectors → Add custom connector (Team/Enterprise: Organization settings → Connectors) → URL {{MCP_URL}}. Authentication: sign in (OAuth, access_kit:read), or add a request header Authorization: Bearer <your Aether API key>. Connections come from Anthropic's cloud over public HTTPS on port 443."
+      },
+      "stdio": {
+        "format": "json",
+        "path": "claude_desktop_config.json (Settings → Developer → Edit Config)",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "command": "npx",
+              "args": [
+                "-y",
+                "-p",
+                "@olympuslabs/aether-access-kit",
+                "aether-mcp"
+              ],
+              "env": {
+                "AETHER_API_URL": "{{API_URL}}",
+                "AETHER_API_KEY": "<your Aether API key>"
+              },
+              "availability": "pending_npm_release"
+            }
+          }
+        }
+      },
+      "note": null,
+      "doc_url": "https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp"
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT (connectors)",
+      "vendor": "OpenAI",
+      "kind": "web_connector",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "oauth",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "ui",
+        "snippet": "Developer mode: chatgpt.com/plugins → + → Add custom MCP server → Server URL {{MCP_URL}}, authentication OAuth (static headers are not offered)."
+      },
+      "stdio": null,
+      "note": null,
+      "doc_url": "https://developers.openai.com/api/docs/guides/developer-mode"
+    },
+    {
+      "id": "openai_responses",
+      "name": "OpenAI Responses API (remote MCP tool)",
+      "vendor": "OpenAI",
+      "kind": "api",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "snippet": {
+          "tools": [
+            {
+              "type": "mcp",
+              "server_label": "aether",
+              "server_url": "{{MCP_URL}}",
+              "authorization": "<your Aether API key>",
+              "require_approval": "never"
+            }
+          ]
+        }
+      },
+      "stdio": null,
+      "note": "authorization is sent as the bearer on every request and is not stored by the API.",
+      "doc_url": "https://developers.openai.com/api/docs/guides/tools-connectors-mcp"
+    },
+    {
+      "id": "codex_cli",
+      "name": "Codex CLI",
+      "vendor": "OpenAI",
+      "kind": "cli",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "toml",
+        "path": "~/.codex/config.toml",
+        "snippet": "[mcp_servers.aether]\nurl = \"{{MCP_URL}}\"\nbearer_token_env_var = \"AETHER_API_KEY\""
+      },
+      "stdio": {
+        "format": "toml",
+        "path": "~/.codex/config.toml",
+        "snippet": "[mcp_servers.aether]\ncommand = \"npx\"\nargs = [\"-y\", \"-p\", \"@olympuslabs/aether-access-kit\", \"aether-mcp\"]\nenv = { AETHER_API_KEY = \"<your Aether API key>\" }"
+      },
+      "note": null,
+      "doc_url": "https://learn.chatgpt.com/docs/config-file/config-reference"
+    },
+    {
+      "id": "gemini_cli",
+      "name": "Gemini CLI",
+      "vendor": "Google",
+      "kind": "cli",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "path": "~/.gemini/settings.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "httpUrl": "{{MCP_URL}}",
+              "headers": {
+                "Authorization": "Bearer $AETHER_API_KEY"
+              }
+            }
+          }
+        }
+      },
+      "stdio": {
+        "format": "json",
+        "path": "~/.gemini/settings.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "command": "npx",
+              "args": [
+                "-y",
+                "-p",
+                "@olympuslabs/aether-access-kit",
+                "aether-mcp"
+              ],
+              "env": {
+                "AETHER_API_URL": "{{API_URL}}",
+                "AETHER_API_KEY": "<your Aether API key>"
+              },
+              "availability": "pending_npm_release"
+            }
+          }
+        }
+      },
+      "note": null,
+      "doc_url": "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md"
+    },
+    {
+      "id": "gemini_custom",
+      "name": "Gemini API (custom agent with an MCP client)",
+      "vendor": "Google",
+      "kind": "api",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "text",
+        "snippet": "Open an MCP client session to {{MCP_URL}} with header Authorization: Bearer <key> (Streamable HTTP), then pass the session to the Gemini SDK as a tool."
+      },
+      "stdio": null,
+      "note": null,
+      "doc_url": "https://ai.google.dev/gemini-api/docs/function-calling#mcp"
+    },
+    {
+      "id": "copilot_vscode",
+      "name": "GitHub Copilot in VS Code",
+      "vendor": "Microsoft / GitHub",
+      "kind": "ide",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "path": ".mcp.json (workspace) or ~/.copilot/mcp-config.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "type": "http",
+              "url": "{{MCP_URL}}",
+              "headers": {
+                "Authorization": "Bearer ${AETHER_API_KEY}"
+              }
+            }
+          }
+        }
+      },
+      "stdio": {
+        "format": "json",
+        "path": ".mcp.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "type": "stdio",
+              "command": "npx",
+              "args": [
+                "-y",
+                "-p",
+                "@olympuslabs/aether-access-kit",
+                "aether-mcp"
+              ],
+              "env": {
+                "AETHER_API_URL": "{{API_URL}}",
+                "AETHER_API_KEY": "<your Aether API key>"
+              },
+              "availability": "pending_npm_release"
+            }
+          }
+        }
+      },
+      "note": "The editor-managed .vscode/mcp.json (servers) form is deprecated.",
+      "doc_url": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration"
+    },
+    {
+      "id": "copilot_studio",
+      "name": "Microsoft Copilot Studio",
+      "vendor": "Microsoft",
+      "kind": "web_connector",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "header_api_key",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "ui",
+        "snippet": "Agent → Tools → Add a tool → New tool → Model Context Protocol. Server URL {{MCP_URL}} (Copilot Studio uses Streamable HTTP). Authentication: API key, Type Header, header name X-API-Key, value your Aether API key (no Bearer prefix). When hosted OAuth is enabled, OAuth 2.0 dynamic discovery also works."
+      },
+      "stdio": null,
+      "note": null,
+      "doc_url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/agent-extend-action-mcp"
+    },
+    {
+      "id": "grok_api",
+      "name": "Grok (xAI API remote MCP tools)",
+      "vendor": "xAI",
+      "kind": "api",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "snippet": {
+          "tools": [
+            {
+              "type": "mcp",
+              "server_label": "aether",
+              "server_url": "{{MCP_URL}}",
+              "headers": {
+                "Authorization": "Bearer <your Aether API key>"
+              }
+            }
+          ]
+        }
+      },
+      "stdio": null,
+      "note": "The headers object is used so the Bearer prefix is explicit; the native SDK calls it extra_headers.",
+      "doc_url": "https://docs.x.ai/docs/guides/tools/remote-mcp-tools"
+    },
+    {
+      "id": "muse",
+      "name": "Muse agent harness",
+      "vendor": "Muse",
+      "kind": "cli",
+      "status": "documented",
+      "transport": "stdio",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "text",
+        "snippet": "Register an MCP server named aether in the harness config: Streamable HTTP URL {{MCP_URL}} with header Authorization: Bearer <key>, or the local stdio command below."
+      },
+      "stdio": {
+        "format": "json",
+        "snippet": {
+          "aether": {
+            "command": "npx",
+            "args": [
+              "-y",
+              "-p",
+              "@olympuslabs/aether-access-kit",
+              "aether-mcp"
+            ],
+            "env": {
+              "AETHER_API_URL": "{{API_URL}}",
+              "AETHER_API_KEY": "<your Aether API key>"
+            },
+            "availability": "pending_npm_release"
+          }
+        }
+      },
+      "note": null,
+      "doc_url": null
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "vendor": "Anysphere",
+      "kind": "ide",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "path": "~/.cursor/mcp.json (project: .cursor/mcp.json)",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "url": "{{MCP_URL}}",
+              "headers": {
+                "Authorization": "Bearer ${env:AETHER_API_KEY}"
+              }
+            }
+          }
+        }
+      },
+      "stdio": {
+        "format": "json",
+        "path": "~/.cursor/mcp.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "command": "npx",
+              "args": [
+                "-y",
+                "-p",
+                "@olympuslabs/aether-access-kit",
+                "aether-mcp"
+              ],
+              "env": {
+                "AETHER_API_URL": "{{API_URL}}",
+                "AETHER_API_KEY": "<your Aether API key>"
+              },
+              "availability": "pending_npm_release"
+            }
+          }
+        }
+      },
+      "note": "Cursor resolves ${env:AETHER_API_KEY} from your environment.",
+      "doc_url": "https://cursor.com/docs/context/mcp"
+    },
+    {
+      "id": "devin_windsurf",
+      "name": "Devin (formerly Windsurf)",
+      "vendor": "Cognition",
+      "kind": "ide",
+      "status": "conformant",
+      "transport": "hosted",
+      "auth": "bearer",
+      "protocol_versions": [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "setup": {
+        "format": "json",
+        "path": "~/.config/devin/mcp_config.json (project: .devin/mcp_config.json)",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "url": "{{MCP_URL}}",
+              "transport": "http",
+              "headers": {
+                "Authorization": "Bearer <your Aether API key>"
+              }
+            }
+          }
+        }
+      },
+      "stdio": {
+        "format": "json",
+        "path": "~/.config/devin/mcp_config.json",
+        "snippet": {
+          "mcpServers": {
+            "aether": {
+              "command": "npx",
+              "args": [
+                "-y",
+                "-p",
+                "@olympuslabs/aether-access-kit",
+                "aether-mcp"
+              ],
+              "env": {
+                "AETHER_API_URL": "{{API_URL}}",
+                "AETHER_API_KEY": "<your Aether API key>"
+              },
+              "availability": "pending_npm_release"
+            }
+          }
+        }
+      },
+      "note": null,
+      "doc_url": "https://docs.devin.ai/desktop/cascade/mcp"
+    }
+  ]
+} as const;
+
+export type AgentCatalog = typeof AGENT_CATALOG;
+export type AgentHarness = AgentCatalog['harnesses'][number];

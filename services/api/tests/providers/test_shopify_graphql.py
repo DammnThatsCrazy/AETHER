@@ -894,3 +894,35 @@ async def test_graphql_invalid_domain_never_sends_token(monkeypatch: pytest.Monk
     )
     assert result.status == AdapterStatus.PERMANENT_ERROR
     assert result.error_code == "shop_domain_invalid"
+
+
+@pytest.mark.asyncio
+async def test_graphql_addresses_need_pcd_approval_and_stay_coarse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C3: order addresses are requested only with Protected Customer Data
+    approval, and only country / province / city reach the canonical event."""
+    queries: list[str] = []
+    node = {**_order(),
+            "billingAddress": {"countryCodeV2": "US", "provinceCode": "CA", "city": "Oakland",
+                               "address1": "1 SYNTHETIC STREET", "zip": "94607"},
+            "shippingAddress": {"countryCodeV2": "US", "provinceCode": "NY", "city": "Albany"}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        queries.append(__import__("json").loads(request.content)["query"])
+        return httpx.Response(200, json=_orders_response([node]))
+
+    _transport(monkeypatch, handler)
+    adapter = ShopifyPullAdapter(provider_identity="shopify.admin.orders_read")
+    await adapter.fetch(_context(), cursor=None)
+    assert "billingAddress" not in queries[-1]
+    result = await adapter.fetch(_context(config={"protected_customer_data_approved": True}), cursor=None)
+    assert "billingAddress" in queries[-1] and "address1" not in queries[-1]
+
+    event = ShopifyOrderNormalizer().normalize(result.data.records[0]).events[0]
+    assert event.data["customer_ref"] == "6001"
+    assert event.data["customer_locations"] == {
+        "billing_address": {"country": "US", "region": "CA", "city": "Oakland"},
+        "shipping_address": {"country": "US", "region": "NY", "city": "Albany"},
+    }
+    assert "SYNTHETIC STREET" not in str(event.model_dump()) and "94607" not in str(event.model_dump())

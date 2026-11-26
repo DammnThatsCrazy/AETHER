@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from governance.security.request_context import require_kyber_operator
@@ -113,6 +113,19 @@ async def principal_tree(
     return await _call(service.tree(tenant_id, principal_id, parent=parent, cursor=cursor, page_size=page_size))
 
 
+@router.get("/principals/{principal_id}/trail")
+async def principal_trail(
+    principal_id: str, request: Request,
+    depth: Optional[int] = Query(default=None, ge=0, le=6), runs: Optional[int] = Query(default=None, ge=1, le=25),
+    cursor: Optional[str] = None, page_size: Optional[int] = Query(default=None, ge=1, le=25),
+):
+    """Action trail of each agent the principal directly owns (C4)."""
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.principal_trail(
+        tenant_id, principal_id, depth=depth, runs=runs, cursor=cursor, page_size=page_size))
+
+
 @router.get("/principals/{principal_id}/risk")
 async def principal_risk(principal_id: str, request: Request):
     tenant_id = _tenant_id(request)
@@ -213,6 +226,68 @@ class PrincipalBindingRequest(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=25)
 
 
+AUTHENTICATED_USER_NAMESPACE = "aether_user"
+
+
+@router.post("/bindings/self", status_code=201)
+async def bind_signed_in_user(request: Request):
+    """Bind the signed-in user to the canonical entity their verified email resolves to.
+
+    Takes no entity id: the server resolves the user's own verified sign-in
+    email through identity resolution, so a user can never bind themselves to
+    someone else's entity. The binding is ``DETERMINISTIC_BINDING`` in the
+    ``aether_user`` namespace, and a delegation that user grants naming that
+    entity then counts as verified (the grantor made it).
+    """
+    tenant_id = _tenant_id(request)
+    tenant = request.state.tenant
+    user_id = getattr(tenant, "user_id", None)
+    if not user_id:
+        raise BadRequestError("binding yourself requires a signed-in user session")
+    from repositories.repos import UserRepository
+
+    user = await UserRepository().find_by_id(user_id)
+    if not user or user.get("tenant_id") not in (None, tenant_id):
+        raise BadRequestError("binding yourself requires a signed-in user session")
+    email = user.get("email")
+    if not email or user.get("email_verified") is not True:
+        raise BadRequestError("your sign-in email must be verified before it can prove an identity")
+    entity_id = await _resolve_email_entity(request, tenant_id, email)
+    if not entity_id:
+        raise NotFoundError("no canonical entity resolves to your verified email in this tenant")
+    from ._common import stable_hash
+    from .evidence import PrincipalBinding
+    from .repository import PrincipalBindingRepository
+
+    binding = PrincipalBinding(
+        tenant_id=tenant_id, kind="claim", principal_entity_id=entity_id,
+        evidence_class="DETERMINISTIC_BINDING", namespace=AUTHENTICATED_USER_NAMESPACE,
+        claim_ref=user_id, source="authenticated_self",
+        evidence_refs=(f"user:{user_id}", "identity:verified_email_resolution"),
+    )
+    binding_id = "alb_" + stable_hash(tenant_id, *binding.key)
+    repo = PrincipalBindingRepository()
+    existing = await repo.find_by_id(binding_id)
+    record = {
+        "id": binding_id, "tenant_id": tenant_id, "kind": binding.kind,
+        "principal_entity_id": entity_id, "evidence_class": binding.evidence_class,
+        "namespace": binding.namespace, "claim_ref": user_id, "agent_entity_id": None,
+        "version": int((existing or {}).get("version") or 0) + 1,
+        "evidence_refs": list(binding.evidence_refs), "source": binding.source,
+    }
+    stored = await (repo.update(binding_id, record) if existing else repo.insert(binding_id, record))
+    return APIResponse(data=stored).to_dict()
+
+
+async def _resolve_email_entity(request: Request, tenant_id: str, email: str) -> Optional[str]:
+    from dependencies.providers import get_cache, get_graph
+    from identity.profile.routes import _get_resolver
+
+    resolver = _get_resolver(graph=get_graph(), cache=get_cache())
+    resolved = await resolver.resolve(tenant_id=tenant_id, email=email)
+    return str(resolved) if resolved else None
+
+
 @router.post("/bindings", status_code=201)
 async def declare_binding(body: PrincipalBindingRequest, request: Request):
     """Record a tenant's declaration of a principal link.
@@ -256,7 +331,7 @@ class AdjudicationRequest(BaseModel):
     evidence_refs: list[str] = Field(min_length=1, max_length=25)
 
 
-@router.put("/agents/{agent_id}/adjudication")
+@router.put("/agents/{agent_id:path}/adjudication")
 async def adjudicate_agent(agent_id: str, body: AdjudicationRequest, request: Request):
     """Record a person's verdict. Needs ``admin`` as well, since it sets confirmed malice."""
     tenant_id = _tenant_id(request)
@@ -281,21 +356,14 @@ async def adjudicate_agent(agent_id: str, body: AdjudicationRequest, request: Re
     return APIResponse(data=stored).to_dict()
 
 
-@router.get("/agents/{agent_id}")
-async def agent_detail(agent_id: str, request: Request):
-    tenant_id = _tenant_id(request)
-    service = await get_service()
-    return await _call(service.agent_detail(tenant_id, agent_id))
-
-
-@router.get("/agents/{agent_id}/counts")
+@router.get("/agents/{agent_id:path}/counts")
 async def agent_counts(agent_id: str, request: Request):
     tenant_id = _tenant_id(request)
     service = await get_service()
     return await _call(service.agent_counts(tenant_id, agent_id))
 
 
-@router.get("/agents/{agent_id}/descendants")
+@router.get("/agents/{agent_id:path}/descendants")
 async def agent_descendants(
     agent_id: str, request: Request,
     cursor: Optional[str] = None, page_size: Optional[int] = Query(default=None, ge=1, le=500),
@@ -305,11 +373,33 @@ async def agent_descendants(
     return await _call(service.descendants(tenant_id, agent_id, cursor=cursor, page_size=page_size))
 
 
-@router.get("/agents/{agent_id}/ancestors")
+@router.get("/agents/{agent_id:path}/trail")
+async def agent_trail(
+    agent_id: str, request: Request,
+    depth: Optional[int] = Query(default=None, ge=0, le=6), runs: Optional[int] = Query(default=None, ge=1, le=25),
+    cursor: Optional[str] = None,
+):
+    """Agent → runs → actions → spawned children → their runs, with evidence strength (C4)."""
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.trail(tenant_id, agent_id, depth=depth, runs=runs, cursor=cursor))
+
+
+@router.get("/agents/{agent_id:path}/ancestors")
 async def agent_ancestors(agent_id: str, request: Request):
     tenant_id = _tenant_id(request)
     service = await get_service()
     return await _call(service.ancestors(tenant_id, agent_id))
+
+
+# Registered last: deployment-scoped agent ids contain "/" (``orch/worker``), so
+# the id is a ``:path`` parameter and this bare route would otherwise swallow the
+# suffix routes above.
+@router.get("/agents/{agent_id:path}")
+async def agent_detail(agent_id: str, request: Request):
+    tenant_id = _tenant_id(request)
+    service = await get_service()
+    return await _call(service.agent_detail(tenant_id, agent_id))
 
 
 # ── Kyber operator investigation ──────────────────────────────────────────
@@ -317,6 +407,72 @@ async def agent_ancestors(agent_id: str, request: Request):
 
 async def _kyber_service() -> AgentLineageService:
     return await get_service()
+
+
+@kyber_router.get("/fleet")
+async def kyber_lineage_fleet(request: Request):
+    """Latest reconcile per tenant: failures first, then the most restated (WO-10)."""
+    _operator(request)
+    from actions.agent_lineage.fleet import fleet_status
+
+    return APIResponse(data=await fleet_status()).to_dict()
+
+
+class _Conclusion(BaseModel):
+    conclusion: str
+    evidence_refs: list[str] = Field(default_factory=list, max_length=50)
+    note: str = Field(default="", max_length=2000)
+
+
+def _operator_id(request: Request) -> str:
+    principal = getattr(request.state, "kyber_principal", None) or getattr(request.state, "tenant", None)
+    return str(getattr(principal, "user_id", None) or getattr(principal, "email", None) or "kyber_operator")
+
+
+@kyber_router.post("/tenants/{tenant_id}/principals/{principal_id}/investigations", status_code=201)
+async def kyber_open_investigation(tenant_id: str, principal_id: str, request: Request):
+    """Freeze the principal's investigation read into a case; clusters become hypotheses."""
+    _operator(request)
+    from actions.agent_lineage.fleet import open_investigation
+
+    case = await open_investigation(tenant_id, principal_id, operator=_operator_id(request),
+                                    service=await _kyber_service())
+    return APIResponse(data=case).to_dict()
+
+
+@kyber_router.get("/tenants/{tenant_id}/investigations")
+async def kyber_list_investigations(tenant_id: str, request: Request):
+    _operator(request)
+    from actions.agent_lineage.fleet import list_investigations
+
+    return APIResponse(data={"items": await list_investigations(tenant_id)}).to_dict()
+
+
+@kyber_router.get("/tenants/{tenant_id}/investigations/{case_id}")
+async def kyber_get_investigation(tenant_id: str, case_id: str, request: Request):
+    _operator(request)
+    from actions.agent_lineage.fleet import get_investigation
+
+    case = await get_investigation(tenant_id, case_id)
+    if case is None:
+        raise NotFoundError("investigation")
+    return APIResponse(data=case).to_dict()
+
+
+@kyber_router.post("/tenants/{tenant_id}/investigations/{case_id}/hypotheses/{hypothesis_id}/conclusion")
+async def kyber_conclude(tenant_id: str, case_id: str, hypothesis_id: str, body: _Conclusion, request: Request):
+    """Record a reviewer conclusion; it never changes the lineage projection."""
+    _operator(request)
+    from actions.agent_lineage.fleet import InvestigationError, conclude
+
+    try:
+        case = await conclude(tenant_id, case_id, hypothesis_id, conclusion=body.conclusion,
+                              reviewer=_operator_id(request), evidence_refs=body.evidence_refs, note=body.note)
+    except LookupError as exc:
+        raise NotFoundError(str(exc)) from exc
+    except InvestigationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return APIResponse(data=case).to_dict()
 
 
 @kyber_router.get("/tenants/{tenant_id}/principals/{principal_id}/investigation")
@@ -355,6 +511,23 @@ async def kyber_tree(
     return await _call(service.tree(tenant_id, principal_id, parent=parent, cursor=cursor, page_size=page_size))
 
 
+@kyber_router.get("/tenants/{tenant_id}/correction")
+async def kyber_correction(tenant_id: str, request: Request):
+    """Progress of a large, resumable lineage correction (e.g. after a root revocation)."""
+    _operator(request)
+    service = await _kyber_service()
+    status = await service.correction_status(tenant_id)
+    return APIResponse(data={"tenant_id": tenant_id, "correction": status}).to_dict()
+
+
+@kyber_router.post("/tenants/{tenant_id}/calibration/automated-labels")
+async def kyber_generate_automated_labels(tenant_id: str, request: Request):
+    """Label every principal whose own evidence is unambiguous. Calibration only."""
+    _operator(request)
+    service = await _kyber_service()
+    return await _call(service.generate_automated_labels(tenant_id))
+
+
 @kyber_router.get("/tenants/{tenant_id}/calibration")
 async def kyber_calibration(tenant_id: str, request: Request):
     """Fan-out thresholds against adjudicated principals. Read-only; policy is changed by hand."""
@@ -363,7 +536,7 @@ async def kyber_calibration(tenant_id: str, request: Request):
     return await _call(service.calibration(tenant_id))
 
 
-@kyber_router.get("/tenants/{tenant_id}/agents/{agent_id}")
+@kyber_router.get("/tenants/{tenant_id}/agents/{agent_id:path}")
 async def kyber_agent(tenant_id: str, agent_id: str, request: Request):
     _operator(request)
     service = await _kyber_service()

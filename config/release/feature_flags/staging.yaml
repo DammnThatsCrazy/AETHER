@@ -16,6 +16,13 @@ runtime:
   flags:
     unlisted_default: 'off'
     "on":
+      # Per-tenant gateway enforce once recorded parity and digest checks pass
+      # (C2 decision 4). Acts only while AETHER_MUTATION_GATEWAY_MODE is shadow.
+      - AETHER_MUTATION_GATEWAY_AUTO_ENFORCE
+      # Identity from server-derived subject hints only: client-sent identityConfidence
+      # is neutralized and never feeds attribution (fidelity audit). Production after
+      # the staging identity + attribution check.
+      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - BRONZE_OBJECT_COMPACTION_ENABLED
       - DUNE_SOURCE_GRANT_REQUIRED
       - FEED_SOURCE_GRANT_REQUIRED
@@ -117,6 +124,10 @@ runtime:
     # off). docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md C2.
     task_settings:
       AETHER_MUTATION_GATEWAY_MODE: shadow
+      # WO-01 decision: rights decisions beside governed projection reads, in
+      # shadow (recorded, change nothing). Production stays off until reviewed.
+      RIGHTS_PROJECTION_READ_ROLLOUT: shadow
+      RIGHTS_EXPORT_ROLLOUT: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -256,7 +267,6 @@ runtime:
       - AETHER_STABLECOIN_VALUATION_ENABLED
       - AETHER_STAGED_GRAPH_MUTATION_REVIEW_ENABLED
       - AETHER_STRIPE_BILLING_ENABLED
-      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - AETHER_SUGGESTIONS_ENABLED
       - AETHER_SUGGESTIONS_EXECUTION_ENABLED
       - AETHER_TARGETING_EXPORTS_ENABLED

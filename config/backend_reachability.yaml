@@ -38,7 +38,7 @@ allow_unreachable:
     ledger: product-backend-unmounted-code-pending
     reason: implemented and tested, but no route, worker or import path reaches it
   - package: graph.geo
-    modules: [geocoding, geodesy, location_edges, spatial_cells]
+    modules: [geocoding, geodesy, spatial_cells]
     ledger: product-backend-unmounted-code-pending
     reason: implemented and tested, but no route, worker or import path reaches it
   - package: identity.identity

@@ -13,6 +13,13 @@ export type AccessOperationId =
   | 'profile360.slot.get'
   | 'profile360.evidence.get'
   | 'profile360.search'
+  | 'records.entity.get'
+  | 'records.relationship.get'
+  | 'governed.sources'
+  | 'governed.connection'
+  | 'governed.coverage'
+  | 'governed.lineage'
+  | 'governed.graph_changes'
   | 'usage.summary';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
@@ -139,6 +146,24 @@ export interface AccessClient {
     slots(entityId: string, slots: string[], input?: Profile360ReadOptions): Promise<AccessResult<Experience360Frame>>;
     /** Evidence, provenance, freshness and reason codes per slot; slot content omitted. */
     evidence(entityId: string, input?: Profile360ReadOptions & { slots?: string[] }): Promise<AccessResult>;
+  };
+  governed: {
+    /** GET /v1/governed-reads/sources: every SDK app and provider connection with its state. */
+    sources(): Promise<AccessResult>;
+    /** GET /v1/governed-reads/sources/{id}: one connection and its health (no credentials). */
+    connection(connectionId: string): Promise<AccessResult>;
+    /** GET /v1/governed-reads/coverage: missing required slots and unmeasured authorities per surface. */
+    coverage(): Promise<AccessResult>;
+    /** GET /v1/governed-reads/lineage/agents/{id}: ancestors and direct children from the lineage fold. */
+    lineage(agentId: string): Promise<AccessResult>;
+    /** GET /v1/governed-reads/graph/changes: ledger rows for one subject, structure only. */
+    graphChanges(subjectId: string, input?: { since_offset?: number; limit?: number }): Promise<AccessResult>;
+  };
+  records: {
+    /** GET /v1/profile/{entity_id}/record: the Entity (or Agent) Record. */
+    entity(entityId: string, input?: { subject_kind?: 'entity' | 'agent' }): Promise<AccessResult>;
+    /** GET /v1/relationships/{source}/{target}/record: the Relationship Record of a directed pair. */
+    relationship(sourceEntityId: string, targetEntityId: string): Promise<AccessResult>;
   };
   continuations: {
     /** A governed resource write. The API requires write permission and an idempotency key. */

@@ -9,11 +9,11 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:58e2ed6c49220a7e31bec5fd6dcf39a86899b17a268eb66d3b0293ab3d7d1b81"
+  "config/storage_policies.yaml": "sha256:5efa2423993f2817275da84fb25008ba2ba81d8b5e300ea76cd7313dae7e9a04"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:410cd4e61d69926999c15389dd60cb91ab4c06eabbe47ec7510184afd4887cdd"
-  "services/api/governance/consent/erasure_planes.py": "sha256:566f00c6f4366e448de712702b04d1cf2d39d1c5aff3f12bf72ded4f3583af06"
-  "services/api/governance/dsr_propagation/models.py": "sha256:421efe916fa2c2189d9f67e8da88a4cb3193a7bcaa24522ad315c4799db5c9a3"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:48c1663ad19c44589f1d6f8f9efae58283293bbf3c00f9edb1a22187871b5fbc"
+  "services/api/governance/consent/erasure_planes.py": "sha256:f050c2fd767a21619d6141551cea3467fa3fa63b47f423db76039575287dea4f"
+  "services/api/governance/dsr_propagation/models.py": "sha256:dc637c93dfb5223b5f45ce3f82e03a25fc0bc92cb0efcc60e415e1fa6c63a619"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
@@ -80,8 +80,8 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | Component | Store(s) | Action | Evidence |
 |---|---|---|---|
 | `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + raw `user_id`/`anonymous_id` signals) | rows deleted |
-| `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities` | hard delete | rows deleted |
-| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked) | rows deleted + edges revoked + vertices tombstoned |
+| `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`; `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
+| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
 | `feature_rows` | lake Gold `gold_*` per-entity rows (semantic Gold excluded); ML feature cache | hard delete; cache drop | rows deleted; `artifacts_impacted` = cache keys |
 | `training_datasets` | none in the backend (offline `services/ml` parquet) | assessment via `dsr_artifact_index` | `records_impacted` = training-eligible Gold rows erased; `requires_retrain` when any; indexed dataset → `requires_manual_review` |
@@ -92,7 +92,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `cached_tenant_views` | tenant graph query/facet/replay caches, analytics query cache, subject profile + consent caches | tenant-prefix / exact-key drop | keys deleted |
 | `replay_bundles` | `event_envelopes` (+ process hot cache) | hard delete | rows deleted |
 | `reward_decisions` | `reward_eligibility_decisions` | retained (`legal` / `preserve`) | `skipped_legal_hold`, retained count, policy pointer |
-| `connector_derived_records` | `comms_provider_identities`; `source_identities` + `identity_claims` | tombstone (identifiers cleared, `resolution_status: erased`); hard delete | rows affected |
+| `connector_derived_records` | `comms_provider_identities`; `source_identities` + `identity_claims`; `identity_pending_reviews` naming those source identities (identify side, candidate list or evidence) and `provider_identity_evidence_anchors` on them, erased before the source identities; `stablecoin_identity_links` of the subject's entities | tombstone (identifiers cleared, `resolution_status: erased`); hard delete | rows affected, per store in the receipt detail |
 | `financial_value_snapshots` | `derivatives_pnl_snapshots` of the subject's trading accounts | hard delete | rows deleted; `artifacts_impacted` = accounts |
 | `silver_facts` | every `silver_*` and projector fact table, via the Silver writer's introspected schemas (typed columns and lake JSONB `data`); semantic memory records are erased by the semantic handler | hard delete | rows deleted |
 | `bronze_events` | `bronze_sdk_events` (+ externalized objects), `event_outbox` | chain-preserving tombstone + re-pack; payload redaction | rows affected |
@@ -102,10 +102,15 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `risk_poisoning_evidence` | `risk_poisoning_evidence` | hard delete exact tenant rows whose subject or source ID equals a subject ref; legal holds respected | rows deleted |
 | `risk_intervention_records` | `risk_intervention_records` | hard delete exact tenant rows whose subject or actor ID equals a subject ref; legal holds respected | rows deleted |
 | `social_relationship_evidence_events` | `social_relationship_evidence_events` | hard delete exact tenant assertions naming the subject as the indexed subject, source, target, a path participant, or the authenticated actor; legal holds respected | rows deleted |
-| `agent_lineage_projection` | `principal_agent_lineage`, `principal_agent_lineage_summary`, `principal_agent_lineage_clusters`, `agent_lineage_nodes`, `agent_lineage_restatements`, `agent_lineage_principal_bindings`, `agent_lineage_adjudications`, `delegations`, fan-out `risk_signals` | hard delete rows naming a subject ref as principal, agent, grantor or grantee; `agent_configs` rows owned by the subject keep the agent but lose the owner. Legal holds are checked on each affected row's id and counterparty, and on the subject's refs against every table named here, and any hold skips the plane. `agent_configs` rows naming the subject as the agent are deleted, and `asserted_by_entity_id` and `revoked_by_entity_id` are cleared on rows that stay. The erase bumps `agent_lineage_tenant_state`, so every worker discards its older fold and an in-flight write fails and rebuilds from erased evidence. A full rebuild then runs in the same step, removing derived copies such as parent and root references and cluster labels. The `active_for` delegation cache is invalidated for each affected grantee. `Delegation` graph vertices projected from deleted grants are tombstoned with their parties blanked and their edges revoked | rows deleted across the tables |
+| `agent_lineage_projection` | `principal_agent_lineage`, `principal_agent_lineage_summary`, `principal_agent_lineage_clusters`, `agent_lineage_nodes`, `agent_lineage_restatements`, `agent_lineage_runs`, `agent_lineage_fold_checkpoints` (and the checkpoint object), `agent_lineage_principal_bindings` (including signed-in user identity bindings, matched on `claim_ref`), `agent_lineage_adjudications`, `agent_lineage_calibration_labels`, `agent_lineage_investigations` (Kyber cases about the subject as principal or naming it among a hypothesis's sample agents), `delegations`, fan-out `risk_signals` | hard delete rows naming a subject ref as principal, agent, grantor or grantee; action-trail runs executed by the subject or whose parent run belongs to it are deleted, and the subject is removed from other runs' spawned-agent lists; the tenant's persisted fold checkpoint is deleted (it holds subject references); `agent_configs` rows owned by the subject keep the agent but lose the owner. Legal holds are checked on each affected row's id and counterparty, and on the subject's refs against every table named here, and any hold skips the plane. `agent_configs` rows naming the subject as the agent are deleted, and `asserted_by_entity_id` and `revoked_by_entity_id` are cleared on rows that stay. The erase bumps `agent_lineage_tenant_state`, so every worker discards its older fold and an in-flight write fails and rebuilds from erased evidence. A full rebuild then runs in the same step, removing derived copies such as parent and root references and cluster labels. The `active_for` delegation cache is invalidated for each affected grantee. `Delegation` graph vertices projected from deleted grants are tombstoned with their parties blanked and their edges revoked | rows deleted across the tables |
 | `pattern_discovery` | `discovered_patterns`, `pattern_discovery_runs`, `pattern_viewer_state` | redact exact subject refs (`user:`, `anon:`, `entity:`, `agent:`, `session:` keys or the bare id) from affected entities, evidence details, review history and promotion outcomes, re-derive the evidence fingerprint; patterns left with fewer than two affected entities, run records listing a redacted pattern, and the subject's own viewer last-seen rows are hard deleted. A legal hold on `discovered_patterns` for any subject ref skips the plane. `pattern_feedback` and `pattern_discovery_baselines` carry no subject key | patterns redacted + patterns deleted + runs deleted |
 | `venue_account_links` | `venue_account_links` | for every link row whose `subject_id` is one of the subject refs (wallet-proof, read-only key, OAuth and tenant-push links alike): revoke the link's data-rights grant (no further raw admission for the account), delete its stored credential and close its provider connection, then hard delete the rows. Links hold no secret themselves; wallet links cite ownership evidence, which keeps its own erasure path. An active legal hold on `venue_account_links` for any subject ref skips the plane with `skipped_legal_hold`. The venue's own public account activity is not Aether-held data and is not touched | rows deleted |
 | `propagation_runs` | `propagation_runs` | hard delete every saved propagation run that names the subject (as adopter, seed, path end, hop, or coordination member). A run is deleted whole, not redacted, because its metrics and classification were computed with that subject. An active legal hold on `propagation_runs` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted |
+| `semantic_facts` | `semantic_facts` | hard delete every canonical semantic fact the subject performed, was acted for (agent on behalf of the subject), or that was about the subject as the object. Facts are derived from Bronze through the U4 normalizers, so the Bronze plane erases their source and a backfill cannot restore them. An active legal hold on `semantic_facts` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted |
+| `agentic_observability_records` | `obs_agent_inboxes`, `obs_agent_messages`, `obs_agent_attachments`, `obs_extracted_entities`, `obs_external_accounts` (+ `obs_agent_budgets`), `obs_external_brokerages` (+ `obs_portfolio_snapshots`), `obs_x402_interactions` and every x402 lifecycle table | hard delete rows whose agent, sender, recipient, extracted value or signer is an exact subject ref (an agent subject's source refs included), then every row linked to them (inbox → messages → attachments → extracted entities; interaction → challenges, requirements, signatures, verifications, settlements, resource access). Identity is not inferred from an agent the subject owns | rows deleted per table |
+| `financial_holdings_records` | `cd_accounts` owned by the subject and their `cd_positions`, `cd_orders`, `cd_executions`, `cd_balances`, `cd_cash_movements`; `cd_business_events`, `cd_identity_links`, `rwa_holders` | hard delete; `cd_compliance_actions` are legal retention and stay | rows deleted per table; `requires_recompute` when any |
+| `agent_correlation_records` | `agent_correlation_observations` naming the subject anywhere in the stored observation, and their `agent_correlation_keys` | hard delete; `agent_correlation_verdicts` are legal retention and stay | rows deleted per table |
+| `intelligence_subject_findings` | `risk_assessments`, `risk_signals` (every source, not only fan-out), `recommendations` with their `recommendation_feedback`, `outcome_observations`; `fraud_hypotheses`, `fleet_hypotheses`, `exploration_result_snapshots`, `external_outcome_events` naming the subject anywhere | hard delete; an aggregate record naming the subject is deleted whole, because it was computed with that subject | rows deleted per table; `requires_recompute` when any |
 
 Matching in exports is exact-value (a short id never matches as a substring);
 an artifact that cannot be decoded is purged conservatively because it is a
@@ -187,3 +192,26 @@ relay never publishes it. The outbox chain still verifies.
 - Social relationship evidence erasure removes the whole assertion when a
   subject appears in any participant or actor role. It does not infer identity
   from an unrelated assertion's source event or risk signal reference.
+
+## Domain-module stores
+
+The storage-policy gate discovers every `BaseRepository` store in
+`services/api`. Each table whose policy marks subject data
+(`requires_consent_invalidation: true`) is reached by a component above. The
+four domain components are declared in
+`services/api/governance/consent/domain_erasure.py`: per table, the record keys
+that name a subject, its id fields and its child tables. A row matches only
+when a field equals a subject reference exactly, scalar or list member; nested
+matching is used only for aggregate records. Every lookup and delete binds the
+tenant, rows are read to exhaustion before anything is deleted, and a legal
+hold on any table of a component, for any subject reference, skips that
+component.
+
+Matching scans the tenant's rows of each table. That is acceptable for a
+background DSR job, but its cost grows with the tenant's data in those domains.
+
+Three policies were corrected while closing these gaps:
+`agent_correlation_account_bindings` maps the tenant's own provider accounts
+(configuration, not subject data); `obs_trade_observations` stores no agent or
+person (its intent link is never persisted); `cd_business_events` holds the
+user or profile an event concerns and is now erased with the subject.

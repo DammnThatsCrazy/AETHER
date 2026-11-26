@@ -12,8 +12,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "config/release/feature_flags/production.yaml": "sha256:03c32001a7b9af77b7b2fccdb99bd3354e82a51e848a939fb949777f27380cce"
-  "config/release/feature_flags/staging.yaml": "sha256:6862e978c940cd2d1e62de7c0274d710af099e02b85d661c6305e33760d71401"
+  "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
+  "config/release/feature_flags/staging.yaml": "sha256:1e0ebbcf13fd39f446d51289efdfa5304d7ae2759b85bff10b94f0abaf28fe19"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -26,20 +26,20 @@ source_hashes:
   "packages/sdk/server/src/request-evidence.ts": "sha256:0c6673b18f400d3e73e36d004650d8a915e38652839aab168a638263a20fcdf9"
   "packages/sdk/web/src/types.ts": "sha256:0b12cb075729098df014e453361ce3d42c47b016db643350bc8a44dfd03344a9"
   "packages/sdk/web/src/utils/index.ts": "sha256:69d575c70eba14c95cd7f0b82659bf7db7c8c3151dbb63d05fefcb4b137412ce"
-  "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
+  "services/api/actions/agent/agent360_provider.py": "sha256:6752eeb075012aa6865cad358b84b90db292b5b818ec2b494641a50886f4ddac"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
-  "services/api/actions/agent_lineage/engine.py": "sha256:da90a532b17db5e7359823c15ad44b7c45583038c5f40cf8edbcf6eda2fc3f04"
+  "services/api/actions/agent_lineage/engine.py": "sha256:1259d9e14c1872d705c07f75faa4ee64cab226a909788c6a2911839b8a406ee4"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
-  "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
+  "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"
   "services/api/ingestion/device_integrity/tokens.py": "sha256:cbe855db578486a6a1c156d5ab8d47a8ebf37b4798dda3f89aae918de6124cd7"
-  "services/api/ingestion/ingestion/batch.py": "sha256:89290daa286da0c40588404b9ef3c665e6fe6a66f10da90f30558c59a08d1381"
+  "services/api/ingestion/ingestion/batch.py": "sha256:e69dbbd414c5521991dcc8c418c4aa3b2a38849cb1e3cafed599674d684cbf6c"
   "services/api/ingestion/silver/dispatcher.py": "sha256:f1ac1e82dd95a777fdc182b5f5c1451548c9cf3208b5bd0651d99f299910a4fb"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:a4d7048ab540db38e948daf17c411ec610887107934d42253d0be9a2c7f252c9"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:ada849d63e056894ee6a6007dcfcd71f15e1a9621d5edc34dde885640be4422c"
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:5cb88fcdb807f9dc52e1cf6e3966d81f6b9f4509a5cdc1517300bed6ce1179df"
   "services/api/journeys/measurement/silver_adapters.py": "sha256:084dfd921dce491ec3eceb43d494a3afbb4e7bfdf580486b21b6c512e2266165"
   "services/api/journeys/traffic/agent_verification.py": "sha256:06839e165b37e38db25690424e427419978585ac4105ff836b6adf2bc0171341"
@@ -366,6 +366,36 @@ Lineage nodes record which verification states their own facts reached
 (deployment verified), or `source_reported` (unsigned). Any unsigned facts add a
 section warning telling the operator to sign them with an attestation key, so
 unsigned events never read as verified.
+
+### 4.7 Sub-agents under one deployment
+
+A validated deployment registers one agent. A sub-agent that the deployment
+spawns reports its own claimed id. The Silver projector stores it scoped under
+the registered agent (`orch` claiming `worker-7` becomes `orch/worker-7`), and
+scopes parent, child, root and agent delegation-target references the same way.
+So a deployment can describe only agents in its own namespace: it can never
+impersonate another deployment's agent, and each child keeps its own runs and
+lineage node. The registered agent's own events keep its bare id. A scoped id
+longer than 256 characters is dropped, not truncated. Lineage routes take
+`{agent_id:path}`, so scoped ids read like any other agent id.
+
+The behavioural risk inputs (`risk_level`, `provider`, `reason_codes`,
+`resource_uri`, `surface`, `sequence_key`) are persisted as Silver columns. The
+lineage engine re-summarizes only the principals whose rows changed, plus every
+live principal when the as-of time or disclosure set changes. This gives the
+same summaries as a full rebuild.
+
+### 4.8 Identity confidence in attribution
+
+Attribution excludes a touchpoint only when a server-derived identity score is
+known and below the minimum. In legacy SDK mode the client's
+`identityConfidence` is ignored for eligibility. With
+`AETHER_SUBJECT_HINTS_ONLY_ENABLED` (on in staging and, by the 2026-11-24
+decision, in the production release manifest) the client sends subject hints, and the server derives the
+score. The flag alone does not vouch for a stored score: rows projected before
+it was turned on keep the client's value, so a score counts only when its row
+is marked `identity_confidence_source: server_derived`. Credit whose identity is
+unknown is kept and marked unverified (`identity_confidence: null`).
 
 ## 5. What we can claim now
 

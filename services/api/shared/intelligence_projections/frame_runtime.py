@@ -350,6 +350,7 @@ async def build_experience360_frame(
             page=request.page,
             timeRange=request.timeRange,
             asOf=request.asOf,
+            validAt=request.validAt,
             includeSections=sorted(section_ids) or None,
             includeClaims=True,
             lensIds=request.lensIds,

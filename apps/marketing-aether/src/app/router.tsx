@@ -14,6 +14,7 @@ import { PricingPage } from '@aether-marketing/pages/pricing-page';
 import { SectionPage } from '@aether-marketing/pages/section-page';
 import { SolutionPage } from '@aether-marketing/pages/solution-page';
 import { SolutionsPage } from '@aether-marketing/pages/solutions-page';
+import { AGENTS_PAGE_PATH, AgentsPage } from '@aether-marketing/pages/agents-page';
 import { ContactPage } from '@aether-marketing/pages/contact-page';
 import { StartPilotPage } from '@aether-marketing/pages/start-pilot-page';
 import { ForgotPasswordPage } from '@aether-marketing/pages/auth/forgot-password-page';
@@ -101,6 +102,7 @@ export function AppRouter() {
           path="/contact"
           element={<LaunchPackRoute fallback={<ContactPage />} />}
         />
+        <Route path={AGENTS_PAGE_PATH} element={<AgentsPage />} />
         <Route path="*" element={<LaunchPackRoute fallback={<NotFoundPage />} />} />
       </Route>
       <Route element={<AuthLayout />}>

@@ -47,7 +47,7 @@ const TOOLS = [
 
 export const PROFILE360_TOOL_NAMES = Object.freeze(TOOLS.map(({ name }) => name));
 
-function toolError(error) {
+function toolError(error, fallback = 'The Profile360 read could not be completed.') {
   const details = error instanceof AccessApiError
     ? {
       message: error.message,
@@ -60,12 +60,17 @@ function toolError(error) {
     }
     : { message: error instanceof Error && error.message.startsWith('Invalid input')
       ? error.message
-      : 'The Profile360 read could not be completed.' };
+      : fallback };
   return { content: [{ type: 'text', text: JSON.stringify({ error: details }) }], isError: true };
 }
 
 export function registerProfile360Tools(server, env = process.env, { invoke = invokeAccessOperation } = {}) {
-  for (const tool of TOOLS) {
+  registerNamedReadTools(server, TOOLS, env, { invoke });
+}
+
+/** Register named read tools that delegate to the closed operation table. */
+export function registerNamedReadTools(server, tools, env = process.env, { invoke = invokeAccessOperation } = {}) {
+  for (const tool of tools) {
     server.registerTool(
       tool.name,
       {
@@ -93,7 +98,7 @@ export function registerProfile360Tools(server, env = process.env, { invoke = in
           };
           return { content: [{ type: 'text', text: JSON.stringify(output) }], structuredContent: output };
         } catch (error) {
-          return toolError(error);
+          return toolError(error, tool.failure);
         }
       },
     );

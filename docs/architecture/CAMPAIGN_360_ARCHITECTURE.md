@@ -12,9 +12,9 @@ toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
+  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:56ebf7f346abbd3d9edd84908563baed5baf8967fd8ae4294c2fa0b32ce7c27c"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:e7f1fb63ffc5a9a4c99664c3ab6f03e1be1244905dd58011421eef8b161829cd"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:bff6dee8ceaa52e8bad182e606bde1e74543a26ca59113196e6b3c36dfe557f6"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
@@ -168,6 +168,25 @@ credits are excluded and counted in `unconverted_credit_count` (the summary's
 by the greatest `(authority_rank, occurred_at, source_event_id)` source record,
 so it does not depend on arrival order (Silver conversions are written through
 `ConversionRepository`, not the generic first-write-wins insert).
+
+**Money in spend totals.** `spend_records` follows the same rule as
+conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,
+exactly `1.0` for same-currency rows, or **NULL** when no rate is known
+(migration `20261201` drops the old `1.0` default). Campaign spend sums only
+rows it can state in the normalized currency (`normalized_spend_amount`: same
+currency, or a priced conversion whose rate matches). The overview reports
+`spend_state` (`available`, `partial` with `unconverted_spend_records`, or
+`unavailable`); `spend_usd` is `null` when spend cannot be read or no row
+converts, and `roas`, `cpm` and `cpc` are then `null`, never computed from 0.
+
+**Identity confidence in credits.** Attribution excludes a touchpoint only when a
+server-derived identity score is known and below the configured minimum. A
+client-sent `identityConfidence` never admits or excludes (that score is used only
+when `AETHER_SUBJECT_HINTS_ONLY_ENABLED` is on, where the client sends hints, not
+scores). A touchpoint with unknown identity is kept and its credit carries
+`identity_confidence: null`. Campaign summaries report
+`identity_verified_conversions` and `identity_unverified_conversions` separately; they
+add up to `total_attributed_conversions`.
 
 ### Ad-platform source connect (WS-2, additive)
 

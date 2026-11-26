@@ -50,6 +50,7 @@ from ._common import (
 )
 from .config import DEFAULT_CONFIG, PROJECTION_VERSION, LineageConfig
 from .evidence import BINDING_SOURCES, AuthorityRecord, PrincipalBinding
+from .trail import RunTrail
 
 SPAWN_EVENT = "agent_subagent_spawned"
 DELEGATION_EVENTS = frozenset({"agent_delegated_task", "agent_handoff_observed"})
@@ -126,6 +127,9 @@ class Resolution(NamedTuple):
     hard: tuple[Link, ...]
 
 
+_EMPTY: frozenset = frozenset()
+
+
 class _Node:
     """Fold of every fact about one agent. Commutative, so arrival order is moot."""
 
@@ -146,19 +150,6 @@ class _Node:
         self.events = 0
         self.digest = 0
         self.samples: list[str] = []
-        self.instances: set[str] = set()
-        self.definitions: set[str] = set()
-        self.runs: set[str] = set()
-        self.root_runs: set[str] = set()
-        self.parent_runs: set[str] = set()
-        self.tools: set[str] = set()
-        self.services: set[str] = set()
-        self.claims: set[tuple[str, str]] = set()
-        self.fact_authority: set[tuple[str, str]] = set()
-        self.deployments: set[str] = set()
-        self.operators: set[str] = set()
-        self.namespaces: set[str] = set()
-        self.protocols: set[str] = set()
         self.edges: dict[str, Edge] = {}
         self.self_edge = False
         self.observed = False
@@ -168,13 +159,44 @@ class _Node:
         self.risk_seen = False
         self.risk_count = 0
         self.denied = 0
-        self.wallets: set[str] = set()
-        self.transactions: set[str] = set()
-        self.providers: set[str] = set()
-        self.effects_verified: set[str] = set()
-        self.effects_reported: set[str] = set()
-        self.outcomes: set[str] = set()
-        self.verification: set[str] = set()
+
+
+    # Most agents only ever fill a few of these. Unset ones read as a shared
+    # empty frozenset and are created on first write (``put`` / ``put_all``),
+    # which cut the engine's resident memory per agent (C4, 1M tier).
+    _LAZY_SETS = frozenset({'instances', 'definitions', 'runs', 'root_runs', 'parent_runs', 'tools', 'services', 'claims', 'fact_authority', 'deployments', 'operators', 'namespaces', 'protocols', 'wallets', 'transactions', 'providers', 'effects_verified', 'effects_reported', 'outcomes', 'verification'})
+
+    def __getattr__(self, name: str):
+        if name in _Node._LAZY_SETS:
+            return _EMPTY
+        raise AttributeError(name)
+
+    def _writable(self, name: str) -> set:
+        try:
+            current = object.__getattribute__(self, name)
+        except AttributeError:
+            current = None
+        if type(current) is not set:
+            current = set(current or ())
+            object.__setattr__(self, name, current)
+        return current
+
+    def put(self, name: str, value: Any) -> None:
+        self._writable(name).add(value)
+
+    def put_all(self, name: str, values: Iterable[Any]) -> None:
+        self._writable(name).update(values)
+
+    def set_slots(self) -> list[str]:
+        """Slots that hold a value (unset lazy sets are omitted)."""
+        out = []
+        for slot in _Node.__slots__:
+            try:
+                object.__getattribute__(self, slot)
+            except AttributeError:
+                continue
+            out.append(slot)
+        return out
 
 
 @dataclass
@@ -192,6 +214,8 @@ class ResolveResult:
     summaries_removed: list[str] = field(default_factory=list)
     restatements: list[dict[str, Any]] = field(default_factory=list)
     restatements_dropped: int = 0
+    runs_upserted: list[dict[str, Any]] = field(default_factory=list)
+    runs_removed: list[str] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)
 
 
@@ -244,6 +268,9 @@ class LineageEngine:
         self._source_truncation: list[str] = []
         self._pass_disclosures: list[str] = []
         self._persisted_summaries: set[str] = set()
+        self._last_as_of: Optional[float] = None
+        self._last_disclosures: tuple = ((), ())
+        self._trail = RunTrail()
         self.duplicates_ignored = 0
         self.cross_tenant_rejected = 0
 
@@ -289,6 +316,7 @@ class LineageEngine:
         agent = ref(row.get("agent_id"))
         occurred = epoch(row.get("occurred_at"))
         state = ref(row.get("execution_verification_state"))
+        spawn_child: Optional[str] = None
 
         if name == SPAWN_EVENT or name in DELEGATION_EVENTS:
             parent = ref(row.get("parent_agent_ref")) or agent
@@ -299,11 +327,13 @@ class LineageEngine:
             relationship = "SPAWNED" if name == SPAWN_EVENT else "DELEGATED_TO"
             if parent and child:
                 self._add_edge(parent, child, agent, occurred, state, relationship)
+                spawn_child = child
         elif agent and ref(row.get("parent_agent_ref")):
             self._add_edge(ref(row.get("parent_agent_ref")), agent, agent, occurred, state, "SPAWNED")
 
         if agent is None:
             return
+        self._trail.observe(row, event_id, agent, occurred, state, spawn_child)
         node = self._node(agent)
         if not node.observed:
             node.observed = True
@@ -323,49 +353,49 @@ class LineageEngine:
             node.first = occurred if node.first is None or occurred < node.first else node.first
             node.last = occurred if node.last is None or occurred > node.last else node.last
         for target, column in (
-            (node.instances, "agent_instance_id"), (node.definitions, "agent_definition_id"),
-            (node.root_runs, "root_run_id"), (node.parent_runs, "parent_run_id"),
-            (node.tools, "tool_name"), (node.services, "server_name"),
-            (node.providers, "provider"), (node.operators, "operator_entity_id"),
-            (node.protocols, "protocol"),
+            ("instances", "agent_instance_id"), ("definitions", "agent_definition_id"),
+            ("root_runs", "root_run_id"), ("parent_runs", "parent_run_id"),
+            ("tools", "tool_name"), ("services", "server_name"),
+            ("providers", "provider"), ("operators", "operator_entity_id"),
+            ("protocols", "protocol"),
         ):
             value = ref(row.get(column))
             if value:
-                target.add(value)
+                node.put(target, value)
         # A trace is not a run: only a source-reported run id counts as a run.
         run = ref(row.get("source_run_id")) or ref(row.get("canonical_run_id"))
         if run is None and row.get("run_correlation_source") == "run_id":
             run = ref(row.get("run_id"))
         if run:
-            node.runs.add(run)
+            node.put("runs", run)
         namespace = ref(row.get("reported_principal_namespace")) or ""
         claim = ref(row.get("reported_principal_ref"))
         if claim:
-            node.claims.add((namespace, claim))
+            node.put("claims", (namespace, claim))
             self._claim_agents[(namespace, claim)].add(agent)
         authority_ref = ref(row.get("authority_ref"))
         if authority_ref:
-            node.fact_authority.add((authority_ref, ref(row.get("authority_type")) or "unknown"))
+            node.put("fact_authority", (authority_ref, ref(row.get("authority_type")) or "unknown"))
         deployment = ref(row.get("deployment_id"))
         if deployment and deployment not in node.deployments:
-            node.deployments.add(deployment)
+            node.put("deployments", deployment)
             self._infra[deployment].add(agent)
         source_namespace = ref(row.get("source_namespace"))
         if source_namespace or deployment:
-            node.namespaces.add(source_namespace or deployment)
+            node.put("namespaces", source_namespace or deployment)
         if state:
-            node.verification.add(state)
+            node.put("verification", state)
         if name in TERMINAL_EVENTS:
             node.terminated = True
         if any(ref(row.get(column)) for column in ECONOMIC_REF_FIELDS):
             node.economic = True
-            node.transactions.update(
+            node.put_all("transactions", [
                 value for column in ECONOMIC_REF_FIELDS if (value := ref(row.get(column)))
-            )
+            ])
         if any(marker in name for marker in COMMUNICATION_MARKERS):
             node.communication = True
         if ref(row.get("object_type")) == "wallet" and ref(row.get("object_id")):
-            node.wallets.add(ref(row.get("object_id")))
+            node.put("wallets", ref(row.get("object_id")))
         risk_level = ref(row.get("risk_level"))
         if risk_level:
             node.risk_seen = True
@@ -377,10 +407,10 @@ class LineageEngine:
             node.denied += 1
         effect = ref(row.get("external_effect_ref"))
         if effect:
-            (node.effects_verified if state in EFFECT_PROOF_STATES else node.effects_reported).add(effect)
+            node.put("effects_verified" if state in EFFECT_PROOF_STATES else "effects_reported", effect)
         outcome = ref(row.get("outcome_ref"))
         if outcome:
-            node.outcomes.add(outcome)
+            node.put("outcomes", outcome)
 
     def _add_edge(
         self, parent: str, child: str, reporter: Optional[str], occurred: Optional[float],
@@ -816,7 +846,21 @@ class LineageEngine:
         for agent in rebuilt:
             self._rebuild_rows(agent, as_of, result, changed)
         counts = self._rollup(as_of, changed)
-        clusters = self._clusters(changed)
+        live_principals = {p for p, agents in self._principal_agents.items() if agents}
+        # Only principals whose rows changed are re-summarized and re-clustered,
+        # unless the evidence clock moved (activity windows shift for everyone) or
+        # nothing was persisted yet. A pass with nothing new does no tenant-wide work.
+        # Pass-level disclosures appear in every summary, so a change re-summarizes all.
+        disclosures = (tuple(self._pass_disclosures), tuple(self._source_truncation))
+        if (as_of != self._last_as_of or not self._persisted_summaries
+                or disclosures != self._last_disclosures):
+            scope = set(live_principals)
+        else:
+            scope = {principal for principal, _ in changed} | {p for p, _ in result.rows_removed}
+            scope &= live_principals
+        self._last_as_of = as_of
+        self._last_disclosures = disclosures
+        clusters = self._clusters(changed, scope)
         result.clusters = clusters
         for key in changed:
             row = self._rows.get(key)
@@ -832,23 +876,31 @@ class LineageEngine:
                 moved.add(agent)
         result.nodes_upserted = [self._node_record(agent, counts) for agent in sorted(rebuilt | moved)]
         result.nodes_removed.sort()
-        live_principals = {p for p, agents in self._principal_agents.items() if agents}
         result.summaries = [
             self._summary(principal, as_of, clusters.get(principal, []))
-            for principal in sorted(live_principals)
+            for principal in sorted(scope)
         ]
         result.summaries_removed = sorted(self._persisted_summaries - live_principals)
         self._persisted_summaries = live_principals
+        self._trail.mark_agents(rebuilt)
+        result.runs_upserted, result.runs_removed = self._trail.resolve(
+            self.tenant_id, self._lineage_parent, PROJECTION_VERSION)
         result.stats = {
             "agents": len(self._nodes),
             "rows": len(self._rows),
             "dirty": len(dirty),
             "affected": len(rebuilt),
             "rows_changed": len(changed),
+            "runs": len(self._trail.runs),
+            "runs_changed": len(result.runs_upserted),
             "duplicates_ignored": self.duplicates_ignored,
             "cross_tenant_rejected": self.cross_tenant_rejected,
         }
         return result
+
+    def _lineage_parent(self, agent: str) -> Optional[str]:
+        res = self._res.get(agent)
+        return res.parent if res is not None else None
 
     def _as_of(self) -> Optional[float]:
         latest = None
@@ -1115,13 +1167,17 @@ class LineageEngine:
             theirs["max_depth"] = max(theirs["max_depth"], mine["max_depth"] + 1)
         return counts
 
-    def _clusters(self, changed: set[tuple[str, str]]) -> dict[str, list[dict[str, Any]]]:
-        """Derived analytic groupings. Each one states why its members are grouped."""
+    def _clusters(self, changed: set[tuple[str, str]],
+                  scope: Optional[set[str]] = None) -> dict[str, list[dict[str, Any]]]:
+        """Derived analytic groupings. Each one states why its members are grouped.
+
+        ``scope`` limits the work to those principals; ``None`` means all.
+        """
         cfg = self.config
         out: dict[str, list[dict[str, Any]]] = {}
         membership: dict[tuple[str, str], list[str]] = defaultdict(list)
         for principal, agents in self._principal_agents.items():
-            if not agents:
+            if not agents or (scope is not None and principal not in scope):
                 continue
             groups: dict[tuple[str, str, str], list[str]] = defaultdict(list)
             for agent in agents:
@@ -1152,6 +1208,8 @@ class LineageEngine:
                     membership[(principal, agent)].append(cluster_id)
             out[principal] = emitted
         for key, row in self._rows.items():
+            if scope is not None and key[0] not in scope:
+                continue
             ids = sorted(membership.get(key, ()))
             if row.get("cluster_ids") != ids:
                 row["cluster_ids"] = ids

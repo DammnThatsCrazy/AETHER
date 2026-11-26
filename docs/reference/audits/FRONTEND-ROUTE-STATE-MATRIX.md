@@ -140,6 +140,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/kyber-commands` | governed commands | yes | A | A | A | A | A | `kyber-commands-page.test.tsx` |
 | `/reliability` | services, queues, incidents, SLOs | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/journey-health` | journey pipeline health | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
+| `/graph-history` | graph history fleet, tenant parity health | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
 | `/reliability/incidents/:incidentId` | incident detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/intelligence-quality` | drift and contamination | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/connectors` | connector fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
@@ -200,15 +201,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 171 data-bearing route patterns above: 81 Aether and
-90 Kyber routes.
+The denominator is the 172 data-bearing route patterns above: 81 Aether and
+91 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 37 / 171 (21.6%) | tracked for every route |
-| Empty-state assertions | 154 / 171 (90.1%) | at least 90% overall |
-| Error/unavailable assertions | 136 / 171 (79.5%) | 100% of critical routes |
-| Populated-state assertions | 68 / 171 (39.8%) | tracked for every route |
+| Explicit loading-state assertions | 37 / 172 (21.5%) | tracked for every route |
+| Empty-state assertions | 155 / 172 (90.1%) | at least 90% overall |
+| Error/unavailable assertions | 136 / 172 (79.1%) | 100% of critical routes |
+| Populated-state assertions | 68 / 172 (39.5%) | tracked for every route |
 | Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

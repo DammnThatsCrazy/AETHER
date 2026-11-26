@@ -159,6 +159,29 @@ test('remote MCP requires supported Aether bearer credentials and exact host/ori
   assert.equal(requests.length, 0);
 });
 
+function keyHeaderRequest(value, extra = {}) {
+  const request = mcpRequest(mcpBody('tools/list'));
+  request.headers.delete('authorization');
+  request.headers.set('x-api-key', value);
+  for (const [name, headerValue] of Object.entries(extra)) request.headers.set(name, headerValue);
+  return request;
+}
+
+test('a host that cannot set Authorization may send the raw API key in X-API-Key', async (t) => {
+  const requests = installApiFetch(t);
+  const handler = createRemoteMcpFetchHandler({ env });
+  const ok = await handler(keyHeaderRequest(API_KEY));
+  assert.equal(ok.status, 200);
+  assert.ok(requests.length >= 1);
+  // Only an API key is read there: never a session token, publishable key or a Bearer value.
+  for (const value of [SESSION_TOKEN, PUBLISHABLE_KEY, `Bearer ${API_KEY}`]) {
+    assert.equal((await handler(keyHeaderRequest(value))).status, 401, value);
+  }
+  // An Authorization header always takes precedence, even when it is unusable.
+  const both = await handler(keyHeaderRequest(API_KEY, { authorization: 'Bearer pk_publishable' }));
+  assert.equal(both.status, 401);
+});
+
 test('remote list validates caller session on every request and omits observe without site credentials', async (t) => {
   const requests = installApiFetch(t);
   const handler = createRemoteMcpFetchHandler({ env });
@@ -356,4 +379,78 @@ test('Node HTTP entrypoint serves a modern authenticated Streamable HTTP request
   assert.ok(result.body.result.tools.some((tool) => tool.name === 'entities_list'));
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url.pathname, '/v1/me');
+});
+
+function legacyRequest(body, { token = API_KEY, protocolVersion = '2025-06-18' } = {}) {
+  const headers = new Headers({
+    host: 'mcp.example.test',
+    accept: 'application/json, text/event-stream',
+    'content-type': 'application/json',
+  });
+  if (token) headers.set('authorization', `Bearer ${token}`);
+  if (body.method !== 'initialize') headers.set('mcp-protocol-version', protocolVersion);
+  return new Request(`https://mcp.example.test${DEFAULT_REMOTE_MCP_PATH}`, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+}
+
+async function readJsonRpc(response) {
+  const text = await response.text();
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    const data = text.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
+    return JSON.parse(data.at(-1));
+  }
+  return JSON.parse(text);
+}
+
+for (const protocolVersion of ['2025-06-18', '2025-11-25', '2025-03-26']) {
+  test(`a ${protocolVersion} client initializes and lists tools with a bearer`, async (t) => {
+    installApiFetch(t);
+    const handle = createRemoteMcpFetchHandler({ env });
+    const init = await handle(legacyRequest({
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion, capabilities: {}, clientInfo: { name: 'legacy-harness', version: '1.0.0' } },
+    }));
+    assert.equal(init.status, 200);
+    const initBody = await readJsonRpc(init);
+    assert.equal(initBody.result.protocolVersion, protocolVersion);
+    assert.equal(initBody.result.serverInfo.name.length > 0, true);
+
+    const list = await handle(legacyRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      { protocolVersion }));
+    assert.equal(list.status, 200);
+    const tools = (await readJsonRpc(list)).result.tools.map((tool) => tool.name);
+    assert.ok(tools.includes('entities_list'));
+    assert.ok(!tools.includes('observe'), 'observe needs an intake key header');
+  });
+}
+
+test('a 2025-era client without a bearer is refused before any MCP handling', async (t) => {
+  const requests = installApiFetch(t);
+  const handle = createRemoteMcpFetchHandler({ env });
+  const response = await handle(legacyRequest({
+    jsonrpc: '2.0', id: 1, method: 'initialize',
+    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } },
+  }, { token: null }));
+  assert.equal(response.status, 401);
+  assert.equal(requests.length, 0);
+});
+
+test('the harness User-Agent reaches the API as a client-reported label only', async (t) => {
+  const requests = installApiFetch(t);
+  const handle = createRemoteMcpFetchHandler({ env });
+  const call = legacyRequest({ jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'entities_list', arguments: {} } });
+  call.headers.set('user-agent', 'claude-code/2.1.0  (linux)');
+  await handle(call);
+  const entities = requests.find((r) => r.url.pathname === '/v1/entities');
+  assert.equal(entities.init.headers['x-aether-access-client'], 'claude-code/2.1.0 (linux)');
+
+  const bad = legacyRequest({ jsonrpc: '2.0', id: 4, method: 'tools/call',
+    params: { name: 'entities_list', arguments: {} } });
+  bad.headers.set('user-agent', 'x\u0001y');
+  const before = requests.length;
+  await handle(bad);
+  const later = requests.slice(before).find((r) => r.url.pathname === '/v1/entities');
+  assert.equal(later.init.headers['x-aether-access-client'], undefined);
 });

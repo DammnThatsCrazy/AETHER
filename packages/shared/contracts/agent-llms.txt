@@ -1,0 +1,161 @@
+# Aether
+
+> Aether is an observation and intelligence platform: identity, journeys, the entity graph, governed 360 views and agent lineage for one tenant. Agents read it through MCP, a CLI or REST. Aether never acts on the world for you; every call is a read or an observation, and the API authorizes each request.
+
+## Connect
+
+- Hosted MCP (Streamable HTTP): https://api.olympuslabsml.com/v1/access/mcp — not yet enabled; use REST until it is announced
+  - Protocol revisions: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26. Stateless; no sessions.
+  - Auth: Authorization: Bearer <Aether API key>, a human session bearer, or OAuth with scope access_kit:read (discovered from the 401 challenge).
+- REST API: https://api.olympuslabsml.com — live
+- Local stdio: npx -y -p @olympuslabs/aether-access-kit aether-mcp (env AETHER_API_URL, AETHER_API_KEY) — the package is not yet published to npm
+- Docs: https://docs.olympuslabsml.com
+
+## Tools
+
+- access_invoke_read: Invoke one closed-list read operation through its owning Aether tenant API. Operation metadata is adapter support only; it does not grant access. The server resolves tenant and actor, checks the operation’s declared required_server_permission, and returns the authoritative result and interaction references.
+- access_operations_list: List this adapter’s closed set of supported read operations. This static list is not a tenant grant or an Aether server capability registry; the owning API authorizes every invocation.
+- account_context: Read the authenticated account name, plan limits, billing status, API key count, and caller admin flag. Uses the existing read-protected /v1/me route; tenant identity comes only from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or the local OS credential store after aether auth login. Omits tenant and graph IDs, contact email, and payment-provider IDs. This is account context, not a readiness or diagnostic assessment.
+- agent_access_capabilities_list: Read this tenant’s observed third-party agent access inventory. These records are evidence, not grants or executable Aether tools. Tenant scope comes from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or from the local OS credential store after aether auth login.
+- agent_access_capabilities_overview: Read this tenant’s observed third-party agent access inventory summary. This does not grant or invoke any Aether capability.
+- agents_behavior: Read the Agent360 behavior read model for one source-reported agent ref through GET /v1/agent/agents/{agent_ref}/behavior. Every section states available, partial, or unavailable and keeps its evidence; inferred behavior is never verified fact and the agent ref is not an identity resolution. The API requires agent:manage and decides tenant scope.
+- agents_decision: Read one reconstructed decision envelope with attribution, responsibility roles, and a labelled counterfactual through GET /v1/agent/agents/{agent_ref}/decisions/{decision_id}. A decision owned by another agent or tenant is not found. The API requires agent:manage.
+- continuations_create: Create a tenant-owned, principal-owned continuation for one entity. This is a governed state write through /v1/continuations, not an external action. Requires server write permission and a caller-stable idempotency key; returns a durable handle and replay marker. (writes tenant state; needs write)
+- continuations_get: Read back a continuation owned by the authenticated tenant principal. Returns only a bounded title, entity references, state revision, and server request evidence.
+- entities_get: Read one entity through the existing tenant-scoped /v1/entities/{entity_id} API. Tenant scope comes from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or from the local OS credential store after aether auth login; tenant IDs and arbitrary metadata are omitted.
+- entities_list: List a bounded page of entities belonging to the authenticated tenant. Explicit offset enables stable paging through the read-protected /v1/entities API. Results omit tenant IDs and arbitrary metadata.
+- entities_neighborhood: Read at most 50 one-hop neighbors of one entity through the authenticated tenant graph API. Returns only entity IDs, types, display names, and relationship types. Tenant and permission decisions remain with the API; this tool cannot traverse further or select a tenant.
+- governed_connection: One provider connection and its health report. Credential references and configuration values are never returned.
+- governed_coverage: Which product 360 surfaces are missing required slots or could not be measured, and which readiness stages are not ready.
+- governed_graph_changes: Mutation ledger rows for one graph subject (offset, operation, times and structural keys, never fact properties). Page with since_offset.
+- governed_lineage: An agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with the fold's disclosure. Agent ids of sub-agents look like orchestrator/child.
+- governed_sources: Every SDK app and provider connection for this tenant with its state and last evidence time, plus readiness blocking reasons. Read the state and limitations: a degraded answer means part of the picture could not be read.
+- observe: Send one custom application track event through Aether POST /v1/batch. For local stdio, configure AETHER_PUBLISHABLE_KEY and its bound AETHER_SITE_ID. For hosted MCP, provide request-scoped X-Aether-Observe-Key and X-Aether-Site-ID headers on each MCP request. Aether validates the key/site binding and returns accepted, duplicate, or rejected decisions; no tenant override is accepted. (writes an observation)
+- profile360_evidence_get: Read the evidence trace behind a Profile360 frame or selected slots: evidence references, provenance, claim evidence, freshness and reason codes. Slot content is omitted; use it to audit or cite a profile claim.
+- profile360_get: Read the governed Profile360 frame for one entity: identity, sessions, journeys, delegations, communications, relationships, value, risk, location and predictions. Each slot carries its server-reported state, a freshness verdict (fresh, stale or unknown) and evidence. Partial, unknown and suppressed slots are returned as-is and must not be read as complete.
+- profile360_search: Resolve exactly one identifier (email, wallet, device, session, social or customer) to the canonical entity ID for this tenant. Use the returned entity_id with profile360_get. Returns 404 when nothing resolves; never guesses.
+- profile360_slot_get: Read up to 8 named Profile360 slots with evidence (for example risk_summary, value_summary, relationships). Cheaper than a full frame when only a few facets are needed.
+- record_entity_get: Read everything known about one entity (or an agent, with subject_kind agent) in one governed read: sections composed from 360 frames with each slot's server-reported state and evidence, and activity split into direct, delegated (through an agent) and downstream. Partial and unknown slots are returned as-is and must not be read as complete.
+- record_relationship_get: Read what connects two entities, in one governed read: relationship graph, influence and risk sections from 360 frames, grants in both directions and lineage attribution between them. The pair is directed: source then target.
+- usage_summary: Read the authenticated tenant’s non-billable Access Kit interaction count for the current billing period. This is a read-only projection of Aether billing usage and does not expose other usage dimensions or tenant identifiers.
+
+## Who sees which tools
+
+- api_key: Tenant API key or human session bearer. Reads, continuations and agent behavior reads (agent:manage is checked by the API). Tools: access_invoke_read, access_operations_list, account_context, agent_access_capabilities_list, agent_access_capabilities_overview, agents_behavior, agents_decision, continuations_create, continuations_get, entities_get, entities_list, entities_neighborhood, governed_connection, governed_coverage, governed_graph_changes, governed_lineage, governed_sources, profile360_evidence_get, profile360_get, profile360_search, profile360_slot_get, record_entity_get, record_relationship_get, usage_summary.
+- api_key_with_intake: As api_key, plus a site-bound publishable intake key in X-Aether-Observe-Key and X-Aether-Site-Id, which adds the observe tool. Tools: access_invoke_read, access_operations_list, account_context, agent_access_capabilities_list, agent_access_capabilities_overview, agents_behavior, agents_decision, continuations_create, continuations_get, entities_get, entities_list, entities_neighborhood, governed_connection, governed_coverage, governed_graph_changes, governed_lineage, governed_sources, observe, profile360_evidence_get, profile360_get, profile360_search, profile360_slot_get, record_entity_get, record_relationship_get, usage_summary.
+- delegated_oauth: Delegated OAuth token for the MCP resource with the access_kit:read scope. Named read routes only; no continuations, agent behavior or observe. Tools: access_invoke_read, access_operations_list, account_context, agent_access_capabilities_list, agent_access_capabilities_overview, entities_get, entities_list, entities_neighborhood, governed_connection, governed_coverage, governed_graph_changes, governed_lineage, governed_sources, profile360_evidence_get, profile360_get, profile360_search, profile360_slot_get, record_entity_get, record_relationship_get, usage_summary.
+
+## Read operations (access_invoke_read)
+
+- account.context: Read the authenticated account context. (GET /v1/me; needs read; CLI: aether account context)
+- entities.list: Read a bounded tenant entity page; explicit offset uses stable ordering. (GET /v1/entities; needs read; CLI: aether entities list)
+- entities.get: Read one entity through the tenant identity API. (GET /v1/entities/{entity_id}; needs read; CLI: aether entities show)
+- entities.neighborhood: Read up to 50 one-hop neighbors of one tenant entity. (GET /v1/entities/{entity_id}/neighborhood; needs read; CLI: aether entities neighborhood)
+- agent_access.observed.list: Read observed third-party agent access inventory; records are not executable grants. (GET /v1/capability-catalog; needs read; CLI: aether agents capabilities list)
+- agent_access.observed.overview: Read a summary of observed third-party agent access. (GET /v1/capability-catalog/overview; needs read; CLI: aether agents capabilities overview)
+- agent_access.observed.get: Read one observed third-party agent access record. (GET /v1/capability-catalog/{capability_id}; needs read; CLI: aether agents capabilities show)
+- agents.behavior: Read the evidence-qualified Agent360 behavior read model for one source-reported agent ref; not an identity resolution. (GET /v1/agent/agents/{agent_ref}/behavior; needs agent:manage; CLI: aether agents behavior show)
+- agents.decision: Read one reconstructed agent decision with attribution, responsibility roles, and a labelled counterfactual. (GET /v1/agent/agents/{agent_ref}/decisions/{decision_id}; needs agent:manage; CLI: aether agents decisions show)
+- experience360.frame.get: Read one governed 360 frame for a subject; slot status, evidence, and partial or unknown results are returned exactly as the server reports them. (POST /v1/experience360/frames; needs read; CLI: aether experience360 frame get)
+- profile360.get: Read the full governed Profile360 frame for one entity: every slot with its server-reported state, per-slot freshness verdict, evidence and limitations. (POST /v1/experience360/frames; needs read; CLI: aether profile360 get)
+- profile360.slot.get: Read up to 8 named Profile360 slots (for example risk_summary or value_summary) with evidence, without composing the whole frame. (POST /v1/experience360/frames; needs read; CLI: aether profile360 slots)
+- profile360.evidence.get: Read the evidence trace for a Profile360 frame or selected slots: evidence references, provenance, claim evidence, freshness and reason codes as reported by the server; slot content is omitted. (POST /v1/experience360/frames; needs read; CLI: aether profile360 evidence)
+- profile360.search: Resolve exactly one known identifier (email, wallet, device, session, social or customer) to the canonical entity ID to open with profile360.get. The identifier is sent in the request body. (POST /v1/profile/resolve; needs read; CLI: aether profile360 search)
+- records.entity.get: Read the Entity Record (or Agent Record with subject_kind agent) for one subject: identity, relationships, communications, journeys, delegation, value, outcomes and risk sections composed from governed 360 frames, each slot with its server-reported state and evidence, plus activity split direct / delegated / downstream. (GET /v1/profile/{entity_id}/record; needs read; CLI: aether records entity)
+- records.relationship.get: Read the Relationship Record for a directed pair of entities: relationship graph, influence and risk sections composed from governed 360 frames, grants both ways and lineage attribution between them. (GET /v1/relationships/{source_entity_id}/{target_entity_id}/record; needs read; CLI: aether records relationship)
+- governed.sources: Read the health of every source: each SDK app and provider connection with its state and last evidence time, plus readiness blocking reasons. Reports its own state and limitations. (GET /v1/governed-reads/sources; needs read; CLI: aether governed sources)
+- governed.connection: Read one provider connection and its health report. Credential references and configuration values are never returned (only config keys). (GET /v1/governed-reads/sources/{connection_id}; needs read; CLI: aether governed connection)
+- governed.coverage: Read coverage gaps: per product 360 surface, the required slots missing and the authorities that could not be measured, plus readiness stages that are not ready. (GET /v1/governed-reads/coverage; needs read; CLI: aether governed coverage)
+- governed.lineage: Traverse agent lineage: an agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with its disclosure. (GET /v1/governed-reads/lineage/agents/{agent_id}; needs read; CLI: aether governed lineage)
+- governed.graph_changes: Read graph changes for one subject from the mutation ledger: offset, operation, times and structural keys only (no fact properties), paged by ledger offset. (GET /v1/governed-reads/graph/changes; needs read; CLI: aether governed graph-changes)
+- usage.summary: Read the current non-billable Access Kit interaction count. (GET /v1/billing/usage/summary; needs read; CLI: aether usage summary)
+
+## Harnesses
+
+- Claude Code [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://code.claude.com/docs/en/mcp
+  claude mcp add --transport http aether https://api.olympuslabsml.com/v1/access/mcp --header "Authorization: Bearer $AETHER_API_KEY"
+- Claude (desktop and web) [conformant (protocol replayed in CI)]: hosted MCP, oauth. Vendor docs: https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp
+  Settings → Connectors → Add custom connector (Team/Enterprise: Organization settings → Connectors) → URL https://api.olympuslabsml.com/v1/access/mcp. Authentication: sign in (OAuth, access_kit:read), or add a request header Authorization: Bearer <your Aether API key>. Connections come from Anthropic's cloud over public HTTPS on port 443.
+- ChatGPT (connectors) [conformant (protocol replayed in CI)]: hosted MCP, oauth. Vendor docs: https://developers.openai.com/api/docs/guides/developer-mode
+  Developer mode: chatgpt.com/plugins → + → Add custom MCP server → Server URL https://api.olympuslabsml.com/v1/access/mcp, authentication OAuth (static headers are not offered).
+- OpenAI Responses API (remote MCP tool) [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://developers.openai.com/api/docs/guides/tools-connectors-mcp
+  {
+    "tools": [
+      {
+        "type": "mcp",
+        "server_label": "aether",
+        "server_url": "https://api.olympuslabsml.com/v1/access/mcp",
+        "authorization": "<your Aether API key>",
+        "require_approval": "never"
+      }
+    ]
+  }
+- Codex CLI [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://learn.chatgpt.com/docs/config-file/config-reference
+  [mcp_servers.aether]
+  url = "https://api.olympuslabsml.com/v1/access/mcp"
+  bearer_token_env_var = "AETHER_API_KEY"
+- Gemini CLI [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
+  {
+    "mcpServers": {
+      "aether": {
+        "httpUrl": "https://api.olympuslabsml.com/v1/access/mcp",
+        "headers": {
+          "Authorization": "Bearer $AETHER_API_KEY"
+        }
+      }
+    }
+  }
+- Gemini API (custom agent with an MCP client) [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://ai.google.dev/gemini-api/docs/function-calling#mcp
+  Open an MCP client session to https://api.olympuslabsml.com/v1/access/mcp with header Authorization: Bearer <key> (Streamable HTTP), then pass the session to the Gemini SDK as a tool.
+- GitHub Copilot in VS Code [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://code.visualstudio.com/docs/agents/reference/mcp-configuration
+  {
+    "mcpServers": {
+      "aether": {
+        "type": "http",
+        "url": "https://api.olympuslabsml.com/v1/access/mcp",
+        "headers": {
+          "Authorization": "Bearer ${AETHER_API_KEY}"
+        }
+      }
+    }
+  }
+- Microsoft Copilot Studio [conformant (protocol replayed in CI)]: hosted MCP, header_api_key. Vendor docs: https://learn.microsoft.com/en-us/microsoft-copilot-studio/agent-extend-action-mcp
+  Agent → Tools → Add a tool → New tool → Model Context Protocol. Server URL https://api.olympuslabsml.com/v1/access/mcp (Copilot Studio uses Streamable HTTP). Authentication: API key, Type Header, header name X-API-Key, value your Aether API key (no Bearer prefix). When hosted OAuth is enabled, OAuth 2.0 dynamic discovery also works.
+- Grok (xAI API remote MCP tools) [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://docs.x.ai/docs/guides/tools/remote-mcp-tools
+  {
+    "tools": [
+      {
+        "type": "mcp",
+        "server_label": "aether",
+        "server_url": "https://api.olympuslabsml.com/v1/access/mcp",
+        "headers": {
+          "Authorization": "Bearer <your Aether API key>"
+        }
+      }
+    ]
+  }
+- Muse agent harness [documented (unverified)]: local stdio, bearer.
+  Register an MCP server named aether in the harness config: Streamable HTTP URL https://api.olympuslabsml.com/v1/access/mcp with header Authorization: Bearer <key>, or the local stdio command below.
+- Cursor [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://cursor.com/docs/context/mcp
+  {
+    "mcpServers": {
+      "aether": {
+        "url": "https://api.olympuslabsml.com/v1/access/mcp",
+        "headers": {
+          "Authorization": "Bearer ${env:AETHER_API_KEY}"
+        }
+      }
+    }
+  }
+- Devin (formerly Windsurf) [conformant (protocol replayed in CI)]: hosted MCP, bearer. Vendor docs: https://docs.devin.ai/desktop/cascade/mcp
+  {
+    "mcpServers": {
+      "aether": {
+        "url": "https://api.olympuslabsml.com/v1/access/mcp",
+        "transport": "http",
+        "headers": {
+          "Authorization": "Bearer <your Aether API key>"
+        }
+      }
+    }
+  }

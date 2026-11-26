@@ -8,6 +8,7 @@ per-row rates, and balance/TVL snapshots are never summed through time.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Optional, Sequence
@@ -54,28 +55,54 @@ class AggregationType(str, Enum):
 AGGREGATION_TYPES: tuple[str, ...] = tuple(a.value for a in AggregationType)
 
 
+@dataclass(frozen=True)
+class RatioAggregate:
+    """A ratio-of-sums with its coverage: which aligned records it rests on."""
+
+    value: Optional[float]
+    status: str  # "available" | "partial" | "missing_inputs"
+    included: int
+    excluded: int
+
+
+def ratio_of_sums_detailed(
+    numerators: Sequence[object], denominators: Sequence[object]
+) -> RatioAggregate:
+    """sum(numerators) / sum(denominators) over aligned records, with coverage.
+
+    Records are paired by position. A record missing either side is excluded
+    from both sums (summing the sides independently would divide numbers from
+    different populations) and counted, so a partial aggregate says so.
+    """
+    if len(numerators) != len(denominators):
+        raise AggregationError("ratio_of_sums: numerators and denominators differ in length")
+    num = Decimal("0")
+    den = Decimal("0")
+    included = excluded = 0
+    for n, m in zip(numerators, denominators):
+        dn, dm = _num(n), _num(m)
+        if dn is None or dm is None:
+            excluded += 1
+            continue
+        num += dn
+        den += dm
+        included += 1
+    if den == 0:
+        return RatioAggregate(None, "missing_inputs", included, excluded)
+    return RatioAggregate(float(num / den), "partial" if excluded else "available", included, excluded)
+
+
 def ratio_of_sums(
     numerators: Sequence[object], denominators: Sequence[object]
 ) -> Optional[float]:
     """Correct rate aggregation: sum(numerators) / sum(denominators).
 
-    Returns ``None`` (never 0) when the summed denominator is undefined/zero.
-    This is what makes an aggregate CTR/ROAS/conversion-rate honest instead of an
-    average-of-averages.
+    Returns ``None`` (never 0) when the summed denominator is undefined/zero, and
+    when any record is missing a side: a partial aggregate is not this rate. Use
+    :func:`ratio_of_sums_detailed` to report a partial value with its coverage.
     """
-    num = Decimal("0")
-    den = Decimal("0")
-    for n in numerators:
-        d = _num(n)
-        if d is not None:
-            num += d
-    for m in denominators:
-        d = _num(m)
-        if d is not None:
-            den += d
-    if den == 0:
-        return None
-    return float(num / den)
+    result = ratio_of_sums_detailed(numerators, denominators)
+    return result.value if result.status == "available" else None
 
 
 def weighted_average(
@@ -90,7 +117,8 @@ def weighted_average(
         dv = _num(v)
         dw = _num(w)
         if dv is None or dw is None:
-            continue
+            # A missing component makes the mean partial; it is not this mean.
+            return None
         acc += dv * dw
         total_w += dw
     if total_w == 0:
@@ -110,10 +138,18 @@ def sum_money(amounts: Sequence[object], currencies: Sequence[str]) -> Decimal:
             "group by currency or value to a reporting currency first"
         )
     total = Decimal("0")
+    missing = 0
     for a in amounts:
         d = _num(a)
-        if d is not None:
-            total += d
+        if d is None:
+            missing += 1
+            continue
+        total += d
+    if missing:
+        raise AggregationError(
+            f"refusing to sum money with {missing} missing or unparseable amount(s); "
+            "an unpriced amount is unknown, not zero"
+        )
     return total
 
 
@@ -127,7 +163,9 @@ def reject_snapshot_sum(reason: str = "balance/TVL") -> None:
 __all__ = [
     "AggregationType",
     "AGGREGATION_TYPES",
+    "RatioAggregate",
     "ratio_of_sums",
+    "ratio_of_sums_detailed",
     "weighted_average",
     "sum_money",
     "reject_snapshot_sum",

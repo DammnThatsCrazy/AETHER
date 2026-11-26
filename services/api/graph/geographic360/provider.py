@@ -126,10 +126,10 @@ _UNSUPPORTED_SLOT_REASONS = {
     "normalization": "location_normalization_lineage_unavailable",
 }
 
-# The registry surface modes geographic360 supports — window/compare/relative
-# only, no knowledge-time ``as_of`` reconstruction (that belongs to the
-# temporal360 dependency).
-SUPPORTED_TEMPORAL_MODES: frozenset[str] = frozenset({"window", "compare", "relative"})
+# The registry surface modes geographic360 supports. ``as_of`` composes on the
+# historical graph state (GraphHistoryReplay, via geographic360.history); this
+# provider owns no knowledge-time engine of its own (C3).
+SUPPORTED_TEMPORAL_MODES: frozenset[str] = frozenset({"window", "as_of", "compare", "relative"})
 
 # Precision-state vocabulary a location fact row may carry.
 STATE_FULL = "full"
@@ -796,6 +796,9 @@ class Geographic360Provider:
         # Injected canonical reader (test seam); the default is the G4.5
         # store-backed reader over canonical location facts.
         self._reader = reader if reader is not None else GeographicLocationReader()
+        # "as of" reads graph history only on the canonical default path; a
+        # custom reader must answer as_of itself (no hidden history reads).
+        self._history_enabled = use_default_reader
         # Only the default production path receives the independent Gold
         # activity reader. A test/custom location reader must inject its
         # activity authority explicitly, preventing hidden cross-source reads.
@@ -839,6 +842,16 @@ class Geographic360Provider:
             if request.temporalMode in SUPPORTED_TEMPORAL_MODES
             else "window"
         )
+        from graph.geographic360.history import as_of_anchor, historical_view
+
+        as_of = as_of_anchor(request) if surface_mode == "as_of" else None
+        history_warning: Optional[str] = None
+        if surface_mode == "as_of" and not (as_of and self._history_enabled):
+            # No knowledge instant (or no history authority on this path):
+            # answer the current window and say so, never pass it off as history.
+            history_warning = "as_of_without_history_answered_as_window"
+            surface_mode = "window"
+            as_of = None
 
         if context.tenantId != tenant_id or context.projectionId != self.projection_id:
             # ProjectionContext is part of the tenant authorization boundary.
@@ -849,8 +862,21 @@ class Geographic360Provider:
                 posture=None,
                 missing_reason="the geographic request and projection context scope did not match",
             )
+        elif as_of is not None:
+            try:
+                view = await historical_view(tenant_id, subject.kind, subject.id, as_of)
+            except Exception:  # noqa: BLE001 - history is fail-closed, never current data
+                view = GeographicView(
+                    kind=subject.kind, id=subject.id, posture=None,
+                    missing_reason="graph history could not be reconstructed for this instant",
+                )
         else:
             view = await self._safe_view(tenant_id, subject.kind, subject.id)
+        if history_warning:
+            view = GeographicView(
+                kind=view.kind, id=view.id, posture=view.posture,
+                missing_reason=view.missing_reason or history_warning,
+            )
         posture = view.posture
         rows = _render_history(posture, self._cap) if posture is not None else []
         activity_read = await self._safe_activity_density(

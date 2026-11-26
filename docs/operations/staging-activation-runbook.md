@@ -363,7 +363,9 @@ Promotion is evidence-gated and monotonic — never a doc edit ahead of evidence
    `not_applicable`) — including `usage_metering_verified`,
    `billing_mode_verified`, `financial_value_semantics_verified`,
    `connector_signature_verified`. Read-only surface:
-   `GET /v1/tenant/readiness` (+ `/trust-states`).
+   `GET /v1/tenant/readiness` (+ `/trust-states`). The frontend reads the same
+   checks through the one readiness chain, `GET /v1/activation/readiness`, where
+   measured evidence decides the checks the chain can observe.
 4. **Activation state machine** (`services/api/tenancy/activation/service.py`): the
    self-serve flow advances through `ALLOWED_FROM`
    (`account_verified → plan_selected → billing_active → sdk_selected →

@@ -76,9 +76,9 @@ reviewed_source_commits:
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
 source_hashes:
-  "packages/shared/": "sha256:48d0095fd11bddebca6c0aa09932f0757bb05fe8e7a86ce1077606285b23e222"
-  "scripts/generate_feature_surface_manifest.py": "sha256:307b66be5d7ac5ccce8022b04cd7db93a0a31dd25277bc0aea9a2bea90cb9c24"
-  "services/api/actions/agent/agent360_provider.py": "sha256:4f903310623b89e4616b8f822028fa5a52bda10651b1146267b1c5c77ab7db96"
+  "packages/shared/": "sha256:342af4bf7575620b84e0d6fce89f1bba4e31257f11af8b3e80263a1be8402f30"
+  "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
+  "services/api/actions/agent/agent360_provider.py": "sha256:6752eeb075012aa6865cad358b84b90db292b5b818ec2b494641a50886f4ddac"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:2522f19be837fdde0ee77b12c7c2a3ee8da693d3ad4dd85d6bb5885d4fe436d9"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -93,24 +93,24 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:0db6b1cb8867f38330e4e5f0d081a77fd0a867ae5e2a6f784bff6c55f9d1e64b"
+  "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
   "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
   "services/api/ingestion/ingestion/replay.py": "sha256:65f898480787b71d14c8f687351844fdf5585cd67664ff5c32699328594b24ce"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/provider.py": "sha256:091e90cbcdddf560343f0aa46331f66f25dfb158af191fba8d0847f4eb8b7bc5"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:5e7e81167b9c921ddae366b02edd4d984fb9b247616d46a9ae1ca4598a89ce18"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
-  "services/api/main.py": "sha256:cc760a0811be4241715b06c09d9a7f2e160169bd7b48afc70cfe2a46c3c807e3"
-  "services/api/middleware/middleware.py": "sha256:b91c1d8a2dd125d45242087bf9bb3ddfe2f459940641f23cb0c521eeaf44c23f"
+  "services/api/main.py": "sha256:b3105b7eb0c895aceb5d70f0eedfac6dffccacf5887ce322c2ff45eca0272a15"
+  "services/api/middleware/middleware.py": "sha256:e5490e532318d6ccc0692efa7e44f5aa24be56d5e9884aa506d3fb113941b7ba"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:edbdaa60384c89a717379f14f94182904cc02c7525ec0408e7a4757fe995f4b1"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"
   "services/api/value/commerce/commerce360_provider.py": "sha256:635f93631d2946d681c9f3d98c8f6b2bb929fc9a200c42b70afeeacdd49b085c"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:f2e4d9a401fe5458202ec6af80634e8d2e06d894e31bdbe31b25eba99bc83942"
@@ -196,6 +196,18 @@ dimension. Durable audit and usage event IDs are returned as response headers
 and preserved in the adapter interaction envelope. Subscribed tenant webhooks
 receive minimized interaction events from the notification outbox; they do not
 become another graph, identity, or access authority.
+Calls over MCP and the CLI are also interpreted as canonical semantic facts
+(`invoked` / `failed` on a `tool` named by the capability, actor the
+authenticated principal; `docs/architecture/SEMANTIC-CORE.md`), written off the
+request path after the audit row.
+Each audit row also carries the credential class and, when the calling tool
+sent one, a `client_reported` label: the hosted MCP forwards the harness's own
+User-Agent as `x-aether-access-client`, and the middleware keeps a printable
+copy of at most 128 characters. It is evidence of what the client claims, never
+identity or authorization. `GET /v1/agent-interface/activity` groups these rows
+for the Agents page. The agent operation catalog, `llms.txt` and the TypeScript
+twin `packages/shared/agent-catalog.ts` are generated from a live `tools/list`
+by `packages/access-kit/scripts/generate-agent-catalog.mjs` and drift-tested.
 The Access Kit can read one governed 360 frame through the existing
 `POST /v1/experience360/frames` route. The middleware treats that route as an
 attributed read: it needs `read` permission, is recorded like any other Access
@@ -434,6 +446,12 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/config/sdk/versions` | GET | SDK version-compatibility tier manifest (supported / deprecated / read-compatible / blocked-after-date + per-band capabilities; static non-secret policy data, always served — the `/v1/batch` ingress consultation rides `AETHER_SDK_VERSION_COMPAT_ENABLED` / `_MODE` (`off`/`shadow`/`warn`/`enforce`), default OFF) |
 | `/v1/config/sdk/manifest` | GET | SDK remote config (signed manifests + rollouts) |
 | `/v1/activation/*` | GET/POST | Self-serve tenant activation FSM (flag-gated `AETHER_ACTIVATION_ENABLED`, default OFF) |
+| `/v1/activation/readiness` | GET | One readiness chain (always mounted, whatever `AETHER_ACTIVATION_ENABLED`; the frontend's only readiness source): ordered stages, per-app SDK entries, one state per product 360 surface, blocking reasons (unmeasured authorities listed, never assumed), plus a launch-check view (`checks`, `ready`, `blocking`) where measured evidence decides the checks it covers and the recorded launch snapshot fills the rest |
+| `/v1/profile/{entity_id}/record` | GET | Entity Record (`subject_kind=entity\|agent`) composed from governed 360 frames; activity split direct / delegated / downstream |
+| `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows; the client name is the tool's self-reported User-Agent, never identity |
+| `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis. Both Records are listed in `GET /v1/experience360/catalog` (`records`) and are named Access Kit reads (CLI, MCP, Node) |
+| `/v1/governed-reads/*` | GET | Governed reads (WO-09): source health, connection detail, coverage gaps, lineage traversal and graph changes, each rights-gated with its own state and limitations, and named Access Kit reads |
+| `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |
 | `/v1/ml/predict` | POST | ML inference (single; 9 models: intent, bot, session, identity, journey, churn, LTV, anomaly, attribution) |
@@ -613,7 +631,7 @@ Canonical contract plane (single source of truth, codegen twins via
 | Relationship predicates (Relational Intelligence Spine) | `packages/shared/contracts/relationship-predicate-registry.json` | `packages/shared/relationship-predicate-registry.ts`; `shared/relationship_spine/generated_relationship_predicate_registry.py`; `docs/_generated/relationship-predicate-registry-table.md` |
 | Relationship motifs (Relational Intelligence Spine) | `packages/shared/contracts/relationship-motif-registry.json` | `packages/shared/relationship-motif-registry.ts`; `shared/relationship_spine/generated_relationship_motif_registry.py`; `docs/_generated/relationship-motif-registry-table.md` |
 | Spine registry | `packages/shared/contracts/spine-registry.json` | `packages/shared/spine-registry.ts` (exported from `packages/shared/index.ts` beside the ADR-011 D3 envelope); `shared/spine/generated_spine_registry.py`; `docs/_generated/spine-registry-table.md`. Each spine row carries a 14-item conformance vocabulary that lives in-registry ([ADR-011](decisions/ADR-011-spine-composition-kernel.md)) |
-| Semantic core (Semantic Spine 1) | `packages/shared/contracts/semantic-core-registry.json` | `packages/shared/semantic-core.ts` (exported from `packages/shared/index.ts`); `shared/semantic/generated_registry.py`; `docs/_generated/semantic-core-table.md`. Entity kinds, actor kinds, actions, fields and source bindings behind `SemanticFact` ([Semantic Core](SEMANTIC-CORE.md)) |
+| Semantic core (Semantic Spine 1) | `packages/shared/contracts/semantic-core-registry.json` | `packages/shared/semantic-core.ts` (exported from `packages/shared/index.ts`); `shared/semantic/generated_registry.py`; `docs/_generated/semantic-core-table.md`. Entity kinds, actor kinds, actions, fields, curated source bindings and the derivation rules that expand bindings for every other active SDK event type, behind `SemanticFact` ([Semantic Core](SEMANTIC-CORE.md)) |
 
 ### Intelligence projection plane
 
@@ -623,7 +641,8 @@ single canonical registry (24 technical projections, nine of which — `outcome3
 `economic360`, `infrastructure360`, `communication360`, `risk360`, `fraud360`,
 the context-360 time leaf `temporal360`, the context-360 WHO/SET leaf
 `population360` and the context-360 WHERE leaf `geographic360` — are now
-implemented native providers) and the shared request/context/result contracts
+implemented native providers; `geographic360` answers `as_of` from graph
+history) and the shared request/context/result contracts
 (TS + Python) that every future 360 provider implements against.
 Economic360 accepts `journey` subjects so its Evidence section can expose
 source-linked commerce operation records carried by Journey steps; it does not
@@ -654,7 +673,10 @@ in the source-of-truth). All 24 providers register, with 9 classified as
 tenant-scoped `POST /v1/experience360/frames` route composes the separate
 18-surface product catalog, and `GET /v1/experience360/catalog` reports catalog
 and provider-registration state. Policy runs before reads, and missing or
-unsupported slot paths remain unknown/degraded. The product catalog is
+unsupported slot paths remain unknown/degraded. A frame request may carry
+`validAt` (world time) beside `asOf` / `timeRange` (knowledge time); the runtime
+passes it to every projection request, and Temporal 360 reconstructs the
+subject as it held in the world at that instant. The product catalog is
 crosswalked to the checked-in
 [`AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md`](../reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md),
 which defines the exact 18 backend product surfaces; the supplemental
@@ -1049,7 +1071,9 @@ observed runs in `silver_agent_execution_facts`. Only facts that carry a source
 run reference and whose actor resolved through deployment binding and
 delegation to the canonical agent are grouped by run, keyed by canonical agent
 and source run id (a run id is source-local, so two agents reporting the same
-one stay separate runs). The claims
+one stay separate runs). A sub-agent of a validated deployment is keyed by
+its scoped id (`<registered agent>/<claimed id>`), so its runs are its own and never
+merge with the registered agent's. The claims
 (`source_reported_run_state`, `source_reported_run_span`,
 `source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
 say they are source-reported and not verified by an independent receipt, and
@@ -1287,6 +1311,9 @@ it combines a tenant profile, deployment-run evidence, and a public marketplace
 snapshot, while Kyber's agentic-observability surface is a separate operator
 contract and does not reproduce that customer view. It is not a byte-parity
 Tenant Mirror surface until an equivalent resolver and parity proof exist.
+The `/settings/agents` page (connect the tenant's own AI agents from the
+generated agent catalog) is exempt as tenant self-configuration; operator review
+of agent access goes through the Agent Interface and the audit ledger.
 The pre-authentication `/signin` entry and the `/derivatives/oauth/return`
 redirect landing (it completes the tenant's own venue link and renders no tenant
 data) are exempt, and so is `/derivatives/propagation`: its runs live in the

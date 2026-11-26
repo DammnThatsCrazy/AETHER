@@ -40,6 +40,7 @@ vi.mock('@aether-app/pages/settings/sdk-fleet-section', () => ({ SdkFleetSection
 vi.mock('@aether-app/pages/settings/notifications-section', () => ({ NotificationsSection: () => <div>CHANNELS SECTION</div> }));
 vi.mock('@aether-app/pages/settings/notification-preferences-section', () => ({ NotificationPreferencesSection: () => <div>PREFERENCES SECTION</div> }));
 vi.mock('@aether-app/pages/settings/webhooks-section', () => ({ WebhooksSection: () => <div>WEBHOOKS SECTION</div> }));
+vi.mock('@aether-app/pages/settings/agents-section', () => ({ AgentsSection: () => <div>AGENTS SECTION</div> }));
 vi.mock('@aether-app/pages/settings/data-exchange-section', () => ({ DataExchangeGate: () => <div>DATA EXCHANGE SECTION</div> }));
 vi.mock('@aether-app/components/outcome-ledger-panel', () => ({ OutcomeLedgerPanel: () => <div>OUTCOME LEDGER</div> }));
 vi.mock('@aether-app/features/auth', () => ({ useAuth: () => ({ user: s.user }) }));

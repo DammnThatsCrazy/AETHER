@@ -111,6 +111,19 @@ class ProjectionSubject(ProjectionContract):
     id: str
 
 
+def _require_zoned_instant(value: Optional[str], name: str) -> None:
+    if value is None:
+        return
+    from datetime import datetime
+
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{name} must include a timezone")
+
+
 class ProjectionRequest(ProjectionContract):
     """Request to run an intelligence projection over canonical Aether truth.
 
@@ -131,6 +144,10 @@ class ProjectionRequest(ProjectionContract):
     # result.asOf absent or report their effective anchor; frame composition
     # will suppress content whose result does not match this request.
     asOf: Optional[str] = None
+    # World-time (valid-time) instant. ``asOf`` / ``timeRange`` select what
+    # Aether knew; ``validAt`` selects what held in the world at that instant.
+    # Providers without valid-time support ignore it and report nothing new.
+    validAt: Optional[str] = None
     includeSections: Optional[list[str]] = None
     includeClaims: Optional[bool] = None
     lensIds: Optional[list[str]] = None
@@ -138,6 +155,7 @@ class ProjectionRequest(ProjectionContract):
 
     @model_validator(mode="after")
     def validate_as_of_anchor(self) -> "ProjectionRequest":
+        _require_zoned_instant(self.validAt, "validAt")
         if self.asOf is not None:
             from datetime import datetime
 
@@ -625,6 +643,7 @@ class Experience360FrameRequest(ProjectionContract):
     subject: ProjectionSubject
     requestedSlotIds: Optional[list[str]] = None
     asOf: Optional[str] = None
+    validAt: Optional[str] = None
     timeRange: Optional[TimeRangeFilter] = None
     includeEvidence: bool = True
     lensIds: Optional[list[str]] = None
@@ -635,6 +654,7 @@ class Experience360FrameRequest(ProjectionContract):
 
     @model_validator(mode="after")
     def validate_frame_request(self) -> "Experience360FrameRequest":
+        _require_zoned_instant(self.validAt, "validAt")
         if not self.tenantId.strip():
             raise ValueError("tenantId must not be empty")
         if not self.subject.id.strip():

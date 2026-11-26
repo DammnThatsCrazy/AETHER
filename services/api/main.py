@@ -860,6 +860,8 @@ def create_app() -> FastAPI:
     app.include_router(notification_router)
     app.include_router(jobs_router)          # /v1/jobs — durable job control plane
     app.include_router(jobs_kyber_router)    # /v1/kyber/jobs — operator job timeline
+    from graph.temporal360.kyber_routes import router as graph_history_kyber_router
+    app.include_router(graph_history_kyber_router)  # /v1/kyber/graph-history — parity and enforce health
     app.include_router(exports_router)       # /v1/exports — durable artifact exports
     app.include_router(admin_router)
     app.include_router(traffic_router)
@@ -1038,6 +1040,14 @@ def create_app() -> FastAPI:
     app.include_router(measurement_quality_router)       # GET /v1/measurement/*
     app.include_router(measurement_integrity_router)     # GET /v1/measurement/definitions|results|results/{id}/explain
     app.include_router(computation_router)               # GET /v1/computations/definitions|results|results/{id}/explain|runs/{id}
+    # Records (C5): registered before the relationship/profile routers' catch-alls.
+    from identity.records.routes import profile_records_router, relationship_records_router
+    app.include_router(profile_records_router)        # GET /v1/profile/{id}/record
+    app.include_router(relationship_records_router)   # GET /v1/relationships/{a}/{b}/record
+    from intelligence.governed_reads.routes import router as governed_reads_router
+    app.include_router(governed_reads_router)         # /v1/governed-reads — WO-09 governed reads
+    from actions.agent_interface.routes import router as agent_interface_router
+    app.include_router(agent_interface_router)        # GET /v1/agent-interface/activity
     app.include_router(relationship_intelligence_router) # GET /v1/relationships/{source}/{target}/fidelity|explain|influence
     app.include_router(measurement_kyber_router)         # GET/POST /v1/kyber/measurement/*
     app.include_router(measurement_experiments_router)   # GET/POST /v1/experiments
@@ -1053,6 +1063,10 @@ def create_app() -> FastAPI:
     app.include_router(onboarding_admin_router) # Kyber implementation lifecycle
 
     # ── Tenant Activation (feature-flagged, OFF by default) ─────────────
+    # One readiness chain: mounted whatever the activation flag, because Home,
+    # Explore and onboarding read it in every environment.
+    from tenancy.activation.routes import readiness_router as activation_readiness_router
+    app.include_router(activation_readiness_router)  # GET /v1/activation/readiness
     if settings.activation.activation_enabled:
         from tenancy.activation.routes import router as activation_router
         app.include_router(activation_router)   # /v1/activation

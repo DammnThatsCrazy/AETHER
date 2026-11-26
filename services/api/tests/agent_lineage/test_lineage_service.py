@@ -398,6 +398,16 @@ async def test_the_dsr_plane_erases_lineage_and_the_inputs_that_would_rebuild_it
         "id": "alb_dsr", "tenant_id": T, "kind": "agent", "principal_entity_id": S.LEGIT_HUMAN,
         "agent_entity_id": "legit-orch", "evidence_class": "TENANT_DECLARED",
     })
+    # The signed-in user's identity binding and a calibration label name the subject too.
+    await bindings.insert("alb_self", {
+        "id": "alb_self", "tenant_id": T, "kind": "claim", "namespace": "aether_user",
+        "claim_ref": S.LEGIT_HUMAN, "principal_entity_id": "ent-someone", "evidence_class": "DETERMINISTIC_BINDING",
+    })
+    from actions.agent_lineage.calibration import CalibrationLabelRepository
+
+    labels = CalibrationLabelRepository()
+    await labels.insert("lbl_dsr", {"id": "lbl_dsr", "tenant_id": T, "principal_entity_id": S.LEGIT_HUMAN,
+                                    "label": "benign", "source": "automated"})
     signal_id = "rsk_fanout_dsr"
     await RiskSignalRepository().upsert_scoped(T, signal_id, {
         "subject_kind": "entity", "subject_id": S.LEGIT_HUMAN, "source": "agent_lineage_fanout.out_of_scope_execution_rate",
@@ -412,6 +422,8 @@ async def test_the_dsr_plane_erases_lineage_and_the_inputs_that_would_rebuild_it
     service = world["service"]
     assert receipts[AGENT_LINEAGE_COMPONENT].records_impacted > 500
     assert await bindings.find_by_id("alb_dsr") is None
+    assert await bindings.find_by_id("alb_self") is None
+    assert await labels.find_by_id("lbl_dsr") is None
     assert await world["delegations"].find_by_id(world["grant"]) is None
     assert await world["delegations"].find_by_id(world["other"]) is not None
     assert (await service.summary(T, S.LEGIT_HUMAN))["direct_agents"] is None
@@ -659,8 +671,11 @@ async def test_calibration_reports_insufficient_labels_and_recommends_nothing(fi
     service._adjudication_loader = verdicts
     await service.reconcile(T)
     report = await service.calibration(T)
-    assert report["positives"] == 1 and report["negatives"] == 1
-    assert report["sufficient"] is False and report["recommended_threshold"] is None
+    human = report["by_source"]["human"]
+    assert human["positives"] == 1 and human["negatives"] == 1 and human["sufficient"] is False
+    # Too few human labels: the threshold comes from the seeded corpus, said so.
+    assert report["label_basis"] == "seeded" and report["calibrated"] is False
+    assert report["label_counts"]["seeded"] >= 100
 
 
 def test_calibration_recommends_only_with_enough_labels():
@@ -719,7 +734,7 @@ async def test_a_declared_link_cannot_put_a_confirmed_finding_on_someone():
 
 @pytest.mark.parametrize("table", [
     "principal_agent_lineage", "principal_agent_lineage_summary", "principal_agent_lineage_clusters",
-    "agent_lineage_nodes", "agent_lineage_restatements",
+    "agent_lineage_nodes", "agent_lineage_restatements", "agent_lineage_runs",
 ])
 async def test_a_hold_on_any_read_model_table_stops_the_plane(fixture, monkeypatch, table):
     from actions.agent_lineage import service as svc

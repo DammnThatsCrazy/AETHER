@@ -125,3 +125,14 @@ def test_visiting_agents_are_detected_and_reported_by_proof(journey):
     assert visiting["totals"] == {"agent": 1, "machine": 1, "other": 1}
     rows = [(a["actor_type"], a["provider"], a["product"], a["proof_level"]) for a in visiting["agents"]]
     assert rows == [("agent", "openai", "chatgpt", "declared"), ("machine", "openai", "gptbot", "declared")]
+
+
+def test_slot_acceptance_proofs_hold(journey):
+    """WO-08: the slots this journey proves stay available (slot_acceptance.PROOFS)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from slot_acceptance import assert_proofs
+
+    assert_proofs("agentic", journey["frames"])

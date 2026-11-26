@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   agentLineageInvestigation: vi.fn(),
   agentLineageAgents: vi.fn(),
   agentLineageAgent: vi.fn(),
+  agentLineageFleet: vi.fn(),
+  agentLineageCases: vi.fn(),
+  agentLineageOpenCase: vi.fn(),
+  agentLineageConclude: vi.fn(),
 }));
 
 vi.mock('@kyber/lib/featureFlags', () => ({ isFeatureEnabled: mocks.isFeatureEnabled, featureFlags: {} }));
@@ -17,6 +21,10 @@ vi.mock('@kyber/lib/api', () => ({
     agentLineageInvestigation: mocks.agentLineageInvestigation,
     agentLineageAgents: mocks.agentLineageAgents,
     agentLineageAgent: mocks.agentLineageAgent,
+    agentLineageFleet: mocks.agentLineageFleet,
+    agentLineageCases: mocks.agentLineageCases,
+    agentLineageOpenCase: mocks.agentLineageOpenCase,
+    agentLineageConclude: mocks.agentLineageConclude,
   } } },
 }));
 
@@ -55,6 +63,32 @@ describe('AgentLineagePage', () => {
     vi.clearAllMocks();
     mocks.isFeatureEnabled.mockReturnValue(true);
     mocks.agentLineageInvestigation.mockResolvedValue(VIEW);
+    mocks.agentLineageFleet.mockResolvedValue({ tenants: [
+      { tenant_id: 'tenant-9', last_ok: false, last_error: 'TimeoutError', restatements: 3 },
+    ], totals: {} });
+    mocks.agentLineageCases.mockResolvedValue({ items: [] });
+    mocks.agentLineageOpenCase.mockResolvedValue({});
+    mocks.agentLineageConclude.mockResolvedValue({});
+  });
+
+  it('shows the lineage fleet with failing tenants named', async () => {
+    render(<MemoryRouter><AgentLineagePage /></MemoryRouter>);
+    expect(await screen.findByText('tenant-9')).toBeTruthy();
+    expect(screen.getByText('Failed (TimeoutError)')).toBeTruthy();
+  });
+
+  it('opens a case and concludes a hypothesis with evidence references', async () => {
+    const CASE = { id: 'lininv_1', tenant_id: 'tenant-1', principal_entity_id: 'human:h1', status: 'open',
+      opened_at: 't', opened_by: 'op', hypotheses: [{ hypothesis_id: 'h-lc_1', cluster_id: 'lc_1', state: 'inferred',
+        basis: { member_count: 3741 }, conclusion: null }] };
+    mocks.agentLineageCases.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [CASE] });
+    const user = await investigate();
+    await user.click(await screen.findByRole('button', { name: 'Open a case for this principal' }));
+    expect(mocks.agentLineageOpenCase).toHaveBeenCalledWith('tenant-1', 'human:h1');
+    await user.type(await screen.findByLabelText('Evidence refs for h-lc_1'), 'doc:1, doc:2');
+    await user.click(screen.getByRole('button', { name: 'Confirm common control' }));
+    await waitFor(() => expect(mocks.agentLineageConclude).toHaveBeenCalledWith(
+      'tenant-1', 'lininv_1', 'h-lc_1', { conclusion: 'confirmed_common_control', evidence_refs: ['doc:1', 'doc:2'] }));
   });
 
   it('is gated by the telemetry flag', () => {

@@ -20,9 +20,9 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:a75d05cbcf97756e512a812e3132756edfc4303ca621d464a1e77fbb3e534457"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:adf8566d64e07d5ab578112c7563488962a444bfafec8a8722312b858c76d75d"
+  "services/api/actions/agent/": "sha256:7f92f520af15ba8555cc2c0422896cfa7be8385cb34891efa838a04164346178"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -38,7 +38,7 @@ source_hashes:
   "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:73e568f142ad0407405cd3fff0328011d6e2a58260e48075cb5eedc5f5cd952c"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:2ce8247aab1e9642929ed00351e1407fe36ef71d7f4b150a02f261f9770c031a"
@@ -46,7 +46,7 @@ source_hashes:
   "services/api/journeys/communication360/": "sha256:21ee4cb483aa3d4cd48f85f4d78c643749de053b7390aa4f89900ead25bc4862"
   "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:edbdaa60384c89a717379f14f94182904cc02c7525ec0408e7a4757fe995f4b1"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:d2d87d0e4869a5f6605ef03023de2b6cbc7e6fc606a0f6890adb267e5efa557d"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -192,10 +192,15 @@ projection declares the required capability. The envelope carries the exact
 tenant, surface, subject, slot, consumer, target, capability, and policy result.
 An independent actor-granted `risk360.read` authority remains unrepresented.
 Agent-specific freshness, historical replay, and causal contagion remain
-unknown. Its `spawned_agents` slot reads only outgoing `SPAWNED_SUBAGENT` graph
-ledger evidence through Relationship360. No observed edge is unknown rather
-than empty, and any observed edge remains degraded because the ledger has no
-completeness watermark. Account360's `communications` slot can now consume
+unknown. Its `spawned_agents` slot (decision 2026-11-24, WO-08) reads, through
+Relationship360, the agent's direct children in the persisted agent lineage fold
+(agents it delegated tasks to inside its own deployment; tenant intake never
+reports a spawn as such) beside outgoing `SPAWNED_SUBAGENT` graph edges, each
+entry labelled with its basis (`lineage_delegation` or `graph_spawn_edge`) and
+backed by its own evidence claim. A `complete` lineage node gives `available`, or
+`empty` when it has no children; a partial fold or a cut page is `degraded` with
+the reason; with no lineage node, graph edges alone stay degraded (the ledger has
+no completeness watermark) and no edge is `unknown`. Account360's `communications` slot can now consume
 Communication360 evidence only for an exact tenant-owned entity subject with
 matching endpoint identity bindings; account/workspace aliases, membership
 fanout, source freshness, and historical consent coverage remain unresolved.
@@ -252,7 +257,9 @@ observed runs in `silver_agent_execution_facts`. Only facts that carry a source
 run reference and whose actor resolved through deployment binding and
 delegation to the canonical agent are grouped by run, keyed by canonical agent
 and source run id (a run id is source-local, so two agents reporting the same
-one stay separate runs). The claims
+one stay separate runs). A sub-agent of a validated deployment is keyed by
+its scoped id (`<registered agent>/<claimed id>`), so its runs are its own and never
+merge with the registered agent's. The claims
 (`source_reported_run_state`, `source_reported_run_span`,
 `source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
 say they are source-reported and not verified by an independent receipt, and

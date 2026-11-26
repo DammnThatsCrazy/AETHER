@@ -516,7 +516,7 @@ class Profile360Aggregator:
                 "type": "device",
                 "displayLabel": did,
                 "source": "identity_cluster",
-                "confidence": c.get("confidence", 1.0),
+                "confidence": c.get("confidence"),  # unscored is unknown, not certain
                 "timestamps": {"linkedAt": _ts(c, "linked_at")},
                 "metadata": c,
                 "links": {"sessions": f"/v1/profile/{entity_id}/sessions"},
@@ -1523,7 +1523,7 @@ class Profile360Aggregator:
                 "displayLabel": r.get("cluster_id") or r.get("id"),
                 "identifier_type": r.get("identifier_type"),
                 "identifier_value": r.get("identifier_value"),
-                "confidence": r.get("confidence", 1.0),
+                "confidence": r.get("confidence"),  # unscored is unknown, not certain
                 "linked_at": r.get("linked_at"),
                 "unlinked_at": r.get("unlinked_at"),
                 "timestamps": {"linkedAt": _ts(r, "linked_at", "created_at")},
@@ -1546,22 +1546,34 @@ class Profile360Aggregator:
         rows = _tenant_filter(rows, tenant_id)
         active = [r for r in rows if not r.get("unlinked_at")]
         scores = [float(r["confidence"]) for r in active if r.get("confidence") is not None]
-        avg_confidence = sum(scores) / len(scores) if scores else 0.0
+        # No scores is no evidence: null with a state, never a measured 0.
+        avg_confidence = sum(scores) / len(scores) if scores else None
         breakdown = {}
         for r in active:
             itype = r.get("identifier_type") or "unknown"
-            breakdown.setdefault(itype, {"count": 0, "avg_confidence": 0.0, "scores": []})
+            breakdown.setdefault(itype, {"count": 0, "scored_count": 0, "avg_confidence": None, "scores": []})
             if r.get("confidence") is not None:
                 breakdown[itype]["scores"].append(float(r["confidence"]))
             breakdown[itype]["count"] += 1
         for itype, v in breakdown.items():
             s = v.pop("scores")
-            v["avg_confidence"] = sum(s) / len(s) if s else 0.0
+            v["scored_count"] = len(s)
+            v["avg_confidence"] = sum(s) / len(s) if s else None
+        if not active:
+            evidence_state = "no_identity_clusters"
+        elif not scores:
+            evidence_state = "unscored"
+        elif len(scores) < len(active):
+            evidence_state = "partially_scored"
+        else:
+            evidence_state = "scored"
         return {
             "entity_id": entity_id,
             "tenant_id": tenant_id,
             "kind": "identity_confidence",
             "overall_confidence": avg_confidence,
+            "evidence_state": evidence_state,
+            "scored_cluster_count": len(scores),
             "active_cluster_count": len(active),
             "breakdown_by_type": breakdown,
             "computed_at": utc_now().isoformat(),

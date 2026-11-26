@@ -12,7 +12,7 @@ related: [ai/kyber-strategic-observability, ai/playbooks, ai/recommendation-fami
 source_hashes:
   "apps/kyber-web/src/components/recommendation-observability-panel.tsx": "sha256:7aa4bfb78ced06b43c567563ca81a208a9e2f85e53bd184265e736758318bae1"
   "services/api/governance/admin/kyber_strategic.py": "sha256:814a81f744d044cf8dbd533d29d53373772a2e1c97eeb97db084c271bb9b583a"
-  "services/api/governance/admin/routes.py": "sha256:7229a73876d927926fe1ac82741d0e058b215538a9e7c23a3c9a84509c0cbfe8"
+  "services/api/governance/admin/routes.py": "sha256:dc54d674062d6289ef77b3a7b0fef2ac4c290b59c2e53b3a324b8fdb18ecd6bd"
 ---
 
 # Kyber Revenue Intelligence
@@ -66,7 +66,7 @@ Kyber operators can inspect per-tenant agentic activity and economic health via:
 | `GET /operator/agentic/overview` | Cross-tenant aggregate: active agents, active delegations, total spend, subagent count, abandoned payment count, top protocols/providers/capabilities, recent failures |
 | `GET /operator/agentic/agents/{agent_id}` | Single agent detail: config, the behavior profile of the config's tenant, intent and settlement counts, recent executions |
 | `GET /operator/agentic/authorization-violations` | Delegations that exceeded their granted scope (revoked entries as proxy signal) |
-| `GET /operator/agentic/spend-limits` | Agents where total spend exceeds 3× the per-tenant average — potential budget overruns |
+| `GET /operator/agentic/spend-limits` | Agents whose total spend exceeds 3× the per-agent average — potential budget overruns |
 | `GET /operator/agentic/trust` | Agent behavior profiles ranked by risk_score for trust triage |
 | `GET /operator/agentic/x402/flows` | Recent x402 payment lifecycle flows across tenants |
 | `GET /operator/agentic/x402/failures` | Recent payment failures for remediation |
@@ -77,6 +77,12 @@ Kyber operators can inspect per-tenant agentic activity and economic health via:
 | `GET /operator/agentic/anomalies` | Behavioral anomaly signals |
 
 All endpoints require Kyber operator authentication and are cross-tenant read-only.
+
+The overview, anomaly and spend-limit numbers are computed in the database (counts,
+distinct counts and groupings over the full tables), never from a capped row read. The
+list endpoints (`agents`, `x402/flows`, `x402/failures`, `x402/timeouts`, `settlements`,
+`delegations`, `subagents`, `authorization-violations`, `trust`) take `limit` (default
+100, at most 500) and `offset`, and return the true total as `count` with `has_more`.
 
 ## Identity health operator endpoints
 

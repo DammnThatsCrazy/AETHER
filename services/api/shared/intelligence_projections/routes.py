@@ -175,6 +175,15 @@ async def post_experience360_frame(
         # A malformed or untrusted app-state value must not open a read path.
         policy_evaluator = _unavailable_policy_evaluator
 
+    # WO-01: with RIGHTS_PROJECTION_READ_ROLLOUT=enforce the rights decision is
+    # taken before the frame is built; a restricted read never runs.
+    from tenancy.rights_authority.projection_shadow import RightsRestricted, enforce_frame_read
+
+    try:
+        await enforce_frame_read(request, frame_request)
+    except RightsRestricted as exc:
+        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+
     try:
         frame = await build_experience360_frame(
             frame_request,
@@ -196,6 +205,10 @@ async def post_experience360_frame(
         raise HTTPException(status_code=404, detail="360 surface or provider not found") from exc
     except ProjectionError as exc:
         raise HTTPException(status_code=503, detail="360 frame unavailable") from exc
+    # WO-01: record the rights decision beside the read, in shadow (changes nothing).
+    from tenancy.rights_authority.projection_shadow import shadow_frame_read
+
+    shadow_frame_read(request, frame_request)
     return frame.model_dump(mode="json", exclude_none=True)
 
 
@@ -205,8 +218,11 @@ async def get_experience360_catalog(request: Request) -> dict[str, Any]:
 
     _tenant_id_for_read(request)
     availability = projection_registry.availability()
+    from identity.records.service import record_catalog
+
     return {
         "catalogVersion": PRODUCT_360_SURFACE_CATALOG_VERSION,
+        "records": record_catalog(),
         "surfaces": [
             {
                 "id": surface_id,

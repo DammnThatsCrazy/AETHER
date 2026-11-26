@@ -1,6 +1,8 @@
 export {
   useAccessInventory,
   useVisitingAgents,
+  useAgentActivity,
+  fetchAgentActivity,
   fetchVisitingAgents,
   proofLevels,
   useCapabilityCatalog,
@@ -20,6 +22,9 @@ export {
 
 export type {
   VisitingAgent,
+  AgentActivity,
+  AgentToolCall,
+  AgentToolClient,
   VisitingAgents,
   Capability,
   AccessGraphSummary,

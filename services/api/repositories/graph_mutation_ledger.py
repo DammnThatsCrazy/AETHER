@@ -301,6 +301,14 @@ WHERE version_id = $1
 """
 
 
+def _touches(row: dict, vertex_id: str) -> bool:
+    """A ledger row mutates ``vertex_id`` or an edge with it at either endpoint."""
+    if row.get("aggregate_type") == "node":
+        return row.get("aggregate_id") == vertex_id
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return vertex_id in (payload.get("from_vertex_id"), payload.get("to_vertex_id"))
+
+
 class GraphMutationLedgerRepository:
     """Append-only ledger + bitemporal versions + replay checkpoints."""
 
@@ -566,9 +574,16 @@ class GraphMutationLedgerRepository:
         limit: int = 1000,
         *,
         since_offset: Optional[int] = None,
+        touching_vertex: Optional[str] = None,
     ) -> list[dict]:
         """Ledger rows in ledger order, each joined with its after-version
         ``payload`` (the replay input shape for ``replay_ledger``).
+
+        ``touching_vertex`` selects every mutation of that vertex *and* of any
+        edge (or edge revocation) with it at either endpoint. An edge aggregate
+        id is ``edge_type:from:to`` and vertex ids contain ``:``, so endpoints
+        are matched on the version payload's ``from_vertex_id`` /
+        ``to_vertex_id``, never parsed from the id.
 
         ``since_offset`` returns only rows *after* that ledger offset. Without
         it a resuming consumer must re-read everything it has already seen and
@@ -586,6 +601,8 @@ class GraphMutationLedgerRepository:
                 and (aggregate_id is None or r["aggregate_id"] == aggregate_id)
                 and (since_offset is None or (r.get("ledger_offset") or 0) > since_offset)
             ]
+            if touching_vertex is not None:
+                rows = [r for r in rows if _touches(r, touching_vertex)]
             rows.sort(key=lambda r: r["ledger_offset"])
             return [_normalize_row(r) for r in rows[:limit]]
         await self._ensure_schema(pool)
@@ -594,6 +611,14 @@ class GraphMutationLedgerRepository:
         if aggregate_id is not None:
             conditions += f" AND l.aggregate_id = ${len(args) + 1}"
             args.append(aggregate_id)
+        if touching_vertex is not None:
+            n = len(args) + 1
+            conditions += (
+                f" AND ((l.aggregate_type = 'node' AND l.aggregate_id = ${n})"
+                f" OR (l.aggregate_type = 'edge' AND (v.payload->>'from_vertex_id' = ${n}"
+                f" OR v.payload->>'to_vertex_id' = ${n})))"
+            )
+            args.append(touching_vertex)
         if since_offset is not None:
             conditions += f" AND l.ledger_offset > ${len(args) + 1}"
             args.append(int(since_offset))
@@ -616,8 +641,12 @@ class GraphMutationLedgerRepository:
         as_of: str,
         aggregate_id: Optional[str] = None,
         limit: int = 1000,
+        after_offset: Optional[int] = None,
     ) -> list[dict]:
         """The ledger prefix "closed at" the knowledge instant ``as_of``.
+
+        ``after_offset`` resumes past a history checkpoint: only rows with a
+        greater ledger offset are returned (still ``recorded_at <= as_of``).
 
         Rows whose mutation was recorded at or before ``as_of`` (system time —
         when Aether knew), in ledger order, joined with the after-version
@@ -643,6 +672,8 @@ class GraphMutationLedgerRepository:
                 recorded = _to_dt(r.get("recorded_at"))
                 if recorded is None or recorded > cutoff:
                     continue
+                if after_offset is not None and int(r.get("ledger_offset") or 0) <= after_offset:
+                    continue
                 rows.append(
                     dict(
                         r,
@@ -661,6 +692,9 @@ class GraphMutationLedgerRepository:
             args.append(aggregate_id)
         conditions += f" AND l.recorded_at <= ${len(args) + 1}::timestamptz"
         args.append(cutoff)
+        if after_offset is not None:
+            conditions += f" AND l.ledger_offset > ${len(args) + 1}"
+            args.append(int(after_offset))
         rows = await pool.fetch(
             f"""
             SELECT l.*, v.payload AS payload

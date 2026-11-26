@@ -886,3 +886,103 @@ async def test_source_subject_rejects_temporal_scope_before_identity_or_graph_re
     assert scope_reader.calls == []
     assert reader.calls == []
     assert result.degradedReasons == ["source_identity_temporal_scope_unknown"]
+
+
+# ── WO-08: spawned_agents from the lineage fold (decision 2026-11-24) ────────
+
+def _spawn_section(**kwargs):
+    from identity.relationship_intelligence.relationship360_provider import _agent_spawned_agents_section
+
+    return _agent_spawned_agents_section([], None, None, **kwargs)
+
+
+def _child(ref, parent="orch"):
+    return {"agent_entity_id": ref, "parent_agent_id": parent, "first_seen": "2026-11-01T00:00:00Z",
+            "last_seen": "2026-11-02T00:00:00Z", "lineage_status": "complete"}
+
+
+def test_a_complete_lineage_fold_lists_sub_agents_with_their_basis():
+    node = {"agent_entity_id": "orch", "lineage_status": "complete", "direct_child_count": 2,
+            "last_seen": "2026-11-02T00:00:00Z"}
+    section = _spawn_section(lineage={"node": node, "children": [_child("orch/a"), _child("orch/b")]})
+    assert section.state == "available"
+    assert section.content["coverage"] == "complete_as_of_lineage_fold"
+    assert [c["childAgentReference"] for c in section.content["spawnedAgents"]] == ["orch/a", "orch/b"]
+    assert {c["basis"] for c in section.content["spawnedAgents"]} == {"lineage_delegation"}
+
+
+def test_a_complete_fold_with_no_children_is_empty_not_unknown():
+    node = {"agent_entity_id": "orch", "lineage_status": "complete", "direct_child_count": 0}
+    assert _spawn_section(lineage={"node": node, "children": []}).state == "empty"
+
+
+def test_a_partial_or_cut_fold_is_degraded_and_says_why():
+    from identity.relationship_intelligence import relationship360_provider as R
+
+    partial = _spawn_section(lineage={"node": {"lineage_status": "unresolved_parent"},
+                                      "children": [_child("orch/a")]})
+    assert partial.state == "degraded" and partial.content["coverage"] == "partial"
+    assert "unresolved_parent" in partial.content["coverageReason"]
+    many = [_child(f"orch/{i:03d}") for i in range(R._LINEAGE_CHILD_PAGE + 1)]
+    cut = _spawn_section(lineage={"node": {"lineage_status": "complete"}, "children": many})
+    assert cut.state == "degraded" and len(cut.content["spawnedAgents"]) == R._LINEAGE_CHILD_PAGE
+
+
+async def test_a_lineage_read_failure_is_reported_and_no_lineage_keeps_the_old_answer():
+    from identity.relationship_intelligence.relationship360_provider import _read_lineage_children
+
+    async def broken(_tenant, _agent):
+        raise RuntimeError("down")
+
+    lineage = await _read_lineage_children(broken, "t", "orch")
+    section = _spawn_section(lineage=lineage)
+    assert section.state == "unknown" and "lineage_unavailable:RuntimeError" in section.warnings
+    assert _spawn_section().state == "unknown"
+
+
+def test_an_anchored_read_keeps_children_seen_by_then_and_never_claims_complete():
+    # Codex review on #909: the lineage fold is current state; a historical frame
+    # must not list children first seen after its anchor, nor claim complete.
+    from identity.relationship_intelligence.relationship360_provider import _anchor_lineage
+
+    node = {"agent_entity_id": "orch", "lineage_status": "complete", "direct_child_count": 3}
+    later = {**_child("orch/late"), "first_seen": "2026-11-20T00:00:00Z"}
+    undated = {**_child("orch/undated"), "first_seen": None}
+    lineage = _anchor_lineage({"node": node, "children": [_child("orch/a"), later, undated]},
+                              "2026-11-10T00:00:00+00:00")
+    assert [c["agent_entity_id"] for c in lineage["children"]] == ["orch/a"]
+    section = _spawn_section(lineage=lineage)
+    assert section.state == "degraded" and section.content["coverage"] == "partial"
+    assert "current state" in section.content["coverageReason"]
+    assert "lineage_fold_not_as_of_anchor" in section.warnings
+    # Nothing seen by the anchor: unknown, not "empty" (the fold cannot prove absence then).
+    none_yet = _spawn_section(lineage=_anchor_lineage({"node": node, "children": [later]},
+                                                      "2026-11-10T00:00:00Z"))
+    assert none_yet.state == "unknown" and "lineage_fold_not_as_of_anchor" in none_yet.warnings
+    # A read error passes through untouched.
+    assert _anchor_lineage({"error": "lineage_unavailable:X"}, "2026-11-10T00:00:00Z") == {
+        "error": "lineage_unavailable:X"}
+
+
+@pytest.mark.asyncio
+async def test_the_provider_anchors_lineage_children_on_historical_frames() -> None:
+    node = {"agent_entity_id": "orch", "lineage_status": "complete", "direct_child_count": 2}
+    later = {**_child("orch/late"), "first_seen": "2026-11-20T00:00:00Z"}
+
+    async def children(_tenant, _agent):
+        return node, [_child("orch/a"), later]
+
+    class CanonicalAgentReader:
+        async def is_canonical_agent(self, tenant_id: str, subject_id: str) -> bool:
+            return True
+
+    provider = Relationship360Provider(reader=_Reader(_history()), agent_identity_reader=CanonicalAgentReader(),
+                                       lineage_children_reader=children)
+    historical = _request(kind="agent", subject_id="orch", as_of="2026-11-10T00:00:00Z", mode="as_of")
+    section = _sections(await provider.project(historical, await _context(historical)))["agent_spawned_agents"]
+    refs = [c.get("childAgentReference") for c in section.content["spawnedAgents"]]
+    assert refs == ["orch/a"] and "lineage_fold_not_as_of_anchor" in section.warnings
+    live = _request(kind="agent", subject_id="orch")
+    section = _sections(await provider.project(live, await _context(live)))["agent_spawned_agents"]
+    assert [c.get("childAgentReference") for c in section.content["spawnedAgents"]
+            if c.get("basis") == "lineage_delegation"] == ["orch/a", "orch/late"]
