@@ -458,6 +458,56 @@ async def _resolve_campaign_rows(rows: list[dict[str, Any]], *, table: str) -> N
             row["campaign_resolution_version"] = "1.0"
 
 
+VALIDATED_REVENUE_CAMPAIGN_KEY = "_validated_canonical_campaign_id"
+
+
+async def _validate_revenue_campaign(
+    event: dict[str, Any], projectors: list[BaseProjector]
+) -> None:
+    """Validate an explicit canonical campaign UUID on a revenue event.
+
+    A revenue event (``order_completed`` and friends) that names its canonical
+    Aether campaign (``context.campaign.canonicalCampaignId`` or
+    ``context.acquisitionEvidence.canonicalCampaignId``) is campaign-scoped
+    only after the CampaignResolver confirms the UUID belongs to this tenant
+    (``canonical_uuid`` method). The validated id is then carried to the
+    revenue row and its canonical commerce activity, which is what Commerce 360
+    campaign links read. UTM-only evidence is not campaign scope for an order:
+    nothing is inferred, and no Mapping Review item is created for revenue.
+    The key is server-owned; a client-supplied value is always discarded.
+    """
+    event.pop(VALIDATED_REVENUE_CAMPAIGN_KEY, None)
+    if not any(isinstance(projector, RevenueProjector) for projector in projectors):
+        return
+    ctx = event.get("context") or {}
+    campaign_ctx = ctx.get("campaign") if isinstance(ctx.get("campaign"), dict) else {}
+    acquisition = (
+        ctx.get("acquisitionEvidence") if isinstance(ctx.get("acquisitionEvidence"), dict) else {}
+    )
+    hints = {
+        str(value).strip()
+        for value in (campaign_ctx.get("canonicalCampaignId"), acquisition.get("canonicalCampaignId"))
+        if isinstance(value, str) and value.strip()
+    }
+    if len(hints) != 1:
+        # Absent, or two conflicting explicit claims: no campaign scope.
+        return
+    tenant_id = str(ctx.get("tenantId") or event.get("tenantId") or "").strip()
+    if not tenant_id:
+        return
+    try:
+        from journeys.campaign.resolver import CampaignResolver
+
+        result = await CampaignResolver().resolve_one(
+            tenant_id, canonical_campaign_id=next(iter(hints)), create_review_on_failure=False
+        )
+    except Exception as exc:  # never block Silver on campaign validation
+        logger.warning("revenue_campaign_validation_error: %s", exc)
+        return
+    if result.status == "resolved" and result.method == "canonical_uuid" and result.campaign_id:
+        event[VALIDATED_REVENUE_CAMPAIGN_KEY] = str(result.campaign_id)
+
+
 def _strip_hints(rows: list[dict[str, Any]]) -> None:
     for row in rows:
         for k in _RESOLVER_HINT_KEYS:
@@ -557,6 +607,7 @@ class SilverDispatcher:
         except Exception as exc:  # never block Silver on correlation
             logger.warning("click_correlation_error: %s", exc)
             event.pop("_verified_click", None)
+        await _validate_revenue_campaign(event, projectors)
 
         is_comm_event = event_type in COMMUNICATION_EVENT_TYPES
         has_touchpoint_projector = any(

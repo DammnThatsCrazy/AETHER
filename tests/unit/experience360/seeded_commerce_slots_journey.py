@@ -1,0 +1,287 @@
+"""Seeded commerce journey for the commerce-group 360 slots, driven only through public routes.
+
+Run as a script. It boots ``main.app`` with the staging release flag set plus
+staging's credential-gated provider flags on local in-memory storage, then
+walks what a Shopify merchant running a campaign does:
+
+1. signs in (loopback development session) on a plan that includes providers;
+2. creates a campaign (``POST /v1/campaigns``) and declares the merchant
+   organization entity (``POST /v1/entities``);
+3. connects Shopify orders in ``rest_webhook`` mode
+   (``POST /v1/provider-connections``), stores its credentials, discovers and
+   selects the shop (the shop lookup is served locally from a recorded
+   ``shop.json`` response, no network);
+4. delivers a Shopify-signed ``orders/update`` webhook for a paid order to
+   ``POST /v1/provider-webhooks/shopify.admin.orders_read``; the payload is a
+   recorded fixture shaped from a real test-store order, so the provider order
+   reaches the commerce order/payment ledger under its cross-provider
+   ``commerce_order_ref``;
+5. records the buyer's consent and sends the storefront's SDK session through
+   ``POST /v1/batch``: identify, a campaign landing page and ``order_completed``
+   carrying the same ``commerceOrderRef`` and the canonical campaign context;
+6. reads Commerce 360 (buyer profile and campaign), Value 360 (buyer
+   profile), Campaign 360 and Account 360 frames over HTTP.
+
+It prints one JSON document with each slot's state, reason codes and evidence
+count. ``test_seeded_commerce_slots_journey.py`` asserts what they must present.
+The plan assignment is the only write that bypasses a route: plan tiers are set
+by billing or an operator, not by the tenant.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
+
+SHOPIFY_IDENTITY = "shopify.admin.orders_read"
+SHOP_DOMAIN = "seed-commerce.myshopify.com"
+SHOP_ACCOUNT = f"shop:{SHOP_DOMAIN}"
+WEBHOOK_SECRET = "seed-shopify-webhook-secret"
+ORGANIZATION = "seed-commerce-org-1"
+AGENT = "seed-commerce-agent-1"
+USER = "seed-commerce-buyer-1"
+ANONYMOUS = "seed-commerce-anon-1"
+SESSION = "seed-commerce-session-1"
+FIXTURES = HERE / "fixtures"
+ORDER = json.loads((FIXTURES / "shopify_order_paid.json").read_text(encoding="utf-8"))
+SHOP = json.loads((FIXTURES / "shopify_shop.json").read_text(encoding="utf-8"))
+ORDER_ID = str(ORDER["id"])
+COMMERCE_ORDER_REF = f"shopify:{SHOP_ACCOUNT}:{ORDER_ID}"
+UTM = {"utm_source": "newsletter", "utm_medium": "email", "utm_campaign": "seed-commerce-launch"}
+CONSENT_PURPOSES = ["analytics", "commerce", "marketing", "personalization"]
+CREDENTIAL_GATED_PROVIDER_FLAGS = ("AETHER_PROVIDER_RUNTIME_ENABLED", "PROVIDER_GATEWAY_ENABLED")
+
+
+def _apply_flags() -> None:
+    import yaml
+
+    _apply_staging_flags()
+    root = HERE.parents[2]
+    manifest = yaml.safe_load(
+        (root / "config/release/feature_flags/staging.yaml").read_text(encoding="utf-8")
+    )
+    credential_gated = set(manifest.get("release_surface", {}).get("credential_gated", []))
+    for flag in CREDENTIAL_GATED_PROVIDER_FLAGS:
+        if flag not in credential_gated:
+            raise SystemExit(f"{flag} is no longer credential_gated in staging; update the journey")
+        os.environ[flag] = "true"
+    # Named settings staging's task definitions carry (the graph mutation
+    # gateway runs in shadow there, so MEMBER_OF writes reach the mutation
+    # ledger that Account 360 membership reads replay).
+    for name, value in (manifest["runtime"]["flags"].get("task_settings") or {}).items():
+        os.environ[name] = str(value)
+    # Journey rebuilds are debounced per identity (30 s by default).
+    os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
+
+
+def _context(campaign_id: str, sequence: int, page: dict) -> dict:
+    return {
+        "library": {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"},
+        "surface": "web",
+        "schemaVersion": "1.0.0",
+        "sequence": {"event": sequence, "session": 1},
+        "page": page,
+        "consent": {"purposes": CONSENT_PURPOSES},
+        "locale": "en-US",
+        "timezone": "UTC",
+        "utcOffsetMinutes": 0,
+        "timeZoneSource": "device",
+        "clockSource": "device",
+        "campaign": {
+            "source": UTM["utm_source"], "medium": UTM["utm_medium"],
+            "campaign": UTM["utm_campaign"], "clickId": "seed-commerce-click-1",
+            "canonicalCampaignId": campaign_id,
+        },
+        "acquisitionEvidence": {
+            "utmSource": UTM["utm_source"], "utmMedium": UTM["utm_medium"],
+            "utmCampaign": UTM["utm_campaign"], "canonicalCampaignId": campaign_id,
+            "landingPage": "https://seed-commerce.example/launch?utm_source=newsletter",
+        },
+    }
+
+
+def _slots(frame: dict) -> list[dict]:
+    return [
+        {"id": slot["id"], "state": slot["state"],
+         "reasonCodes": slot.get("reasonCodes", []),
+         "evidenceRefs": len(slot.get("evidenceRefs") or [])}
+        for slot in frame["slots"]
+    ]
+
+
+def _journey() -> dict:
+    import httpx
+    from fastapi.testclient import TestClient
+
+    import main
+    import repositories.repos as repos
+    from connectors.providers.shopify import account as shopify_account
+    from repositories.repos import AdminRepository
+
+    # The shop lookup during discovery is answered from the recorded response.
+    shopify_account._http_client = lambda: httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=SHOP))
+    )
+    steps: list[dict] = []
+    frames: dict[str, list[dict]] = {}
+    diagnostics: dict = {}
+    contents: dict = {}
+    with TestClient(main.app, base_url="https://testserver") as client:
+
+        def call(method: str, path: str, body: dict | None = None) -> dict:
+            response = client.request(method, path, json=body)
+            steps.append({"step": f"{method} {path}", "status": response.status_code})
+            if response.status_code >= 300:
+                raise SystemExit(json.dumps({
+                    "failed_step": f"{method} {path}", "status": response.status_code,
+                    "body": response.text[:800], "steps": steps,
+                }))
+            return response.json() if response.content else {}
+
+        call("POST", "/v1/auth/development-session")
+        client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
+        campaign_id = call("POST", "/v1/campaigns", {
+            "name": "Seed commerce launch", "channel": "email",
+            "start_date": "2026-11-01", "budget_usd": 500.0, "utm_params": UTM,
+        })["data"]["campaign_id"]
+        call("POST", "/v1/entities", {"entity_id": ORGANIZATION, "entity_type": "organization",
+                                      "display_name": "Seed Commerce Inc"})
+        # The merchant's storefront agent: a canonical agent entity owned by
+        # the organization, registered, and recorded as its member.
+        call("POST", "/v1/entities", {"entity_id": AGENT, "entity_type": "agent",
+                                      "display_name": "Seed storefront agent"})
+        call("POST", "/v1/agents", {"agent_id": AGENT, "owner_entity_id": ORGANIZATION,
+                                    "model": "model-x", "tools": ["catalog_search"]})
+        call("POST", f"/v1/entities/{AGENT}/membership",
+             {"organization_entity_id": ORGANIZATION, "role": "storefront_agent"})
+
+        connection_id = call("POST", "/v1/provider-connections", {
+            "provider_identity": SHOPIFY_IDENTITY, "display_name": "Seed Shopify orders",
+            "config": {"shop_domain": SHOP_DOMAIN, "orders_api": "rest_webhook"},
+        })["data"]["connection_id"]
+        call("POST", f"/v1/provider-connections/{connection_id}/credentials", {
+            "type": "multi", "credentials": {
+                "api_key": {"type": "api_key", "api_key": "seed-shopify-api-key"},
+                "password": {"type": "api_key", "api_key": "seed-shopify-password"},
+                "webhook_secret": {"type": "api_key", "api_key": WEBHOOK_SECRET},
+            },
+        })
+        accounts = call("GET", f"/v1/provider-connections/{connection_id}/accounts")["data"]["items"]
+        call("POST", f"/v1/provider-connections/{connection_id}/accounts/select",
+             {"account_id": SHOP_ACCOUNT})
+
+        body = json.dumps(ORDER).encode()
+        signature = base64.b64encode(
+            hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).digest()
+        ).decode()
+        delivery = client.post(
+            f"/v1/provider-webhooks/{SHOPIFY_IDENTITY}", content=body,
+            headers={"X-Aether-Tenant-ID": TENANT, "X-Shopify-Hmac-SHA256": signature,
+                     "X-Shopify-Shop-Domain": SHOP_DOMAIN, "X-Shopify-Topic": "orders/update",
+                     "X-Shopify-Webhook-Id": "seed-commerce-delivery-1",
+                     "Content-Type": "application/json"},
+        )
+        steps.append({"step": f"POST /v1/provider-webhooks/{SHOPIFY_IDENTITY}",
+                      "status": delivery.status_code})
+        if delivery.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
+                                         "body": delivery.text[:800], "steps": steps}))
+
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": CONSENT_PURPOSES,
+            "granted": True, "source": "seeded_commerce_slots_journey", "mode": "opt_in",
+            "idempotency_key": "seed-commerce-consent-1",
+        })
+        landing = {"url": "https://seed-commerce.example/launch?utm_source=newsletter&utm_medium=email"
+                          "&utm_campaign=seed-commerce-launch", "path": "/launch", "title": "Launch"}
+        checkout = {"url": "https://seed-commerce.example/checkout", "path": "/checkout", "title": "Checkout"}
+        total = ORDER["total_price"]
+        events = [
+            ("identify", "2026-11-24T09:00:00.000Z", {"traits": {"name": "Seed buyer"}}, landing),
+            ("page", "2026-11-24T09:00:05.000Z", {"url": landing["url"]}, landing),
+            ("order_completed", "2026-11-24T09:03:00.000Z",
+             {"orderId": ORDER_ID, "revenue": float(total), "currency": ORDER["currency"],
+              "commerceOrderRef": COMMERCE_ORDER_REF}, checkout),
+        ]
+        batch = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-24T09:03:05.000Z",
+            "batch": [
+                {"id": f"seed-commerce-evt-{index}", "type": kind, "timestamp": at,
+                 "sessionId": SESSION, "anonymousId": ANONYMOUS, "userId": USER,
+                 "properties": props, "context": _context(campaign_id, index + 1, page)}
+                for index, (kind, at, props, page) in enumerate(events)
+            ],
+        })
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = repos._IN_MEMORY_STORES.get("event_outbox", {})
+            if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+                break
+            time.sleep(0.25)
+        time.sleep(3.0)
+
+        resolved = call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data") or {}
+        profile_id = resolved.get("canonical_entity_id")
+        from journeys.measurement.repositories import activity_repo
+
+        diagnostics["activities"] = [
+            {k: row.get(k) for k in ("activity_family", "profile_id", "campaign_id",
+                                     "commerce_order_ref", "silver_table")}
+            for row in activity_repo._local_store.values()
+        ]
+        from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
+
+        ledger_rows = client.portal.call(
+            lambda: GraphMutationLedgerRepository().list_records(TENANT, limit=500))
+        diagnostics["member_ledger"] = [
+            {k: row.get(k) for k in ("aggregate_type", "aggregate_id", "ledger_offset")}
+            | {"kind": (row.get("payload") or {}).get("kind"),
+               "edge_type": (row.get("payload") or {}).get("edge_type")}
+            for row in ledger_rows if "MEMBER" in str(row.get("aggregate_id"))
+        ]
+        diagnostics["ledger_count"] = len(ledger_rows)
+        reads = [
+            ("commerce360:profile", "commerce360", "entity", profile_id),
+            ("commerce360:campaign", "commerce360", "campaign", campaign_id),
+            ("value360:profile", "value360", "entity", profile_id),
+            ("campaign360", "campaign360", "campaign", campaign_id),
+            ("account360", "account360", "entity", ORGANIZATION),
+        ]
+        for key, surface, kind, subject_id in reads:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            frames[key] = _slots(frame)
+            if key == "commerce360:campaign":
+                contents = {slot["id"]: slot.get("content") for slot in frame["slots"]
+                            if slot["id"] in {"purchase", "value", "campaign_links"}}
+    return {
+        "commerce_contents": contents,
+        "steps": steps,
+        "accounts": [account.get("account_id") for account in accounts],
+        "webhook": delivery.json().get("data"),
+        "batch_accepted": batch.get("accepted"),
+        "batch_events": batch.get("events"),
+        "profile_id": profile_id,
+        "campaign_id": campaign_id,
+        "diagnostics": diagnostics,
+        "frames": frames,
+    }
+
+
+if __name__ == "__main__":
+    _apply_flags()
+    logging.disable(logging.WARNING)
+    print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

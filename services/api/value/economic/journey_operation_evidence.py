@@ -325,15 +325,35 @@ async def _canonical_activity_commerce_operation_evidence(
     scope_field, reader_method, join_basis = dimension
     subject_key = f"{subject_kind}_id"
 
+    # Canonical activity keys a profile's rows by the SDK user id it was
+    # observed under, not the canonical entity id. For a canonical profile,
+    # also read the SDK user ids identity resolution currently resolves to
+    # this exact entity (live alias ownership, as Profile360 journeys do).
+    # An unavailable or truncated alias read keeps the evidence partial.
+    scope_ids = [subject_id]
+    alias_partial = False
+    if subject_kind == "entity":
+        try:
+            from identity.identity import profile_identity
+
+            alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject_id)
+            scope_ids += [uid for uid in alias_read.user_ids if uid != subject_id]
+            alias_partial = bool(alias_read.truncated or not alias_read.available)
+        except Exception:  # noqa: BLE001 - alias outage keeps the read partial
+            alias_partial = True
+
     try:
         from journeys.measurement.repositories.activity_repo import ActivityRepository
 
-        rows = await getattr(ActivityRepository(), reader_method)(
-            tenant_id,
-            subject_id,
-            limit=max_activities + 1,
-            as_of=as_of,
-        )
+        repository = ActivityRepository()
+        rows = []
+        for scope_id in scope_ids:
+            rows.extend(await getattr(repository, reader_method)(
+                tenant_id,
+                scope_id,
+                limit=max_activities + 1,
+                as_of=as_of,
+            ))
     except Exception:  # noqa: BLE001 - a source outage remains an explicit partial state
         return {
             subject_key: subject_id,
@@ -355,8 +375,9 @@ async def _canonical_activity_commerce_operation_evidence(
             "as_of": as_of,
         }
 
-    truncated = len(rows) > max_activities
+    truncated = len(rows) > max_activities or alias_partial
     scanned_rows = rows[:max_activities]
+    allowed_scope = set(scope_ids)
     refs: list[str] = []
     seen_refs: set[str] = set()
     invalid_reference_count = 0
@@ -366,7 +387,7 @@ async def _canonical_activity_commerce_operation_evidence(
     for row in scanned_rows:
         if (
             str(row.get("tenant_id", "")) != tenant_id
-            or str(row.get(scope_field, "")) != subject_id
+            or str(row.get(scope_field, "")) not in allowed_scope
             or row.get("activity_family") != "commerce"
             or row.get("activity_status") in {"tombstoned", "deleted", "consent_restricted"}
         ):

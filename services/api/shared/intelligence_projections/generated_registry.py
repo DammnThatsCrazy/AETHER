@@ -1770,11 +1770,12 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "projectionBindings": []
             },
             {
-                "id": "agents",
-                "requirement": "required",
-                "description": "Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems.",
                 "canonicalAuthorityRefs": ("entity_registry", "graph"),
-                "projectionBindings": []
+                "description": "Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems.",
+                "id": "agents",
+                "partialImplementationReason": "Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded.",
+                "projectionBindings": [],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("communication_facts",),
@@ -1866,10 +1867,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "relationships",
-                "requirement": "required",
-                "description": "Entity scoped relationship evidence for the exact account identity.",
                 "canonicalAuthorityRefs": ("graph", "relationship_facts"),
+                "description": "Entity scoped relationship evidence for the exact account identity.",
+                "id": "relationships",
+                "partialImplementationReason": "Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "relationship360",
@@ -1877,7 +1878,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("evidence", "interactions", "summary")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("entity_registry", "graph", "risk_outputs"),
@@ -1888,10 +1890,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "value",
-                "requirement": "required",
-                "description": "Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.",
                 "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts"),
+                "description": "Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.",
+                "id": "value",
+                "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -1899,7 +1901,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("summary",)
                     }
-                ]
+                ],
+                "requirement": "required"
             }
         ],
         "freshnessPolicy": {
@@ -5191,10 +5194,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "displayName": "Risk 360",
         "domainSlots": [
             {
-                "id": "agent_amplification",
-                "requirement": "required",
-                "description": "Persisted agentic delegation abuse signal only for exact agent subject.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
+                "description": "Persisted agentic delegation abuse signal only for exact agent subject.",
+                "id": "agent_amplification",
+                "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5202,7 +5205,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent",),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "observations", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
@@ -5249,10 +5253,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "evidence_trace",
-                "requirement": "required",
-                "description": "Exact assessment, signal, and source ingress evidence references.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "source_provenance", "transfers"),
+                "description": "Exact assessment, signal, and source ingress evidence references.",
+                "id": "evidence_trace",
+                "partialImplementationReason": "Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5260,7 +5264,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent", "cluster", "contagion_path", "entity", "relationship", "source"),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "id": "execution_exposure",
@@ -5421,10 +5426,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "risk_summary",
-                "requirement": "required",
-                "description": "Exact scoped canonical assessment and dimension state with evidence and confidence.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
+                "description": "Exact scoped canonical assessment and dimension state with evidence and confidence.",
+                "id": "risk_summary",
+                "partialImplementationReason": "Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5432,7 +5437,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent", "cluster", "entity", "relationship", "source"),
                         "sectionIds": ("evidence", "findings", "state", "summary")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "consent_policy_decisions", "entity_graph", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_signals", "social_relationship_evidence_events", "transfers"),
@@ -5450,10 +5456,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "source_trust",
-                "requirement": "required",
-                "description": "Gateway stamped ingress classification for an exact source subject; reliability remains unknown.",
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_signals", "social_relationship_evidence_events", "source_provenance", "transfers"),
+                "description": "Gateway stamped ingress classification for an exact source subject; reliability remains unknown.",
+                "id": "source_trust",
+                "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5461,7 +5467,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("source",),
                         "sectionIds": ("evidence", "findings", "health")
                     }
-                ]
+                ],
+                "requirement": "required"
             }
         ],
         "freshnessPolicy": {
@@ -5651,10 +5658,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "evidence_trace",
-                "requirement": "required",
-                "description": "Evidence references for bounded derived signal records.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Evidence references for bounded derived signal records.",
+                "id": "evidence_trace",
+                "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5662,13 +5669,14 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("evidence_trace",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
-                "id": "freshness",
-                "requirement": "required",
-                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
+                "id": "freshness",
+                "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5676,7 +5684,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("freshness",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("behavioral_signals", "identity"),
@@ -5739,10 +5748,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "id": "signal_summary",
-                "requirement": "required",
-                "description": "Bounded tenant and entity scoped translator-derived signal records.",
                 "canonicalAuthorityRefs": ("behavioral_signals",),
+                "description": "Bounded tenant and entity scoped translator-derived signal records.",
+                "id": "signal_summary",
+                "partialImplementationReason": "Reads translator-derived behavioral_signals rows. They exist only after a behavior profile (churn model probability, asset composition or location history) is scored for the entity, which no tenant route seeds; behavioral-engine scan records use another row shape in the same table and are dropped as invalid rather than reinterpreted.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5750,7 +5759,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("entity",),
                         "sectionIds": ("signal_summary",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("observations", "source_facts", "source_provenance"),
@@ -6610,10 +6620,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "evidence_trace",
-                "requirement": "required",
-                "description": "Canonical economic, payment, commerce, and conversion evidence references for exact supported subjects.",
                 "canonicalAuthorityRefs": ("ai_execution_facts", "canonical_conversions", "commerce", "economic_facts", "payments"),
+                "description": "Canonical economic, payment, commerce, and conversion evidence references for exact supported subjects.",
+                "id": "evidence_trace",
+                "partialImplementationReason": "Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -6621,7 +6631,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source"),
                         "sectionIds": ("evidence", "summary")
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts", "risk_outputs"),
@@ -6734,10 +6745,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "id": "value_summary",
-                "requirement": "required",
-                "description": "Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation.",
                 "canonicalAuthorityRefs": ("ai_execution_facts", "currency_value_normalization", "economic_facts"),
+                "description": "Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation.",
+                "id": "value_summary",
+                "partialImplementationReason": "Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -6745,7 +6756,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "subjectKinds": ("agent", "campaign", "entity", "episode", "journey", "source"),
                         "sectionIds": ("summary",)
                     }
-                ]
+                ],
+                "requirement": "required"
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "canonical_activity", "commerce", "commerce_order_payment_ledger", "journey_steps", "payments"),

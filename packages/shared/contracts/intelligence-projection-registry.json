@@ -7069,7 +7069,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof."
         },
         {
           "id": "anomaly_events",
@@ -7220,7 +7221,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available."
         },
         {
           "id": "propagation_paths",
@@ -7358,7 +7360,8 @@
                 "agent"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot."
         },
         {
           "id": "interventions",
@@ -7479,7 +7482,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects."
         },
         {
           "id": "risk_assessment_state",
@@ -8010,7 +8014,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing."
         },
         {
           "id": "web2_value",
@@ -8333,7 +8338,8 @@
                 "cluster"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present."
         },
         {
           "id": "economic_facts_and_state",
@@ -9843,7 +9849,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Reads translator-derived behavioral_signals rows. They exist only after a behavior profile (churn model probability, asset composition or location history) is scored for the entity, which no tenant route seeds; behavioral-engine scan records use another row shape in the same table and are dropped as invalid rather than reinterpreted."
         },
         {
           "id": "source_inventory",
@@ -10030,7 +10037,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded."
         },
         {
           "id": "evidence_trace",
@@ -10050,7 +10058,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded."
         }
       ],
       "projectionBindings": [
@@ -10241,7 +10250,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded."
         },
         {
           "id": "journeys",
@@ -10297,7 +10307,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead."
         },
         {
           "id": "risk",
@@ -10319,7 +10330,8 @@
             "entity_registry",
             "graph"
           ],
-          "projectionBindings": []
+          "projectionBindings": [],
+          "partialImplementationReason": "Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded."
         },
         {
           "id": "contracts",

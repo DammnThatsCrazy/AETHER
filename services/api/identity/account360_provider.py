@@ -2966,6 +2966,7 @@ class Account360Provider:
             has_account_identity_context = False
 
             if identity.entity_type in _ACCOUNT_ENTITY_TYPES:
+                identity_is_whole_contract = slot.id == ACCOUNT_IDENTITY_SLOT
                 lifecycle_reason = "account_lifecycle_state_not_exposed_by_entity_registry"
                 canonical_identity = {
                     "kind": "entity",
@@ -2988,9 +2989,15 @@ class Account360Provider:
                 }:
                     content = {"sections": [], "claims": []}
                     has_account_identity_context = True
-                    reasons.add("profile360_account_identity_state_unavailable")
-                    limitations.add("profile360_account_identity_state_unavailable")
-                    state = "degraded"
+                    if identity_is_whole_contract:
+                        # account_summary has no projection binding: the exact
+                        # entity-registry identity with evidence is its whole
+                        # contract, so it is available on that identity alone.
+                        state = "available"
+                    else:
+                        reasons.add("profile360_account_identity_state_unavailable")
+                        limitations.add("profile360_account_identity_state_unavailable")
+                        state = "degraded"
                 else:
                     # Preserve provider output if its shape is not the shared
                     # composer contract; never replace it with a guessed shape.
@@ -3001,7 +3008,10 @@ class Account360Provider:
                     content["accountState"] = account_state
                     reasons.add(lifecycle_reason)
                     limitations.add(lifecycle_reason)
-                    if state == "available":
+                    if state == "available" and not identity_is_whole_contract:
+                        # The legacy identity-and-state slot promises account
+                        # state; account_summary's contract leaves lifecycle
+                        # explicitly unknown (``accountState`` above).
                         state = "degraded"
 
             freshness = slot.freshness

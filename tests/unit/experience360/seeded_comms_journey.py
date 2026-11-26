@@ -1,0 +1,208 @@
+"""Seeded email campaign communications journey, driven only through public routes.
+
+Run as a script. It boots ``main.app`` with the staging release flag set plus
+staging's credential-gated provider flags and task settings on local in-memory
+storage (``seeded_commerce_slots_journey._apply_flags``), then walks what a
+tenant observing an ESP email campaign does:
+
+1. signs in (loopback development session) on a plan that includes campaigns;
+2. creates a campaign (``POST /v1/campaigns``) and records the recipient's
+   consent;
+3. sends the recipient's web session through ``POST /v1/batch`` (identify and
+   the campaign landing page) and resolves the canonical profile;
+4. delivers the ESP's profile record to ``POST /v1/comms/webhook`` (identity
+   evidence only) and resolves the provisional provider identity to the
+   canonical profile (``POST /v1/comms/identities/{id}/resolve``), then records
+   the recipient's email marketing opt-in for that profile;
+5. delivers the ESP's observed lifecycle for one campaign email (sent,
+   delivered, opened, clicked) to ``POST /v1/comms/webhook``;
+6. reads Communications 360 (campaign and message) and Campaign 360.
+
+No message is sent anywhere: Aether only observes. Under staging's connector
+consent enforcement a communication is admitted only for a recipient with a
+verified provider identity binding and a consent receipt, so the journey
+exercises exactly that path. It prints one JSON document with each slot's
+state, reason codes and evidence count.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from seeded_agentic_journey import TENANT  # noqa: E402
+from seeded_commerce_slots_journey import _apply_flags, _slots  # noqa: E402
+
+USER = "seed-comms-recipient-1"
+ANONYMOUS = "seed-comms-anon-1"
+SESSION = "seed-comms-session-1"
+RECIPIENT = "seed-recipient@example.com"
+MESSAGE = "seed-klaviyo-message-1"
+THREAD = "seed-klaviyo-thread-1"
+EXTERNAL_CAMPAIGN = "seed-klaviyo-campaign-1"
+UTM = {"utm_source": "klaviyo", "utm_medium": "email", "utm_campaign": "seed-comms-winback"}
+CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
+PROVIDER = "klaviyo"
+PROVIDER_ACCOUNT = "seed-klaviyo-account-1"
+PROVIDER_PROFILE = "seed-klaviyo-profile-1"
+LIFECYCLE = (
+    ("evt-sent", "email_sent", "2026-11-25T08:00:00+00:00"),
+    ("evt-delivered", "email_delivered", "2026-11-25T08:00:05+00:00"),
+    ("evt-opened", "email_opened", "2026-11-25T08:10:00+00:00"),
+    ("evt-clicked", "email_clicked", "2026-11-25T08:11:00+00:00"),
+)
+
+
+def _sdk_context(campaign_id: str, sequence: int, page: dict) -> dict:
+    return {
+        "library": {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"},
+        "surface": "web", "schemaVersion": "1.0.0",
+        "sequence": {"event": sequence, "session": 1}, "page": page,
+        "consent": {"purposes": CONSENT_PURPOSES},
+        "locale": "en-US", "timezone": "UTC", "utcOffsetMinutes": 0,
+        "timeZoneSource": "device", "clockSource": "device",
+        "campaign": {"source": UTM["utm_source"], "medium": UTM["utm_medium"],
+                     "campaign": UTM["utm_campaign"], "canonicalCampaignId": campaign_id},
+        "acquisitionEvidence": {"utmSource": UTM["utm_source"], "utmMedium": UTM["utm_medium"],
+                                "utmCampaign": UTM["utm_campaign"],
+                                "canonicalCampaignId": campaign_id,
+                                "landingPage": page["url"]},
+    }
+
+
+def _wait_for_outbox(repos) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        outbox = repos._IN_MEMORY_STORES.get("event_outbox", {})
+        if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+            break
+        time.sleep(0.25)
+    time.sleep(3.0)
+
+
+def _journey() -> dict:
+    from fastapi.testclient import TestClient
+
+    import main
+    import repositories.repos as repos
+    from repositories.repos import AdminRepository
+
+    steps: list[dict] = []
+    frames: dict[str, list[dict]] = {}
+    diagnostics: dict = {}
+    with TestClient(main.app, base_url="https://testserver") as client:
+
+        def call(method: str, path: str, body: dict | None = None) -> dict:
+            response = client.request(method, path, json=body)
+            steps.append({"step": f"{method} {path}", "status": response.status_code})
+            if response.status_code >= 300:
+                raise SystemExit(json.dumps({
+                    "failed_step": f"{method} {path}", "status": response.status_code,
+                    "body": response.text[:800], "steps": steps,
+                }))
+            return response.json() if response.content else {}
+
+        call("POST", "/v1/auth/development-session")
+        client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
+        campaign_id = call("POST", "/v1/campaigns", {
+            "name": "Seed winback", "channel": "email",
+            "start_date": "2026-11-01", "budget_usd": 300.0, "utm_params": UTM,
+        })["data"]["campaign_id"]
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": CONSENT_PURPOSES,
+            "granted": True, "source": "seeded_comms_journey", "mode": "opt_in",
+            "idempotency_key": "seed-comms-consent-1",
+        })
+        # The recipient's web session through the SDK: identify, then the
+        # campaign landing page (the email's click-through).
+        landing = {"url": "https://seed-comms.example/winback?utm_source=klaviyo&utm_medium=email"
+                          "&utm_campaign=seed-comms-winback", "path": "/winback", "title": "Winback"}
+        sdk = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-25T08:12:05.000Z",
+            "batch": [
+                {"id": f"seed-comms-sdk-{index}", "type": kind, "timestamp": at,
+                 "sessionId": SESSION, "anonymousId": ANONYMOUS, "userId": USER,
+                 "properties": props, "context": _sdk_context(campaign_id, index + 1, landing)}
+                for index, (kind, at, props) in enumerate((
+                    ("identify", "2026-11-25T08:11:30.000Z", {"traits": {"name": "Seed recipient"}}),
+                    ("page", "2026-11-25T08:11:40.000Z", {"url": landing["url"]}),
+                ))
+            ],
+        })
+        diagnostics["sdk_accepted"] = sdk.get("accepted")
+        _wait_for_outbox(repos)
+        profile_id = (call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data") or {}) \
+            .get("canonical_entity_id")
+
+        # The ESP's profile record is identity evidence; the tenant resolves the
+        # provisional provider identity to the recipient's canonical profile.
+        call("POST", "/v1/comms/webhook", {"provider": PROVIDER, "events": [{
+            "event_type": f"{PROVIDER}.profile", "external_id": PROVIDER_PROFILE,
+            "occurred_at": "2026-11-25T07:59:00+00:00",
+            "properties": {"provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                           "provider_profile_id": PROVIDER_PROFILE, "recipient_email": RECIPIENT},
+        }]})
+        provisional = call("GET", "/v1/comms/identities/provisional")["data"]["items"]
+        identity_id = next(row["identity_id"] for row in provisional
+                           if row.get("provider_profile_id") == PROVIDER_PROFILE)
+        call("POST", f"/v1/comms/identities/{identity_id}/resolve",
+             {"canonical_entity_id": profile_id})
+        # The recipient's email marketing opt-in, recorded for the canonical
+        # person the communication consent gate evaluates.
+        call("POST", "/v1/consent/records", {
+            "user_id": profile_id, "purposes": ["marketing"], "granted": True,
+            "source": "seeded_comms_journey_email_opt_in", "mode": "opt_in",
+            "idempotency_key": "seed-comms-consent-email-1",
+        })
+
+        # The ESP's observed lifecycle for one campaign email, delivered to the
+        # tenant's communication webhook (observation only; nothing is sent).
+        comms = call("POST", "/v1/comms/webhook", {
+            "provider": PROVIDER,
+            "events": [
+                {"event_type": event_type, "external_id": f"seed-{event_id}", "occurred_at": at,
+                 "properties": {
+                     "provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                     "provider_event_id": f"seed-{event_id}",
+                     "provider_profile_id": PROVIDER_PROFILE,
+                     "recipient_email": RECIPIENT, "external_campaign_id": EXTERNAL_CAMPAIGN,
+                     "external_message_id": MESSAGE, "external_thread_id": THREAD,
+                     "campaign_id": campaign_id,
+                     "channel": "email", "message_category": "marketing",
+                     **({"link_id": "https://seed-comms.example/winback"}
+                        if event_type == "email_clicked" else {}),
+                 }}
+                for event_id, event_type, at in LIFECYCLE
+            ],
+        })["data"]
+        diagnostics["comms_webhook"] = comms
+        _wait_for_outbox(repos)
+        reads = [
+            ("communications360:campaign", "communications360", "campaign", campaign_id),
+            ("communications360:message", "communications360", "message", MESSAGE),
+            ("campaign360", "campaign360", "campaign", campaign_id),
+        ]
+        for key, surface, kind, subject_id in reads:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            frames[key] = _slots(frame)
+            if key == "campaign360":
+                touchpoints = next(slot for slot in frame["slots"] if slot["id"] == "touchpoints")
+                diagnostics["touchpoint_sections"] = sorted(
+                    (section.get("projectionId"), section.get("sectionId"), section.get("state"))
+                    for section in (touchpoints.get("content") or {}).get("sections", [])
+                )
+    return {"steps": steps, "campaign_id": campaign_id,
+            "diagnostics": diagnostics, "frames": frames}
+
+
+if __name__ == "__main__":
+    _apply_flags()
+    logging.disable(logging.WARNING)
+    print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

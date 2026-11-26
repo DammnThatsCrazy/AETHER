@@ -7,6 +7,8 @@ audience: [architect, ops, buyer]
 status: beta
 since_version: 0.1.0
 source_files: [services/api/journeys/measurement/engine/journey_compiler.py, services/api/journeys/measurement/repositories/activity_repo.py, services/api/journeys/measurement/repositories/journey_step_repo.py, services/api/journeys/measurement/silver_adapters.py, services/api/alembic/versions/20260627_canonical_activity.py, services/api/alembic/versions/20260725_ai_referral_attribution.py, services/api/alembic/versions/20261010_economic_operation_journey_refs.py]
+reviewed_source_commits:
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. commerce_order_ref continuity statements still hold; this document needs no other change.'}
 source_hashes:
   "services/api/alembic/versions/20260627_canonical_activity.py": "sha256:aa34efcf5f337e4430e6727001ee26ca8d657b5d6be9ca7de85b7f151ee668d8"
   "services/api/alembic/versions/20260725_ai_referral_attribution.py": "sha256:09bcc2502136159d1b50a74181c1d06a7eed30c57ffc9c15da6e900776196189"
