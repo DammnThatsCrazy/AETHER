@@ -6080,7 +6080,6 @@
           "id": "journey_summary",
           "requirement": "required",
           "description": "Exact current JourneyVersion record and version evidence.",
-          "partialImplementationReason": "current_version_only_and_source_freshness_threshold_is_unconfigured",
           "canonicalAuthorityRefs": [
             "journeys"
           ],
@@ -6095,6 +6094,9 @@
                 "journey"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "current_version_only"
           ]
         },
         {
@@ -6483,6 +6485,12 @@
             "maxAgeSeconds": 86400,
             "watermarkAuthorities": [
               "campaign_touchpoints"
+            ]
+          },
+          "journey_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "journeys"
             ]
           }
         }
@@ -12259,7 +12267,6 @@
           "id": "product_offer_summary",
           "requirement": "required",
           "description": "Exact tenant-scoped product and offer revisions by canonical product or offer ID.",
-          "partialImplementationReason": "catalog_source_ingestion_coverage_and_freshness_sla_are_unconfigured",
           "canonicalAuthorityRefs": [
             "commerce_product_offer_graph",
             "source_provenance"
@@ -12276,13 +12283,15 @@
                 "offer"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "catalog_source_ingestion_coverage_is_not_established"
           ]
         },
         {
           "id": "catalog_links",
           "requirement": "required",
           "description": "Offer to product links from exact tenant-scoped catalog revisions.",
-          "partialImplementationReason": "catalog_link_coverage_is_limited_to_persisted_product_offer_revisions_and_freshness_sla_is_unconfigured",
           "canonicalAuthorityRefs": [
             "commerce_product_offer_graph",
             "source_provenance"
@@ -12299,6 +12308,9 @@
                 "offer"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "catalog_link_coverage_is_limited_to_persisted_product_offer_revisions"
           ]
         },
         {
@@ -12573,6 +12585,18 @@
             "maxAgeSeconds": 86400,
             "watermarkAuthorities": [
               "risk_outputs"
+            ]
+          },
+          "product_offer_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "commerce_product_offer_graph"
+            ]
+          },
+          "catalog_links": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "commerce_product_offer_graph"
             ]
           }
         }

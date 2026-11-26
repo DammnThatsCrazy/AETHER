@@ -35,10 +35,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "catalog": {
         "agent360": ("capabilities", "delegation_chain", "evidence_trace", "owner_delegator"),
         "campaign360": ("signal_sources", "source_classification"),
+        "commerce360": ("catalog_links", "product_offer_summary"),
         "communications360": ("thread_summary",),
         "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
                          "risk_events", "tool_calls"),
-        "journey360": ("agent_interventions",),
+        "journey360": ("agent_interventions", "journey_summary"),
         "profile360": ("agent_delegations", "location_temporal"),
     },
     "campaign": {

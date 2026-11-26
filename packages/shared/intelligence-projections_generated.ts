@@ -2852,8 +2852,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['commerce_product_offer_graph', 'source_provenance'],
         description: 'Offer to product links from exact tenant-scoped catalog revisions.',
+        disclosedLimitations: ['catalog_link_coverage_is_limited_to_persisted_product_offer_revisions'],
         id: 'catalog_links',
-        partialImplementationReason: 'catalog_link_coverage_is_limited_to_persisted_product_offer_revisions_and_freshness_sla_is_unconfigured',
         projectionBindings: [
           {
             projectionId: 'commerce360',
@@ -2911,8 +2911,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['commerce_product_offer_graph', 'source_provenance'],
         description: 'Exact tenant-scoped product and offer revisions by canonical product or offer ID.',
+        disclosedLimitations: ['catalog_source_ingestion_coverage_is_not_established'],
         id: 'product_offer_summary',
-        partialImplementationReason: 'catalog_source_ingestion_coverage_and_freshness_sla_are_unconfigured',
         projectionBindings: [
           {
             projectionId: 'commerce360',
@@ -2975,6 +2975,14 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       onStale: 'mark_affected_slots_stale',
       requirementStatus: 'contract_requirement_not_provider_attestation',
       slots: {
+        catalog_links: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['commerce_product_offer_graph']
+        },
+        product_offer_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['commerce_product_offer_graph']
+        },
         risk: {
           maxAgeSeconds: 86400,
           watermarkAuthorities: ['risk_outputs']
@@ -4230,8 +4238,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['journeys'],
         description: 'Exact current JourneyVersion record and version evidence.',
+        disclosedLimitations: ['current_version_only'],
         id: 'journey_summary',
-        partialImplementationReason: 'current_version_only_and_source_freshness_threshold_is_unconfigured',
         projectionBindings: [
           {
             projectionId: 'episode360',
@@ -4302,6 +4310,10 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         evidence_trace: {
           maxAgeSeconds: 86400,
           watermarkAuthorities: ['campaign_touchpoints']
+        },
+        journey_summary: {
+          maxAgeSeconds: 86400,
+          watermarkAuthorities: ['journeys']
         },
         touchpoints: {
           maxAgeSeconds: 86400,

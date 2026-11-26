@@ -167,6 +167,11 @@ WRITERS = [
     ("intelligence.risk360.store", "RiskAssessmentRepository", "upsert_scoped", "risk_outputs"),
     ("intelligence.risk360.store", "RiskAssessmentRepository", "update_scoped", "risk_outputs"),
     ("journeys.measurement.repositories.touchpoint_repo", "TouchpointRepository", "upsert", "campaign_touchpoints"),
+    ("value.commerce.product_offer_catalog", "CommerceProductOfferCatalogRepository", "record_product",
+     "commerce_product_offer_graph"),
+    ("value.commerce.product_offer_catalog", "CommerceProductOfferCatalogRepository", "record_offer",
+     "commerce_product_offer_graph"),
+    ("journeys.measurement.repositories.journey_repo", "JourneyRepository", "create_version", "journeys"),
 ]
 
 

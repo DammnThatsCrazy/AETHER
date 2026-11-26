@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 
@@ -28,6 +29,7 @@ class JourneyRepository:
     async def _pool(self):
         return await get_pool()
 
+    @advances_watermark("journeys")
     async def create_version(
         self,
         journey: dict[str, Any],
