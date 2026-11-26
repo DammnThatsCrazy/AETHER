@@ -407,7 +407,7 @@ class RepositoryGeographicRelatedAuthorityReader:
                 "profileUpdatedAt": observed,
             },
             evidence=[ref],
-            authorities=("entities", "entity_identity"),
+            authorities=("identity",),
             latest_observed_at=observed,
         )
 

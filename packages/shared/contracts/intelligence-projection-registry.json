@@ -1147,6 +1147,7 @@
       ],
       "canonicalAuthorities": [
         "campaign_facts",
+        "campaign_touchpoints",
         "context_capsules",
         "economic_facts",
         "entity_graph",
@@ -10809,6 +10810,7 @@
           "description": "Exact campaigns linked to a canonical location fact.",
           "canonicalAuthorityRefs": [
             "campaign_facts",
+            "campaign_touchpoints",
             "locations",
             "context_capsules",
             "geo_temporal_timezone_assertions"
@@ -11091,6 +11093,7 @@
       "sourceOfTruth": {
         "canonicalAuthorities": [
           "campaign_facts",
+          "campaign_touchpoints",
           "cohort_membership",
           "context_capsules",
           "economic_facts",

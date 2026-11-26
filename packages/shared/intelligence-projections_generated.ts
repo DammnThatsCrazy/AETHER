@@ -829,7 +829,7 @@ export const intelligenceProjectionDefinitions: Record<
     implementationBlueprint: 'docs/architecture/blueprints/geographic360.md',
     ownsCanonicalTruth: false,
     subjectKinds: ['entity', 'population', 'source'],
-    canonicalAuthorities: ['campaign_facts', 'context_capsules', 'economic_facts', 'entity_graph', 'geo_observations', 'geo_temporal_timezone_assertions', 'gold_temporal_heatmap', 'identity', 'journeys', 'locations', 'risk_outputs', 'risk_signals', 'temporal'],
+    canonicalAuthorities: ['campaign_facts', 'campaign_touchpoints', 'context_capsules', 'economic_facts', 'entity_graph', 'geo_observations', 'geo_temporal_timezone_assertions', 'gold_temporal_heatmap', 'identity', 'journeys', 'locations', 'risk_outputs', 'risk_signals', 'temporal'],
     hardDependencies: ['context_capsule_semantics', 'temporal_kernel'],
     projectionDependencies: ['profile360', 'temporal360'],
     optionalProjectionDependencies: [],
@@ -4381,7 +4381,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        canonicalAuthorityRefs: ['campaign_facts', 'context_capsules', 'geo_temporal_timezone_assertions', 'locations'],
+        canonicalAuthorityRefs: ['campaign_facts', 'campaign_touchpoints', 'context_capsules', 'geo_temporal_timezone_assertions', 'locations'],
         description: 'Exact campaigns linked to a canonical location fact.',
         id: 'campaigns',
         partialImplementationReason: 'Campaign touchpoints join only by exact location source observation ID; missing touchpoints, full campaign coverage, history, and freshness remain unknown.',
@@ -4659,7 +4659,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       }
     ],
     sourceOfTruth: {
-      canonicalAuthorities: ['campaign_facts', 'cohort_membership', 'context_capsules', 'economic_facts', 'entity_graph', 'entity_registry', 'geo_observations', 'geo_temporal_timezone_assertions', 'gold_temporal_heatmap', 'graph', 'identity', 'journeys', 'locations', 'population_definitions', 'risk_outputs', 'risk_signals', 'temporal'],
+      canonicalAuthorities: ['campaign_facts', 'campaign_touchpoints', 'cohort_membership', 'context_capsules', 'economic_facts', 'entity_graph', 'entity_registry', 'geo_observations', 'geo_temporal_timezone_assertions', 'gold_temporal_heatmap', 'graph', 'identity', 'journeys', 'locations', 'population_definitions', 'risk_outputs', 'risk_signals', 'temporal'],
       ownsCanonicalTruth: false,
       prohibitedOwnership: ['economic_facts', 'execution_facts', 'graph', 'identity', 'observations', 'risk_outputs', 'source_provenance']
     },
