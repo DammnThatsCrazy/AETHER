@@ -117,6 +117,7 @@ runtime:
       - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
       - AETHER_ACTIVATION_ENABLED
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -162,13 +163,15 @@ runtime:
       # Self-serve onboarding (/v1/activation, the web onboarding page);
       # production stays off until the staging proof passes.
       - AETHER_ACTIVATION_ENABLED
+      # AI invocation telemetry from tenant server credentials becomes
+      # ai_execution_facts (Workflow360, Execution360 cost, Value360 AI cost).
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED
       - AETHER_AGENT_WORKER_BRIDGE_ENABLED
       - AETHER_AI_EFFICIENCY_RECOMMENDATIONS_ENABLED
-      - AETHER_AI_EXECUTION_FACTS_ENABLED
       - AETHER_AI_OUTCOME_EFFICIENCY_ENABLED
       - AETHER_ANTI_DISTILLATION_ENABLED
       - AETHER_ASSETS_ADMIN_ENABLED

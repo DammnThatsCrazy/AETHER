@@ -103,6 +103,19 @@ def _journey() -> dict:
             event(1, "agent_tool_invocation_observed", "2026-11-26T10:00:02.000Z", toolName="search",
                   serverName=MCP_SERVER, provider="catalog-co", protocol="mcp"),
             event(2, "agent_execution_succeeded", "2026-11-26T10:00:05.000Z"),
+            # Model invocation telemetry from the tenant's server credential: the
+            # agent runtime reports usage and cost, never prompt or completion.
+            {"id": "ai-invocation-1", "type": "ai_invocation_observed", "timestamp": "2026-11-26T10:00:03.000Z",
+             "userId": PERSON, "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
+             "properties": {
+                 "invocation_id": "ai-invocation-1", "observed_at": "2026-11-26T10:00:03Z",
+                 "workflow_run_id": WORKFLOW_RUN, "action_id": RUN, "agent_id": AGENT, "entity_id": PERSON,
+                 "task_type": "product_search", "provider": "model-provider", "model": "model-x",
+                 "status": "succeeded", "currency": "USD", "input_tokens": 1200, "output_tokens": 300,
+                 "latency_ms": 840.0,
+                 "provenance": {"source": "sdk", "raw_event_hash": "seed-hash-ai-invocation-1",
+                                "schema_version": "ai.execution.v1"}},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
         ]})
         _wait_for_outbox()
         time.sleep(2.0)

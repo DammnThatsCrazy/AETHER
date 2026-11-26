@@ -41,7 +41,7 @@ source_hashes:
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:04a852c26b9427b85cae6f0c155c93065af2c928b798f2ded88e55224aed70d2"
   "services/api/identity/": "sha256:5616a7c55b64d179a3755ae1a5604b17ead5e6d43d5c7b2e1bb70f6248eaa8be"
-  "services/api/ingestion/": "sha256:deea36d30d6bf9859b56f16ffc43c7a664495d47873c9e80c060f5dc62228318"
+  "services/api/ingestion/": "sha256:85be8483e91d388fcfe62a513455b40d8137c63b1ae972910dbe56852b426335"
   "services/api/intelligence/": "sha256:6619049a9f78baf92d0e29cbbcd1a5c96a9fc1a82b30024c2420f3ae9945ab8a"
   "services/api/journeys/": "sha256:2bcae8338fad6646b68d659c129fa803d2dcc478dab8b7af4dfabcce2c610ce3"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -754,6 +754,18 @@ signature_invalid, unavailable) is never scored `healthy`; it is at most
 `degraded`. Setting `AETHER_KILL_DEPRECATED_INGEST_ALIASES=true`
 retires them with HTTP 410 (routes stay mounted; their bodies return the
 retired error and direct callers to `/v1/batch`).
+
+**Server-credential events:** a canonical event the registry marks
+`sdkEmitable: false` is rejected with `event_not_sdk_emittable`, with one
+exception. `ai_invocation_observed` (model usage, cost and latency, never
+prompt or completion content) is accepted from a server-held credential (a
+secret or tenant API key, a service credential or a signed-in session), so a
+tenant's backend or agent runtime can report it. A publishable key or public
+ingest identifier still gets `event_not_sdk_emittable`. The AI execution fact
+projector takes the tenant from the authenticated context and rejects a
+payload whose `tenant_id` names another tenant. With
+`AETHER_AI_EXECUTION_FACTS_ENABLED` (on in staging) the event becomes an AI
+execution fact that Workflow360, Execution360 and Value360 read.
 
 **Optional observation envelope:** when `AETHER_OBSERVATION_ENVELOPE_ENABLED`
 is on, both the V1 event-bus path and V2 transactional Bronze/outbox path add
