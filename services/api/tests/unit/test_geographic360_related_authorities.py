@@ -399,11 +399,15 @@ async def test_provider_places_related_slots_in_required_slot_contract():
         related_authority_reader=FakeRelatedReader(),
     ).project(request, context)
 
-    state = next(section for section in result.sections if section.id == "state")
-    slots = state.content["requiredSlots"]
-    assert all(slots[slot_id]["content"] == {"exactJoin": True} for slot_id in (
-        "campaigns", "journeys", "profiles", "risk", "value"
-    ))
-    assert {"campaigns_authority", "journeys_authority", "profiles_authority", "risk_authority", "value_authority"}.issubset(
-        set(state.canonicalAuthorityRefs)
-    )
+    sections = {section.id: section for section in result.sections}
+    state = sections["state"]
+    related = ("campaigns", "journeys", "profiles", "risk", "value")
+    # Each related slot renders in its own section citing only its authority;
+    # the shared state section (bound by every location slot) cites none of them.
+    assert all(sections[slot_id].content["content"] == {"exactJoin": True} for slot_id in related)
+    for slot_id in related:
+        assert f"{slot_id}_authority" in sections[slot_id].canonicalAuthorityRefs
+        others = {f"{other}_authority" for other in related if other != slot_id}
+        assert not others & set(sections[slot_id].canonicalAuthorityRefs)
+    assert not set(state.content["requiredSlots"]) & set(related)
+    assert not {f"{slot_id}_authority" for slot_id in related} & set(state.canonicalAuthorityRefs)

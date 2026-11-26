@@ -1178,6 +1178,12 @@
       "outputSections": [
         "summary",
         "state",
+        "activity_density",
+        "journeys",
+        "campaigns",
+        "profiles",
+        "value",
+        "risk",
         "timeline",
         "evidence",
         "findings",
@@ -10764,7 +10770,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "activity_density"
               ],
               "subjectKinds": [
                 "entity"
@@ -10788,7 +10794,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "journeys"
               ],
               "subjectKinds": [
                 "entity"
@@ -10812,7 +10818,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "campaigns"
               ],
               "subjectKinds": [
                 "entity",
@@ -10838,7 +10844,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "profiles"
               ],
               "subjectKinds": [
                 "entity"
@@ -10862,7 +10868,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "value"
               ],
               "subjectKinds": [
                 "entity"
@@ -10887,7 +10893,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "risk"
               ],
               "subjectKinds": [
                 "entity",

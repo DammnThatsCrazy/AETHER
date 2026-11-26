@@ -834,7 +834,7 @@ export const intelligenceProjectionDefinitions: Record<
     projectionDependencies: ['profile360', 'temporal360'],
     optionalProjectionDependencies: [],
     inputRefs: ['EntityRef', 'GraphSnapshotRef', 'PageRequest', 'TimeRangeFilter'],
-    outputSections: ['evidence', 'findings', 'normalization', 'state', 'summary', 'timeline'],
+    outputSections: ['activity_density', 'campaigns', 'evidence', 'findings', 'journeys', 'normalization', 'profiles', 'risk', 'state', 'summary', 'timeline', 'value'],
     supportedTemporalModes: ['as_of', 'compare', 'relative', 'window'],
     surfaceIds: ['geographic360'],
     capabilityKeys: ['geographic360.explore', 'geographic360.read'],
@@ -4375,7 +4375,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity'],
-            sectionIds: ['state']
+            sectionIds: ['activity_density']
           }
         ],
         requirement: 'required'
@@ -4390,7 +4390,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity', 'population', 'source'],
-            sectionIds: ['state']
+            sectionIds: ['campaigns']
           }
         ],
         requirement: 'required'
@@ -4467,7 +4467,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity'],
-            sectionIds: ['state']
+            sectionIds: ['journeys']
           }
         ],
         requirement: 'required'
@@ -4539,7 +4539,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity'],
-            sectionIds: ['state']
+            sectionIds: ['profiles']
           }
         ],
         requirement: 'required'
@@ -4554,7 +4554,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity', 'population', 'source'],
-            sectionIds: ['state']
+            sectionIds: ['risk']
           }
         ],
         requirement: 'required'
@@ -4584,7 +4584,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
             projectionId: 'geographic360',
             role: 'primary',
             subjectKinds: ['entity'],
-            sectionIds: ['state']
+            sectionIds: ['value']
           }
         ],
         requirement: 'required'

@@ -751,7 +751,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("profile360", "temporal360"),
         "optionalProjectionDependencies": [],
         "inputRefs": ("EntityRef", "GraphSnapshotRef", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("evidence", "findings", "normalization", "state", "summary", "timeline"),
+        "outputSections": ("activity_density", "campaigns", "evidence", "findings", "journeys", "normalization", "profiles", "risk", "state", "summary", "timeline", "value"),
         "supportedTemporalModes": ("as_of", "compare", "relative", "window"),
         "surfaceIds": ("geographic360",),
         "capabilityKeys": ("geographic360.explore", "geographic360.read"),
@@ -4262,7 +4262,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity",),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("activity_density",)
                     }
                 ],
                 "requirement": "required"
@@ -4277,7 +4277,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity", "population", "source"),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("campaigns",)
                     }
                 ],
                 "requirement": "required"
@@ -4354,7 +4354,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity",),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("journeys",)
                     }
                 ],
                 "requirement": "required"
@@ -4426,7 +4426,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity",),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("profiles",)
                     }
                 ],
                 "requirement": "required"
@@ -4441,7 +4441,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity", "population", "source"),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("risk",)
                     }
                 ],
                 "requirement": "required"
@@ -4471,7 +4471,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "geographic360",
                         "role": "primary",
                         "subjectKinds": ("entity",),
-                        "sectionIds": ("state",)
+                        "sectionIds": ("value",)
                     }
                 ],
                 "requirement": "required"

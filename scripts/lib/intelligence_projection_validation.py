@@ -336,6 +336,12 @@ _OUTPUT_SECTIONS = frozenset(
         "availability_price",
         "value",
         "risk",
+        # Location 360 slot-scoped Geographic 360 sections: content from an
+        # authority beyond the shared location authorities renders apart from
+        # the shared state section (with "journeys", "value" and "risk").
+        "activity_density",
+        "campaigns",
+        "profiles",
         "workflow_summary",
         "journey_attribution",
         "likely_next_states",
