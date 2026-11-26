@@ -78,6 +78,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
 | WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | open — next after WO-08; designed with questions first (see below) |
+| WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
 
