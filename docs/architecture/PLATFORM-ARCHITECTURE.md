@@ -75,6 +75,7 @@ reviewed_source_commits:
   - {'commit': 'fea42ee5', 'reason': 'Reviewed fea42ee5: POST /v1/profile/resolve (identifier in the body, same read authority as GET) and its read-semantic, delegated-MCP and Access Kit capability registration in the middleware; this document needs no other change.'}
   - {'commit': '5dcf75ba', 'reason': 'Reviewed 5dcf75ba: the contract generator now types freshnessPolicy.slots and states per-slot maximum ages in the surface catalog. Generated-output typing only; this document needs no change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
   "packages/shared/": "sha256:342af4bf7575620b84e0d6fce89f1bba4e31257f11af8b3e80263a1be8402f30"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
@@ -713,7 +714,10 @@ history, policy, and freshness remain unknown.
 Account360 `members` accepts a graph membership edge only when its exact tenant
 graph-mutation-ledger aggregate proves the edge is live and the member resolves
 to a canonical tenant entity; the bounded scans do not establish full roster
-coverage or freshness.
+coverage or freshness. Account360 `account_summary` is available on the exact
+entity-registry identity with evidence; account lifecycle state stays an
+explicit unknown in its content and limitations, as its contract states,
+rather than degrading the identity.
 Account360 contract evidence requires the billing authority's explicit
 `contract_profile_id` on an exact tenant and account row; a generic storage
 `id` is not promoted to contract identity. Obligations, history, and freshness

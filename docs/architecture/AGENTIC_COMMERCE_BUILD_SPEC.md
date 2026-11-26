@@ -16,6 +16,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '01beec62', 'reason': 'Reviewed 01beec62: Outcome360 accepts entity subjects matching only same-id human (user) outcome rows, and Profile360 value_summary / economic_value_context bind it for entity subjects; this document needs no other change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Experience 360 commerce paragraph for campaign scope validation and profile alias reads.'}
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
@@ -294,7 +295,17 @@ coverage, policy, and freshness remain unknown.
 The shared Experience 360 frame route is a read-only consumer of these
 authorities. Campaign and Journey commerce links require exact same-tenant
 `commerce_order_ref` evidence; episode-linked payment evidence remains unknown
-until a canonical episode-to-order reference is available. Operating cost,
+until a canonical episode-to-order reference is available. A revenue event is
+campaign-scoped only when it names its canonical campaign
+(`context.campaign.canonicalCampaignId` or
+`context.acquisitionEvidence.canonicalCampaignId`) and the Silver dispatcher's
+CampaignResolver confirms that UUID for the tenant; the revenue row and its
+canonical commerce activity then carry the campaign beside the order
+reference. UTM-only, conflicting, unknown or client-supplied claims never scope
+an order. Canonical activity keys a profile's commerce by the SDK user id it was
+observed under, so a canonical profile's Commerce 360 and Economic360 commerce
+evidence also reads the SDK user ids identity resolution currently resolves to
+that exact entity; an unavailable or truncated alias read stays partial. Operating cost,
 gross value, measured outcomes, payment, and settlement remain separate facts.
 
 External-agent run evidence accepts optional caller-reported payment-intent

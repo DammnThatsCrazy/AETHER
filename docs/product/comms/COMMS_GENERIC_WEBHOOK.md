@@ -11,6 +11,7 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR Communication360 repository diff: bounded participant and exact-reference reads do not change webhook signature validation, endpoint ownership, or ingestion procedure."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the accepted event types and the consent-gated recipient binding path.'}
 source_hashes:
   "services/api/connectors/integrations/connectors/routes.py": "sha256:d537cd13e0607f0d8e9c9db85797bdfcf42cb450815883dee6a44c8cca987a5e"
   "services/api/connectors/integrations/providers/payment_rails/signature_verify.py": "sha256:45848e154923bd4fa5709d52a1a6d858cdfbdfb36ece7446b61df7163eb5f7e4"
@@ -122,8 +123,19 @@ rejected and counted (`comms_webhook_signature_failures_total`).
 - `event_type` must be a canonical communication event
   (`email_queued|processed|sent|delivered|deferred|bounced|dropped|opened|
   clicked|replied|spam_complaint|suppressed`, `unsubscribe_observed`,
-  `message_sent/received/replied_observed`, `notification_*`). Unknown types
-  are rejected with a 400.
+  `message_sent/received/replied_observed`, `notification_*`), or one of the
+  provider-namespaced records connectors also ingest, in the request's own
+  `provider` namespace: `<provider>.profile` (identity evidence only, recorded
+  in the provider identity bridge and never a communication) and
+  `<provider>.campaign` / `<provider>.flow` (catalog records). Any other type,
+  including another provider's namespace, is rejected with a 400.
+- Under connector communication consent enforcement (on in staging) a
+  communication is admitted only when its recipient resolves through an
+  explicitly resolved provider identity (`provider_profile_id` or
+  `provider_recipient_id`) to a canonical profile that holds a consent receipt
+  for the event's purpose; otherwise it is dropped and counted as `skipped`.
+  A recipient's first binding comes from a `<provider>.profile` record and
+  the tenant's `POST /v1/comms/identities/{identity_id}/resolve`.
 - `recipient_email` transits in memory only: it is hashed to a tenant-scoped
   alias before any storage (ADR-C10). Prefer sending `recipient_alias_id`
   (a hash you obtained from Aether) when possible.
