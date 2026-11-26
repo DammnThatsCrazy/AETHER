@@ -1,0 +1,81 @@
+"""Run one seeded journey exactly as its own script, then read the whole catalog.
+
+``python catalog_probe.py <journey_script.py>``. The journey runs as ``__main__``
+(its own flags and setup), while every ``POST /v1/experience360/frames`` subject
+it reads is recorded at the HTTP client. Afterwards, in the same process and
+tenant, every product 360 surface is read for every recorded subject whose kind
+it supports. Prints ``CATALOG_PROBE_RESULT <json>``: per surface, per required
+slot, the best state reached and its subject and reasons.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import runpy
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+#: State ranking: a slot's best read across subjects.
+RANK = {"available": 6, "partial": 5, "degraded": 4, "stale": 4, "empty": 3,
+        "unknown": 2, "missing": 1, "suppressed": 1, "not_applicable": 0}
+
+_SEEN: set[tuple[str, str]] = set()
+_original_request = TestClient.request
+
+
+def _recording_request(self, method, url, *args, **kwargs):
+    if str(url).endswith("/v1/experience360/frames") and isinstance(kwargs.get("json"), dict):
+        subject = kwargs["json"].get("subject") or {}
+        if subject.get("kind") and subject.get("id"):
+            _SEEN.add((str(subject["kind"]), str(subject["id"])))
+    return _original_request(self, method, url, *args, **kwargs)
+
+
+def _read_catalog() -> dict:
+    import main
+    from shared.intelligence_projections.generated_registry import PRODUCT_360_SURFACE_DEFINITIONS
+
+    catalog: dict[str, dict[str, dict]] = {}
+    with TestClient(main.app, base_url="https://testserver") as client:
+        client.post("/v1/auth/development-session")
+        for surface_id, surface in sorted(PRODUCT_360_SURFACE_DEFINITIONS.items()):
+            kinds = set(surface.get("subjectKinds") or ())
+            best: dict[str, dict] = {}
+            for kind, subject_id in sorted(_SEEN):
+                if kind not in kinds:
+                    continue
+                response = _original_request(client, "POST", "/v1/experience360/frames", json={
+                    "surfaceId": surface_id, "subject": {"kind": kind, "id": subject_id}})
+                if response.status_code != 200:
+                    continue
+                for slot in response.json().get("slots") or []:
+                    current = best.get(slot["id"])
+                    if current is None or RANK.get(slot["state"], 0) > RANK.get(current["state"], 0):
+                        best[slot["id"]] = {"state": slot["state"], "subject": f"{kind}:{subject_id}",
+                                            "reasonCodes": (slot.get("reasonCodes") or [])[:4]}
+            if best:
+                catalog[surface_id] = best
+    return catalog
+
+
+if __name__ == "__main__":
+    journey = Path(sys.argv[1]).resolve()
+    sys.path.insert(0, str(journey.parent))
+    TestClient.request = _recording_request
+    status = "ok"
+    sink = io.StringIO()
+    try:
+        with redirect_stdout(sink):
+            runpy.run_path(str(journey), run_name="__main__")
+    except SystemExit as exc:
+        status = f"exit: {str(exc)[:300]}"
+    if "failed_step" in sink.getvalue():
+        status = "failed: " + sink.getvalue()[:300]
+    catalog = _read_catalog()
+    print("CATALOG_PROBE_RESULT " + json.dumps({"journey": journey.name, "status": status,
+                                                 "subjects": sorted(f"{k}:{i}" for k, i in _SEEN),
+                                                 "catalog": catalog}, default=str))
