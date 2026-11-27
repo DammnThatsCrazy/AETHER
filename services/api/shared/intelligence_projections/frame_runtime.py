@@ -281,11 +281,22 @@ async def build_experience360_frame(
 
         identity_provider = identity360_provider or Identity360Provider()
         try:
+            # The frame's own evaluated policy disposition per readable slot
+            # (slot-level when present, else the frame gate), timestamped.
             identity_result = await identity_provider.read(
                 request.tenantId,
                 request.subject.kind,
                 request.subject.id,
                 requested_slot_ids=identity_readable_slot_ids,
+                policy_decisions={
+                    slot_id: (
+                        disposition
+                        if disposition.evaluatedAt
+                        else disposition.model_copy(update={"evaluatedAt": evaluation.evaluatedAt})
+                    )
+                    for slot_id in identity_readable_slot_ids
+                    for disposition in (selected_policy.get(slot_id, frame_gate),)
+                },
             )
         except Exception:  # noqa: BLE001 - direct identity reads fail closed
             identity_result = None
