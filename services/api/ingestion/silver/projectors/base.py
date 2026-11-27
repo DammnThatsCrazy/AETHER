@@ -88,6 +88,14 @@ class BaseProjector:
                 silver_table, exc,
             )
         try:
+            # Identified people's session episodes, linked to the touchpoint
+            # and journey each event produced (gated; never fails ingestion).
+            from journeys.measurement.episodes.session_producer import record_session_activities
+
+            await record_session_activities(emitted)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("session episode producer failed: %s", type(exc).__name__)
+        try:
             from journeys.measurement.activity_rebuild import request_for_activities
 
             await request_for_activities(emitted)

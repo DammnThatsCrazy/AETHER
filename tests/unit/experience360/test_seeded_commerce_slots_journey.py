@@ -101,8 +101,12 @@ def test_storefront_agent_membership_is_in_the_mutation_ledger(journey):
 def test_campaign_order_facts_keep_exact_money(journey):
     purchase = journey["commerce_contents"]["purchase"]["sections"][0]["content"]
     facts = purchase["purchaseFacts"]
-    assert [(f["commerceOrderRef"], f["amount"], f["currency"], f["provider"]) for f in facts] == [
-        (ORDER_REF, "42.50", "USD", "shopify")
+    # The Shopify order plus the two Stripe payments (card PaymentIntent and
+    # crypto onramp) that name it by its exact commerce order reference.
+    assert [(f["kind"], f["commerceOrderRef"], f["amount"], f["currency"], f["provider"]) for f in facts] == [
+        ("order", ORDER_REF, "42.50", "USD", "shopify"),
+        ("payment", ORDER_REF, "42.50", "USD", "stripe"),
+        ("payment", ORDER_REF, "42.50", "USD", "stripe"),
     ]
     links = journey["commerce_contents"]["campaign_links"]["sections"][0]["content"]["links"]
     assert [link["commerceOrderRef"] for link in links] == [ORDER_REF]

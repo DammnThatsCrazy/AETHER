@@ -60,6 +60,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "account360": ("account_summary", "agents", "members", "relationships"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
+        # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
+        # session for the Shopify order, by its exact commerce order reference.
+        "value360": ("web2_value", "web3_value"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -72,8 +75,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
     "profile": {
+        # The person's session episode, linked to the touchpoints and journey
+        # its own events produced (reference linker + per-version link scan).
+        "episode360": ("episode_summary", "evidence_trace", "timeline", "touchpoints"),
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
+        "journey360": ("episodes", "evidence_trace", "touchpoints"),
         "risk360": ("evidence_trace", "risk_summary"),
         "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
                        "source_inventory"),
@@ -101,13 +108,12 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'response_events', 'risk_flags',
     ),
     "episode360": (
-        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'participants', 'risk_flags', 'sessions', 'touchpoints',
+        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'participants', 'risk_flags', 'sessions',
     ),
     "execution360": ('authority_check',),
     "identity360": ('devices_sessions', 'namespace_map', 'policy_redactions', 'wallets'),
     "journey360": (
-        'attribution', 'communications', 'conversions', 'dropoffs', 'episodes', 'evidence_trace',
-        'recommended_actions', 'touchpoints',
+        'attribution', 'communications', 'conversions', 'dropoffs', 'recommended_actions',
     ),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
@@ -131,7 +137,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "value360": (
         'confidence', 'financial_risk', 'ltv',
-        'revenue_events', 'web2_value', 'web3_value',
+        'revenue_events',
     ),
     "workflow360": (
         'actions', 'actors', 'agent_steps', 'approvals', 'evidence_trace', 'failures', 'outcomes', 'risk',

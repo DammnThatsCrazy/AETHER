@@ -122,6 +122,61 @@ def _slots(frame: dict) -> list[dict]:
     ]
 
 
+STRIPE_WEBHOOK_SECRET = "whsec_seed_commerce_stripe"  # local fixture value, never a real secret
+STRIPE_ONRAMP_TX = "0xseedcommerceonramp0000000000000000000000000000000000000000000001"
+
+
+def _stripe_payments(client, call, steps: list[dict]) -> None:
+    """The tenant connects Stripe payment rails and Stripe reports two payments
+    for the Shopify order: a card PaymentIntent and a crypto onramp session.
+
+    Credentials go through the credential API (create, test, activate), the
+    webhook endpoint is minted by the tenant, and each event is Stripe-signed
+    (``t=<unix>,v1=<hmac>``) with that endpoint's secret.
+    """
+    slot = "/v1/providers/credentials/stripe/slots/webhook_signing_secret"
+    created = call("PUT", f"{slot}?environment=sandbox",
+                   {"value": STRIPE_WEBHOOK_SECRET, "idempotency_key": "seed-commerce-stripe-whsec"})
+    version = (created.get("data") or created).get("credential_version") or 1
+    call("POST", f"{slot}/test?environment=sandbox")
+    call("POST", f"{slot}/activate?environment=sandbox", {"credential_version": version})
+    endpoint = call("POST", "/v1/integrations/providers/stripe/webhook-endpoints",
+                    {"environment": "sandbox"})
+    endpoint_id = (endpoint.get("data") or endpoint).get("endpoint_id") or (endpoint.get("data") or endpoint).get("id")
+    amount_minor = int(round(float(ORDER["total_price"]) * 100))
+    events = [
+        {"id": "evt_seed_commerce_pi", "type": "payment_intent.succeeded", "created": 1763974980,
+         "data": {"object": {"id": "pi_seed_commerce_1", "object": "payment_intent",
+                             "amount": amount_minor, "amount_received": amount_minor,
+                             "currency": ORDER["currency"].lower(), "status": "succeeded",
+                             "payment_method_types": ["card"],
+                             "metadata": {"aether_order_ref": COMMERCE_ORDER_REF}}}},
+        {"id": "evt_seed_commerce_onramp", "type": "crypto.onramp_session_updated", "created": 1763974990,
+         "data": {"object": {"id": "cos_seed_commerce_1", "object": "crypto.onramp_session",
+                             "status": "fulfillment_complete",
+                             "metadata": {"commerce_order_ref": COMMERCE_ORDER_REF},
+                             "transaction_details": {
+                                 "source_amount": ORDER["total_price"], "source_currency": "usd",
+                                 "destination_amount": "42.400000", "destination_currency": "usdc",
+                                 "destination_network": "base", "transaction_id": "ot_seed_commerce_1",
+                                 "transaction_hash": STRIPE_ONRAMP_TX,
+                                 "wallet_address": "0x00000000000000000000000000000000000c0ffe",
+                                 "fees": {"network_fee": "0.01", "transaction_fee": "0.09"}}}}},
+    ]
+    for event in events:
+        body = json.dumps(event).encode()
+        stamp = str(int(time.time()))
+        mac = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
+        path = f"/v1/integrations/webhooks/payment-rails/stripe/{endpoint_id}"
+        response = client.post(path, content=body, headers={
+            "Stripe-Signature": f"t={stamp},v1={mac}", "Content-Type": "application/json"})
+        steps.append({"step": f"POST {path} [{event['type']}]", "status": response.status_code})
+        if response.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": f"stripe {event['type']}",
+                                         "status": response.status_code,
+                                         "body": response.text[:800], "steps": steps}))
+
+
 def _journey() -> dict:
     import httpx
     from fastapi.testclient import TestClient
@@ -200,6 +255,7 @@ def _journey() -> dict:
             raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
                                          "body": delivery.text[:800], "steps": steps}))
 
+        _stripe_payments(client, call, steps)
         call("POST", "/v1/consent/records", {
             "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": CONSENT_PURPOSES,
             "granted": True, "source": "seeded_commerce_slots_journey", "mode": "opt_in",

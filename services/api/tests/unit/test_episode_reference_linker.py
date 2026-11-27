@@ -100,3 +100,47 @@ async def test_an_event_indexed_to_one_episode_never_links_a_second() -> None:
     first = await _episode(engine, "evt-4")
     await reference_linker.link_episode_source_event(TENANT, first, "evt-4", engine=engine)
     assert await reference_linker.link_episode_source_event(TENANT, "ep-other", "evt-4", engine=engine) is None
+
+
+@pytest.mark.asyncio
+async def test_journey_compile_records_a_complete_link_scan_for_its_version() -> None:
+    engine = EpisodeEngine()
+    _touchpoint("tp-5", "evt-5")
+    episode_id = await _episode(engine, "evt-5")
+    await reference_linker.link_episode_source_event(TENANT, episode_id, "evt-5", engine=engine)
+    version = _journey("journey-5", ["tp-5"])
+
+    await reference_linker.link_journey_version_episodes(TENANT, version, engine=engine)
+
+    scans = reference_linker.JourneyEpisodeLinkScan()
+    assert await scans.complete_for(TENANT, "journey-5", "journey-5-v1") is True
+    assert await scans.complete_for(TENANT, "journey-5", "other-version") is False
+    assert await scans.complete_for("tenant-linker-b", "journey-5", "journey-5-v1") is False
+
+
+@pytest.mark.asyncio
+async def test_identified_session_activity_forms_one_episode_per_person_session(monkeypatch) -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    engine = EpisodeEngine()
+    _touchpoint("tp-6", "evt-6a")
+    _journey("journey-6", ["tp-6"])
+
+    def activity(event_id: str, session: str, at: str, profile: str | None = "person-six") -> dict:
+        return {"tenant_id": TENANT, "profile_id": profile, "session_id": session,
+                "source_event_id": event_id, "occurred_at": at}
+
+    first = await session_producer.record_session_activity(activity("evt-6a", "s1", "2026-11-20T10:00:00+00:00"), engine=engine)
+    same = await session_producer.record_session_activity(activity("evt-6b", "s1", "2026-11-20T10:01:00+00:00"), engine=engine)
+    second = await session_producer.record_session_activity(activity("evt-6c", "s2", "2026-11-20T12:00:00+00:00"), engine=engine)
+    anonymous = await session_producer.record_session_activity(activity("evt-6d", "s3", "2026-11-20T12:05:00+00:00", None), engine=engine)
+
+    assert first == same and second != first and anonymous is None
+    record = await engine.store.get(TENANT, first)
+    assert record.kind == session_producer.SESSION_EPISODE_KIND
+    assert record.subject.kind == "user" and record.subject.id == "person-six"
+    assert record.status == "closed"  # the person's next session closed it
+    assert record.journey_touchpoint_ids == ["tp-6"] and record.journey_id == "journey-6"
+    assert {ref.id for ref in record.evidence_refs} >= {"evt-6a", "evt-6b"}
+    assert (await engine.store.get(TENANT, second)).status == "open"

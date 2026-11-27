@@ -73,6 +73,43 @@ class EpisodeSourceEventIndex(BaseRepository):
         return None
 
 
+class JourneyEpisodeLinkScan(BaseRepository):
+    """Per journey version: whether every recorded touchpoint was scanned.
+
+    Written when a compiled version's touchpoints have all been checked
+    against the source-event index. Together with the episode-side link at
+    episode write, it makes the version's touchpoint-linked episode set
+    complete: Journey360 may then report the association as complete for the
+    current version (never for other episode producers or history).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("journey_episode_link_scans")
+
+    @staticmethod
+    def _key(tenant_id: str, journey_version_id: str) -> str:
+        return f"{tenant_id}:{journey_version_id}"
+
+    async def record(self, tenant_id: str, version: dict[str, Any], *, scanned: int, complete: bool) -> None:
+        version_id = str(version.get("journey_version_id") or "")
+        if not version_id:
+            return
+        await self.insert(self._key(tenant_id, version_id), {
+            "tenant_id": tenant_id, "journey_id": str(version.get("journey_id") or ""),
+            "journey_version_id": version_id, "touchpoints_scanned": scanned, "complete": complete,
+        })
+
+    async def complete_for(self, tenant_id: str, journey_id: str, journey_version_id: str) -> bool:
+        row = await self.find_by_id(self._key(tenant_id, journey_version_id))
+        return bool(
+            isinstance(row, dict)
+            and row.get("tenant_id") == tenant_id
+            and row.get("journey_id") == journey_id
+            and row.get("journey_version_id") == journey_version_id
+            and row.get("complete") is True
+        )
+
+
 def _engine(engine: Any = None) -> Any:
     if engine is not None:
         return engine
@@ -153,11 +190,14 @@ async def link_journey_version_episodes(
     from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 
     linked = 0
+    touchpoint_ids = list(version.get("touchpoint_ids") or [])
+    scanned = 0
     try:
         index = EpisodeSourceEventIndex()
         repo = TouchpointRepository()
         done: set[str] = set()
-        for touchpoint_id in list(version.get("touchpoint_ids") or [])[:_MAX_VERSION_TOUCHPOINTS]:
+        for touchpoint_id in touchpoint_ids[:_MAX_VERSION_TOUCHPOINTS]:
+            scanned += 1
             touchpoint = await repo.get(tenant_id, str(touchpoint_id))
             event_id = touchpoint.get("source_event_id") if isinstance(touchpoint, dict) else None
             if not event_id or event_id in done or touchpoint.get("tenant_id") != tenant_id:
@@ -170,11 +210,20 @@ async def link_journey_version_episodes(
     except Exception as exc:  # noqa: BLE001 - linking never fails compilation
         metrics.increment("episode_reference_link_failed", labels={"side": "journey"})
         logger.warning("journey episode link failed: %s", type(exc).__name__)
+        return linked
+    try:
+        await JourneyEpisodeLinkScan().record(
+            tenant_id, version, scanned=scanned,
+            complete=len(touchpoint_ids) <= _MAX_VERSION_TOUCHPOINTS,
+        )
+    except Exception as exc:  # noqa: BLE001 - a missing scan only keeps completeness unknown
+        logger.warning("journey episode link scan record failed: %s", type(exc).__name__)
     return linked
 
 
 __all__ = [
     "EpisodeSourceEventIndex",
+    "JourneyEpisodeLinkScan",
     "link_episode_source_event",
     "link_journey_version_episodes",
 ]

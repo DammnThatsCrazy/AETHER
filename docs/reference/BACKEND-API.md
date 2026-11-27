@@ -41,9 +41,9 @@ source_hashes:
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
-  "services/api/ingestion/": "sha256:85be8483e91d388fcfe62a513455b40d8137c63b1ae972910dbe56852b426335"
+  "services/api/ingestion/": "sha256:28b60759b22f55bdf687604e2eca938cddbe43ac63d624c8be6f3d4c8a918fd0"
   "services/api/intelligence/": "sha256:08bbc9516ba11d2761a630deaf01b0652d0193731b4c423cb0f7b2b37d6167b2"
-  "services/api/journeys/": "sha256:d21a1548aa4f55825e9a788834d1580c7f80b28cb9b7d4aaab1ec66828f9a4c0"
+  "services/api/journeys/": "sha256:627dece28bc23a3aee41bb12c5b623bb5774efce44093cb7862ee0ff58da4c1a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:cd8bb36ca8298e15ea6b665ffb3e63eb5fdd81bcb0be233583692d917adc5b93"
@@ -2455,6 +2455,17 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
+Identified people's activity now forms episodes: each canonical activity
+naming a person (`profile_id`), a session and a source event joins that
+person's `activity_session` episode for the session (a new session closes the
+previous one; anonymous activity forms none), and the reference linker links it
+to the touchpoint and current journey its event produced. When a journey
+version compiles, the linker records a per-version link scan; Journey360
+`episodes` is complete for the current version only when that scan covered
+every touchpoint.
+Payment-rail webhooks (`POST /v1/integrations/webhooks/payment-rails/{provider}/{endpoint_id}`)
+and provider controls are mounted in staging; see
+`docs/operations/PAYMENT-RAILS-ACTIVATION.md` for the credential gate.
 Episode360 `touchpoints` now resolves only explicitly recorded
 `journey_touchpoint_ids` from tenant-scoped episode rows to canonical
 tenant-scoped touchpoint records with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. Legacy references, complete

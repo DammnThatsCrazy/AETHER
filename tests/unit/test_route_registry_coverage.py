@@ -314,19 +314,26 @@ def test_provider_credential_and_connection_routes_are_audited_tenant_routes():
     assert policy is not None and policy.public is True
 
 
-def test_integrations_prefix_stays_unclassified_while_payments_is_gated():
-    """/v1/integrations is the payments domain's gated prefix. The 2-segment
-    prefix stays unclassified, and payment-rails sub-paths are listed as gated
-    sub-prefixes, so classifying connector sub-prefixes never ungates them."""
+def test_integrations_prefix_stays_unclassified_while_payment_rails_are_audited():
+    """/v1/integrations is the payments domain's gated prefix: the 2-segment
+    prefix and unlisted sub-paths stay unclassified. Payment-rail provider
+    controls are classified as audited tenant routes and their signed webhooks
+    as public routes; they are mounted only when AETHER_PAYMENT_RAILS_ENABLED
+    is on (staging), which production keeps required-off."""
     from governance.security.route_registry import classify
     from shared.certification.capability_records import FINANCIAL_DOMAIN_SURFACES
 
     assert "/v1/integrations" in FINANCIAL_DOMAIN_SURFACES["payments"].gated_route_prefixes
     assert classify("/v1/integrations", method="GET") is None
-    assert classify("/v1/integrations/providers/stripe/connect", method="POST") is None
-    assert classify("/v1/integrations/providers/payment-rails/card-linked/x", method="GET") is None
-    assert classify("/v1/integrations/webhooks/payment-rails/stripe", method="POST") is None
     assert classify("/v1/integrations/unlisted-surface", method="GET") is None
+    for path, method in (
+        ("/v1/integrations/providers/{provider}/webhook-endpoints", "POST"),
+        ("/v1/integrations/providers/payment-rails/sessions", "GET"),
+    ):
+        policy = classify(path, method=method)
+        assert policy is not None and policy.audit_required is True and policy.public is False, path
+    webhook = classify("/v1/integrations/webhooks/payment-rails/{provider}/{endpoint_id}", method="POST")
+    assert webhook is not None and webhook.public is True
 
 
 def test_connector_sub_prefixes_classify_without_ungating_payments():

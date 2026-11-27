@@ -121,11 +121,29 @@ runtime:
       - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
       - AETHER_OBSERVATION_ENVELOPE_ENABLED
       - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
     # ledger/projection parity is measured before enforce (production stays
     # off). docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md C2.
+    # Flags that work only once credentials exist. The runtime fails closed
+    # without them: a webhook with no active signing secret is rejected (4xx),
+    # nothing is ingested, and no payment fact is written. Provision through
+    # the credential API (test, then activate each version) and register the
+    # durable webhook endpoint with the provider; docs/operations/PAYMENT-RAILS-ACTIVATION.md.
+    credential_gated:
+      AETHER_PAYMENT_RAILS_ENABLED: per-provider credentials below; KMS cipher (CREDENTIAL_KMS_KEY_ID)
+      AETHER_PROVIDER_STRIPE_ENABLED: stripe webhook_signing_secret
+      AETHER_PROVIDER_COINBASE_ENABLED: coinbase webhook_signing_secret and onramp_api_key
+      AETHER_PROVIDER_MOONPAY_ENABLED: moonpay webhook_signing_secret and server_api_key
+      AETHER_PROVIDER_BRIDGE_ENABLED: bridge webhook_signing_secret and api_key
+      AETHER_PROVIDER_PRIVY_ENABLED: privy webhook_signing_secret
     task_settings:
       AETHER_MUTATION_GATEWAY_MODE: shadow
       # WO-01 decision: rights decisions beside governed projection reads, in
@@ -176,6 +194,15 @@ runtime:
       # envelope). Signals360 describes one exact event from these stamps.
       - AETHER_OBSERVATION_ENVELOPE_ENABLED
       - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      # Payment-rail observability (Web2 card and Web3 onramp payments into the
+      # commerce payment ledger). Inert until each provider's credentials are
+      # provisioned and activated: see credential_gated below.
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -243,19 +270,13 @@ runtime:
       - AETHER_PAYMENT_ALERT_EVAL_ENABLED
       - AETHER_PAYMENT_CANONICAL_OUTBOX_ENABLED
       - AETHER_PAYMENT_LEGACY_WEBHOOK_ROUTE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
       - AETHER_PAYMENT_USAGE_METERING_ENABLED
       - AETHER_PAYMENT_WEBHOOK_CONSENT_GATE_ENABLED
       - AETHER_PLAYBOOKS_ENABLED
       - AETHER_PRODUCT_CATALOG_ENABLED
-      - AETHER_PROVIDER_BRIDGE_ENABLED
-      - AETHER_PROVIDER_COINBASE_ENABLED
       - AETHER_PROVIDER_LEGACY_DECOMMISSION
       - AETHER_PROVIDER_MIGRATIONS_ENABLED
-      - AETHER_PROVIDER_MOONPAY_ENABLED
-      - AETHER_PROVIDER_PRIVY_ENABLED
       - AETHER_PROVIDER_RUNTIME_ENABLED
-      - AETHER_PROVIDER_STRIPE_ENABLED
       - AETHER_PROVIDER_SYNC_SCHEDULER_ENABLED
       - AETHER_RECOMMENDATIONS_ENABLED
       - AETHER_RECONCILED_CONTROL_KYBER_ROUTE_ENABLED
@@ -366,7 +387,6 @@ runtime:
       - KYBER_LEGACY_OPERATOR_IDENTITY_ALLOWED
       - KYBER_BOOTSTRAP_ENABLED
       - AETHER_MOBILE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
 mobile:
   apps_enabled: false
   distribution_posture: design_partner_dev_only

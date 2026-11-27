@@ -162,9 +162,20 @@ def _journey() -> dict:
         if journey_id and __import__("os").environ.get("SEEDED_DIAG_SECTION_REFS"):
             diagnostics["section_ref_mismatches"] = client.portal.call(
                 _section_ref_mismatches, journey_id)
+        episode_ids: list[str] = []
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            if surface == "journey360":
+                # The person's session episode, as the Journey page lists it.
+                episode_ids = sorted({
+                    episode.get("episodeId")
+                    for slot in frame["slots"] if slot["id"] == "episodes"
+                    for section in ((slot.get("content") or {}).get("sections") or [])
+                    for episode in ((section.get("content") or {}).get("episodes") or [])
+                    if episode.get("episodeId")
+                })
+                reads.extend(("episode360", "episode", episode_id) for episode_id in episode_ids[:1])
             frames[surface if kind != "event" else f"{surface}:event"] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
