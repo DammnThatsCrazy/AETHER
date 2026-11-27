@@ -822,7 +822,13 @@ def _section_state(
 ) -> str:
     if read_error:
         return "degraded"
-    if history is None or not (history.present or history.event_count):
+    if history is None:
+        return "unknown"
+    if _ledger_complete(history) and not (history.present or history.event_count):
+        # A complete ledger read that never mentions the subject proves it has
+        # no recorded relationships.
+        return "empty"
+    if not (history.present or history.event_count):
         return "unknown"
     if _ledger_complete(history):
         # The replay read the tenant's whole ledger prefix: what it shows is

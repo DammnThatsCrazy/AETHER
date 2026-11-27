@@ -27,10 +27,10 @@ source_hashes:
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
   "services/api/journeys/support360/callbacks.py": "sha256:839b7619b305ae54cf0b8f384adeab91ab7ffd28d1d1976e4d40fadd068b173b"
   "services/api/journeys/support360/cases.py": "sha256:34c94f68a108fe323e0bb8b6aa34e68dc8b988f003ca9e9191e3fcde7c5caa60"
-  "services/api/journeys/support360/provider.py": "sha256:c51e869f5380bd97358a30e078b2a5ee9d4878d7662a9ac90f20e61c686feb8e"
+  "services/api/journeys/support360/provider.py": "sha256:8568da882b2019a87dd867cd562dfd2dc687ce51098bc4176d5331e1bf180a01"
   "services/api/journeys/support360/routes.py": "sha256:6bcb20f4673743ca13b34dc1b1545a12124df38abcca0fdd8318073efd97874e"
   "services/api/tests/unit/test_support360_provider.py": "sha256:1767f01e79c1ded3182f389ee22fef0042713d1f9b4437a91f8deed52c2d5b04"
-  "services/api/tests/unit/test_support_callback_authority.py": "sha256:6066dbac7eacee75b202c869ad1cd2554f46d3f0d663bde6f9ccdc27804f4591"
+  "services/api/tests/unit/test_support_callback_authority.py": "sha256:9d715ff5ebc3530d53c5d9673d969ec498132b720dceb265fcd9ad3ee588502e"
 canonical_owner: support@aether
 estimated_read_minutes: 8
 toc_depth: 3
@@ -145,7 +145,13 @@ Support360 provider and callback authorities:
 ```
 
 The callback slot carries no build gap: its limits are disclosed on every read
-(`slot_disclosed_limitations`) and do not cap it.
+(`slot_disclosed_limitations`) and do not cap it. Callback claims name the
+subject being read: on a support case frame the claim subject is the case (the
+callback stays identified by the claim id and its evidence). A callback-kind
+subject on a case frame previously failed the whole Support360 frame. The seeded
+provider journey ingests a TikTok Shop ticket through its verified connection
+(created, assigned, callback scheduled and completed, resolved) and proves the
+case summary, agents, callbacks, resolution and evidence trace slots.
 
 This binding covers only the callback slot. It does not complete Support360's
 other required slots or establish agent assignment, agent execution, SLA,

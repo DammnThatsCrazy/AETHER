@@ -52,12 +52,10 @@ MUST_PRESENT_WITH_EVIDENCE = {
 MUST_PRESENT = {
     "account360": {
         "account_identity_and_state",
-        "account_relationships",
         "account_summary",
         "economic_context",
         "evidence_and_limitations",
         "evidence_trace",
-        "relationships",
         "value",
     },
     "commerce360_product": {"availability_price", "product_offer_summary"},
@@ -170,3 +168,11 @@ def test_slot_acceptance_proofs_hold(journey):
     from slot_acceptance import assert_proofs
 
     assert_proofs("provider", journey["frames"])
+
+
+def test_an_account_with_no_recorded_relationships_reads_empty(journey):
+    """The organisation has no recorded relationships. A complete ledger read
+    proves that, so both relationship slots read empty instead of degraded."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["account360"]}
+    assert slots["relationships"]["state"] == "empty"
+    assert slots["account_relationships"]["state"] == "empty"
