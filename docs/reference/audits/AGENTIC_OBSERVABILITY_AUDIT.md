@@ -16,13 +16,14 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '01beec62', 'reason': 'Reviewed 01beec62: Outcome360 accepts entity subjects matching only same-id human (user) outcome rows, and Profile360 value_summary / economic_value_context bind it for entity subjects; this document needs no other change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agentic observability statements are unchanged; this document needs no other change.'}
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a37ad3ac5a1b15422ad5cd5ee269eb98e205039e2bf8641b5a78eff875a3a25"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:7f92f520af15ba8555cc2c0422896cfa7be8385cb34891efa838a04164346178"
+  "services/api/actions/agent/": "sha256:34fd42c0bb8fcf0bac5cbc4fd9957148295c3b04182f8f0ab72316d4064ace3c"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -35,24 +36,24 @@ source_hashes:
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
+  "services/api/identity/account360_provider.py": "sha256:68a15ee4cfcceded9c39347bdd19b0f69606ebcc8ba23f824dc9adee2df73684"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:2ce8247aab1e9642929ed00351e1407fe36ef71d7f4b150a02f261f9770c031a"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
-  "services/api/journeys/communication360/": "sha256:21ee4cb483aa3d4cd48f85f4d78c643749de053b7390aa4f89900ead25bc4862"
-  "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
+  "services/api/intelligence/risk360/": "sha256:a52fcf061c425d708d6292b33f43a6377f146c2b3f25065d648a764f072500f3"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
+  "services/api/journeys/communication360/": "sha256:d74c27fad21d650ff286b78e0745ea433d8c0938d32e3a4989126b3e709bc8ad"
+  "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
-  "services/api/value/commerce/": "sha256:d2d87d0e4869a5f6605ef03023de2b6cbc7e6fc606a0f6890adb267e5efa557d"
+  "services/api/value/commerce/": "sha256:051c8d16a4b65306a99ebe6588024475ea1dc5ea213a649ea3603b463c8a28c8"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:075dd15490f0ead55d8eaaae0c88580d7ea496b1173da190e28c3459ff74cb29"
+  "services/api/value/economic/economic360_provider.py": "sha256:8dc29cae30d8e90e59e53c6734cc89f80dad4a2bdaebde64d05495531a61ec29"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
@@ -143,8 +144,9 @@ do not establish connector execution or external effects. A separate credential-
 Jira read-back now verifies the requested issue key, project, and title, with exact
 tenant, subject, dispatch, policy, receipt, provider-site, and payload bindings.
 That producer-to-reader path binds the Journey and Risk actions registry references.
-Both slots remain partial: other providers, complete producer coverage, freshness,
-and independent business outcomes are not established.
+Both slots disclose that other providers, complete producer coverage, freshness,
+and independent business outcomes are not established (`disclosedLimitations`);
+neither is accepted until a seeded scenario proves it.
 Dispatch records now carry an `action.dispatch` policy decision created after
 the authenticated principal's tenant `dispatch` permission check. Journey360
 and Risk360 require that decision to match the dispatch ID, tenant, principal,
@@ -212,6 +214,12 @@ A separately identified temporal eligibility evaluation rejoins canonical
 credit/conversion/touchpoint samples and its manifest. Approval and temporal
 eligibility do not establish calibration, causal credit or independent value.
 
+Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
+events by the same rule as the `source_reported_run_failure` claim, so the
+failure inventory never contradicts the claim it supports.
+Agent360 reads a canonical Agent's observed capability installations under the
+runtime reference its single active tenant-admin deployment binding maps to it;
+several active bindings leave the capability profile unknown.
 Execution360 derives server-recorded lifecycle elapsed time from valid,
 timezone-aware start and end timestamps and carries the lifecycle evidence
 into `latency_cost`. A new bounded join also admits canonical AI invocation
@@ -311,8 +319,9 @@ freshness remain unknown. Memory360
 `policy_state` renders exact
 tenant-and-subject historical allow decisions with timestamped consent-policy
 evidence; this records the decision made at memory write time and does not
-evaluate current consent or policy. These joins are partial slot capabilities,
-not surface completion or authority to execute actions.
+evaluate current consent or policy. These joins are bounded slot capabilities
+with disclosed limitations, not surface completion or authority to execute
+actions.
 
 Signals360 `quality` now exposes separate current site-install signal status
 only for an accepted SDK observation with an authenticated server-stamped site

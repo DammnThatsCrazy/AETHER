@@ -1,0 +1,209 @@
+"""Risk360 assessment producer: a subject's signals become a persisted assessment.
+
+Risk360, Profile360, Agent360, Account360, Communications360 and Signals360
+render risk only from a persisted exact-subject ``RiskAssessment``. Before this
+producer, tenant subjects had signal adapters (behavioral scan, device risk,
+geo, trust, fraud, agent behavior) but nothing that turned a subject's signals
+into an assessment, except the agent behavior job and the fraud projection.
+
+:func:`assess_subject_signals` is the one write path for everything else: it
+merges the subject's persisted ``RiskSignal`` rows with newly produced ones
+(deduplicated on the content-derived ``signal_id``), runs the deterministic
+:func:`~intelligence.risk360.pipeline.compute_assessment`, and persists the run,
+the assessment and the new signals through
+:func:`~intelligence.risk360.pipeline.persist_assessment`. Nothing is
+fabricated: a subject with no signals gets no assessment, and uncalibrated
+signals keep ``score=None`` (the pipeline never promotes them to scores).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional, Sequence
+
+from shared.logger.logger import get_logger, metrics
+
+logger = get_logger("aether.risk360.assessment_producer")
+
+#: Persisted signals read per subject when re-assessing. A subject with more is
+#: assessed on the newest page and the read is reported truncated.
+MAX_SUBJECT_SIGNALS = 200
+
+
+async def assess_subject_signals(
+    *,
+    tenant_id: str,
+    subject_kind: str,
+    subject_id: str,
+    new_signals: Sequence[Any] = (),
+    observed_at: Optional[datetime] = None,
+) -> Optional[dict[str, Any]]:
+    """Assess one subject from its persisted plus new signals; persist the result.
+
+    Returns a small summary (assessment id, signal count, whether the persisted
+    read was truncated) or ``None`` when the subject has no signals at all.
+    """
+    from intelligence.risk360.contracts import RiskSignal
+    from intelligence.risk360.pipeline import compute_assessment, persist_assessment
+    from intelligence.risk360.store import RiskSignalRepository
+
+    if not tenant_id or not subject_kind or not subject_id:
+        return None
+    fresh: list[RiskSignal] = []
+    for signal in new_signals:
+        candidate = signal if isinstance(signal, RiskSignal) else RiskSignal.model_validate(signal)
+        if (candidate.tenant_id, candidate.subject_kind, candidate.subject_id) != (
+            tenant_id, subject_kind, subject_id,
+        ):
+            raise ValueError("a new signal names a different tenant or subject")
+        fresh.append(candidate)
+
+    rows = await RiskSignalRepository().list_by_subject(
+        tenant_id, subject_kind, subject_id, limit=MAX_SUBJECT_SIGNALS + 1,
+    )
+    truncated = len(rows) > MAX_SUBJECT_SIGNALS
+    merged: dict[str, RiskSignal] = {}
+    for row in rows[:MAX_SUBJECT_SIGNALS]:
+        try:
+            stored = RiskSignal.model_validate({k: v for k, v in row.items() if not k.startswith("_")})
+        except Exception:  # noqa: BLE001 - an unreadable stored row is skipped, never guessed
+            metrics.increment("risk_assessment_producer_signal_unreadable")
+            continue
+        if (stored.tenant_id, stored.subject_kind, stored.subject_id) == (tenant_id, subject_kind, subject_id):
+            merged[stored.signal_id] = stored
+    for signal in fresh:
+        merged[signal.signal_id] = signal
+    if not merged:
+        return None
+
+    signals = sorted(merged.values(), key=lambda s: s.signal_id)
+    result = compute_assessment(
+        tenant_id=tenant_id, subject_kind=subject_kind, subject_id=subject_id,
+        signals=signals, observed_at=observed_at or datetime.now(timezone.utc),
+    )
+    await persist_assessment(result, tenant_id=tenant_id, signals=fresh)
+    metrics.increment("risk_assessment_producer_persisted", labels={"subject_kind": subject_kind})
+    return {
+        "assessment_id": result.assessment.assessment_id,
+        "subject": {"kind": subject_kind, "id": subject_id},
+        "signal_count": len(signals),
+        "persisted_signal_read_truncated": truncated,
+    }
+
+
+async def assess_behavioral_scan(
+    *, tenant_id: str, entity_id: str, scan: Any,
+) -> Optional[dict[str, Any]]:
+    """Feed one behavioral scan into the entity's Risk360 assessment.
+
+    Each computed behavioral family becomes a derived, uncalibrated RiskSignal
+    (``signal_from_behavioral_scan``); the entity is then re-assessed. Failures
+    are logged and never fail the scan itself.
+    """
+    from intelligence.risk360.signals import signal_from_behavioral_scan
+
+    try:
+        signals = signal_from_behavioral_scan(
+            scan, subject_kind="entity", subject_id=entity_id, tenant_id=tenant_id,
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="entity", subject_id=entity_id, new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails the scan
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "behavioral_scan"})
+        logger.warning("behavioral scan risk assessment failed: %s", type(exc).__name__)
+        return None
+
+
+async def assess_agent_behavior(*, tenant_id: str, agent_ref: str) -> bool:
+    """Run the agent behavior pass for one agent whose facts just landed.
+
+    The supervised behavior job (``intelligence.agent_behavior.scheduler``)
+    assesses deployment agents every few hours; this runs the same per-agent
+    pass (snapshot, drift, behavior-model RiskSignals, persisted assessment)
+    as soon as that agent's own execution facts persist, so its Risk360 state
+    is current. Gated by the same ``AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`` flag;
+    an agent with no facts gets no assessment. Failures are logged and never
+    fail projection.
+    """
+    from config.settings import settings
+
+    if not tenant_id or not agent_ref:
+        return False
+    if not bool(getattr(settings.external_agent_telemetry, "behavior_jobs_enabled", False)):
+        return False
+    try:
+        from intelligence.agent_behavior.scheduler import PassReport, last_complete_day, run_agent
+
+        window = last_complete_day()
+        report = PassReport(window=window)
+        await run_agent(tenant_id, agent_ref, window, report)
+        return report.assessments_persisted > 0
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails projection
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "agent_behavior"})
+        logger.warning("agent behavior assessment failed: %s", type(exc).__name__)
+        return False
+
+
+#: Server-stamped device integrity verdicts that are risk evidence for the event.
+_RISKY_INTEGRITY_VERDICTS = frozenset({"failed", "virtual", "invalid_token"})
+
+
+async def assess_event_device_integrity(*, tenant_id: str, payloads: Sequence[Any]) -> int:
+    """Assess each accepted SDK event whose device integrity check did not pass.
+
+    Ingestion verifies ``context.device.integrity`` and stamps only the server
+    verdict on ``server_context.device_integrity``. A ``failed`` or ``virtual``
+    attestation, or a missing/forged token (``invalid_token``), is exact,
+    server-evidenced risk on that one event: it becomes a derived, uncalibrated
+    device-risk RiskSignal on subject ``event:<event_id>`` (through
+    ``signal_from_device_risk``) and the event is assessed. Events with no
+    integrity block or a passing verdict produce nothing. Never fails ingestion.
+    """
+    from intelligence.risk360.signals import signal_from_device_risk
+
+    assessed = 0
+    for payload in payloads or ():
+        try:
+            if not isinstance(payload, dict):
+                continue
+            verdict = ((payload.get("server_context") or {}).get("device_integrity") or {}).get("verdict")
+            event_id = payload.get("event_id")
+            if verdict not in _RISKY_INTEGRITY_VERDICTS or not isinstance(event_id, str) or not event_id:
+                continue
+            signals = signal_from_device_risk(
+                {"risk_state": "suspect", "risk_signals": [f"device_integrity_{verdict}"],
+                 "device_id": payload.get("anonymous_id") or event_id},
+                subject_kind="event", subject_id=event_id, tenant_id=tenant_id,
+            )
+            if signals and await assess_subject_signals(
+                tenant_id=tenant_id, subject_kind="event", subject_id=event_id, new_signals=signals,
+            ):
+                assessed += 1
+        except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails ingestion
+            metrics.increment("risk_assessment_producer_failed", labels={"source": "device_integrity"})
+            logger.warning("device integrity assessment failed: %s", type(exc).__name__)
+    return assessed
+
+
+async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
+    """Assess each agent named by freshly persisted agent execution facts."""
+    agents: set[tuple[str, str]] = set()
+    for result in results or ():
+        if getattr(result, "table", None) != "silver_agent_execution_facts":
+            continue
+        for row in getattr(result, "rows", None) or ():
+            if isinstance(row, dict) and row.get("tenant_id") and row.get("agent_id"):
+                agents.add((str(row["tenant_id"]), str(row["agent_id"])))
+    assessed = 0
+    for tenant_id, agent_ref in sorted(agents):
+        if await assess_agent_behavior(tenant_id=tenant_id, agent_ref=agent_ref):
+            assessed += 1
+    return assessed
+
+
+__all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
+           "assess_event_device_integrity",
+           "assess_behavioral_scan", "assess_subject_signals"]

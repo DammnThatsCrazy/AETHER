@@ -745,6 +745,14 @@ async def _silver_fact_projector(event: Event) -> bool:
                 "silver_facts_written_total", written,
                 labels={"tenant_id": tenant_id, "event_type": event_type},
             )
+            # An agent's own execution facts refresh its Risk360 assessment
+            # (gated by the behavior-jobs flag; never fails projection).
+            try:
+                from intelligence.risk360.assessment_producer import assess_agents_for_silver_results
+
+                await assess_agents_for_silver_results(outcome.results)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("agent risk assessment hook failed: %s", type(exc).__name__)
         for failed in outcome.failed_projectors:
             metrics.increment(
                 "silver_projection_dead_letters_total",

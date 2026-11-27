@@ -117,4 +117,47 @@ async def record_social_contagion_evidence(
     }
 
 
-__all__ = ["router"]
+records_router = APIRouter(prefix="/v1/social360", tags=["Social360 Records"])
+
+
+@records_router.post("/records", status_code=202)
+async def ingest_social_records_route(request: Request) -> dict:
+    """Tenant social records (identity, connection, interaction, content,
+    community membership, metric) into the Social Silver plane.
+
+    Auth: tenant credential with ``write``. When the tenant has a webhook
+    signing secret, ``X-Aether-Signature`` / ``X-Aether-Timestamp`` are
+    verified over the raw body and an invalid signature is rejected. Only a
+    server-held credential or a signed request may bind a social identity to an
+    existing canonical entity.
+    """
+    from services.social360.ingest import SocialRecordsBody, ingest_social_records
+    from shared.common.common import BadRequestError
+
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.WRITE)
+    raw = await request.body()
+    try:
+        body = SocialRecordsBody.model_validate_json(raw)
+    except Exception as exc:  # noqa: BLE001 - schema errors are client errors
+        raise HTTPException(status_code=422, detail="invalid social records body") from exc
+    secret = getattr(tenant, "webhook_secret", None)
+    signature_verified = False
+    if secret:
+        from governance.security.integration_security import verify_signature
+
+        signature = request.headers.get("X-Aether-Signature")
+        timestamp = request.headers.get("X-Aether-Timestamp")
+        if not (signature and timestamp and verify_signature(secret, raw, timestamp, signature)):
+            raise BadRequestError("invalid webhook signature")
+        signature_verified = True
+    from ingestion.ingestion.validation import is_server_credential
+
+    counts = await ingest_social_records(
+        tenant.tenant_id, body, signature_verified=signature_verified,
+        server_credential=is_server_credential(tenant),
+    )
+    return {"accepted": True, **counts, "signature_verified": signature_verified}
+
+
+__all__ = ["records_router", "router"]

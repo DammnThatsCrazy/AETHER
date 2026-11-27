@@ -117,17 +117,44 @@ runtime:
       - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
       - AETHER_ACTIVATION_ENABLED
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
+      - AETHER_OBSERVATION_ENVELOPE_ENABLED
+      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
+      - AETHER_SOCIAL360_ENABLED
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
     # ledger/projection parity is measured before enforce (production stays
     # off). docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md C2.
+    # Flags that work only once credentials exist. The runtime fails closed
+    # without them: a webhook with no active signing secret is rejected (4xx),
+    # nothing is ingested, and no payment fact is written. Provision through
+    # the credential API (test, then activate each version) and register the
+    # durable webhook endpoint with the provider; docs/operations/PAYMENT-RAILS-ACTIVATION.md.
+    credential_gated:
+      AETHER_PAYMENT_RAILS_ENABLED: per-provider credentials below; KMS cipher (CREDENTIAL_KMS_KEY_ID)
+      AETHER_PROVIDER_STRIPE_ENABLED: stripe webhook_signing_secret
+      AETHER_PROVIDER_COINBASE_ENABLED: coinbase webhook_signing_secret and onramp_api_key
+      AETHER_PROVIDER_MOONPAY_ENABLED: moonpay webhook_signing_secret and server_api_key
+      AETHER_PROVIDER_BRIDGE_ENABLED: bridge webhook_signing_secret and api_key
+      AETHER_PROVIDER_PRIVY_ENABLED: privy webhook_signing_secret
     task_settings:
       AETHER_MUTATION_GATEWAY_MODE: shadow
       # WO-01 decision: rights decisions beside governed projection reads, in
       # shadow (recorded, change nothing). Production stays off until reviewed.
       RIGHTS_PROJECTION_READ_ROLLOUT: shadow
       RIGHTS_EXPORT_ROLLOUT: shadow
+      # WO-01 retention: the retention authority's decision beside the storage
+      # retention sweep, recorded only (the sweep runs on staging).
+      RIGHTS_RETENTION_ROLLOUT: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -159,13 +186,37 @@ runtime:
       # Self-serve onboarding (/v1/activation, the web onboarding page);
       # production stays off until the staging proof passes.
       - AETHER_ACTIVATION_ENABLED
+      # AI invocation telemetry from tenant server credentials becomes
+      # ai_execution_facts (Workflow360, Execution360 cost, Value360 AI cost).
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
+      # Classified semantic observations open episodes (Episode360).
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
+      # Envelope-B on every accepted SDK event, validated and stamped by the
+      # universal ingress gateway (additive; a rejection only skips the
+      # envelope). Signals360 describes one exact event from these stamps.
+      - AETHER_OBSERVATION_ENVELOPE_ENABLED
+      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      # Payment-rail observability (Web2 card and Web3 onramp payments into the
+      # commerce payment ledger). Inert until each provider's credentials are
+      # provisioned and activated: see credential_gated below.
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
+      # Social360 master switch: relationship routes, relationship consent
+      # evaluation and follows promotion to governed FOLLOWS edges.
+      - AETHER_SOCIAL360_ENABLED
+      # Agent behavior snapshots, drift and Risk360 assessments: the supervised
+      # job plus a per-agent pass when that agent's own execution facts land.
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED
       - AETHER_AGENT_WORKER_BRIDGE_ENABLED
       - AETHER_AI_EFFICIENCY_RECOMMENDATIONS_ENABLED
-      - AETHER_AI_EXECUTION_FACTS_ENABLED
       - AETHER_AI_OUTCOME_EFFICIENCY_ENABLED
       - AETHER_ANTI_DISTILLATION_ENABLED
       - AETHER_ASSETS_ADMIN_ENABLED
@@ -173,7 +224,6 @@ runtime:
       - AETHER_ASSETS_API_ENABLED
       - AETHER_ASSETS_GRAPH_ENABLED
       - AETHER_ASSETS_INGESTION_ENABLED
-      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
       - AETHER_BACKEND_RELATIONSHIP_FACT_ENABLED
       - AETHER_CARD_LINKED_CAMPAIGN_ATTRIBUTION_ENABLED
       - AETHER_CARD_LINKED_CLUSTERING_ENABLED
@@ -218,7 +268,6 @@ runtime:
       - AETHER_KILL_DEPRECATED_INGEST_ALIASES
       - AETHER_MOBILE_ENABLED
       - AETHER_NORMALIZATION_SPINE_ENABLED
-      - AETHER_OBSERVATION_ENVELOPE_ENABLED
       - AETHER_ONCHAIN_TENANT_BYOK_RPC_ENABLED
       - AETHER_OUTCOME_FEEDBACK_ENABLED
       - AETHER_OUTCOME_TRUTH_STORE_ENABLED
@@ -229,19 +278,13 @@ runtime:
       - AETHER_PAYMENT_ALERT_EVAL_ENABLED
       - AETHER_PAYMENT_CANONICAL_OUTBOX_ENABLED
       - AETHER_PAYMENT_LEGACY_WEBHOOK_ROUTE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
       - AETHER_PAYMENT_USAGE_METERING_ENABLED
       - AETHER_PAYMENT_WEBHOOK_CONSENT_GATE_ENABLED
       - AETHER_PLAYBOOKS_ENABLED
       - AETHER_PRODUCT_CATALOG_ENABLED
-      - AETHER_PROVIDER_BRIDGE_ENABLED
-      - AETHER_PROVIDER_COINBASE_ENABLED
       - AETHER_PROVIDER_LEGACY_DECOMMISSION
       - AETHER_PROVIDER_MIGRATIONS_ENABLED
-      - AETHER_PROVIDER_MOONPAY_ENABLED
-      - AETHER_PROVIDER_PRIVY_ENABLED
       - AETHER_PROVIDER_RUNTIME_ENABLED
-      - AETHER_PROVIDER_STRIPE_ENABLED
       - AETHER_PROVIDER_SYNC_SCHEDULER_ENABLED
       - AETHER_RECOMMENDATIONS_ENABLED
       - AETHER_RECONCILED_CONTROL_KYBER_ROUTE_ENABLED
@@ -254,7 +297,6 @@ runtime:
       - AETHER_SDK_VERSION_COMPAT_ENABLED
       - AETHER_SILVER_EXACT_MONEY_ENABLED
       - AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED
-      - AETHER_SOCIAL360_ENABLED
       - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_STABLECOIN_API_ENABLED
       - AETHER_STABLECOIN_FLOWS_ENABLED
@@ -271,7 +313,6 @@ runtime:
       - AETHER_SUGGESTIONS_EXECUTION_ENABLED
       - AETHER_TARGETING_EXPORTS_ENABLED
       - AETHER_TARGETING_OODA_SUGGESTIONS_ENABLED
-      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
       - AETHER_VALUATION_API_ENABLED
       - AETHER_VALUATION_INGESTION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
@@ -353,7 +394,6 @@ runtime:
       - KYBER_LEGACY_OPERATOR_IDENTITY_ALLOWED
       - KYBER_BOOTSTRAP_ENABLED
       - AETHER_MOBILE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
 mobile:
   apps_enabled: false
   distribution_posture: design_partner_dev_only

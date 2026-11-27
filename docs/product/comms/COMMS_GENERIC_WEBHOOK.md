@@ -11,15 +11,16 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR Communication360 repository diff: bounded participant and exact-reference reads do not change webhook signature validation, endpoint ownership, or ingestion procedure."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the accepted event types and the consent-gated recipient binding path.'}
 source_hashes:
   "services/api/connectors/integrations/connectors/routes.py": "sha256:d537cd13e0607f0d8e9c9db85797bdfcf42cb450815883dee6a44c8cca987a5e"
   "services/api/connectors/integrations/providers/payment_rails/signature_verify.py": "sha256:45848e154923bd4fa5709d52a1a6d858cdfbdfb36ece7446b61df7163eb5f7e4"
   "services/api/connectors/integrations/providers/payment_rails/webhook_endpoints.py": "sha256:050445ded102390adceb94fe01203eecd04b3602874f32f1e6e87cbc3f21e10a"
   "services/api/journeys/comms/ingest.py": "sha256:e5b199aaff506d136758b1a89c12a36c3622da3c224e5c39732cc4b428ed22a5"
   "services/api/journeys/comms/repository.py": "sha256:d004eebae56513405edd97c485121aca171786de9e85a5fce808cdabc997a2cf"
-  "services/api/journeys/comms/routes.py": "sha256:066307201b72fe9acb8bd4a1a639e90cd911ea69ded2ed7a26094a2873dc0f4b"
+  "services/api/journeys/comms/routes.py": "sha256:816319a48cf4eab15af231b7af59fbb4deced94f5266dfcbb9cfe8a1e4e0850c"
   "services/api/journeys/communication360/contracts.py": "sha256:f6f10414aec7e8659fbc6952b183cb0312b2eab43346e3373d940b20cd3bbf1a"
-  "services/api/journeys/communication360/observations.py": "sha256:e564be344a2ee6380d8c79c1c9b89e8648b8bf3bd0e4c928108699172c90d0f8"
+  "services/api/journeys/communication360/observations.py": "sha256:2c63d1ef76c12645634dc1a254830b282f786ec8ee93e16532afaa1edfbd3a81"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/repository.py": "sha256:acd4fe9dd547ff1092511e4571910085494ba818c03d7d8efa2fe1576867b989"
 ---
@@ -122,8 +123,19 @@ rejected and counted (`comms_webhook_signature_failures_total`).
 - `event_type` must be a canonical communication event
   (`email_queued|processed|sent|delivered|deferred|bounced|dropped|opened|
   clicked|replied|spam_complaint|suppressed`, `unsubscribe_observed`,
-  `message_sent/received/replied_observed`, `notification_*`). Unknown types
-  are rejected with a 400.
+  `message_sent/received/replied_observed`, `notification_*`), or one of the
+  provider-namespaced records connectors also ingest, in the request's own
+  `provider` namespace: `<provider>.profile` (identity evidence only, recorded
+  in the provider identity bridge and never a communication) and
+  `<provider>.campaign` / `<provider>.flow` (catalog records). Any other type,
+  including another provider's namespace, is rejected with a 400.
+- Under connector communication consent enforcement (on in staging) a
+  communication is admitted only when its recipient resolves through an
+  explicitly resolved provider identity (`provider_profile_id` or
+  `provider_recipient_id`) to a canonical profile that holds a consent receipt
+  for the event's purpose; otherwise it is dropped and counted as `skipped`.
+  A recipient's first binding comes from a `<provider>.profile` record and
+  the tenant's `POST /v1/comms/identities/{identity_id}/resolve`.
 - `recipient_email` transits in memory only: it is hashed to a tenant-scoped
   alias before any storage (ADR-C10). Prefer sending `recipient_alias_id`
   (a hash you obtained from Aether) when possible.

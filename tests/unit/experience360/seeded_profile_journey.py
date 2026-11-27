@@ -20,6 +20,7 @@ those frames must present.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import sys
 import time
@@ -30,7 +31,8 @@ sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 
-USER = "seed-user-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-user-1")
 ANONYMOUS = "seed-anon-p1"
 SESSION = "seed-session-p1"
 LIBRARY = {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"}
@@ -146,13 +148,35 @@ def _journey() -> dict:
         reads = [("profile360", "entity", profile_id), ("identity360", "entity", profile_id)] if profile_id else []
         if journey_id:
             reads.append(("journey360", "journey", journey_id))
+        if profile_id:
+            # The tenant's behavioral scan derives signal observations for the
+            # profile from its own events; Signals360 then reads them.
+            scan = call("POST", f"/v1/behavioral/scan/{profile_id}")
+            diagnostics["behavioral_signals_computed"] = (scan.get("data") or {}).get("signals_computed")
+            reads.append(("signals360", "entity", profile_id))
+            # The scan's derived signals feed the person's Risk360 assessment.
+            reads.append(("risk360", "entity", profile_id))
+        # Signals360 is built around one exact SDK event: read it for the
+        # tenant's own tracked product view as well as for the person.
+        reads.append(("signals360", "event", "seed-web-evt-2"))
         if journey_id and __import__("os").environ.get("SEEDED_DIAG_SECTION_REFS"):
             diagnostics["section_ref_mismatches"] = client.portal.call(
                 _section_ref_mismatches, journey_id)
+        episode_ids: list[str] = []
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
-            frames[surface] = [
+            if surface == "journey360":
+                # The person's session episode, as the Journey page lists it.
+                episode_ids = sorted({
+                    episode.get("episodeId")
+                    for slot in frame["slots"] if slot["id"] == "episodes"
+                    for section in ((slot.get("content") or {}).get("sections") or [])
+                    for episode in ((section.get("content") or {}).get("episodes") or [])
+                    if episode.get("episodeId")
+                })
+                reads.extend(("episode360", "episode", episode_id) for episode_id in episode_ids[:1])
+            frames[surface if kind != "event" else f"{surface}:event"] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]

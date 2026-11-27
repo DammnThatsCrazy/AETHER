@@ -229,6 +229,9 @@ class JourneyEpisodeRead:
     invalid_records: bool = False
     tenant_mismatch: bool = False
     read_failed: bool = False
+    #: The reference linker scanned every touchpoint of the current journey
+    #: version, so the touchpoint-linked episode set for it is complete.
+    link_scan_complete: bool = False
 
     @property
     def scan_complete(self) -> bool:
@@ -506,6 +509,9 @@ class EpisodeSubjectGraphRead:
     subject_id: str
     events: tuple[Any, ...] = ()
     live_edges: tuple[tuple[str, str, str], ...] = ()
+    #: The replay's completeness watermark (see ``SubjectHistory``).
+    ledger_complete: Optional[bool] = None
+    ledger_through_offset: Optional[int] = None
 
 
 class EpisodeSubjectRelationshipReader(Protocol):
@@ -530,6 +536,8 @@ class RepositoryEpisodeSubjectRelationshipReader:
             subject_id=history.subject_id,
             events=history.events,
             live_edges=history.live_edges,
+            ledger_complete=getattr(history, "ledger_complete", None),
+            ledger_through_offset=getattr(history, "ledger_through_offset", None),
         )
 
 
@@ -933,7 +941,7 @@ class Episode360Provider:
         )
 
     async def _load_journey_episodes(
-        self, tenant_id: str, journey_id: str
+        self, tenant_id: str, journey_id: str, journey_version_id: Optional[str] = None,
     ) -> JourneyEpisodeRead:
         """Read explicit links from a bounded, tenant-scoped episode page.
 
@@ -970,11 +978,22 @@ class Episode360Provider:
                 value.episode_id,
             )
         )
+        link_scan_complete = False
+        if journey_version_id:
+            try:
+                from journeys.measurement.episodes.reference_linker import JourneyEpisodeLinkScan
+
+                link_scan_complete = await JourneyEpisodeLinkScan().complete_for(
+                    tenant_id, journey_id, str(journey_version_id)
+                )
+            except Exception:  # noqa: BLE001 - completeness stays unknown
+                link_scan_complete = False
         return JourneyEpisodeRead(
             episodes=tuple(episodes),
             truncated=bool(page.truncated or page.next_cursor),
             invalid_records=invalid_records,
             tenant_mismatch=tenant_mismatch,
+            link_scan_complete=link_scan_complete,
         )
 
     async def _load_episode_observations(
@@ -2654,6 +2673,7 @@ class Episode360Provider:
             communication_read=communication_read,
             episode_authority_read=episode_authority_read,
         )
+        sections = _with_episode_slot_states(sections)
         section_by_id = {section.id: section for section in sections}
         sections = [section_by_id[section_id] for section_id in _EPISODE360_SECTIONS]
         if request.includeSections is not None:
@@ -2845,13 +2865,28 @@ class Episode360Provider:
                     "evidenceRefId": mutation_id,
                 }
             )
+        truncated = len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP
+        if result.ledger_complete is True and not truncated:
+            # The replay read the tenant's whole ledger prefix: the observed
+            # relationships are complete through that ledger offset.
+            return {
+                **base,
+                "coverage": "complete_through_ledger_offset",
+                "ledgerThroughOffset": result.ledger_through_offset,
+                "state": "available" if relationships else "empty",
+                "observedRelationships": relationships,
+                "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
+                "truncated": False,
+            }
         return {
             **base,
             "state": "degraded" if relationships else "unknown",
-            "reason": "graph_history_replay_has_no_completeness_watermark",
+            "reason": "graph_history_replay_has_no_completeness_watermark"
+            if result.ledger_complete is None
+            else "graph_history_replay_ledger_read_truncated",
             "observedRelationships": relationships,
             "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
-            "truncated": len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP,
+            "truncated": truncated,
         }
 
     async def _project_journey(
@@ -3015,7 +3050,9 @@ class Episode360Provider:
         journey_episodes = _journey_episode_context(
             request,
             journey_id=journey_id,
-            read=await self._load_journey_episodes(request.tenantId, journey_id),
+            read=await self._load_journey_episodes(
+                request.tenantId, journey_id, journey.get("journey_version_id")
+            ),
         )
         journey_episode_claims = journey_episodes.pop("claims")
         warnings.extend(journey_episodes["warnings"])
@@ -3663,8 +3700,12 @@ class Episode360Provider:
             ),
             ProjectionSection(
                 id="timeline",
+                # The timeline is the episodes' own recorded observation stream:
+                # it follows the episode read (available when complete). Activity
+                # coverage beyond the recorded stream is a disclosed limitation,
+                # not a reason to degrade a complete read.
                 state=(
-                    "degraded"
+                    availability
                     if episodes
                     else "unknown"
                     if availability not in {"empty", "missing"}
@@ -3832,6 +3873,21 @@ class Episode360Provider:
                         ],
                         claimState=EpistemicStatus.OBSERVED,
                         domainSlotIds=["participants", "evidence_trace"],
+                    )
+                )
+            if episode.kind == "activity_session" and episode.subject.kind == "user" and episode.session_id:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"episode.{episode.episode_id}.activity-session:{episode.session_id}",
+                        kind="episode_activity_session",
+                        subject=request.subject,
+                        evidenceRefs=evidence_refs,
+                        claims=[
+                            f"episode {episode.episode_id!r} is formed from the identified person "
+                            f"{episode.subject.id!r}'s own activity in session {episode.session_id!r} only"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=["sessions", "participants", "evidence_trace"],
                     )
                 )
             if episode.subject.kind == "session":
@@ -4173,22 +4229,39 @@ def _journey_episode_context(
         reason = "episode_journey_association_not_recorded_or_not_observed"
         warnings.append(reason)
 
-    if episodes and not read.read_failed and not read.tenant_mismatch and not read.invalid_records:
-        # This positive set is exact, but neither legacy-writer coverage nor
-        # relationship inventory completeness has an authoritative watermark.
+    # Complete only when the episode page was fully scanned AND the reference
+    # linker scanned every touchpoint of this current version: the
+    # touchpoint-linked episode set is then exactly known for the version.
+    linked_complete = read.scan_complete and read.link_scan_complete
+    if linked_complete:
+        reason = (
+            "exact_tenant_episode_records_explicitly_reference_journey"
+            if episodes else "no_episode_shares_a_current_version_touchpoint_event"
+        )
+        warnings = [w for w in warnings if w != "episode_journey_association_not_recorded_or_not_observed"]
+    elif episodes and not read.read_failed and not read.tenant_mismatch and not read.invalid_records:
+        # This positive set is exact, but no link scan covers this version.
         warnings.append("journey_episode_association_completeness_unknown")
 
     # ProjectionSection has a closed state vocabulary without ``partial``;
-    # positive explicit references therefore use degraded plus precise
-    # coverage metadata rather than implying a complete episode inventory.
-    state = "degraded" if episodes else "unknown"
+    # positive explicit references without a complete link scan therefore use
+    # degraded plus precise coverage metadata.
+    state = (
+        ("available" if episodes else "empty") if linked_complete
+        else "degraded" if episodes else "unknown"
+    )
     return {
         "state": state,
-        "coverage": "explicit_episode_journey_id_references" if episodes else "unknown",
+        "coverage": (
+            "complete_for_current_version_touchpoint_events" if linked_complete
+            else "explicit_episode_journey_id_references" if episodes else "unknown"
+        ),
         "requestedSubject": {"kind": request.subject.kind, "id": request.subject.id},
-        "episodeCount": None,
+        "episodeCount": len(episodes) if linked_complete else None,
         "observedEpisodeCount": len(episodes),
-        "associationCompleteness": "unknown",
+        "associationCompleteness": (
+            "complete_for_current_version_touchpoint_events" if linked_complete else "unknown"
+        ),
         "episodeStoreScanComplete": read.scan_complete,
         "freshness": {
             "state": "unknown",
@@ -7141,15 +7214,29 @@ def _episode_required_slot_coverage(
 
     episode = episodes[0]
     subject_evidence = evidence
+    # An activity_session episode is formed from one identified person's own
+    # activity in one session (session_producer): its participant and session
+    # inventories are exactly that person and that session.
+    session_episode = (
+        episode.kind == "activity_session"
+        and episode.subject.kind == "user"
+        and bool(episode.session_id)
+    )
     participant_state = (
-        "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
+        "available" if session_episode
+        else "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
     )
     participant_reason = (
-        "only_primary_episode_subject_is_recorded"
+        "single_identified_person_activity_session"
+        if session_episode
+        else "only_primary_episode_subject_is_recorded"
         if participant_state == "degraded"
         else "episode_subject_kind_does_not_identify_a_participant"
     )
-    session_state = "degraded" if episode.subject.kind == "session" else "unknown"
+    session_state = (
+        "available" if session_episode
+        else "degraded" if episode.subject.kind == "session" else "unknown"
+    )
     conversion_context = _episode_conversion_context(outcome_read)
     touchpoint_context = _episode_touchpoint_context(touchpoint_read, episodes)
     risk_context = _episode_risk_context(risk_read)
@@ -7189,19 +7276,31 @@ def _episode_required_slot_coverage(
         },
         "participants": {
             "state": participant_state,
-            "coverage": "partial" if participant_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if participant_state == "available"
+                else "partial" if participant_state == "degraded" else "unknown"
+            ),
             "reason": participant_reason,
-            "evidenceRefs": subject_evidence if participant_state == "degraded" else [],
+            "participants": (
+                [{"kind": episode.subject.kind, "id": episode.subject.id}] if session_episode else None
+            ),
+            "evidenceRefs": subject_evidence if participant_state in {"available", "degraded"} else [],
         },
         "sessions": {
             "state": session_state,
-            "coverage": "partial" if session_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if session_state == "available"
+                else "partial" if session_state == "degraded" else "unknown"
+            ),
             "reason": (
-                "episode_record_names_one_session_without_session_inventory"
+                "activity_session_episode_spans_exactly_one_session"
+                if session_state == "available"
+                else "episode_record_names_one_session_without_session_inventory"
                 if session_state == "degraded"
                 else "episode_record_has_no_session_inventory"
             ),
-            "evidenceRefs": subject_evidence if session_state == "degraded" else [],
+            "sessionIds": [episode.session_id] if session_episode else None,
+            "evidenceRefs": subject_evidence if session_state in {"available", "degraded"} else [],
         },
         "touchpoints": {
             "state": touchpoint_context["state"],
@@ -7251,6 +7350,41 @@ def _episode_required_slot_coverage(
         },
     }
 
+
+
+#: Episode360 sections that several domain slots bind (registry bindings).
+_EPISODE_SLOTS_BY_SECTION: dict[str, tuple[str, ...]] = {
+    "interactions": ("participants", "touchpoints", "agent_handoffs"),
+    "episode_context": ("participants", "sessions"),
+    "outcomes": ("conversion_events", "attribution_links"),
+    # evidence_trace and episode_summary keep the evidence section's own state.
+    "evidence": ("agent_handoffs", "attribution_links"),
+}
+
+
+def _with_episode_slot_states(sections: list[ProjectionSection]) -> list[ProjectionSection]:
+    """Give each shared section the per-slot states the summary computed.
+
+    ``requiredSlotCoverage`` already states every required slot's own read for
+    an exact episode subject; composing each slot from it keeps one incomplete
+    sub-read (for example communications) from capping a sibling slot whose
+    own read is complete.
+    """
+    summary = next((section for section in sections if section.id == "summary"), None)
+    coverage = (summary.content or {}).get("requiredSlotCoverage") if summary is not None else None
+    if not isinstance(coverage, dict):
+        return sections
+    updated: list[ProjectionSection] = []
+    for section in sections:
+        slots = _EPISODE_SLOTS_BY_SECTION.get(section.id)
+        states = {
+            slot: coverage[slot]["state"]
+            for slot in slots or ()
+            if isinstance(coverage.get(slot), dict)
+            and coverage[slot].get("state") in {"available", "degraded", "empty", "unknown", "missing"}
+        }
+        updated.append(section.model_copy(update={"slotStates": states}) if states else section)
+    return updated
 
 _EPISODE_REQUIRED_SLOT_IDS = (
     "episode_summary",

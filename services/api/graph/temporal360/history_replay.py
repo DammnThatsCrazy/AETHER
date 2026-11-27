@@ -37,6 +37,8 @@ authority only ever reads the ledger and returns reconstructed state.
 
 from __future__ import annotations
 
+import dataclasses
+
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -124,6 +126,15 @@ STRUCTURAL_PROPERTIES = frozenset({
     "revocation_reason", "provenance", "created_at", "updated_at", "valid_from",
     "valid_to", "first_seen", "last_seen", "entity_type", "kind", "type",
 })
+
+
+def _row_offset(row: Any) -> Optional[int]:
+    """A ledger row's offset, or None when it carries none."""
+    value = row.get("ledger_offset") if isinstance(row, dict) else getattr(row, "ledger_offset", None)
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -315,6 +326,12 @@ class SubjectHistory:
     digest: str
     integrity_digest: str = ""
     redaction: Optional[dict[str, Any]] = None
+    #: Completeness watermark: True when the replay read the tenant's whole
+    #: ledger prefix (fewer rows than the read limit), so the history is
+    #: complete through ``ledger_through_offset``. False when the read hit the
+    #: limit and later rows may exist; None when not measured.
+    ledger_complete: Optional[bool] = None
+    ledger_through_offset: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -505,8 +522,14 @@ class GraphHistoryReplay:
         if valid_at is not None:
             _strict_instant(valid_at)
             subject_rows, _future = select_valid_rows(subject_rows, valid_at)
-        return self._history_from_rows(
+        history = self._history_from_rows(
             subject_id, as_of, subject_rows, await self._erasures(tenant_id)
+        )
+        offsets = [o for o in (_row_offset(r) for r in rows) if o is not None]
+        return dataclasses.replace(
+            history,
+            ledger_complete=len(rows) < _KNOWN_NOW_LIMIT,
+            ledger_through_offset=max(offsets) if offsets else None,
         )
 
     async def subject_state(

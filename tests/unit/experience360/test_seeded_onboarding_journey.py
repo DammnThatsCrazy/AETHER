@@ -71,12 +71,21 @@ SDK_OPTIONS = {"web", "react", "react-native", "ios", "android", "server"}
 
 def test_every_sdk_option_sends_accepted_events_with_its_own_key(journey):
     # Each install option the onboarding page offers: its own site and key,
-    # the visitor's consent receipt, then identify + page/screen accepted.
+    # the visitor's consent receipt, then identify + page/screen accepted. The
+    # web loader also sends its install heartbeat (sdk_loaded, sdk_initialized).
     sdks = journey["sdks"]
     assert set(sdks) == SDK_OPTIONS
     assert {name: (r["accepted"], r["rejected"]) for name, r in sdks.items()} == {
-        name: (2, []) for name in SDK_OPTIONS
+        name: (4 if name == "web" else 2, []) for name in SDK_OPTIONS
     }
+
+
+def test_the_web_page_view_reads_its_gateway_and_install_quality(journey):
+    # Signals360 for the exact page view joins the gateway's validation to the
+    # site's install heartbeat, so its quality record is available.
+    slots = {slot["id"]: slot for slot in journey["signals360_event"]}
+    for slot in ("quality", "normalization", "classification", "source_inventory"):
+        assert slots[slot]["state"] == "available", slots[slot]
 
 
 def test_connectors_plan_recommends_integrations_and_starts_a_connect_step(journey):
@@ -139,3 +148,10 @@ def test_the_identified_person_has_a_profile_that_presents(journey):
     slots = {slot["id"]: slot["state"] for slot in journey["profile360"]}
     not_presenting = {s: slots.get(s) for s in MUST_PRESENT if slots.get(s) not in PRESENTING}
     assert not not_presenting, not_presenting
+
+
+def test_a_forged_device_attestation_is_risk_evidence_on_that_event(journey):
+    # The Android screen view carried a forged integrity token: ingestion keeps
+    # only the server verdict, which becomes a RiskSignal on that exact event.
+    slots = {slot["id"]: slot for slot in journey["signals360_attested_event"]}
+    assert slots["risk_flags"]["state"] == "available", slots["risk_flags"]

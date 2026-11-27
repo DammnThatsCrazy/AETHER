@@ -130,6 +130,6 @@ allow_unreachable:
     ledger: product-backend-unmounted-code-pending
     reason: implemented and tested, but no route, worker or import path reaches it
   - package: shared.relationship_spine
-    modules: [evidence, motif_indicators, motifs, promotion]
+    modules: [motif_indicators, motifs]
     ledger: product-backend-unmounted-code-pending
     reason: implemented, but no route, worker or import path reaches it; some modules are only tested, some only documented, some neither

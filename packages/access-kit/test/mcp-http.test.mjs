@@ -454,3 +454,61 @@ test('the harness User-Agent reaches the API as a client-reported label only', a
   const later = requests.slice(before).find((r) => r.url.pathname === '/v1/entities');
   assert.equal(later.init.headers['x-aether-access-client'], undefined);
 });
+
+test('concurrent callers from two tenants never see each other\'s credential or data (WO-11)', async (t) => {
+  // The hosted server is stateless: each request must forward only its own
+  // credential, and the Aether API decides the tenant from that credential.
+  // A tool argument naming another tenant is never forwarded as authority.
+  const KEY_A = 'ak_aaaaaaaaaaaaaaaaaaaaaaaa';
+  const KEY_B = 'ak_bbbbbbbbbbbbbbbbbbbbbbbb';
+  const credentialOf = (init) => init.headers.authorization || init.headers['x-api-key'] || '';
+  const previousFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    const parsed = new URL(url);
+    const credential = credentialOf(init);
+    seen.push({ path: parsed.pathname, credential, query: parsed.search });
+    const tenant = credential.includes(KEY_A) ? 'tenant-a' : credential.includes(KEY_B) ? 'tenant-b' : null;
+    assert.ok(tenant, `request without a known credential: ${parsed.pathname}`);
+    // Tenant A's preflight is slow, so B's request overtakes it mid-flight.
+    if (tenant === 'tenant-a' && parsed.pathname === '/v1/me') await new Promise((r) => setTimeout(r, 30));
+    if (parsed.pathname === '/v1/me') {
+      return apiResponse({ tenant_id: tenant, name: tenant, plan: { plan_id: 'team' }, api_key_count: 1, is_admin: false });
+    }
+    if (parsed.pathname === '/v1/entities') {
+      return apiResponse({ entities: [{ entity_id: `only-${tenant}`, entity_type: 'user' }], count: 1 });
+    }
+    assert.fail(`unexpected Aether API path ${parsed.pathname}`);
+  };
+  t.after(() => { globalThis.fetch = previousFetch; });
+
+  const handler = createRemoteMcpFetchHandler({ env });
+  // A tool argument cannot name a tenant: the schema refuses the key outright.
+  const smuggled = await (await handler(mcpRequest(mcpBody('tools/call', {
+    name: 'entities_list', arguments: { tenant_id: 'tenant-b', limit: 5 },
+  }), { token: KEY_A }))).json();
+  assert.equal(smuggled.result.isError, true);
+  assert.match(JSON.stringify(smuggled.result), /Unrecognized key: \\"tenant_id\\"/);
+  assert.doesNotMatch(JSON.stringify(smuggled.result), /only-tenant-b/);
+
+  const call = (token) => handler(mcpRequest(mcpBody('tools/call', {
+    name: 'entities_list', arguments: { limit: 5 },
+  }), { token }));
+  const [resA, resB] = await Promise.all([call(KEY_A), call(KEY_B)]);
+  const [bodyA, bodyB] = [await resA.json(), await resB.json()];
+  assert.equal(bodyA.error, undefined, JSON.stringify(bodyA));
+  assert.equal(bodyB.error, undefined, JSON.stringify(bodyB));
+  const textA = JSON.stringify(bodyA.result);
+  const textB = JSON.stringify(bodyB.result);
+  assert.match(textA, /only-tenant-a/);
+  assert.doesNotMatch(textA, /only-tenant-b/);
+  assert.match(textB, /only-tenant-b/);
+  assert.doesNotMatch(textB, /only-tenant-a/);
+  // Every upstream call carried exactly one of the two keys, and the tenant
+  // named in the tool arguments was never sent upstream.
+  assert.ok(seen.length >= 4);
+  for (const request of seen) {
+    assert.ok(request.credential.includes(KEY_A) !== request.credential.includes(KEY_B), JSON.stringify(request));
+    assert.doesNotMatch(request.query, /tenant/);
+  }
+});

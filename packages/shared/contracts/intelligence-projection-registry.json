@@ -1147,6 +1147,7 @@
       ],
       "canonicalAuthorities": [
         "campaign_facts",
+        "campaign_touchpoints",
         "context_capsules",
         "economic_facts",
         "entity_graph",
@@ -1178,6 +1179,12 @@
       "outputSections": [
         "summary",
         "state",
+        "activity_density",
+        "journeys",
+        "campaigns",
+        "profiles",
+        "value",
+        "risk",
         "timeline",
         "evidence",
         "findings",
@@ -1629,7 +1636,12 @@
         "evidence",
         "outcomes",
         "findings",
-        "agent_mediated_activity"
+        "agent_mediated_activity",
+        "conversion_inventory",
+        "revenue_events",
+        "ltv",
+        "attribution_credits",
+        "value_reconciliation"
       ],
       "supportedTemporalModes": [
         "window",
@@ -3017,7 +3029,6 @@
           "id": "owner_delegator",
           "requirement": "required",
           "description": "Tenant-scoped owner and delegator records with canonical party identity only where resolved; no effective action authorization is inferred.",
-          "partialImplementationReason": "Configured owner reference is resolved to an exact tenant entity and joined only to an exact tenant graph OWNS or OWNS_AGENT edge targeting the resolved canonical Agent. Legal or effective ownership, action authorization, historical validity, graph completeness, and freshness remain unknown.",
           "canonicalAuthorityRefs": [
             "agent_access",
             "graph",
@@ -3042,6 +3053,9 @@
           ],
           "requiredFrameMetadata": [
             "slotActorAttribution"
+          ],
+          "disclosedLimitations": [
+            "Configured owner reference is resolved to an exact tenant entity and joined only to an exact tenant graph OWNS or OWNS_AGENT edge targeting the resolved canonical Agent. Legal or effective ownership, action authorization, historical validity, graph completeness, and freshness remain unknown."
           ]
         },
         {
@@ -3079,7 +3093,6 @@
           "id": "delegation_chain",
           "requirement": "required",
           "description": "Tenant-scoped stored delegation edges with party identity evidence; no transitive or action-specific authority is inferred.",
-          "partialImplementationReason": "delegation_reads_are_bounded_and_do_not_evaluate_transitive_or_action_resource_authority",
           "canonicalAuthorityRefs": [
             "agent_access",
             "identity"
@@ -3104,6 +3117,9 @@
           "requiredFrameMetadata": [
             "slotActorAttribution",
             "slotAuthorityDecision"
+          ],
+          "disclosedLimitations": [
+            "delegation_reads_are_bounded_and_do_not_evaluate_transitive_or_action_resource_authority"
           ]
         },
         {
@@ -3133,7 +3149,9 @@
           "implementationCrosswalk": [
             "actions_tools_resources"
           ],
-          "partialImplementationReason": "Historical only: Aether stopped invoking MCP tools and reading MCP resources for agents (ADR-012), so no new receipts are produced; receipts written before that remain readable. Server-owned public HTTPS MCP tools/call completion receipts bind exact tenant, agent, execution, workflow run where applicable, tool identity, authenticated initiating principal, invoke grant, and invocation-time policy decision. Separate server-owned MCP resources/read receipts bind exact tenant, agent, execution, resource ID and URI, authenticated initiating principal, dedicated resource-read grant, invocation-time policy decision, and timestamps; returned content is observed only when complete and digest-validated. Initialization failures, caller observations, worker callbacks, and ambiguous or mismatched evidence cannot establish a read. Credentialed or private MCP endpoints are unsupported. Mutation, external effects, standing authorization, historical replay, freshness, and complete producer coverage remain unknown."
+          "disclosedLimitations": [
+            "Historical only: Aether stopped invoking MCP tools and reading MCP resources for agents (ADR-012), so no new receipts are produced; receipts written before that remain readable. Server-owned public HTTPS MCP tools/call completion receipts bind exact tenant, agent, execution, workflow run where applicable, tool identity, authenticated initiating principal, invoke grant, and invocation-time policy decision. Separate server-owned MCP resources/read receipts bind exact tenant, agent, execution, resource ID and URI, authenticated initiating principal, dedicated resource-read grant, invocation-time policy decision, and timestamps; returned content is observed only when complete and digest-validated. Initialization failures, caller observations, worker callbacks, and ambiguous or mismatched evidence cannot establish a read. Credentialed or private MCP endpoints are unsupported. Mutation, external effects, standing authorization, historical replay, freshness, and complete producer coverage remain unknown."
+          ]
         },
         {
           "id": "execution_history",
@@ -3220,7 +3238,6 @@
           "id": "policy_boundary",
           "requirement": "required",
           "description": "Exact stored active delegation scopes and recorded execution-scoped policy decisions; complete standing agent policy and a new action decision remain unknown.",
-          "partialImplementationReason": "current_repository_active_delegation_scopes_are_bounded_and_may_lag_revocation; non_delegation_policy_historical_replay_and_new_action_authorization_remain_unknown",
           "canonicalAuthorityRefs": [
             "agent_access",
             "agent_executions",
@@ -3243,6 +3260,9 @@
           ],
           "implementationCrosswalk": [
             "authority_and_delegation"
+          ],
+          "disclosedLimitations": [
+            "current_repository_active_delegation_scopes_are_bounded_and_may_lag_revocation; non_delegation_policy_historical_replay_and_new_action_authorization_remain_unknown"
           ]
         },
         {
@@ -3295,7 +3315,9 @@
           "implementationCrosswalk": [
             "risk_and_contagion"
           ],
-          "partialImplementationReason": "The Agent360 supporting path resolves exact tenant canonical Agent identity before policy-authorized Risk360 and Social360 reads. Social risk-context edges require consent and shared risk-signal evidence and are correlated context only. Agent-specific freshness, historical replay, social observation coverage, and causal contagion remain unknown."
+          "disclosedLimitations": [
+            "The Agent360 supporting path resolves exact tenant canonical Agent identity before policy-authorized Risk360 and Social360 reads. Social risk-context edges require consent and shared risk-signal evidence and are correlated context only. Agent-specific freshness, historical replay, social observation coverage, and causal contagion remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -3321,7 +3343,9 @@
           "implementationCrosswalk": [
             "source_evidence_lineage"
           ],
-          "partialImplementationReason": "Canonical Bronze links are joined to exact tenant, agent, source-row, event, schema, and timestamp references. Registered Rights source identity, source trust, freshness SLA, complete lineage coverage, and unlinked historical rows remain unknown."
+          "disclosedLimitations": [
+            "Canonical Bronze links are joined to exact tenant, agent, source-row, event, schema, and timestamp references. Registered Rights source identity, source trust, freshness SLA, complete lineage coverage, and unlinked historical rows remain unknown."
+          ]
         },
         {
           "id": "actor_attribution",
@@ -3782,7 +3806,9 @@
           "implementationCrosswalk": [
             "execution_identity_and_state"
           ],
-          "partialImplementationReason": "For workflow_run subjects, execution evidence is limited to tenant-scoped agent_executions rows whose stored workflow_run_id and invocation IDs match current ai_execution_facts; this does not prove all workflow steps, completion, or external effects."
+          "disclosedLimitations": [
+            "For workflow_run subjects, execution evidence is limited to tenant-scoped agent_executions rows whose stored workflow_run_id and invocation IDs match current ai_execution_facts; this does not prove all workflow steps, completion, or external effects."
+          ]
         },
         {
           "id": "actor_attribution",
@@ -3880,7 +3906,9 @@
           "implementationCrosswalk": [
             "action_tool_resource_trace"
           ],
-          "partialImplementationReason": "Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown."
+          "disclosedLimitations": [
+            "Exact lifecycle edges remain observations. Bounded server-owned MCP invocation receipts expose tool results with exact execution, agent, principal, tool, resource, grant, policy and time bindings, without requiring a lifecycle edge. General external effects, mutations, historical policy replay, freshness and complete producer coverage remain unknown."
+          ]
         },
         {
           "id": "approval_chain",
@@ -3914,13 +3942,14 @@
             "slotActorAttribution",
             "slotAuthorityDecision"
           ],
-          "partialImplementationReason": "Execution360 joins exact tenant, admitted execution, approval request, decision, and lifecycle references; stored action/resource conflicts are rejected. Other approval authorities, effective authorization, historical run linkage, full authority-decision coverage, and a freshness threshold remain unknown."
+          "disclosedLimitations": [
+            "Execution360 joins exact tenant, admitted execution, approval request, decision, and lifecycle references; stored action/resource conflicts are rejected. Other approval authorities, effective authorization, historical run linkage, full authority-decision coverage, and a freshness threshold remain unknown."
+          ]
         },
         {
           "id": "authority_check",
           "requirement": "required",
           "description": "Required Execution 360 blueprint slot: authority check.",
-          "partialImplementationReason": "New delegation-engine decisions persist an evaluation timestamp in the exact tenant-scoped agent_executions policy log and Execution360 verifies it against execution-record creation time; legacy rows without that timestamp remain unknown. This is request-time application evidence only and does not establish current or standing authority, policy input replay, other authority sources, or freshness.",
           "canonicalAuthorityRefs": [
             "agent_access",
             "agent_entities",
@@ -3948,6 +3977,9 @@
           "requiredFrameMetadata": [
             "slotActorAttribution",
             "slotAuthorityDecision"
+          ],
+          "disclosedLimitations": [
+            "New delegation-engine decisions persist an evaluation timestamp in the exact tenant-scoped agent_executions policy log and Execution360 verifies it against execution-record creation time; legacy rows without that timestamp remain unknown. This is request-time application evidence only and does not establish current or standing authority, policy input replay, other authority sources, or freshness."
           ]
         },
         {
@@ -4016,7 +4048,9 @@
             "economic_and_business_outcomes",
             "execution_identity_and_state"
           ],
-          "partialImplementationReason": "AI invocation facts are joined only when tenant, execution action_id, and canonical agent match; selected cost is exposed only with a valid known cost basis. This is not provider/tool execution cost or business value. Other cost authorities, historical replay, complete coverage, and a freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "AI invocation facts are joined only when tenant, execution action_id, and canonical agent match; selected cost is exposed only with a valid known cost basis. This is not provider/tool execution cost or business value. Other cost authorities, historical replay, complete coverage, and a freshness SLA remain unknown."
+          ]
         },
         {
           "id": "failures",
@@ -4050,7 +4084,6 @@
           "id": "risk_events",
           "requirement": "required",
           "description": "Bounded current RiskSignals and RiskAssessment snapshots joined by exact tenant/execution subject to lifecycle-admitted executions; producer coverage, assessment history, freshness, and causal attribution remain unknown.",
-          "partialImplementationReason": "bounded_execution_subject_risk_signals_and_assessment_snapshots_joined_to_admitted_lifecycle_executions_producer_coverage_history_freshness_and_causality_unknown",
           "canonicalAuthorityRefs": [
             "agent_executions",
             "execution_facts",
@@ -4074,6 +4107,9 @@
           ],
           "implementationCrosswalk": [
             "execution_identity_and_state"
+          ],
+          "disclosedLimitations": [
+            "bounded_execution_subject_risk_signals_and_assessment_snapshots_joined_to_admitted_lifecycle_executions_producer_coverage_history_freshness_and_causality_unknown"
           ]
         },
         {
@@ -4104,7 +4140,9 @@
           "implementationCrosswalk": [
             "evidence_and_lineage"
           ],
-          "partialImplementationReason": "Exact workflow_run execution references include matching invocation evidence. Admitted external telemetry joins unique same-tenant Bronze event/type/time envelopes for ingress provenance only; registered source identity, external execution receipts, complete source coverage, workflow step coverage, historical replay, and a freshness threshold remain unknown."
+          "disclosedLimitations": [
+            "Exact workflow_run execution references include matching invocation evidence. Admitted external telemetry joins unique same-tenant Bronze event/type/time envelopes for ingress provenance only; registered source identity, external execution receipts, complete source coverage, workflow step coverage, historical replay, and a freshness threshold remain unknown."
+          ]
         }
       ],
       "projectionBindings": [
@@ -4356,7 +4394,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "The live validated-event semantic consumer routes qualifying classified observations with a supported resolved subject type, authenticated source namespace, timezone-aware occurrence time, and evidence through EpisodeEngine into tenant/subject-scoped semantic observation streams. Exact typed links are revalidated against canonical semantic Silver event, namespace, timestamp, and evidence fields. Legacy or unsupported observations remain unlinked; broader activity/session completeness, source freshness, policy, historical completeness, and continuity remain unverified."
+          "disclosedLimitations": [
+            "The live validated-event semantic consumer routes qualifying classified observations with a supported resolved subject type, authenticated source namespace, timezone-aware occurrence time, and evidence through EpisodeEngine into tenant/subject-scoped semantic observation streams. Exact typed links are revalidated against canonical semantic Silver event, namespace, timestamp, and evidence fields. Legacy or unsupported observations remain unlinked; broader activity/session completeness, source freshness, policy, historical completeness, and continuity remain unverified."
+          ]
         },
         {
           "id": "participants",
@@ -4419,13 +4459,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only journey_touchpoint_ids explicitly recorded by tenant-scoped EpisodeRecords are resolved to canonical touchpoint rows with evidence. Legacy records, incomplete link inventories, freshness, policy, and attribution links remain unknown."
+          "disclosedLimitations": [
+            "Only journey_touchpoint_ids explicitly recorded by tenant-scoped EpisodeRecords are resolved to canonical touchpoint rows with evidence. Legacy records, incomplete link inventories, freshness, policy, and attribution links remain unknown."
+          ]
         },
         {
           "id": "communications",
           "requirement": "required",
           "description": "Bounded exact tenant episode_id or episode_ids-linked canonical communication facts with event-time and anchored receipt-time filtering; message history and complete conversation membership remain unavailable.",
-          "partialImplementationReason": "Episode communication facts join by exact typed episode references and preserve evidence, but this does not establish complete message or conversation coverage, source freshness, or provider policy evaluation.",
           "canonicalAuthorityRefs": [
             "communication_facts"
           ],
@@ -4440,6 +4481,9 @@
                 "episode"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Episode communication facts join by exact typed episode references and preserve evidence, but this does not establish complete message or conversation coverage, source freshness, or provider policy evaluation."
           ]
         },
         {
@@ -4465,7 +4509,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only recorded exact links are projected; complete handoff inventory, current delegation authorization, policy and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only recorded exact links are projected; complete handoff inventory, current delegation authorization, policy and freshness remain unknown."
+          ]
         },
         {
           "id": "conversion_events",
@@ -4488,7 +4534,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion or journey_completion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown."
+          "disclosedLimitations": [
+            "Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion or journey_completion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown."
+          ]
         },
         {
           "id": "attribution_links",
@@ -4515,7 +4563,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only recorded exact links are projected; complete attribution inventory, current credit policy and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only recorded exact links are projected; complete attribution inventory, current credit policy and freshness remain unknown."
+          ]
         },
         {
           "id": "risk_flags",
@@ -4538,7 +4588,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only current RiskSignals for the exact typed primary subject of one tenant-scoped EpisodeRecord are joined; risk history, complete signal coverage, policy, freshness, and causality remain unknown."
+          "disclosedLimitations": [
+            "Only current RiskSignals for the exact typed primary subject of one tenant-scoped EpisodeRecord are joined; risk history, complete signal coverage, policy, freshness, and causality remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -4867,7 +4919,6 @@
           "id": "session_history",
           "requirement": "required",
           "description": "Resolved tenant/profile identities join exact analytics session rollups and identity-owned activity event IDs in the requested window.",
-          "partialImplementationReason": "Only exact identity-owned session and event records are observed. Session roster and event-timeline completeness remain partial without source watermarks; missing records do not prove inactivity.",
           "canonicalAuthorityRefs": [
             "analytics_events",
             "evidence",
@@ -4884,6 +4935,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Only exact identity-owned session and event records are observed. Session roster and event-timeline completeness remain partial without source watermarks; missing records do not prove inactivity."
           ]
         },
         {
@@ -4928,13 +4982,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact Agent subjects and canonical Agent entities reuse Agent360 identity and delegation evidence; person entities list agents by recorded grant or declared beneficiary from bounded, capped fact reads without identity merge; unbound profile links, historical replay, effective authorization, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact Agent subjects and canonical Agent entities reuse Agent360 identity and delegation evidence; person entities list agents by recorded grant or declared beneficiary from bounded, capped fact reads without identity merge; unbound profile links, historical replay, effective authorization, and freshness remain unknown."
+          ]
         },
         {
           "id": "communications",
           "requirement": "required",
           "description": "Exact tenant-scoped recipient messages for a resolved profile entity with recorded consent; sender identity, unknown consent, threads, and semantic interaction remain unknown.",
-          "partialImplementationReason": "recipient_message_history_is_bounded_and_sender_thread_semantics_and_freshness_sla_are_unverified",
           "canonicalAuthorityRefs": [
             "communication_facts"
           ],
@@ -4949,6 +5004,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "recipient_message_history_is_bounded_and_sender_thread_semantics_and_freshness_sla_are_unverified"
           ]
         },
         {
@@ -4972,7 +5030,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact current MEMBER_OF edges for explicitly opted-in tenant populations are evidence-backed; unbounded roster completeness, historical replay, and a membership freshness policy remain unavailable."
+          "disclosedLimitations": [
+            "Exact current MEMBER_OF edges for explicitly opted-in tenant populations are evidence-backed; unbounded roster completeness, historical replay, and a membership freshness policy remain unavailable."
+          ]
         },
         {
           "id": "relationships",
@@ -4994,7 +5054,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Profile360 now requires an exact tenant human profile/entity same-ID binding and an allowed relationships slot before a nested Relationship360 ledger read. Alias and account-member identities remain unresolved; bounded ledger evidence, history, complete edge coverage, and Profile-specific freshness remain unknown."
+          "disclosedLimitations": [
+            "Profile360 now requires an exact tenant human profile/entity same-ID binding and an allowed relationships slot before a nested Relationship360 ledger read. Alias and account-member identities remain unresolved; bounded ledger evidence, history, complete edge coverage, and Profile-specific freshness remain unknown."
+          ]
         },
         {
           "id": "value_summary",
@@ -5030,7 +5092,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Economic360 reads exact tenant-scoped economic facts for canonical entity and Agent subjects, and Outcome360 joins durable outcome truth only for the same-id human (user) subject of an entity request; attribution of outcomes to economic facts, historical replay and producer coverage remain unknown. Freshness is evaluated from the tenant economic_facts watermark."
+          "disclosedLimitations": [
+            "Economic360 reads exact tenant-scoped economic facts for canonical entity and Agent subjects, and Outcome360 joins durable outcome truth only for the same-id human (user) subject of an entity request; attribution of outcomes to economic facts, historical replay and producer coverage remain unknown. Freshness is evaluated from the tenant economic_facts watermark."
+          ]
         },
         {
           "id": "risk_summary",
@@ -5068,13 +5132,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Risk assessment and evidence reads bind by exact tenant, subject kind, and subject ID; a Profile-specific freshness threshold remains unknown."
+          "disclosedLimitations": [
+            "Risk assessment and evidence reads bind by exact tenant, subject kind, and subject ID; a Profile-specific freshness threshold remains unknown."
+          ]
         },
         {
           "id": "location_temporal",
           "requirement": "required",
           "description": "Tenant-scoped observed location facts and their recorded temporal bounds for the exact entity subject.",
-          "partialImplementationReason": "The source reports recorded entity location facts only; profile alias resolution, continuous trajectory reconstruction, cross-surface completeness, historical point-in-time reconstruction, and Profile-specific freshness remain unknown.",
           "canonicalAuthorityRefs": [
             "geo_observations",
             "temporal",
@@ -5093,6 +5158,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "The source reports recorded entity location facts only; profile alias resolution, continuous trajectory reconstruction, cross-surface completeness, historical point-in-time reconstruction, and Profile-specific freshness remain unknown."
           ]
         },
         {
@@ -5120,7 +5188,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact prediction-linked canonical OutcomeTruthStore adjudications bind outcome_facts for profile-state-adjudication.v1 churn_observed and retention_observed labels, with policy, final-state, source-event, subject and validity-window checks. Artifact-scoped append-only model evaluations bind model_governance through exact tenant, artifact checksum, evaluator, versioned sample manifest and recomputed accuracy, Brier score and calibration-error metrics. Missing, conflicting, future or truncated evidence remains unknown. These bounded joins do not certify universal model calibration or applicability, historical identity, current consent, revocation history or complete producer coverage; modelCalibrationVerified remains false."
+          "disclosedLimitations": [
+            "Exact prediction-linked canonical OutcomeTruthStore adjudications bind outcome_facts for profile-state-adjudication.v1 churn_observed and retention_observed labels, with policy, final-state, source-event, subject and validity-window checks. Artifact-scoped append-only model evaluations bind model_governance through exact tenant, artifact checksum, evaluator, versioned sample manifest and recomputed accuracy, Brier score and calibration-error metrics. Missing, conflicting, future or truncated evidence remains unknown. These bounded joins do not certify universal model calibration or applicability, historical identity, current consent, revocation history or complete producer coverage; modelCalibrationVerified remains false."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -5231,6 +5301,7 @@
           "requirement": "optional",
           "description": "Relationship context through the Profile360 identity and policy gate.",
           "canonicalAuthorityRefs": [
+            "graph",
             "relationship_facts"
           ],
           "projectionBindings": [
@@ -5607,9 +5678,11 @@
             "evidence"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Only exact recorded source_system_id values on tenant- and evidence-validated source identities are resolved; missing provider keys remain unknown and provider registry freshness is unavailable.",
           "implementationCrosswalk": [
             "source_identifier_lineage"
+          ],
+          "disclosedLimitations": [
+            "Only exact recorded source_system_id values on tenant- and evidence-validated source identities are resolved; missing provider keys remain unknown and provider registry freshness is unavailable."
           ]
         },
         {
@@ -5691,9 +5764,11 @@
             "source_provenance"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Exact tenant and canonical-entity wallet links are read from entity_wallets, with separate historical verification evidence; current control, complete ownership, and freshness remain unknown.",
           "implementationCrosswalk": [
             "source_identifier_lineage"
+          ],
+          "disclosedLimitations": [
+            "Exact tenant and canonical-entity wallet links are read from entity_wallets, with separate historical verification evidence; current control, complete ownership, and freshness remain unknown."
           ]
         },
         {
@@ -6011,7 +6086,6 @@
           "id": "journey_summary",
           "requirement": "required",
           "description": "Exact current JourneyVersion record and version evidence.",
-          "partialImplementationReason": "current_version_only_and_source_freshness_threshold_is_unconfigured",
           "canonicalAuthorityRefs": [
             "journeys"
           ],
@@ -6026,6 +6100,9 @@
                 "journey"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "current_version_only"
           ]
         },
         {
@@ -6070,7 +6147,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only EpisodeRecords with an explicit journey_id are joined through the tenant-scoped episode store. Legacy or unlinked records, association-population completeness, store freshness, policy, and historical replay remain unknown."
+          "disclosedLimitations": [
+            "Only EpisodeRecords with an explicit journey_id are joined through the tenant-scoped episode store. Legacy or unlinked records, association-population completeness, store freshness, policy, and historical replay remain unknown."
+          ]
         },
         {
           "id": "touchpoints",
@@ -6118,7 +6197,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown."
+          "disclosedLimitations": [
+            "Only current journey version activity IDs join to unique, current tenant-scoped agent-family journey steps with version and step evidence. Canonical agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown."
+          ]
         },
         {
           "id": "communications",
@@ -6140,7 +6221,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only exact typed journey-linked canonical communication facts are joined. Message-spine coverage, completeness, freshness, and historical replay remain unestablished."
+          "disclosedLimitations": [
+            "Only exact typed journey-linked canonical communication facts are joined. Message-spine coverage, completeness, freshness, and historical replay remain unestablished."
+          ]
         },
         {
           "id": "dropoffs",
@@ -6167,7 +6250,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown."
+          "disclosedLimitations": [
+            "Only explicit current-version abandonment records are joined. Complete journey history, causal dropoff reason, permanence, and source freshness remain unknown."
+          ]
         },
         {
           "id": "conversions",
@@ -6189,7 +6274,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only the current journey version's explicit conversion IDs are resolved; wider conversion inventory and historical versions are not established."
+          "disclosedLimitations": [
+            "Only the current journey version's explicit conversion IDs are resolved; wider conversion inventory and historical versions are not established."
+          ]
         },
         {
           "id": "attribution",
@@ -6214,7 +6301,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only active completed credits from exact same-tenant attribution runs for the current journey version are joined. Recorded conversion and touchpoint IDs resolve only to eligible current exact-tenant rows when their event times do not follow run completion; missing or conflicting rows stay unknown. Inactive and historical runs, subject state at run time, policy, freshness, complete coverage, and causal validity remain unknown."
+          "disclosedLimitations": [
+            "Only active completed credits from exact same-tenant attribution runs for the current journey version are joined. Recorded conversion and touchpoint IDs resolve only to eligible current exact-tenant rows when their event times do not follow run completion; missing or conflicting rows stay unknown. Inactive and historical runs, subject state at run time, policy, freshness, complete coverage, and causal validity remain unknown."
+          ]
         },
         {
           "id": "recommended_actions",
@@ -6240,7 +6329,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown."
+          "disclosedLimitations": [
+            "Current-version intents and caller-associated dispatches join exact tenant action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the durable intent, job, receipt and resource-link chain, validating the requested payload, provider site, subject and policy context. Other providers lack independent resource verification. Verified business outcomes, complete recommendation and producer coverage, historical replay and freshness remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -6401,6 +6492,12 @@
             "watermarkAuthorities": [
               "campaign_touchpoints"
             ]
+          },
+          "journey_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "journeys"
+            ]
           }
         }
       },
@@ -6525,7 +6622,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact persisted authenticated membership joins canonical Conversation IDs to provider account and external thread scope. Message IDs, canonical Conversation IDs, resolved profiles and explicit episode/journey references are never inferred aliases. Historical membership replay, upstream history completeness, freshness, identity and authority remain unproven."
+          "disclosedLimitations": [
+            "Exact persisted authenticated membership joins canonical Conversation IDs to provider account and external thread scope. Message IDs, canonical Conversation IDs, resolved profiles and explicit episode/journey references are never inferred aliases. Historical membership replay, upstream history completeness, freshness, identity and authority remain unproven."
+          ]
         },
         {
           "id": "message_inventory",
@@ -6584,7 +6683,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Complete means bounded roster evidence with exact Conversation membership, provider/account/thread, actor, event, timestamps and identity joins. Conflicting or partial latest rosters fail closed. Source authentication does not independently prove upstream authorship, historical membership, current authority, full message coverage or freshness."
+          "disclosedLimitations": [
+            "Complete means bounded roster evidence with exact Conversation membership, provider/account/thread, actor, event, timestamps and identity joins. Conflicting or partial latest rosters fail closed. Source authentication does not independently prove upstream authorship, historical membership, current authority, full message coverage or freshness."
+          ]
         },
         {
           "id": "campaign_links",
@@ -6643,7 +6744,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Evidence-backed communication profile references now require both an exact tenant profile record and an exact same-ID canonical human entity record. Alias and independently keyed profile/entity identities, historical binding validity, complete link coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Evidence-backed communication profile references now require both an exact tenant profile record and an exact same-ID canonical human entity record. Alias and independently keyed profile/entity identities, historical binding validity, complete link coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "journey_links",
@@ -6672,7 +6775,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "current_explicit_journey_references_only_no_historical_replay"
+          "disclosedLimitations": [
+            "current_explicit_journey_references_only_no_historical_replay"
+          ]
         },
         {
           "id": "response_events",
@@ -6703,7 +6808,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Bounded exact act-to-message and sender joins, or durable Silver replies without synthetic acts, support observed provider-reported reply associations only for explicit In-Reply-To references with a unique evidence-backed target in the exact tenant, provider, provider account and thread, occurring no later than the reply. Exact source-linked messages require a bounded canonical observation-to-Silver rejoin. Missing, malformed, mismatched, ambiguous or truncated reads remain unknown. Reply association does not establish actor identity or authority, causal response outcome, complete message history or source freshness."
+          "disclosedLimitations": [
+            "Bounded exact act-to-message and sender joins, or durable Silver replies without synthetic acts, support observed provider-reported reply associations only for explicit In-Reply-To references with a unique evidence-backed target in the exact tenant, provider, provider account and thread, occurring no later than the reply. Exact source-linked messages require a bounded canonical observation-to-Silver rejoin. Missing, malformed, mismatched, ambiguous or truncated reads remain unknown. Reply association does not establish actor identity or authority, causal response outcome, complete message history or source freshness."
+          ]
         },
         {
           "id": "agent_authorship",
@@ -6733,7 +6840,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Event-time delegation is read only for bounded exact agent author bindings. Provider grant references without a unique canonical metadata match remain unknown; complete author roster, current action authority, and freshness remain unproven."
+          "disclosedLimitations": [
+            "Event-time delegation is read only for bounded exact agent author bindings. Provider grant references without a unique canonical metadata match remain unknown; complete author roster, current action authority, and freshness remain unproven."
+          ]
         },
         {
           "id": "policy_state",
@@ -6766,7 +6875,9 @@
           "implementationCrosswalk": [
             "communication_current_consent_policy_state"
           ],
-          "partialImplementationReason": "Current consent is evaluated only for exact tenant, recipient-entity, and purpose pairs supported by communication identity and evidence. Historical write-time outcomes are separate; non-consent policy, durable current-decision evidence, complete recipient coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Current consent is evaluated only for exact tenant, recipient-entity, and purpose pairs supported by communication identity and evidence. Historical write-time outcomes are separate; non-consent policy, durable current-decision evidence, complete recipient coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "risk_flags",
@@ -6795,7 +6906,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Source, recipient, and resolved-agent RiskSignal and RiskAssessment reads require current analytics consent and exact tenant identity evidence. Assessment output remains attached only to its assessed subject; message-edge transfer, communication-specific composite risk, historical and producer coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Source, recipient, and resolved-agent RiskSignal and RiskAssessment reads require current analytics consent and exact tenant identity evidence. Assessment output remains attached only to its assessed subject; message-edge transfer, communication-specific composite risk, historical and producer coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -7062,6 +7175,9 @@
                 "source"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Renders only from a persisted exact-subject RiskAssessment. Entity assessments come from the tenant's behavioral scan (derived, uncalibrated signals, so dimension scores stay unscored), agent assessments from the agent behavior job and the fraud-network delegation detector. Relationship and cluster subjects have no assessment producer; calibration, detector coverage, historical replay and freshness remain unknown."
           ]
         },
         {
@@ -7104,13 +7220,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Authenticated Gold alert materialization verifies an exact tenant/subject RiskSignal and one selected event EvidenceRef before writing the link triplet. For explicit bronze_sdk_events references, Risk360 also checks one exact tenant Bronze V1/V2 record without exposing payload; missing, duplicate, tombstoned, or quarantined records remain unverified. Legacy alerts remain metadata only. This is a caller-selected alert path, not an automatic detector producer; complete event coverage, detector coverage, cause, severity, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Authenticated Gold alert materialization verifies an exact tenant/subject RiskSignal and one selected event EvidenceRef before writing the link triplet. For explicit bronze_sdk_events references, Risk360 also checks one exact tenant Bronze V1/V2 record without exposing payload; missing, duplicate, tombstoned, or quarantined records remain unverified. Legacy alerts remain metadata only. This is a caller-selected alert path, not an automatic detector producer; complete event coverage, detector coverage, cause, severity, and freshness remain unknown."
+          ]
         },
         {
           "id": "policy_flags",
           "requirement": "required",
           "description": "Exact agent risk-signal policy-flag observations with evidence; evaluated flags require versioned model-governance decisions.",
-          "partialImplementationReason": "Only exact tenant-scoped current agent risk-signal records are exposed as reported observations. Policy evaluation, model/version, non-agent subjects, historical replay, and complete coverage remain unknown.",
           "canonicalAuthorityRefs": [
             "model_governance",
             "risk_outputs",
@@ -7139,6 +7256,9 @@
                 "agent"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Only exact tenant-scoped current agent risk-signal records are exposed as reported observations. Policy evaluation, model/version, non-agent subjects, historical replay, and complete coverage remain unknown."
           ]
         },
         {
@@ -7179,7 +7299,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Risk360 reads explicitly stored detector evidence for exact tenant and subject bindings, with temporal anchors, lifecycle, restatement lineage, and evidence references. Detector coverage, independent source verification, population-wide completeness, and a source freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Risk360 reads explicitly stored detector evidence for exact tenant and subject bindings, with temporal anchors, lifecycle, restatement lineage, and evidence references. Detector coverage, independent source verification, population-wide completeness, and a source freshness SLA remain unknown."
+          ]
         },
         {
           "id": "source_trust",
@@ -7213,7 +7335,8 @@
                 "source"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available."
         },
         {
           "id": "propagation_paths",
@@ -7250,7 +7373,9 @@
           "implementationCrosswalk": [
             "risk_observed_social_graph_paths"
           ],
-          "partialImplementationReason": "Bounded current tenant-scoped FOLLOWS paths are emitted only with analytics consent, canonical graph and relationship evidence, exact endpoint scope, valid edge state, and acceptable evidence times. Observed edges do not prove causal risk propagation; historical reads, complete path coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Bounded current tenant-scoped FOLLOWS paths are emitted only with analytics consent, canonical graph and relationship evidence, exact endpoint scope, valid edge state, and acceptable evidence times. Observed edges do not prove causal risk propagation; historical reads, complete path coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "financial_contagion",
@@ -7283,7 +7408,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "The bounded path is a correlated observation only. Causal contagion, exposure, loss, source coverage, current risk policy outcome, and freshness are unknown; missing or denied entity consent suppresses path details."
+          "disclosedLimitations": [
+            "The bounded path is a correlated observation only. Causal contagion, exposure, loss, source coverage, current risk policy outcome, and freshness are unknown; missing or denied entity consent suppresses path details."
+          ]
         },
         {
           "id": "social_contagion",
@@ -7316,7 +7443,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "The bounded source-reported path is correlated only; causal contagion, complete source coverage, current policy outcome, and freshness are unproven. Consent denial suppresses content."
+          "disclosedLimitations": [
+            "The bounded source-reported path is correlated only; causal contagion, complete source coverage, current policy outcome, and freshness are unproven. Consent denial suppresses content."
+          ]
         },
         {
           "id": "agent_amplification",
@@ -7351,7 +7480,8 @@
                 "agent"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot."
         },
         {
           "id": "interventions",
@@ -7392,7 +7522,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact-subject intervention decisions join caller-associated dispatches and their persisted action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the exact tenant, intent, job, receipt, provider site, requested payload and subject chain. Other providers lack independent resource verification. Producer coverage, historical replay, independently verified intervention outcomes and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact-subject intervention decisions join caller-associated dispatches and their persisted action-dispatch permission decisions. Jira dispatches can join credential-bound provider resource read-back through the exact tenant, intent, job, receipt, provider site, requested payload and subject chain. Other providers lack independent resource verification. Producer coverage, historical replay, independently verified intervention outcomes and freshness remain unknown."
+          ]
         },
         {
           "id": "audit_history",
@@ -7431,7 +7563,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Assessment-run and append-only intervention histories are available for exact subjects; direct supersedes references are exposed only after exact predecessor verification. Cross-assessment late-data lineage, full restatement history, actor authority, producer completeness, independent outcome verification, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Assessment-run and append-only intervention histories are available for exact subjects; direct supersedes references are exposed only after exact predecessor verification. Cross-assessment late-data lineage, full restatement history, actor authority, producer completeness, independent outcome verification, and freshness remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -7472,6 +7606,9 @@
                 "source"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Bound to the persisted RiskAssessment, its RiskSignals and source ingress evidence. Signals derived from model outputs carry typed model_output evidence, not source events; complete lineage coverage and freshness remain unknown."
           ]
         },
         {
@@ -8003,6 +8140,9 @@
                 "source"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Economic360 summary reads computed economic results and AI execution facts. Campaign and canonical person subjects receive tenant-side computed commerce value (gross order value, refunds, net) from the exact order references admitted to them, in USD only; journey economics still come only from the operator gold backfill. Values are observed order totals, not attributed revenue; non-USD orders, partial reads, historical replay and freshness remain unknown."
           ]
         },
         {
@@ -8031,7 +8171,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only completed payment facts with exact campaign/entity activity or current journey-step evidence, the same tenant commerce-ledger order reference, and source transaction evidence are classified when the rail is explicitly supported. Non-USD normalization, historical association, source coverage, policy, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only completed payment facts with exact campaign/entity activity or current journey-step evidence, the same tenant commerce-ledger order reference, and source transaction evidence are classified when the rail is explicitly supported. Non-USD normalization, historical association, source coverage, policy, and freshness remain unknown."
+          ]
         },
         {
           "id": "web3_value",
@@ -8059,7 +8201,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only completed source payment facts with exact campaign/entity activity or current journey-step evidence, the same tenant commerce-ledger order reference, explicit crypto flow or on-chain rail, and a complete asset leg plus transaction-hash evidence are classified. Wallet identity, currency normalization, historical association, source coverage, policy, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only completed source payment facts with exact campaign/entity activity or current journey-step evidence, the same tenant commerce-ledger order reference, explicit crypto flow or on-chain rail, and a complete asset leg plus transaction-hash evidence are classified. Wallet identity, currency normalization, historical association, source coverage, policy, and freshness remain unknown."
+          ]
         },
         {
           "id": "conversion_inventory",
@@ -8076,7 +8220,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "conversion_inventory"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8090,7 +8234,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact account entity identity and active identity-cluster records gate their conversion inventories; wallet-cluster crosswalks, historical replay, full source coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact account entity identity and active identity-cluster records gate their conversion inventories; wallet-cluster crosswalks, historical replay, full source coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "attribution_credits",
@@ -8108,7 +8254,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "attribution_credits"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8124,13 +8270,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "attribution_credit_reads_are_bounded_and_explicitly_truncated_but_history_is_not_bitemporal_and_model_credit_is_not_independently_measured_value"
+          "disclosedLimitations": [
+            "attribution_credit_reads_are_bounded_and_explicitly_truncated_but_history_is_not_bitemporal_and_model_credit_is_not_independently_measured_value"
+          ]
         },
         {
           "id": "revenue_events",
           "requirement": "required",
           "description": "Source-settled payment observations and append-only canonical conversion revenue-adjustment events with exact tenant-scoped joins and transaction evidence; adjustment event-time windows are queried against the exact unwindowed conversion subject or the returned conversion cohort, without a recognized revenue total.",
-          "partialImplementationReason": "Bounded revenue-adjustment reads join exact canonical conversions and apply strict event-time windows; conversion subjects are re-read without a conversion-occurrence filter so older conversions adjusted in the requested window remain eligible. Broader subject cohorts can still omit older conversions; other revenue sources, historical replay, full source coverage, reconciliation, and attribution remain unknown.",
           "canonicalAuthorityRefs": [
             "ai_execution_facts",
             "canonical_conversions",
@@ -8143,7 +8290,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "revenue_events"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8156,6 +8303,9 @@
                 "agent"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Bounded revenue-adjustment reads join exact canonical conversions and apply strict event-time windows; conversion subjects are re-read without a conversion-occurrence filter so older conversions adjusted in the requested window remain eligible. Broader subject cohorts can still omit older conversions; other revenue sources, historical replay, full source coverage, reconciliation, and attribution remain unknown."
           ]
         },
         {
@@ -8172,7 +8322,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "ltv"
               ],
               "subjectKinds": [
                 "profile",
@@ -8185,7 +8335,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact evidence-backed confirmed_or_adjusted conversion net values are reported only for the canonical rows returned; lifetime and historical completeness, outcome attribution, and freshness remain unknown, missing net values degrade the slot, and native currency totals are not combined."
+          "disclosedLimitations": [
+            "Exact evidence-backed confirmed_or_adjusted conversion net values are reported only for the canonical rows returned; lifetime and historical completeness, outcome attribution, and freshness remain unknown, missing net values degrade the slot, and native currency totals are not combined."
+          ]
         },
         {
           "id": "reconciliation",
@@ -8204,7 +8356,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "value_reconciliation"
               ],
               "subjectKinds": [
                 "campaign",
@@ -8260,7 +8412,9 @@
             "economic360",
             "risk360"
           ],
-          "partialImplementationReason": "Exact tenant and subject economic claims join only to assessed economic, payment, or transaction Risk360 dimension claims on current reads; historical joins, coordinated freshness thresholds, and complete source coverage remain unknown."
+          "disclosedLimitations": [
+            "Exact tenant and subject economic claims join only to assessed economic, payment, or transaction Risk360 dimension claims on current reads; historical joins, coordinated freshness thresholds, and complete source coverage remain unknown."
+          ]
         },
         {
           "id": "confidence",
@@ -8292,7 +8446,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact conversion/run/credit-linked model-reported confidence binds model_governance through durable exact tenant/run/config snapshot lineage and authenticated administrator approval or rejection with actor, permission and authorization-time provenance. A separately identified value-credit-temporal-eligibility.v1 evaluation rejoins bounded canonical credit, conversion and touchpoint samples and validates its manifest and temporal eligibility metric; it does not calibrate model-reported confidence. Missing, changed, conflicting, future or truncated evidence remains unknown. Confidence calibration remains unvalidated; independent attribution correctness, causal value, credit-weight validity, historical config immutability, applicability to realized value and complete producer coverage remain unknown."
+          "disclosedLimitations": [
+            "Exact conversion/run/credit-linked model-reported confidence binds model_governance through durable exact tenant/run/config snapshot lineage and authenticated administrator approval or rejection with actor, permission and authorization-time provenance. A separately identified value-credit-temporal-eligibility.v1 evaluation rejoins bounded canonical credit, conversion and touchpoint samples and validates its manifest and temporal eligibility metric; it does not calibrate model-reported confidence. Missing, changed, conflicting, future or truncated evidence remains unknown. Confidence calibration remains unvalidated; independent attribution correctness, causal value, credit-weight validity, historical config immutability, applicability to realized value and complete producer coverage remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -8326,6 +8482,9 @@
                 "cluster"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Bound to the Economic360 summary and evidence sections: computed commerce value results (model-output evidence over exact order references) and commerce and conversion evidence. Complete source lineage, journey-scope economics and freshness remain unknown."
           ]
         },
         {
@@ -8734,7 +8893,6 @@
           "id": "multi_hop_paths",
           "requirement": "required",
           "description": "Bounded observed FOLLOWS edge sequences for an exact entity; no transitive trust, influence, or exhaustive path claim.",
-          "partialImplementationReason": "bounded_observed_paths_only_no_exhaustive_or_causal_social_semantics",
           "canonicalAuthorityRefs": [
             "graph",
             "relationship_facts"
@@ -8750,6 +8908,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "bounded_observed_paths_only_no_exhaustive_or_causal_social_semantics"
           ]
         },
         {
@@ -8774,7 +8935,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "membership_roster_completeness_historical_replay_and_freshness_remain_unknown"
+          "disclosedLimitations": [
+            "membership_roster_completeness_historical_replay_and_freshness_remain_unknown"
+          ]
         },
         {
           "id": "communities",
@@ -8804,7 +8967,6 @@
           "id": "influence_paths",
           "requirement": "required",
           "description": "Bounded evidence-backed directed FOLLOWS paths enriched with exact per-hop persisted RelationshipFidelity measurements when their evidence fully matches the graph relationship facts. Paths do not establish actual influence, trust, or causal contagion.",
-          "partialImplementationReason": "bounded_paths_and_exact_m7_evidence_join_only_component_measurements_may_be_partial_completeness_freshness_and_causality_unknown",
           "canonicalAuthorityRefs": [
             "computation",
             "graph",
@@ -8825,13 +8987,15 @@
                 "relationship"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "bounded_paths_and_exact_m7_evidence_join_only_component_measurements_may_be_partial_completeness_freshness_and_causality_unknown"
           ]
         },
         {
           "id": "propagation",
           "requirement": "required",
           "description": "Exact tenant-scoped, consent-authorized FOLLOWS paths whose predicates permit propagation analysis; component measurements and full path completeness remain unavailable.",
-          "partialImplementationReason": "bounded_observed_paths_have_no_component_measurements_or_completeness_and_freshness_sla",
           "canonicalAuthorityRefs": [
             "graph",
             "influence_propagation",
@@ -8851,6 +9015,9 @@
                 "relationship"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "bounded_observed_paths_have_no_component_measurements_or_completeness_and_freshness_sla"
           ]
         },
         {
@@ -8879,7 +9046,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Source-reported correlated path evidence is available, but causal contagion, source reliability policy, completeness and freshness remain unknown."
+          "disclosedLimitations": [
+            "Source-reported correlated path evidence is available, but causal contagion, source reliability policy, completeness and freshness remain unknown."
+          ]
         },
         {
           "id": "trust_edges",
@@ -8903,7 +9072,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Operator-asserted directional trust is available; policy-derived trust semantics, relationship graph mutation, score, completeness and freshness remain unknown."
+          "disclosedLimitations": [
+            "Operator-asserted directional trust is available; policy-derived trust semantics, relationship graph mutation, score, completeness and freshness remain unknown."
+          ]
         },
         {
           "id": "risk_edges",
@@ -8927,7 +9098,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only evidence-linked current SHARES_RISK_CONTEXT_WITH edges are projected as correlated context; policy, freshness, trust, propagation, contagion, and causality remain unestablished."
+          "disclosedLimitations": [
+            "Only evidence-linked current SHARES_RISK_CONTEXT_WITH edges are projected as correlated context; policy, freshness, trust, propagation, contagion, and causality remain unestablished."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -9360,7 +9533,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact current tenant touchpoint classification revisions are read and verified against the touchpoint classification pointer, class, classifier version, and time. Only classified touchpoints on the requested page are joined; campaign registry provenance and other asserting sources remain unknown."
+          "disclosedLimitations": [
+            "Exact current tenant touchpoint classification revisions are read and verified against the touchpoint classification pointer, class, classifier version, and time. Only classified touchpoints on the requested page are joined; campaign registry provenance and other asserting sources remain unknown."
+          ]
         },
         {
           "id": "signal_sources",
@@ -9383,7 +9558,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact campaign touchpoint event references join tenant-scoped canonical events, matching gateway-admitted SDK Bronze observations, and verified current touchpoint classification revisions as source facts. Broader observation and source-fact producers, complete event coverage, and a freshness SLA remain unresolved."
+          "disclosedLimitations": [
+            "Exact campaign touchpoint event references join tenant-scoped canonical events, matching gateway-admitted SDK Bronze observations, and verified current touchpoint classification revisions as source facts. Broader observation and source-fact producers, complete event coverage, and a freshness SLA remain unresolved."
+          ]
         },
         {
           "id": "touchpoints",
@@ -9474,7 +9651,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only actively attributed exact conversions are visible; unattributed conversions, outcome facts, historical completeness and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only actively attributed exact conversions are visible; unattributed conversions, outcome facts, historical completeness and freshness remain unknown."
+          ]
         },
         {
           "id": "attribution",
@@ -9523,7 +9702,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Explicit links can resolve current exact cluster definition revisions and bounded consent-scoped cluster or cohort memberships backed by live graph ledger replay. A separate policy-authorized read can expose current evidence-backed FOLLOWS edges between consented linked members. Population and roster coverage, other relationship predicates, syndicates, historical membership and freshness remain unknown."
+          "disclosedLimitations": [
+            "Explicit links can resolve current exact cluster definition revisions and bounded consent-scoped cluster or cohort memberships backed by live graph ledger replay. A separate policy-authorized read can expose current evidence-backed FOLLOWS edges between consented linked members. Population and roster coverage, other relationship predicates, syndicates, historical membership and freshness remain unknown."
+          ]
         },
         {
           "id": "performance",
@@ -9586,7 +9767,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact targeting leakage findings and bounded exact-tenant campaign Risk360 assessments are read as separate dimensions with their own evidence. Campaign-specific risk production, complete risk and source-anomaly coverage, history, policy, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact targeting leakage findings and bounded exact-tenant campaign Risk360 assessments are read as separate dimensions with their own evidence. Campaign-specific risk production, complete risk and source-anomaly coverage, history, policy, and freshness remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -9836,6 +10019,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Reads stored behavioral signal records for the exact entity: behavioral-engine observations written by the tenant's behavioral scan, and translator-derived signals once a behavior profile is scored. Both are derived model outputs, not source-event truth; their features and evidence strings stay private, and producer coverage and a source freshness SLA remain unknown."
           ]
         },
         {
@@ -9860,7 +10046,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "One exact SDK event or observation is described; authenticated site-scoped events may join the current canonical tenant site registry. Mobile and tenant-wide events, historical registration state, fleet inventory, and source reliability remain unknown."
+          "disclosedLimitations": [
+            "One exact SDK event or observation is described; authenticated site-scoped events may join the current canonical tenant site registry. Mobile and tenant-wide events, historical registration state, fleet inventory, and source reliability remain unknown."
+          ]
         },
         {
           "id": "classification",
@@ -9884,7 +10072,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact gateway-accepted SDK event type and family are registry-validated. A bounded current Silver semantic read may expose model-output metadata only when tenant, event ID, stamped namespace, event type, time, and source evidence match. Derived labels remain suppressed; source attribution, semantic correctness, policy, producer coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact gateway-accepted SDK event type and family are registry-validated. A bounded current Silver semantic read may expose model-output metadata only when tenant, event ID, stamped namespace, event type, time, and source evidence match. Derived labels remain suppressed; source attribution, semantic correctness, policy, producer coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "quality",
@@ -9908,7 +10098,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Gateway acceptance and exact tenant/site install-signal status are separate observations. Mobile and tenant-wide events have no installation-health join; event-time health, fleet completeness, source reliability, semantic quality, and a freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Gateway acceptance and exact tenant/site install-signal status are separate observations. Mobile and tenant-wide events have no installation-health join; event-time health, fleet completeness, source reliability, semantic quality, and a freshness SLA remain unknown."
+          ]
         },
         {
           "id": "normalization",
@@ -9931,7 +10123,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "exact_gateway_accepted_sdk_adapter_and_envelope_schema_lineage_only; semantic_correctness_producer_coverage_and_freshness_sla_unknown"
+          "disclosedLimitations": [
+            "exact_gateway_accepted_sdk_adapter_and_envelope_schema_lineage_only; semantic_correctness_producer_coverage_and_freshness_sla_unknown"
+          ]
         },
         {
           "id": "linked_entities",
@@ -9955,7 +10149,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact links are emitted for signal, event, and matching observation IDs; entity, source, stream, absent-link, and incomplete reads remain unknown or degraded."
+          "disclosedLimitations": [
+            "Exact links are emitted for signal, event, and matching observation IDs; entity, source, stream, absent-link, and incomplete reads remain unknown or degraded."
+          ]
         },
         {
           "id": "campaign_links",
@@ -9978,7 +10174,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only exact event or observation IDs linked by tenant-scoped campaign touchpoints and resolved to canonical tenant campaigns are available; entity, source, stream, missing-reference, and incomplete reads remain unknown or degraded."
+          "disclosedLimitations": [
+            "Only exact event or observation IDs linked by tenant-scoped campaign touchpoints and resolved to canonical tenant campaigns are available; entity, source, stream, missing-reference, and incomplete reads remain unknown or degraded."
+          ]
         },
         {
           "id": "risk_flags",
@@ -10003,7 +10201,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact tenant and typed-subject RiskSignal records are projected as partial observations; producer coverage, assessment history, policy, freshness, and causality remain unknown."
+          "disclosedLimitations": [
+            "Exact tenant and typed-subject RiskSignal records are projected as partial observations; producer coverage, assessment history, policy, freshness, and causality remain unknown."
+          ]
         },
         {
           "id": "freshness",
@@ -10023,7 +10223,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded."
         },
         {
           "id": "evidence_trace",
@@ -10043,7 +10244,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded."
         }
       ],
       "projectionBindings": [
@@ -10194,12 +10396,14 @@
           "id": "members",
           "requirement": "required",
           "description": "Current tenant MEMBER_OF graph edges are candidates only; each positive membership requires an exact live graph mutation-ledger aggregate and canonical member entity.",
-          "partialImplementationReason": "Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity; the bounded ledger and graph scans do not establish complete roster coverage, historical membership, or freshness.",
           "canonicalAuthorityRefs": [
             "entity_registry",
             "graph"
           ],
-          "projectionBindings": []
+          "projectionBindings": [],
+          "disclosedLimitations": [
+            "Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity. When the tenant graph scan is not truncated and the whole mutation ledger is read, the roster is complete through Aether's mutation ledger (memberships declared to Aether); members never declared to Aether, historical membership and freshness remain unknown."
+          ]
         },
         {
           "id": "profiles",
@@ -10211,7 +10415,9 @@
             "graph"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Bounded exact-member Profile360 frames now run under per-member policy; roster completeness and a profile freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Bounded exact-member Profile360 frames now run under per-member policy; roster completeness and a profile freshness SLA remain unknown."
+          ]
         },
         {
           "id": "relationships",
@@ -10234,6 +10440,9 @@
                 "entity"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "Relationship360 replays the exact entity's graph mutation-ledger history. When the whole tenant ledger is read, replayed edges are complete through the ledger (relationships declared to Aether); relationships never recorded in Aether, historical validity beyond recorded valid time, and a freshness SLA remain unknown."
           ]
         },
         {
@@ -10246,7 +10455,9 @@
             "journeys"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Current journey participation is joined through exact observed human membership and per-member Profile360 policy; historical membership, roster completeness, direct account journey ownership, and a freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Current journey participation is joined through exact observed human membership and per-member Profile360 policy; historical membership, roster completeness, direct account journey ownership, and a freshness SLA remain unknown."
+          ]
         },
         {
           "id": "communications",
@@ -10290,7 +10501,8 @@
                 "entity"
               ]
             }
-          ]
+          ],
+          "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead."
         },
         {
           "id": "risk",
@@ -10302,7 +10514,9 @@
             "risk_outputs"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Direct account risk remains separate; bounded exact MEMBER_OF member contexts are included only after the account risk slot and each member Risk360 risk_summary policy allow. Roster completeness, related-account aggregation, temporal member-risk reads, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Direct account risk remains separate; bounded exact MEMBER_OF member contexts are included only after the account risk slot and each member Risk360 risk_summary policy allow. Roster completeness, related-account aggregation, temporal member-risk reads, and freshness remain unknown."
+          ]
         },
         {
           "id": "agents",
@@ -10312,7 +10526,10 @@
             "entity_registry",
             "graph"
           ],
-          "projectionBindings": []
+          "projectionBindings": [],
+          "disclosedLimitations": [
+            "Observed canonical agent members come from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay. When the tenant graph scan is not truncated and the whole ledger is read, the roster is complete through Aether's mutation ledger, the record of memberships declared to Aether; agents never declared to Aether, historical membership and freshness remain unknown."
+          ]
         },
         {
           "id": "contracts",
@@ -10323,7 +10540,9 @@
             "tenant_contract_profiles"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Tenant contract profiles are exact current account-linked records; obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Tenant contract profiles are exact current account-linked records; obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -10746,7 +10965,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Timezone assertions join exact location facts with effective and recorded time; source assertion coverage, non-geographic projection subjects, and freshness SLA remain unknown."
+          "disclosedLimitations": [
+            "Timezone assertions join exact location facts with effective and recorded time; source assertion coverage, non-geographic projection subjects, and freshness SLA remain unknown."
+          ]
         },
         {
           "id": "activity_density",
@@ -10764,14 +10985,16 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "activity_density"
               ],
               "subjectKinds": [
                 "entity"
               ]
             }
           ],
-          "partialImplementationReason": "Exact-linked heatmap bins carry both Gold and location-fact evidence. Aggregate-only bins remain unknown; location-specific coverage, freshness, and privacy policy evaluation remain unestablished."
+          "disclosedLimitations": [
+            "Exact-linked heatmap bins carry both Gold and location-fact evidence. Aggregate-only bins remain unknown; location-specific coverage, freshness, and privacy policy evaluation remain unestablished."
+          ]
         },
         {
           "id": "journeys",
@@ -10788,14 +11011,16 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "journeys"
               ],
               "subjectKinds": [
                 "entity"
               ]
             }
           ],
-          "partialImplementationReason": "Current exact entity journey versions are joined only when they cite the location source observation; historical versions, other subject kinds, and complete coverage remain unknown."
+          "disclosedLimitations": [
+            "Current exact entity journey versions are joined only when they cite the location source observation; historical versions, other subject kinds, and complete coverage remain unknown."
+          ]
         },
         {
           "id": "campaigns",
@@ -10803,6 +11028,7 @@
           "description": "Exact campaigns linked to a canonical location fact.",
           "canonicalAuthorityRefs": [
             "campaign_facts",
+            "campaign_touchpoints",
             "locations",
             "context_capsules",
             "geo_temporal_timezone_assertions"
@@ -10812,7 +11038,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "campaigns"
               ],
               "subjectKinds": [
                 "entity",
@@ -10821,7 +11047,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Campaign touchpoints join only by exact location source observation ID; missing touchpoints, full campaign coverage, history, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Campaign touchpoints join only by exact location source observation ID; missing touchpoints, full campaign coverage, history, and freshness remain unknown."
+          ]
         },
         {
           "id": "profiles",
@@ -10838,14 +11066,16 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "profiles"
               ],
               "subjectKinds": [
                 "entity"
               ]
             }
           ],
-          "partialImplementationReason": "Only exact tenant entity profile records are joined; other location subject kinds, history, complete identity coverage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only exact tenant entity profile records are joined; other location subject kinds, history, complete identity coverage, and freshness remain unknown."
+          ]
         },
         {
           "id": "value",
@@ -10862,14 +11092,16 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "value"
               ],
               "subjectKinds": [
                 "entity"
               ]
             }
           ],
-          "partialImplementationReason": "Economic facts join only by exact location source observation ID for entity subjects; causal location value, other subject kinds, history, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Economic facts join only by exact location source observation ID for entity subjects; causal location value, other subject kinds, history, and freshness remain unknown."
+          ]
         },
         {
           "id": "risk",
@@ -10887,7 +11119,7 @@
               "projectionId": "geographic360",
               "role": "primary",
               "sectionIds": [
-                "state"
+                "risk"
               ],
               "subjectKinds": [
                 "entity",
@@ -10896,7 +11128,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "RiskSignals and canonical RiskAssessments join only when exact typed-subject evidence cites the location observation. Assessment output is separate from signal input; causal location risk, producer coverage, history, policy, and freshness remain unknown."
+          "disclosedLimitations": [
+            "RiskSignals and canonical RiskAssessments join only when exact typed-subject evidence cites the location observation. Assessment output is separate from signal input; causal location risk, producer coverage, history, policy, and freshness remain unknown."
+          ]
         },
         {
           "id": "normalization",
@@ -10919,7 +11153,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Capsule transformation version and location-fact materialization timestamp are recorded separately from schema version. Validation version, raw record reference, complete lineage, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Capsule transformation version and location-fact materialization timestamp are recorded separately from schema version. Validation version, raw record reference, complete lineage, and freshness remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -11085,6 +11321,7 @@
       "sourceOfTruth": {
         "canonicalAuthorities": [
           "campaign_facts",
+          "campaign_touchpoints",
           "cohort_membership",
           "context_capsules",
           "economic_facts",
@@ -11272,7 +11509,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Registered definition revision is bounded to an exact tenant workflow and a complete 200-revision as-of history read. The authenticated registrar can resolve through a current active tenant USER_ID alias with Human evidence. An exact run-linked AgentExecution may persist a caller-reported workflow id, revision, and digest only after tenant AI invocation and definition validation; Workflow360 rechecks the link and exposes it as a partial observation. Historical registrar identity and run-definition replay, unsupported external runs, complete run actors, trigger or step completion, external effects, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Registered definition revision is bounded to an exact tenant workflow and a complete 200-revision as-of history read. The authenticated registrar can resolve through a current active tenant USER_ID alias with Human evidence. An exact run-linked AgentExecution may persist a caller-reported workflow id, revision, and digest only after tenant AI invocation and definition validation; Workflow360 rechecks the link and exposes it as a partial observation. Historical registrar identity and run-definition replay, unsupported external runs, complete run actors, trigger or step completion, external effects, and freshness remain unknown."
+          ]
         },
         {
           "id": "triggers",
@@ -11295,7 +11534,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only exact tenant/run-linked AgentExecution records and their stored trigger event references are joined; trigger definitions, workflow causality, complete coverage, policy authority, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only exact tenant/run-linked AgentExecution records and their stored trigger event references are joined; trigger definitions, workflow causality, complete coverage, policy authority, and freshness remain unknown."
+          ]
         },
         {
           "id": "runs",
@@ -11342,7 +11583,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact execution initiator and approval decider references resolve through unique active tenant USER_ID aliases; workflow-wide actor coverage and authority remain unknown."
+          "disclosedLimitations": [
+            "Exact execution initiator and approval decider references resolve through unique active tenant USER_ID aliases; workflow-wide actor coverage and authority remain unknown."
+          ]
         },
         {
           "id": "approvals",
@@ -11366,7 +11609,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact x402 approval decisions referenced by admitted run-linked AgentExecutions can carry the recorded human permission check and a matching request-time agent delegation decision with exact current grant, agent, action, resource and amount evidence. Workflow-wide coverage, historical policy replay, and current effective agent authorization remain unknown."
+          "disclosedLimitations": [
+            "Exact x402 approval decisions referenced by admitted run-linked AgentExecutions can carry the recorded human permission check and a matching request-time agent delegation decision with exact current grant, agent, action, resource and amount evidence. Workflow-wide coverage, historical policy replay, and current effective agent authorization remain unknown."
+          ]
         },
         {
           "id": "agent_steps",
@@ -11388,7 +11633,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "The canonical AgentExecution writer persists workflow_run_id and exact invocation IDs when a unique tenant-scoped AI invocation has action_id equal to the stable execution ID. Workflow definition, complete step coverage, policy, and freshness remain unknown."
+          "disclosedLimitations": [
+            "The canonical AgentExecution writer persists workflow_run_id and exact invocation IDs when a unique tenant-scoped AI invocation has action_id equal to the stable execution ID. Workflow definition, complete step coverage, policy, and freshness remain unknown."
+          ]
         },
         {
           "id": "actions",
@@ -11414,7 +11661,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Historical only: Aether stopped invoking MCP tools and reading MCP resources for agents (ADR-012), so no new receipts are produced; receipts written before that remain readable. Server-owned public HTTPS MCP tools/call completion receipts bind exact tenant, agent, execution, workflow run where applicable, tool identity, authenticated initiating principal, invoke grant, and invocation-time policy decision. Separate server-owned MCP resources/read receipts are joined to exact admitted tenant, agent, execution, workflow run, resource ID and URI, authenticated initiating principal, dedicated resource-read grant, invocation-time policy decision, and timestamps; returned content is observed only when complete and digest-validated. Initialization failures, caller observations, worker callbacks, and ambiguous or mismatched evidence cannot establish a read. Credentialed or private MCP endpoints are unsupported. Mutation, external effects, standing authorization, historical replay, freshness, and complete producer coverage remain unknown."
+          "disclosedLimitations": [
+            "Historical only: Aether stopped invoking MCP tools and reading MCP resources for agents (ADR-012), so no new receipts are produced; receipts written before that remain readable. Server-owned public HTTPS MCP tools/call completion receipts bind exact tenant, agent, execution, workflow run where applicable, tool identity, authenticated initiating principal, invoke grant, and invocation-time policy decision. Separate server-owned MCP resources/read receipts are joined to exact admitted tenant, agent, execution, workflow run, resource ID and URI, authenticated initiating principal, dedicated resource-read grant, invocation-time policy decision, and timestamps; returned content is observed only when complete and digest-validated. Initialization failures, caller observations, worker callbacks, and ambiguous or mismatched evidence cannot establish a read. Credentialed or private MCP endpoints are unsupported. Mutation, external effects, standing authorization, historical replay, freshness, and complete producer coverage remain unknown."
+          ]
         },
         {
           "id": "failures",
@@ -11459,7 +11708,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only canonical outcome IDs explicitly referenced by tenant/run invocation facts are joined with invocation and outcome evidence; this association does not establish workflow causality or complete outcome coverage, and policy and freshness remain unknown."
+          "disclosedLimitations": [
+            "Only canonical outcome IDs explicitly referenced by tenant/run invocation facts are joined with invocation and outcome evidence; this association does not establish workflow causality or complete outcome coverage, and policy and freshness remain unknown."
+          ]
         },
         {
           "id": "risk",
@@ -11482,7 +11733,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only current RiskAssessments for exact admitted AgentExecution subjects linked to the requested run are joined; workflow execution coverage, risk history, policy authority and replay, freshness, and causality remain unknown."
+          "disclosedLimitations": [
+            "Only current RiskAssessments for exact admitted AgentExecution subjects linked to the requested run are joined; workflow execution coverage, risk history, policy authority and replay, freshness, and causality remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -11723,7 +11976,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only explicit stored memories with exact source and historical consent-decision evidence are read; no automatic memory producer or configured freshness SLA is available."
+          "disclosedLimitations": [
+            "Only explicit stored memories with exact source and historical consent-decision evidence are read; no automatic memory producer or configured freshness SLA is available."
+          ]
         },
         {
           "id": "cards",
@@ -11747,7 +12002,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Only active same-tenant policy-allowed records project from bounded pages; actor identity resolution, complete producer coverage, historical replay, and freshness thresholds remain unknown."
+          "disclosedLimitations": [
+            "Only active same-tenant policy-allowed records project from bounded pages; actor identity resolution, complete producer coverage, historical replay, and freshness thresholds remain unknown."
+          ]
         },
         {
           "id": "topics",
@@ -11792,12 +12049,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Metadata is bounded and always degraded when present because vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown."
+          "disclosedLimitations": [
+            "Metadata is bounded and always degraded when present because vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown."
+          ]
         },
         {
           "id": "source_links",
           "requirement": "required",
-          "description": "Exact tenant scoped semantic observation source event references.",
+          "description": "Exact tenant scoped semantic observation source event references, each joined to its unique same-tenant Bronze event record by event id, type, and time.",
           "canonicalAuthorityRefs": [
             "semantic_memory_graph",
             "source_provenance"
@@ -11819,7 +12078,7 @@
         {
           "id": "decay",
           "requirement": "required",
-          "description": "Reducer half-life parameter only; per-memory decay remains unknown.",
+          "description": "Per-observation recency decay weights recomputed with the Gold reducer version and half-life that produced the current state.",
           "canonicalAuthorityRefs": [
             "semantic_memory_graph"
           ],
@@ -11840,7 +12099,7 @@
         {
           "id": "conflicts",
           "requirement": "required",
-          "description": "Derived contradiction signal only; canonical conflict objects remain unknown.",
+          "description": "Derived stance-split conflict objects reproduced from the current Gold reducer contradiction, naming the exact observations on each side.",
           "canonicalAuthorityRefs": [
             "semantic_memory_graph"
           ],
@@ -11880,7 +12139,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact tenant and subject historical allow decisions are rendered with timestamped canonical consent-policy evidence. Explicit nonempty required purposes stamped from that verified write-time decision are surfaced; legacy unstamped purposes remain unknown. Current consent and policy are not evaluated, so present authorization remains unknown."
+          "disclosedLimitations": [
+            "Exact tenant and subject historical allow decisions are rendered with timestamped canonical consent-policy evidence. Explicit nonempty required purposes stamped from that verified write-time decision are surfaced; legacy unstamped purposes remain unknown. Current consent and policy are not evaluated, so present authorization remains unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -12026,7 +12287,6 @@
           "id": "product_offer_summary",
           "requirement": "required",
           "description": "Exact tenant-scoped product and offer revisions by canonical product or offer ID.",
-          "partialImplementationReason": "catalog_source_ingestion_coverage_and_freshness_sla_are_unconfigured",
           "canonicalAuthorityRefs": [
             "commerce_product_offer_graph",
             "source_provenance"
@@ -12043,13 +12303,15 @@
                 "offer"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "catalog_source_ingestion_coverage_is_not_established"
           ]
         },
         {
           "id": "catalog_links",
           "requirement": "required",
           "description": "Offer to product links from exact tenant-scoped catalog revisions.",
-          "partialImplementationReason": "catalog_link_coverage_is_limited_to_persisted_product_offer_revisions_and_freshness_sla_is_unconfigured",
           "canonicalAuthorityRefs": [
             "commerce_product_offer_graph",
             "source_provenance"
@@ -12066,6 +12328,9 @@
                 "offer"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "catalog_link_coverage_is_limited_to_persisted_product_offer_revisions"
           ]
         },
         {
@@ -12090,7 +12355,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "exact_source_asserted_product_offer_exposure_events_only; producer_coverage_effect_and_freshness_unknown"
+          "disclosedLimitations": [
+            "exact_source_asserted_product_offer_exposure_events_only; producer_coverage_effect_and_freshness_unknown"
+          ]
         },
         {
           "id": "intent",
@@ -12138,7 +12405,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "exact_source_asserted_catalog_keyed_cart_checkout_events_only; current_cart_state_purchase_producer_coverage_and_freshness_unknown"
+          "disclosedLimitations": [
+            "exact_source_asserted_catalog_keyed_cart_checkout_events_only; current_cart_state_purchase_producer_coverage_and_freshness_unknown"
+          ]
         },
         {
           "id": "purchase",
@@ -12256,7 +12525,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Current RiskSignal and RiskAssessment rows join only after exact tenant-scoped canonical product or offer resolution; historical coverage, freshness, policy, and causality remain unknown."
+          "disclosedLimitations": [
+            "Current RiskSignal and RiskAssessment rows join only after exact tenant-scoped canonical product or offer resolution; historical coverage, freshness, policy, and causality remain unknown."
+          ]
         },
         {
           "id": "evidence_trace",
@@ -12334,6 +12605,18 @@
             "maxAgeSeconds": 86400,
             "watermarkAuthorities": [
               "risk_outputs"
+            ]
+          },
+          "product_offer_summary": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "commerce_product_offer_graph"
+            ]
+          },
+          "catalog_links": {
+            "maxAgeSeconds": 86400,
+            "watermarkAuthorities": [
+              "commerce_product_offer_graph"
             ]
           }
         }
@@ -12430,7 +12713,6 @@
           "id": "case_summary",
           "requirement": "required",
           "description": "Exact tenant-owned support case identity and observed lifecycle state from persisted source events.",
-          "partialImplementationReason": "persisted_case_events_do_not_prove_source_history_completeness_or_freshness_sla",
           "canonicalAuthorityRefs": [
             "support_cases",
             "support_case_events",
@@ -12451,6 +12733,9 @@
                 "conversation"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "persisted_case_events_do_not_prove_source_history_completeness_or_freshness_sla"
           ]
         },
         {
@@ -12480,13 +12765,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "Canonical support_case history joins only through the exact tenant, provider connection, and source case key; message bodies and participant identities stay suppressed without their separate authorities, source-history completeness is unverified, and no freshness SLA is available."
+          "disclosedLimitations": [
+            "Canonical support_case history joins only through the exact tenant, provider connection, and source case key; message bodies and participant identities stay suppressed without their separate authorities, source-history completeness is unverified, and no freshness SLA is available."
+          ]
         },
         {
           "id": "callbacks",
           "requirement": "required",
           "description": "Canonical callback schedule and execution records joined to the exact tenant, support case, provider connection, and retained callback events.",
-          "partialImplementationReason": "callback_schedule_and_execution_authority_is_tenant_case_connection_scoped_but_upstream_provider_origin_and_actor_attribution_are_unverified; source_history_completeness_and_freshness_remain_unknown",
           "canonicalAuthorityRefs": [
             "support_callbacks",
             "support_callback_events",
@@ -12510,6 +12796,9 @@
                 "conversation"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "callback_schedule_and_execution_authority_is_tenant_case_connection_scoped_but_upstream_provider_origin_and_actor_attribution_are_unverified; source_history_completeness_and_freshness_remain_unknown"
           ]
         },
         {
@@ -12537,7 +12826,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Participants require exact support-scoped communication thread and current provider account binding; identity linkage, source history, historical membership, and freshness may remain unknown."
+          "disclosedLimitations": [
+            "Participants require exact support-scoped communication thread and current provider account binding; identity linkage, source history, historical membership, and freshness may remain unknown."
+          ]
         },
         {
           "id": "sla",
@@ -12563,7 +12854,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Exact tenant-registered source policy revisions bind matching case timers and targets. Versioned active elapsed comparison requires complete bounded explicit start/pause/resume/stop events and retains sequence evidence; reported breaches are not measured results. Upstream authentication, historical applicability, source-history completeness, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Exact tenant-registered source policy revisions bind matching case timers and targets. Versioned active elapsed comparison requires complete bounded explicit start/pause/resume/stop events and retains sequence evidence; reported breaches are not measured results. Upstream authentication, historical applicability, source-history completeness, and freshness remain unknown."
+          ]
         },
         {
           "id": "journey_links",
@@ -12590,7 +12883,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Append-only support case journey-link events join current exact tenant journey records. An EpisodeRecord is linked only when it names the same journey and cites the exact verified case context event; no live producer populates that relation today, and source authorship, historical state, complete population, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Append-only support case journey-link events join current exact tenant journey records. An EpisodeRecord is linked only when it names the same journey and cites the exact verified case context event; no live producer populates that relation today, and source authorship, historical state, complete population, and freshness remain unknown."
+          ]
         },
         {
           "id": "agents",
@@ -12617,7 +12912,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Append-only exact case assignment and handoff events resolve canonical Agent identities and assigning principals; upstream history, delegation authority, and freshness remain unknown."
+          "disclosedLimitations": [
+            "Append-only exact case assignment and handoff events resolve canonical Agent identities and assigning principals; upstream history, delegation authority, and freshness remain unknown."
+          ]
         },
         {
           "id": "risk",
@@ -12662,7 +12959,9 @@
           "implementationCrosswalk": [
             "risk_and_contagion"
           ],
-          "partialImplementationReason": "Mapped ticket/conversation reads validate exact tenant, subject, case, provider, connection, account, source event and temporal evidence before Risk reads. Claims retain the requested subject and policy boundary; invalid mappings and incomplete signal reads release no partial signal evidence. Historical mappings, upstream authenticity, risk/source history completeness, freshness, business outcomes and contagion remain unknown."
+          "disclosedLimitations": [
+            "Mapped ticket/conversation reads validate exact tenant, subject, case, provider, connection, account, source event and temporal evidence before Risk reads. Claims retain the requested subject and policy boundary; invalid mappings and incomplete signal reads release no partial signal evidence. Historical mappings, upstream authenticity, risk/source history completeness, freshness, business outcomes and contagion remain unknown."
+          ]
         },
         {
           "id": "resolution",
@@ -12687,13 +12986,14 @@
               ]
             }
           ],
-          "partialImplementationReason": "exact_applied_case_lifecycle_event_and_provider_connection_evidence_support_resolved_or_closed_state; canonical_business_outcome_facts_remain_unavailable"
+          "disclosedLimitations": [
+            "exact_applied_case_lifecycle_event_and_provider_connection_evidence_support_resolved_or_closed_state; canonical_business_outcome_facts_remain_unavailable"
+          ]
         },
         {
           "id": "evidence_trace",
           "requirement": "required",
           "description": "Source references for exact support communication metadata or case lifecycle; message bodies are excluded.",
-          "partialImplementationReason": "source_history_completeness_and_freshness_sla_are_unverified",
           "canonicalAuthorityRefs": [
             "communication_facts",
             "evidence",
@@ -12716,6 +13016,9 @@
                 "conversation"
               ]
             }
+          ],
+          "disclosedLimitations": [
+            "source_history_completeness_and_freshness_sla_are_unverified"
           ]
         },
         {

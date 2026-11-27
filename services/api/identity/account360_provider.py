@@ -147,6 +147,11 @@ class AccountMembersRead:
     members: tuple[AccountMember, ...] = ()
     reason_codes: tuple[str, ...] = ()
     source_as_of: Optional[str] = None
+    #: True only when the tenant MEMBER_OF graph scan was not truncated, the
+    #: tenant's whole mutation ledger was read, and every membership live in
+    #: that ledger for this account is among the verified members: the roster
+    #: is then complete through the ledger (Aether's record of memberships).
+    roster_complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -578,6 +583,23 @@ class RepositoryAccount360Source:
 
         from shared.graph.graph import EdgeType
 
+        # The whole tenant ledger was read (not truncated): replay its MEMBER_OF
+        # rows for this account in ledger order to know every live membership.
+        ledger_live_members: set[str] = set()
+        for row in sorted(ledger_rows, key=lambda r: int(r.get("ledger_offset") or 0)):
+            payload = row.get("payload")
+            if (
+                not isinstance(payload, dict)
+                or payload.get("edge_type") != EdgeType.MEMBER_OF
+                or payload.get("to_vertex_id") != organization_entity_id
+                or not isinstance(payload.get("from_vertex_id"), str)
+            ):
+                continue
+            if payload.get("kind") == "edge":
+                ledger_live_members.add(payload["from_vertex_id"])
+            elif payload.get("kind") == "edge_revocation":
+                ledger_live_members.discard(payload["from_vertex_id"])
+
         aggregate_to_member = {
             f"{EdgeType.MEMBER_OF}:{member_id}:{organization_entity_id}": member_id
             for member_id in candidate_edges
@@ -757,6 +779,13 @@ class RepositoryAccount360Source:
             for ref in (member.membership_evidence_ref, member.entity_evidence_ref)
             if ref.observedAt
         ]
+        roster_complete = (
+            not scan_truncated
+            and reasons == {"account_member_edge_completeness_unproven"}
+            and ledger_live_members == {member.entity_id for member in members}
+        )
+        if roster_complete:
+            reasons.discard("account_member_edge_completeness_unproven")
         return AccountMembersRead(
             "degraded",
             tenant_id,
@@ -764,6 +793,7 @@ class RepositoryAccount360Source:
             members=tuple(members),
             reason_codes=tuple(sorted(reasons)),
             source_as_of=max(source_as_of_values) if source_as_of_values else None,
+            roster_complete=roster_complete,
         )
 
     async def account_contracts(
@@ -1572,6 +1602,7 @@ class Account360Provider:
             members=tuple(validated_members),
             reason_codes=reasons,
             source_as_of=(result.source_as_of if isinstance(result.source_as_of, str) else None),
+            roster_complete=result.roster_complete is True and len(validated_members) == len(result.members),
         )
 
     @staticmethod
@@ -2340,8 +2371,15 @@ class Account360Provider:
                 ]
             )
             reasons = set(members_read.reason_codes)
+            # A slot that still carries a build gap is never lifted to available.
+            roster_complete = (
+                members_read.roster_complete
+                and not reasons
+                and "slot_partial_implementation" not in slot.reasonCodes
+            )
             if slot_members_found:
-                reasons.add(coverage_reason)
+                if not roster_complete:
+                    reasons.add(coverage_reason)
             else:
                 reasons.add(empty_reason)
 
@@ -2396,14 +2434,18 @@ class Account360Provider:
                     }
                     for member in slot_members_found
                 ],
-                "coverage": {"state": "unknown", "reason": coverage_reason},
+                "coverage": (
+                    {"state": "complete_through_mutation_ledger"}
+                    if roster_complete
+                    else {"state": "unknown", "reason": coverage_reason}
+                ),
             }
             provenance = list(slot.provenance)
             if membership_provenance not in provenance:
                 provenance.append(membership_provenance)
             slots[index] = slot.model_copy(
                 update={
-                    "state": "degraded",
+                    "state": "available" if roster_complete else "degraded",
                     "content": content,
                     "evidenceRefs": evidence_refs,
                     "provenance": provenance,
@@ -2412,7 +2454,7 @@ class Account360Provider:
                         sourceAsOf=members_read.source_as_of,
                     ),
                     "quality": Experience360Quality(
-                        state="partial",
+                        state="adequate" if roster_complete else "partial",
                         evidenceRefs=evidence_refs,
                         reasonCodes=sorted(reasons),
                     ),
@@ -2966,6 +3008,7 @@ class Account360Provider:
             has_account_identity_context = False
 
             if identity.entity_type in _ACCOUNT_ENTITY_TYPES:
+                identity_is_whole_contract = slot.id == ACCOUNT_IDENTITY_SLOT
                 lifecycle_reason = "account_lifecycle_state_not_exposed_by_entity_registry"
                 canonical_identity = {
                     "kind": "entity",
@@ -2988,9 +3031,15 @@ class Account360Provider:
                 }:
                     content = {"sections": [], "claims": []}
                     has_account_identity_context = True
-                    reasons.add("profile360_account_identity_state_unavailable")
-                    limitations.add("profile360_account_identity_state_unavailable")
-                    state = "degraded"
+                    if identity_is_whole_contract:
+                        # account_summary has no projection binding: the exact
+                        # entity-registry identity with evidence is its whole
+                        # contract, so it is available on that identity alone.
+                        state = "available"
+                    else:
+                        reasons.add("profile360_account_identity_state_unavailable")
+                        limitations.add("profile360_account_identity_state_unavailable")
+                        state = "degraded"
                 else:
                     # Preserve provider output if its shape is not the shared
                     # composer contract; never replace it with a guessed shape.
@@ -3001,7 +3050,10 @@ class Account360Provider:
                     content["accountState"] = account_state
                     reasons.add(lifecycle_reason)
                     limitations.add(lifecycle_reason)
-                    if state == "available":
+                    if state == "available" and not identity_is_whole_contract:
+                        # The legacy identity-and-state slot promises account
+                        # state; account_summary's contract leaves lifecycle
+                        # explicitly unknown (``accountState`` above).
                         state = "degraded"
 
             freshness = slot.freshness

@@ -902,7 +902,16 @@ class Commerce360Provider:
         if any(observations[slot]["records"] for slot in _OBSERVATION_SLOTS) and (
             section_states.get("evidence_trace") in {"empty", "unknown"}
         ):
-            section_states["evidence_trace"] = "degraded"
+            # The trace is as complete as the observation reads it traces.
+            section_states["evidence_trace"] = (
+                "available"
+                if all(
+                    observations[slot]["sourceState"] == "available"
+                    for slot in _OBSERVATION_SLOTS
+                    if observations[slot]["records"]
+                )
+                else "degraded"
+            )
 
         risk_requested = request.includeSections is None or "risk" in request.includeSections
         has_canonical_risk_subject = self._catalog_subject_is_canonical(
@@ -1146,8 +1155,11 @@ class Commerce360Provider:
             records.append(record)
         if not records:
             return {**empty, "reason": "no_exact_source_observation_source_coverage_unknown"}
+        partial = raw.get("truncated") is True or raw.get("sourceCompleteness") == "partial"
         return {
-            "sourceState": "degraded",
+            "sourceState": (
+                "available" if raw.get("sourceState") == "available" and not partial else "degraded"
+            ),
             "reason": _safe_text(raw.get("reason"), limit=128)
             or "source_asserted_observations_coverage_and_freshness_unknown",
             "records": records,

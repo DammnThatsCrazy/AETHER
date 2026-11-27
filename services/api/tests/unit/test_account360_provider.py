@@ -529,7 +529,13 @@ async def test_account360_composes_only_canonical_tenant_scoped_projection_resul
     assert frame.ownsCanonicalTruth is False
     slots = {slot.id: slot for slot in frame.slots}
     identity_slot = slots[_identity_slot_id()]
-    assert identity_slot.state == "degraded"
+    # account_summary's contract is the exact identity; lifecycle stays an
+    # explicit unknown in content and limitations. The legacy identity-and-
+    # state slot promised state, so it degrades without it.
+    assert identity_slot.state == (
+        "available" if _identity_slot_id() == "account_summary" else "degraded"
+    )
+    assert "account_lifecycle_state_not_exposed_by_entity_registry" in identity_slot.limitations
     assert identity_slot.content["canonicalEntity"] == {
         "kind": "entity",
         "id": SUBJECT.id,
@@ -557,7 +563,11 @@ async def test_account360_composes_only_canonical_tenant_scoped_projection_resul
     ]
     value_slot = slots[_catalog_slot_id("value", "economic_context")]
     evidence_slot = slots[_catalog_slot_id("evidence_trace", "evidence_and_limitations")]
+    # The relationships slot discloses its limits (relationships never recorded
+    # in Aether stay unknown) without a build gap, so the available sections
+    # present as available.
     assert relationship_slot.state == "available"
+    assert "slot_disclosed_limitations" in relationship_slot.reasonCodes
     assert EVIDENCE in relationship_slot.evidenceRefs
     assert IDENTITY_EVIDENCE not in relationship_slot.evidenceRefs
     assert value_slot.state == "unknown"
@@ -1265,7 +1275,7 @@ async def test_account_summary_uses_registry_identity_when_profile_sections_are_
     )
 
     summary = next(slot for slot in frame.slots if slot.id == _identity_slot_id())
-    assert summary.state == "degraded"
+    assert summary.state == ("available" if _identity_slot_id() == "account_summary" else "degraded")
     assert summary.content["sections"] == []
     assert summary.content["canonicalEntity"]["id"] == SUBJECT.id
     assert summary.content["accountState"]["state"] == "unknown"
@@ -1301,7 +1311,9 @@ async def test_missing_policy_defaults_to_unknown_and_does_not_read_or_expose_re
 
     assert source.calls == [(TENANT_ID, SUBJECT.id)]
     slots = {slot.id: slot for slot in frame.slots}
-    assert slots[_identity_slot_id()].state == "degraded"
+    assert slots[_identity_slot_id()].state == (
+        "available" if _identity_slot_id() == "account_summary" else "degraded"
+    )
     assert slots[_identity_slot_id()].content is not None
     for slot in frame.slots:
         if slot.id == _identity_slot_id():

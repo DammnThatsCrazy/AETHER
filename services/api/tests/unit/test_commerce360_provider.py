@@ -1052,6 +1052,43 @@ async def test_risk_slot_rejects_cross_tenant_records_and_caps_current_reads() -
 
 
 @pytest.mark.asyncio
+async def test_truncated_or_partial_commerce_observations_stay_degraded() -> None:
+    catalog = await _catalog_with_product()
+    request = _request(subject_kind="product", subject_id="prod-1",
+                       includeSections=["exposures", "cart_checkout", "evidence_trace"])
+
+    class _Observed:
+        def __init__(self, *, truncated: bool) -> None:
+            self.truncated = truncated
+
+        async def read(self, tenant_id, subject, *, slot, as_of, historical):
+            table = "silver_exposure_facts" if slot == "exposures" else "silver_commerce_flow_facts"
+            return {
+                "_scope": {"tenantId": tenant_id, "subjectKind": subject.kind, "subjectId": subject.id},
+                "slot": slot, "asOf": as_of, "sourceState": "degraded" if self.truncated else "available",
+                "reason": "commerce_observation_rows_invalid_or_truncated",
+                "records": [{
+                    "sourceEventId": f"evt-{slot}", "subjectKind": subject.kind, "subjectId": subject.id,
+                    "eventType": "content_impression" if slot == "exposures" else "cart_item_added",
+                    "occurredAt": "2026-10-20T10:00:00+00:00", "receivedAt": "2026-10-20T10:00:01+00:00",
+                    "sourceTable": table, "consentSnapshotId": None,
+                }],
+                "truncated": self.truncated,
+                "sourceCompleteness": "partial" if self.truncated else "unknown",
+                "authorityRefs": ["commerce_product_offer_graph", table, "source_provenance"],
+            }
+
+    for truncated, expected in ((True, "degraded"), (False, "available")):
+        result = await Commerce360Provider(
+            FakeCommerceSource(), catalog, observed_event_source=_Observed(truncated=truncated)
+        ).project(request, _context(request))
+        sections = {section.id: section for section in result.sections}
+        assert sections["exposures"].state == expected
+        assert sections["cart_checkout"].state == expected
+        assert sections["evidence_trace"].state == expected
+
+
+@pytest.mark.asyncio
 async def test_exact_silver_exposure_and_cart_observations_require_catalog_subject() -> None:
     from ingestion.silver.projectors.commerce_flow_projector import CommerceFlowProjector
     from ingestion.silver.projectors.exposure_projector import ExposureProjector
@@ -1102,7 +1139,8 @@ async def test_exact_silver_exposure_and_cart_observations_require_catalog_subje
         )
         sections = {section.id: section for section in result.sections}
         for slot in ("exposures", "cart_checkout"):
-            assert sections[slot].state == "degraded"
+            # Exact, valid, untruncated rows for the canonical catalog key.
+            assert sections[slot].state == "available"
             assert len(sections[slot].content["sourceObservedEvents"]) == 1
             assert "must-not-leak" not in str(sections[slot].content)
         assert len([claim for claim in result.claims if claim.kind == "commerce_source_observation"]) == 2

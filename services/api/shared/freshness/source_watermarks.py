@@ -32,10 +32,12 @@ WATERMARKED_AUTHORITIES = frozenset(
         "ai_execution_facts",
         "analytics_events",
         "campaign_touchpoints",
+        "commerce_product_offer_graph",
         "communication_facts",
         "economic_facts",
         "execution_facts",
         "geo_observations",
+        "journeys",
         "relationship_facts",
         "risk_outputs",
     }

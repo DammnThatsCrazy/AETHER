@@ -5977,7 +5977,12 @@ def _failure_summary(
         )
     unlinked_source_reported: list[dict[str, Any]] = []
     for row in external:
-        if row.get("reportedStatus") not in _SOURCE_REPORTED_FAILURE_STATUSES:
+        # Match the run-failure claim rule: a failure lifecycle event counts
+        # even when the source reported no separate status field.
+        if (
+            row.get("reportedStatus") not in _SOURCE_REPORTED_FAILURE_STATUSES
+            and row.get("eventName") not in _RUN_FAILURE_EVENTS
+        ):
             continue
         evidence = _fact_evidence(row)
         if evidence is None:
@@ -5986,6 +5991,7 @@ def _failure_summary(
             {
                 "source": _SILVER_SOURCE,
                 "sourceEventId": row.get("sourceEventId"),
+                "eventName": row.get("eventName"),
                 "reportedStatus": row.get("reportedStatus"),
                 "classification": "source_reported_unlinked_failure_telemetry",
                 "externalEffect": "unknown",

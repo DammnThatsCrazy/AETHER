@@ -26,7 +26,8 @@ never from fleet size: the larger legitimate fleet must carry no behaviour risk.
 
 The broker hop (SNS/SQS) is replaced by a direct hand-off from the relay to the
 handler; everything on either side of it is production code. Staging runs the
-500k and 1M tiers with the real broker.
+250k tier with the real broker; the supported fleet is capped at 250k agents
+per tenant for this release, and 500k / 1M follow after staging.
 
 Usage:
   AGENT_LINEAGE_E2E_DSN=postgresql://... python scripts/agent_lineage_e2e_proof.py \\

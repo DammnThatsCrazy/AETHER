@@ -1,0 +1,130 @@
+"""Person session episodes from canonical activity (WO-08).
+
+Until now the only episode producer was the semantic consumer, which opens an
+episode only for a classified semantic observation with a known subject. Web,
+commerce and campaign events carry no classifiable content, so a person's own
+activity never formed an episode, and Episode360 and Journey360 had nothing to
+join for people.
+
+This producer forms one episode per identified person per session from
+canonical activity rows: subject ``user:<profile_id>`` (the identified SDK user
+the activity names), kind ``activity_session``, one observation per source
+event. When the same person's next activity names a different session, the
+previous session episode is closed and a new one opens. Anonymous activity
+(no ``profile_id``), activity without a session or source event, and rows for
+another tenant are skipped: nothing is inferred from time windows or devices.
+
+Each recorded event then goes through the reference linker, which links the
+episode to the touchpoint and current journey that the same event produced.
+Gated by the episode engine flag; failures never fail ingestion.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Iterable, Optional
+
+from repositories.repos import BaseRepository
+from shared.logger.logger import get_logger, metrics
+
+logger = get_logger("aether.episodes.session_producer")
+
+SESSION_EPISODE_KIND = "activity_session"
+
+
+class EpisodeSessionIndex(BaseRepository):
+    """Tenant-scoped ``(person, session) -> episode`` index."""
+
+    def __init__(self) -> None:
+        super().__init__("episode_session_index")
+
+    @staticmethod
+    def _key(tenant_id: str, profile_id: str, session_id: str) -> str:
+        return f"{tenant_id}:{profile_id}:{session_id}"
+
+    async def episode_for(self, tenant_id: str, profile_id: str, session_id: str) -> Optional[str]:
+        row = await self.find_by_id(self._key(tenant_id, profile_id, session_id))
+        if isinstance(row, dict) and row.get("tenant_id") == tenant_id and isinstance(row.get("episode_id"), str):
+            return row["episode_id"]
+        return None
+
+    async def record(self, tenant_id: str, profile_id: str, session_id: str, episode_id: str) -> None:
+        await self.insert_if_absent(self._key(tenant_id, profile_id, session_id), {
+            "tenant_id": tenant_id, "profile_id": profile_id, "session_id": session_id,
+            "episode_id": episode_id,
+        }, tenant_id)
+
+
+def _text(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value.strip() and len(value) <= 512:
+        return value.strip()
+    return None
+
+
+async def record_session_activity(activity: dict[str, Any], *, engine: Any = None) -> Optional[str]:
+    """Add one canonical activity to its person's session episode; returns its id."""
+    from graph.operational_intelligence.models import EntityRef, EvidenceRef
+    from journeys.measurement.episodes.reference_linker import link_episode_source_event
+
+    tenant_id = _text(activity.get("tenant_id"))
+    profile_id = _text(activity.get("profile_id"))
+    session_id = _text(activity.get("session_id"))
+    event_id = _text(activity.get("source_event_id"))
+    occurred_at = activity.get("occurred_at")
+    occurred = occurred_at.isoformat() if hasattr(occurred_at, "isoformat") else _text(occurred_at)
+    if not (tenant_id and profile_id and session_id and event_id and occurred):
+        return None
+    if engine is None:
+        from journeys.measurement.episodes.engine import EpisodeEngine
+
+        engine = EpisodeEngine()
+    subject = EntityRef(kind="user", id=profile_id)
+    evidence = EvidenceRef(id=event_id, type="event", source="canonical_activity")
+    index = EpisodeSessionIndex()
+    episode_id = await index.episode_for(tenant_id, profile_id, session_id)
+    if episode_id is not None:
+        record = await engine.store.get(tenant_id, episode_id)
+        if record is None or record.tenant_id != tenant_id:
+            return None
+        if record.status != "open":
+            record = await engine.reopen(tenant_id, episode_id)
+        await engine.append(record, evidence=evidence, event_time=occurred)
+    else:
+        # A different session for this person: close the open session episode.
+        open_id = await engine._open_episode_id(tenant_id, subject, SESSION_EPISODE_KIND)
+        if open_id is not None:
+            await engine.close(tenant_id, open_id)
+        record = await engine.ingest_observation(
+            tenant_id=tenant_id, subject=subject, kind=SESSION_EPISODE_KIND,
+            evidence=evidence, event_time=occurred, source_event_id=event_id,
+            journey_touchpoint_ids=[],
+        )
+        episode_id = record.episode_id
+        if record.session_id is None:
+            record.session_id = session_id
+            await engine.store.upsert(record)
+        await index.record(tenant_id, profile_id, session_id, episode_id)
+    await link_episode_source_event(tenant_id, episode_id, event_id, engine=engine)
+    return episode_id
+
+
+async def record_session_activities(activities: Iterable[dict[str, Any]]) -> int:
+    """Best-effort: add identified activities to their session episodes."""
+    from shared.backend_interpretation.flags import episode_engine_enabled
+
+    if not episode_engine_enabled():
+        return 0
+    recorded = 0
+    for activity in activities:
+        if not isinstance(activity, dict):
+            continue
+        try:
+            if await record_session_activity(activity):
+                recorded += 1
+        except Exception as exc:  # noqa: BLE001 - episodes never fail ingestion
+            metrics.increment("episode_session_producer_failed")
+            logger.warning("session episode write failed: %s", type(exc).__name__)
+    return recorded
+
+
+__all__ = ["EpisodeSessionIndex", "SESSION_EPISODE_KIND", "record_session_activities",
+           "record_session_activity"]

@@ -245,12 +245,44 @@ async def _bound_agent_source_refs(tenant_id: str, entity_ids: Iterable[str]) ->
     return frozenset(found)
 
 
+async def subject_alias_keys(
+    tenant_id: str, user_id: str, anonymous_id: Optional[str] = None, *, repository: Any = None,
+) -> dict[str, frozenset[str]]:
+    """Every ``alias_value_hash`` the resolver may have stored for these ids.
+
+    The resolver keys a ``user_id`` alias by a tenant-scoped hash of
+    ``<namespace>:<user_id>`` (``tenant:<tenant>``, each ``site:<site>`` the
+    id was seen under, or the bare id), and an ``anonymous_id`` alias by the
+    namespaced raw value. Older rows hold the raw value. Erasure has to match
+    all of them: matching only the raw value finds nothing for current rows.
+    """
+    from identity.identity.profile_identity import (
+        _namespaces_for_sdk_user,
+        _repository,
+        _scoped_user_id,
+        _user_id_hash,
+    )
+
+    repo = _repository(repository)
+    namespaces = await _namespaces_for_sdk_user(repo, tenant_id, user_id) if user_id else set()
+    namespaces |= {f"tenant:{tenant_id}", ""}
+    user_keys = {user_id} if user_id else set()
+    if user_id:
+        user_keys |= {_user_id_hash(tenant_id, _scoped_user_id(ns, user_id)) for ns in namespaces}
+    anon_keys = set()
+    if anonymous_id:
+        anon_keys = {anonymous_id} | {_scoped_user_id(ns, anonymous_id) for ns in namespaces}
+    return {"user_id": frozenset(k for k in user_keys if k),
+            "anonymous_id": frozenset(k for k in anon_keys if k)}
+
+
 async def resolve_subject(
     tenant_id: str, user_id: str, anonymous_id: Optional[str] = None,
 ) -> ErasureSubject:
     """Resolve the subject's canonical entity ids from the identity plane.
 
-    * owners of the ``user_id`` alias (stored un-hashed) are the subject;
+    * owners of the ``user_id`` alias (under every key the resolver stores it
+      by: see :func:`subject_alias_keys`) are the subject;
     * owners of the ``anonymous_id`` alias are included ONLY when that entity
       carries no ``user_id`` alias for a DIFFERENT user — a shared device that
       resolved to another identified person is never erased as this subject;
@@ -276,9 +308,14 @@ async def resolve_subject(
         )
         return {r["canonical_entity_id"] for r in rows if r.get("canonical_entity_id")}
 
-    entities |= await _owners("user_id", user_id)
+    keys = await subject_alias_keys(tenant_id, user_id, anonymous_id, repository=repo)
+    for key in sorted(keys["user_id"]):
+        entities |= await _owners("user_id", key)
     if anonymous_id:
-        for entity in await _owners("anonymous_id", anonymous_id):
+        anon_owners: set[str] = set()
+        for key in sorted(keys["anonymous_id"]):
+            anon_owners |= await _owners("anonymous_id", key)
+        for entity in sorted(anon_owners):
             user_aliases = await repo._aliases.find_many(  # noqa: SLF001
                 filters={
                     "tenant_id": tenant_id,
@@ -287,7 +324,8 @@ async def resolve_subject(
                 },
                 limit=_PAGE,
             )
-            if any(a.get("alias_value_hash") not in (None, "", user_id) for a in user_aliases):
+            if any(a.get("alias_value_hash") not in ({None, ""} | set(keys["user_id"]))
+                   for a in user_aliases):
                 continue  # another identified person's entity — not this subject
             entities.add(entity)
 
@@ -391,6 +429,22 @@ async def _tombstone_subject_vertices(tenant_id: str, vertex_ids: Iterable[str])
     return tombstoned
 
 
+async def _delete_unlinked_aliases(repo: Any, tenant_id: str, alias_type: str,
+                                   values: Iterable[str]) -> int:
+    """Delete alias rows of ``alias_type`` with one of ``values`` that no entity owns."""
+    deleted = 0
+    for value in sorted(set(values)):
+        rows = await repo._aliases.find_many(  # noqa: SLF001
+            filters={"tenant_id": tenant_id, "alias_type": alias_type, "alias_value_hash": value},
+            limit=_PAGE,
+        )
+        for row in rows:
+            if row.get("tenant_id") == tenant_id and not row.get("canonical_entity_id") and row.get("id"):
+                await repo._aliases.delete(row["id"])  # noqa: SLF001
+                deleted += 1
+    return deleted
+
+
 async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Hard-delete the subject's identity-resolution rows + revoke graph edges.
 
@@ -404,23 +458,31 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
 
     tenant = subject.tenant_id
     ids = sorted(subject.entity_refs)
-    direct = [r for r in (subject.user_id, subject.anonymous_id) if r]
     repo = IdentityResolutionRepository()
+    keys = await subject_alias_keys(tenant, subject.user_id, subject.anonymous_id, repository=repo)
+    # The raw ids (older rows and un-hashed signal observations) plus every
+    # stored alias key, so a row never linked to a resolved entity is reached too.
+    direct = sorted({subject.user_id} | set(keys["user_id"])) if subject.user_id else []
 
-    # Aliases/observations owned by the subject's entities, plus the raw
-    # user_id / anonymous_id signal rows themselves (stored un-hashed) even
-    # when an alias was never linked to a resolved entity.
+    # Aliases/observations owned by the subject's entities, plus the
+    # user_id / anonymous_id alias and signal rows themselves (by every stored
+    # key) even when an alias was never linked to a resolved entity.
     alias_count = await _delete_where(
         repo._aliases, tenant, ["canonical_entity_id"], ids  # noqa: SLF001
     )
     alias_count += await _delete_where(
         repo._aliases, tenant, ["alias_value_hash"], direct  # noqa: SLF001
     )
+    # An anonymous id may be a shared device another identified person also
+    # resolved through: only its unlinked alias rows go here (the subject's own
+    # were removed with its entities above).
+    alias_count += await _delete_unlinked_aliases(repo, tenant, "anonymous_id", keys["anonymous_id"])
     observations = await _delete_where(
         repo._observations, tenant, ["canonical_entity_id"], ids  # noqa: SLF001
     )
     observations += await _delete_where(
-        repo._observations, tenant, ["signal_value_hash"], direct  # noqa: SLF001
+        repo._observations, tenant, ["signal_value_hash"],  # noqa: SLF001
+        sorted(set(direct) | ({subject.anonymous_id} if subject.anonymous_id else set())),
     )
 
     subjects = await _delete_where(repo._subjects, tenant, ["canonical_entity_id"], ids)  # noqa: SLF001

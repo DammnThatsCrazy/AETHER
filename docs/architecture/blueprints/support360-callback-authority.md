@@ -21,15 +21,16 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '01beec62', 'reason': 'Reviewed 01beec62: Outcome360 accepts entity subjects matching only same-id human (user) outcome rows, and Profile360 value_summary / economic_value_context bind it for entity subjects; this document needs no other change.'}
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Support360 callback authority and its slot reasons are unchanged; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a37ad3ac5a1b15422ad5cd5ee269eb98e205039e2bf8641b5a78eff875a3a25"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
   "services/api/journeys/support360/callbacks.py": "sha256:839b7619b305ae54cf0b8f384adeab91ab7ffd28d1d1976e4d40fadd068b173b"
   "services/api/journeys/support360/cases.py": "sha256:34c94f68a108fe323e0bb8b6aa34e68dc8b988f003ca9e9191e3fcde7c5caa60"
-  "services/api/journeys/support360/provider.py": "sha256:c51e869f5380bd97358a30e078b2a5ee9d4878d7662a9ac90f20e61c686feb8e"
+  "services/api/journeys/support360/provider.py": "sha256:8568da882b2019a87dd867cd562dfd2dc687ce51098bc4176d5331e1bf180a01"
   "services/api/journeys/support360/routes.py": "sha256:6bcb20f4673743ca13b34dc1b1545a12124df38abcca0fdd8318073efd97874e"
   "services/api/tests/unit/test_support360_provider.py": "sha256:1767f01e79c1ded3182f389ee22fef0042713d1f9b4437a91f8deed52c2d5b04"
-  "services/api/tests/unit/test_support_callback_authority.py": "sha256:6066dbac7eacee75b202c869ad1cd2554f46d3f0d663bde6f9ccdc27804f4591"
+  "services/api/tests/unit/test_support_callback_authority.py": "sha256:9d715ff5ebc3530d53c5d9673d969ec498132b720dceb265fcd9ad3ee588502e"
 canonical_owner: support@aether
 estimated_read_minutes: 8
 toc_depth: 3
@@ -137,9 +138,20 @@ Support360 provider and callback authorities:
       "sectionIds": ["state", "timeline", "evidence"]
     }
   ],
-  "partialImplementationReason": "callback_schedule_and_execution_authority_is_tenant_case_connection_scoped_but_upstream_provider_origin_and_actor_attribution_are_unverified; source_history_completeness_and_freshness_remain_unknown"
+  "disclosedLimitations": [
+    "callback_schedule_and_execution_authority_is_tenant_case_connection_scoped_but_upstream_provider_origin_and_actor_attribution_are_unverified; source_history_completeness_and_freshness_remain_unknown"
+  ]
 }
 ```
+
+The callback slot carries no build gap: its limits are disclosed on every read
+(`slot_disclosed_limitations`) and do not cap it. Callback claims name the
+subject being read: on a support case frame the claim subject is the case (the
+callback stays identified by the claim id and its evidence). A callback-kind
+subject on a case frame previously failed the whole Support360 frame. The seeded
+provider journey ingests a TikTok Shop ticket through its verified connection
+(created, assigned, callback scheduled and completed, resolved) and proves the
+case summary, agents, callbacks, resolution and evidence trace slots.
 
 This binding covers only the callback slot. It does not complete Support360's
 other required slots or establish agent assignment, agent execution, SLA,

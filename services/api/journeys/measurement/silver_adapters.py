@@ -233,6 +233,9 @@ def adapt_revenue(row: dict[str, Any]) -> dict[str, Any]:
         # Preserve only an explicit provider shared reference. This is a
         # navigation key for evidence links, not an identity or value join.
         "commerce_order_ref": row.get("commerce_order_ref"),
+        # Validated canonical campaign scope of the order (dispatcher-checked),
+        # which Commerce 360 campaign links join on with the order reference.
+        "campaign_id": row.get("campaign_id"),
         "privacy_class": row.get("privacy_class", "financial"),
         "silver_fact_id": _uuid(row.get("fact_id")),
         "silver_table": "silver_revenue_facts",

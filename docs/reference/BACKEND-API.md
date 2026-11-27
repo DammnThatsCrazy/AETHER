@@ -32,20 +32,21 @@ reviewed_source_commits:
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:c9d659700450a7abd258d48551721ada436987ee05b956695daed974300dcf3d"
+  "services/api/actions/": "sha256:f8fa533e3a97147b9d7e82ab08c40d120f7a3bf7f67966c3ca1a3c9dd770889e"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:71fae9a8d51143ffabed11c204dd953070bf034c7db40e7ef4c8288d1d941750"
-  "services/api/graph/": "sha256:a07dc987030876d36d369d09cf980f9165f5ffd308af7a2158ce6db501bdbc33"
-  "services/api/identity/": "sha256:6cdf1d6b5b257ff5e299f31d0a1dcf00f7dd0c5ac87af3d7b44db397ad923e4d"
-  "services/api/ingestion/": "sha256:273ea76bac64d85128190f176029ce6bf459974655b50b4dd2a58262ff9f02b9"
-  "services/api/intelligence/": "sha256:c476492867fd0ccd73c4d3eb347f55b1d25c67bb5f378433b1655f8c83b929dc"
-  "services/api/journeys/": "sha256:5fe8dbc8e998ff969f657e6473267c0de5ea4a57def5709b385c99142e47901b"
+  "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
+  "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
+  "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
+  "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
+  "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
+  "services/api/journeys/": "sha256:90843d6e9e5c31de4a063142504f4d3e1565dd303ff5394690ffc0d4aac252e0"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:04745ab13830d8c0c97d962fbf3ab576d43d5ce99bc57b26761a2c273865efc0"
-  "services/api/value/": "sha256:d7e6d93b99eaf780b04a15d5160a4a29520b673a72cf09e8f91bf893267c7906"
+  "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
+  "services/api/value/": "sha256:3fdd0853f9540d0fc270a3d8b6ee91c5ff08a15f28f464e24c6a9133506a8538"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -753,6 +754,18 @@ signature_invalid, unavailable) is never scored `healthy`; it is at most
 `degraded`. Setting `AETHER_KILL_DEPRECATED_INGEST_ALIASES=true`
 retires them with HTTP 410 (routes stay mounted; their bodies return the
 retired error and direct callers to `/v1/batch`).
+
+**Server-credential events:** a canonical event the registry marks
+`sdkEmitable: false` is rejected with `event_not_sdk_emittable`, with one
+exception. `ai_invocation_observed` (model usage, cost and latency, never
+prompt or completion content) is accepted from a server-held credential (a
+secret or tenant API key, a service credential or a signed-in session), so a
+tenant's backend or agent runtime can report it. A publishable key or public
+ingest identifier still gets `event_not_sdk_emittable`. The AI execution fact
+projector takes the tenant from the authenticated context and rejects a
+payload whose `tenant_id` names another tenant. With
+`AETHER_AI_EXECUTION_FACTS_ENABLED` (on in staging) the event becomes an AI
+execution fact that Workflow360, Execution360 and Value360 read.
 
 **Optional observation envelope:** when `AETHER_OBSERVATION_ENVELOPE_ENABLED`
 is on, both the V1 event-bus path and V2 transactional Bronze/outbox path add
@@ -2019,7 +2032,9 @@ adds no endpoint and establishes neither identity/authority nor causal response
 outcomes, complete message history or freshness.
 
 The Silver writer also persists an exact provider-thread observation in the same
-database transaction. Communication360 composes bounded provider/account/thread
+database transaction; it carries the recipient's canonical `profile_id` only
+when identity resolution recorded it on the fact, which Communication360
+`profile_links` resolves with an exact claim. Communication360 composes bounded provider/account/thread
 message groups and resolves source-subject inventories through exact canonical
 source references and Silver fact rejoins. Durable Silver replies require no
 synthetic act to expose the same bounded reply association. Incomplete or
@@ -2099,10 +2114,14 @@ authenticated tenant and actor rather than caller-supplied identity:
 | GET | `/v1/workflows/definitions/{workflow_id}` | Read the latest exact-tenant revision; incomplete or unavailable authority reads return 503 |
 | POST | `/v1/social360/evidence/trust-edges` | Record an operator trust assertion against exact canonical entity and event evidence; admin permission required |
 | POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals; write permission required |
+| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
 
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain
 source, policy, evidence, completeness, and freshness limitations.
+A slot whose bound projection section is `missing`, `unknown`, `unavailable`,
+`stale` or `degraded` always carries a reason: `bound_projection_section_<state>`
+plus the section's own warnings.
 Workflow360 frame reads may select a historical definition only for an exact
 workflow ID and point-in-time `asOf` anchor from a complete bounded revision
 history. The HTTP definition route above returns the latest revision.
@@ -2365,8 +2384,10 @@ providers' `in_flight` registry status.
 
 Additional partial paths expose Identity360 `devices_sessions` identifier-type
 metadata from exact tenant-scoped source-identity records, with per-observation
-evidence references and no raw values or hashes; a dedicated device/session
-inventory and its completeness/freshness authority remain unjoined. Execution360
+evidence references and no raw values or hashes. The slot now also joins the
+canonical analytics session rollup through the SDK user ids identity resolution
+assigns to the person, and is available only when the alias, session and
+source-identity reads are all complete; no separate device registry exists. Execution360
 `risk_events` joins bounded canonical RiskSignals and RiskAssessment snapshots
 to exact execution subject IDs admitted from tenant server lifecycle records.
 Producer and snapshot history coverage, causality, and freshness remain
@@ -2438,9 +2459,24 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
+Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. It writes only complete, all-USD reads; journey economics still come only from the operator gold backfill. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
+Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
+Identified people's activity now forms episodes: each canonical activity
+naming a person (`profile_id`), a session and a source event joins that
+person's `activity_session` episode for the session (a new session closes the
+previous one; anonymous activity forms none), and the reference linker links it
+to the touchpoint and current journey its event produced. The episode records
+its one `session_id`, so Episode360 reports its participant (the person) and
+session inventories as complete with an exact claim. When a journey
+version compiles, the linker records a per-version link scan; Journey360
+`episodes` is complete for the current version only when that scan covered
+every touchpoint.
+Payment-rail webhooks (`POST /v1/integrations/webhooks/payment-rails/{provider}/{endpoint_id}`)
+and provider controls are mounted in staging; see
+`docs/operations/PAYMENT-RAILS-ACTIVATION.md` for the credential gate.
 Episode360 `touchpoints` now resolves only explicitly recorded
 `journey_touchpoint_ids` from tenant-scoped episode rows to canonical
-tenant-scoped touchpoint records with evidence. Legacy references, complete
+tenant-scoped touchpoint records with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. Legacy references, complete
 link inventory, policy, freshness, and attribution links remain unknown.
 Journey360 `episodes` also joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
@@ -2454,6 +2490,29 @@ repository has no canonical context-card or embedding-metadata records;
 optional vector references and semantic pointers do not provide that authority.
 These gaps need tenant-scoped source records with evidence and policy/freshness
 semantics before providers can connect them.
+
+WO-08 slot work (seeded public-route proofs in `tests/unit/experience360/`):
+Memory360 `decay` returns each active observation's recency weight recomputed
+with the Gold reducer's own decay function, only when the Gold row's reducer
+version and half-life match the running reducer; `conflicts` returns the
+reducer's material stance split as conflict objects naming the observations on
+each side (no split reads empty); `source_links` joins each observation's
+source event to its unique same-tenant Bronze row by event id, type and time.
+Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
+events by the same rule as the `source_reported_run_failure` claim, so the
+inventory never contradicts the claim. Agent360 reads a canonical Agent's
+capability profile (observed MCP installations and reach) under the runtime
+reference its one active tenant-admin deployment binding maps to it, since
+installations are observed under the reference the deployment reports; several
+active bindings leave the profile unknown rather than picking one. Profile360's identity state section
+evaluates each identity and canonical entity record's own timestamp against
+the contract freshness policy (24 hours); a stale or untimestamped record keeps
+the section degraded, and historical reads are not evaluated. Location360's
+related slots (`activity_density`, `journeys`, `campaigns`, `profiles`, `value`,
+`risk`) render in their own sections citing only their own authorities, so the
+shared location state section, and with it `place_summary`, `geo_hierarchy`
+and `evidence_trace`, is no longer rejected for citing authorities a slot does
+not declare.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and
@@ -2472,6 +2531,17 @@ namespace. `source_inventory` also joins the exact current tenant site registry
 record as a source fact, without claiming historical site status or fleet
 coverage. It preserves installation evidence while leaving event-time and
 fleet health, mobile installation linkage, and freshness unknown.
+Signals360 reads an exact SDK event written by either intake path: the V1
+`provider_record_id` row, or the `/v1/batch` V2 typed row addressed by its
+exact SDK `event_id` (a row whose own record id conflicts is rejected). Before
+this, events accepted through the V2 path were never found. Staging now turns
+on `AETHER_OBSERVATION_ENVELOPE_ENABLED` and
+`AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED`, so accepted SDK events carry a
+gateway-stamped Envelope-B. A fully verified normalization lineage is
+`available`; `quality` is `available` only when the gateway validation and the
+authenticated site's install signal are both joined, and `degraded` with the
+gateway dimension alone. Semantic correctness, producer coverage, source
+reliability and freshness stay disclosed as unknown.
 A follow-up slice adds partial Signals360 `classification` evidence for exact
 gateway-accepted SDK event types and registry families; source attribution,
 semantic classification, policy, and freshness remain unknown. Workflow360 now
@@ -2480,7 +2550,17 @@ unique active tenant USER_ID aliases, and joins exact x402 approval records
 referenced by admitted run-linked AgentExecutions. AgentExecution stores the
 workflow run and invocation references only when a unique tenant-scoped AI
 invocation has `action_id` equal to the stable execution ID; the provider checks
-the exact tenant, run, action, and agent links before admitting a step. Workflow
+the exact tenant, run, action, and agent links before admitting a step.
+Tenant agents now get run-linked AgentExecutions from a canonical writer
+(`actions/agent/run_linked_execution_writer.py`, fed by the Silver dispatcher
+and the AI-invocation projector): lifecycle events with explicit `runId` and
+`workflowRunId`, an agent from exactly one active explicit identity binding,
+invocations whose `action_id` equals the execution id, a trigger only when it
+resolves to exactly one tenant event, and a workflow definition only for the
+revision in force at start; conflicting rows are never overwritten. A tool call
+inside such an execution writes one CALLED_TOOL edge through the graph mutation
+gateway. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+`actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted
 event metadata only for exact tenant analytics events referenced by admitted
@@ -2658,9 +2738,14 @@ stored on tenant episode records and admits only registered conversion
 definitions with canonical evidence. Workflow360 `outcomes` follows exact
 outcome IDs from tenant/run AI invocation facts through the canonical outcome
 store and describes reference association without claiming workflow causality.
-Identity360 `namespace_map` resolves only the exact recorded `source_system_id`
-to allowlisted provider runtime metadata. Each remains partial: incomplete
-source coverage, policy, freshness, or historical behavior stays unknown.
+Identity360 `namespace_map` resolves the exact recorded `source_system_id`
+to allowlisted provider runtime metadata, and SDK-origin identities through
+their own namespace: `site:<id>` only against the tenant's SDK site registry
+row and `tenant:<id>` only for the same tenant. A fully resolved map is
+available (registry freshness stays reported, never capping).
+Identity360 `policy_redactions` uses the frame runtime's own per-slot policy
+decision and is available only for an evaluated, timed `allowed` decision.
+Incomplete source coverage and historical behavior stay unknown.
 
 ### Support case lifecycle evidence ingress
 
@@ -2858,7 +2943,7 @@ Derived signals from data Aether already collects. 10 signal families detecting 
 |--------|----------|-------------|
 | GET | `/v1/behavioral/entity/{id}` | Full behavioral scan (all 10 engines) |
 | GET | `/v1/behavioral/entity/{id}/signals` | Persisted signals filtered by `family` |
-| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan |
+| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; the stored observations feed Signals360 `signal_summary`, and the computed families become derived Risk360 signals and a persisted assessment for that entity (`risk_assessment` in the response) |
 | GET | `/v1/behavioral/summary` | Population behavioral signal distribution |
 | GET | `/v1/behavioral/registry` | Signal definitions and output contracts |
 
@@ -5719,6 +5804,20 @@ breakdown (else per active source): `export` to `tenant_export`, artifact
 `export:{artifact_id}`. The artifact is unchanged. The summary reports each use
 under `by_use` and each gate under `modes`; export rows have scope
 `export:{export_type}`.
+
+Retention follows the same ladder under `RIGHTS_RETENTION_ROLLOUT` (default
+`off`; staging `shadow`). Every rights decision now carries the retention
+authority's action in `retention` (with `lifecycle:<basis>` in its evidence
+refs) instead of a placeholder: the blueprint §9 precedence over the stored
+authorities that exist (an active legal hold, the source grant's state and its
+own `retention_authority` / `termination_authority`, and the storage policy
+when the artifact class is a storage resource type), falling back to the
+retention-safe platform default (`preserve`). Levels with no stored authority
+yet (legal prohibition, contract, source license, tenant rights profile, event
+retention class) are never invented. In `shadow` the storage retention sweep
+records the decision per scope in its report (`retention_authority`: decisions,
+`would_block`, bases); in `enforce` it also skips a removal the decision does
+not allow, and an unavailable decision blocks (fail closed).
 
 **Enforce** (either gate set to `enforce`; off everywhere by default, staging
 stays `shadow` until shadow review). The same decisions are taken before the

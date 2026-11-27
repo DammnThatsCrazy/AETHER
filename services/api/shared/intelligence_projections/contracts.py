@@ -220,6 +220,11 @@ class ProjectionSection(ProjectionContract):
     content: Optional[Any] = None
     warnings: Optional[list[str]] = None
     canonicalAuthorityRefs: Optional[list[str]] = None
+    #: Per-slot states for a section several domain slots bind to. A slot
+    #: listed here is composed from its own state rather than the section's
+    #: aggregate, so one incomplete sub-read does not cap a sibling slot whose
+    #: own read is complete. Evidence and exact-claim rules still apply.
+    slotStates: Optional[dict[str, SectionState]] = None
 
 
 class ClaimEnvelope(ProjectionContract):

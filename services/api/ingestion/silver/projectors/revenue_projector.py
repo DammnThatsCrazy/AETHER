@@ -91,6 +91,10 @@ class RevenueProjector(BaseProjector):
             # 360 and Value 360 join provider orders and payments on it; it is
             # a navigation key, never an identity or value join.
             "commerce_order_ref": commerce_order_reference(p.get("commerceOrderRef")),
+            # Canonical campaign scope, set only after the Silver dispatcher
+            # validated the event's explicit canonical campaign UUID against
+            # the tenant's campaign registry (never from UTMs or the client).
+            "campaign_id": event.get("_validated_canonical_campaign_id"),
         })
         if exact:
             row.update(exact)  # amount_exact / currency_exact

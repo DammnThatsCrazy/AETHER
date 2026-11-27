@@ -16,7 +16,7 @@ canonical_owner: platform-intelligence@aether
 estimated_read_minutes: 8
 source_hashes:
   "packages/shared/semantic-sentiment.ts": "sha256:85333759d1977c54a8655e634b30a1ee90a644c0a6fe357f1bfc6132a2b0cda0"
-  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:0ac721222ae13b050d2e439a23716762a6765bc5c6be56b40ce34c88b507e3db"
+  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e75f28b356793eea2470d07389c450c415a238b91045df5736540ddae244e196"
   "services/api/intelligence/semantic_intelligence/engine.py": "sha256:bc9108433ee39c3e19eb0a25733c2adba758ba385cdbd69d9efadf6cc1f926b6"
   "services/api/intelligence/semantic_intelligence/models.py": "sha256:ab92fd86b05450401286413d7b153e24bc4eb830f2de434a5b08032cbad85e9b"
   "services/api/intelligence/semantic_intelligence/routes.py": "sha256:ef8111c1a47c24b70b05b9ffc99439c05b6ad7e6d43c44c5c27149848bd590d5"
@@ -40,7 +40,12 @@ Runtime flow:
 
 The validated-event consumer also preserves the backend resolver's subject type
 and, under `AETHER_BACKEND_EPISODE_ENGINE_ENABLED`, forwards qualifying classified
-observations into tenant/subject-scoped `semantic_observation_stream` episodes.
+observations into tenant/subject-scoped `semantic_observation_stream` episodes
+(the flag is on in staging). Each episode opens with an explicit empty journey
+touchpoint inventory, so Episode360 reads the reference list as known rather
+than legacy-unavailable; the reference linker then adds the touchpoint whose
+`source_event_id` is the same event and, when exactly one current journey
+version records that touchpoint, the episode's `journey_id`.
 Supported subject types, authenticated source namespaces, aware occurrence times,
 and evidence are mandatory. EpisodeEngine and Episode360 revalidate exact typed
 canonical Silver links; event redelivery reuses the observation and link rather
