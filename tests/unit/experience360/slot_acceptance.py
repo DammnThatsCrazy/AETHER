@@ -77,7 +77,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "profile": {
         # The person's session episode, linked to the touchpoints and journey
         # its own events produced (reference linker + per-version link scan).
-        "episode360": ("episode_summary", "evidence_trace", "timeline", "touchpoints"),
+        "episode360": ("episode_summary", "evidence_trace", "participants", "sessions", "timeline", "touchpoints"),
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
         "journey360": ("episodes", "evidence_trace", "touchpoints"),
@@ -108,7 +108,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'response_events', 'risk_flags',
     ),
     "episode360": (
-        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'participants', 'risk_flags', 'sessions',
+        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'risk_flags',
     ),
     "execution360": ('authority_check',),
     "identity360": ('devices_sessions', 'namespace_map', 'policy_redactions', 'wallets'),

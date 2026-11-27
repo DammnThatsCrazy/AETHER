@@ -64,9 +64,17 @@ def run(workers: int = 4) -> dict:
                 current = bucket.get(slot)
                 if current is None or RANK.get(read["state"], 0) > RANK.get(current["state"], 0):
                     bucket[slot] = {**read, "journey": probe["journey"]}
+    by_kind: dict[tuple, dict] = {}
+    for probe in probes:
+        for read in probe.get("byKind") or []:
+            key = (read["surface"], read["slot"], read["kind"])
+            current = by_kind.get(key)
+            if current is None or RANK.get(read["state"], 0) > RANK.get(current["state"], 0):
+                by_kind[key] = {**read, "journey": probe["journey"]}
     return {"journeys": {p["journey"]: p["status"] for p in probes},
             "subjects": sorted({s for p in probes for s in p["subjects"]}),
-            "catalog": merged}
+            "catalog": merged,
+            **({"byKind": list(by_kind.values())} if by_kind else {})}
 
 
 if __name__ == "__main__":

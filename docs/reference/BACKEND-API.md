@@ -43,7 +43,7 @@ source_hashes:
   "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
   "services/api/ingestion/": "sha256:28b60759b22f55bdf687604e2eca938cddbe43ac63d624c8be6f3d4c8a918fd0"
   "services/api/intelligence/": "sha256:08bbc9516ba11d2761a630deaf01b0652d0193731b4c423cb0f7b2b37d6167b2"
-  "services/api/journeys/": "sha256:627dece28bc23a3aee41bb12c5b623bb5774efce44093cb7862ee0ff58da4c1a"
+  "services/api/journeys/": "sha256:b57b5c2effb5f3d47c019f1bf9c8751ad649284f5ef030cddd854849fedf632a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:cd8bb36ca8298e15ea6b665ffb3e63eb5fdd81bcb0be233583692d917adc5b93"
@@ -2459,7 +2459,9 @@ Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
 previous one; anonymous activity forms none), and the reference linker links it
-to the touchpoint and current journey its event produced. When a journey
+to the touchpoint and current journey its event produced. The episode records
+its one `session_id`, so Episode360 reports its participant (the person) and
+session inventories as complete with an exact claim. When a journey
 version compiles, the linker records a per-version link scan; Journey360
 `episodes` is complete for the current version only when that scan covered
 every touchpoint.

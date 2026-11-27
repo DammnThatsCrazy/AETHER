@@ -99,6 +99,9 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
             journey_touchpoint_ids=[],
         )
         episode_id = record.episode_id
+        if record.session_id is None:
+            record.session_id = session_id
+            await engine.store.upsert(record)
         await index.record(tenant_id, profile_id, session_id, episode_id)
     await link_episode_source_event(tenant_id, episode_id, event_id, engine=engine)
     return episode_id

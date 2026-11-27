@@ -3875,6 +3875,21 @@ class Episode360Provider:
                         domainSlotIds=["participants", "evidence_trace"],
                     )
                 )
+            if episode.kind == "activity_session" and episode.subject.kind == "user" and episode.session_id:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"episode.{episode.episode_id}.activity-session:{episode.session_id}",
+                        kind="episode_activity_session",
+                        subject=request.subject,
+                        evidenceRefs=evidence_refs,
+                        claims=[
+                            f"episode {episode.episode_id!r} is formed from the identified person "
+                            f"{episode.subject.id!r}'s own activity in session {episode.session_id!r} only"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=["sessions", "participants", "evidence_trace"],
+                    )
+                )
             if episode.subject.kind == "session":
                 claims.append(
                     ClaimEnvelope(
@@ -7199,15 +7214,29 @@ def _episode_required_slot_coverage(
 
     episode = episodes[0]
     subject_evidence = evidence
+    # An activity_session episode is formed from one identified person's own
+    # activity in one session (session_producer): its participant and session
+    # inventories are exactly that person and that session.
+    session_episode = (
+        episode.kind == "activity_session"
+        and episode.subject.kind == "user"
+        and bool(episode.session_id)
+    )
     participant_state = (
-        "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
+        "available" if session_episode
+        else "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
     )
     participant_reason = (
-        "only_primary_episode_subject_is_recorded"
+        "single_identified_person_activity_session"
+        if session_episode
+        else "only_primary_episode_subject_is_recorded"
         if participant_state == "degraded"
         else "episode_subject_kind_does_not_identify_a_participant"
     )
-    session_state = "degraded" if episode.subject.kind == "session" else "unknown"
+    session_state = (
+        "available" if session_episode
+        else "degraded" if episode.subject.kind == "session" else "unknown"
+    )
     conversion_context = _episode_conversion_context(outcome_read)
     touchpoint_context = _episode_touchpoint_context(touchpoint_read, episodes)
     risk_context = _episode_risk_context(risk_read)
@@ -7247,19 +7276,31 @@ def _episode_required_slot_coverage(
         },
         "participants": {
             "state": participant_state,
-            "coverage": "partial" if participant_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if participant_state == "available"
+                else "partial" if participant_state == "degraded" else "unknown"
+            ),
             "reason": participant_reason,
-            "evidenceRefs": subject_evidence if participant_state == "degraded" else [],
+            "participants": (
+                [{"kind": episode.subject.kind, "id": episode.subject.id}] if session_episode else None
+            ),
+            "evidenceRefs": subject_evidence if participant_state in {"available", "degraded"} else [],
         },
         "sessions": {
             "state": session_state,
-            "coverage": "partial" if session_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if session_state == "available"
+                else "partial" if session_state == "degraded" else "unknown"
+            ),
             "reason": (
-                "episode_record_names_one_session_without_session_inventory"
+                "activity_session_episode_spans_exactly_one_session"
+                if session_state == "available"
+                else "episode_record_names_one_session_without_session_inventory"
                 if session_state == "degraded"
                 else "episode_record_has_no_session_inventory"
             ),
-            "evidenceRefs": subject_evidence if session_state == "degraded" else [],
+            "sessionIds": [episode.session_id] if session_episode else None,
+            "evidenceRefs": subject_evidence if session_state in {"available", "degraded"} else [],
         },
         "touchpoints": {
             "state": touchpoint_context["state"],

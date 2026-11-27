@@ -25,6 +25,8 @@ RANK = {"available": 6, "partial": 5, "degraded": 4, "stale": 4, "empty": 3,
         "unknown": 2, "missing": 1, "suppressed": 1, "not_applicable": 0}
 
 _SEEN: set[tuple[str, str]] = set()
+#: Optional (CATALOG_BY_KIND=1): best read per surface, slot and subject kind.
+_BY_KIND: dict | None = {} if __import__("os").environ.get("CATALOG_BY_KIND") else None
 _ERRORS: list[str] = []
 _original_request = TestClient.request
 
@@ -84,6 +86,12 @@ def _read_catalog(client=None) -> dict:
                 if not body.get("slots"):
                     _ERRORS.append(f"{surface_id} {kind}:{subject_id} -> no slots: {str(body)[:200]}")
                 for slot in body.get("slots") or []:
+                    if _BY_KIND is not None:
+                        key = (surface_id, slot["id"], kind)
+                        seen = _BY_KIND.get(key)
+                        if seen is None or RANK.get(slot["state"], 0) > RANK.get(seen["state"], 0):
+                            _BY_KIND[key] = {"state": slot["state"], "subject": f"{kind}:{subject_id}",
+                                             "reasonCodes": (slot.get("reasonCodes") or [])[:5]}
                     current = best.get(slot["id"])
                     if current is None or RANK.get(slot["state"], 0) > RANK.get(current["state"], 0):
                         best[slot["id"]] = {"state": slot["state"], "subject": f"{kind}:{subject_id}",
@@ -117,4 +125,7 @@ if __name__ == "__main__":
     catalog = _CAPTURED.get("catalog") or _read_catalog()
     print("CATALOG_PROBE_RESULT " + json.dumps({"journey": journey.name, "status": status,
                                                  "subjects": sorted(f"{k}:{i}" for k, i in _SEEN),
-                                                 "catalog": catalog}, default=str))
+                                                 "catalog": catalog,
+                                                 **({"byKind": [{"surface": k[0], "slot": k[1], "kind": k[2], **v}
+                                                                for k, v in _BY_KIND.items()]}
+                                                    if _BY_KIND is not None else {})}, default=str))
