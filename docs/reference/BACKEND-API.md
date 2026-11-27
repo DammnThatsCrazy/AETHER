@@ -41,8 +41,8 @@ source_hashes:
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
-  "services/api/ingestion/": "sha256:6091ebe1ef29555d6e5de9ca99272c70741664b4a63b9e4a78cb4fad22c36d0a"
-  "services/api/intelligence/": "sha256:08bbc9516ba11d2761a630deaf01b0652d0193731b4c423cb0f7b2b37d6167b2"
+  "services/api/ingestion/": "sha256:53b5fdde9f03d1f07317ed88290cb86c7efc5723d8b8b531dd9833d5538bd4be"
+  "services/api/intelligence/": "sha256:3d7430013dea5a2ab6a04f357adbc2dae17c1f4133dc2416bb9f2ea9d6cf576f"
   "services/api/journeys/": "sha256:c0c615229f26a29cf0a64bc6ef4ce5059599d7a7e96e71b0a6b97f5b11b791d8"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
@@ -2456,6 +2456,7 @@ These provider
 changes add no HTTP routes and do not complete any surface.
 
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. It writes only complete, all-USD reads; journey economics still come only from the operator gold backfill. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
+Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the

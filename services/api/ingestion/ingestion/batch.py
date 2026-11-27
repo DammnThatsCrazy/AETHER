@@ -1009,6 +1009,17 @@ async def _ingest_batch_v2(
             if status == "accepted"
         ]
         if accepted_payloads:
+            # A failed, emulated or forged device attestation is risk evidence
+            # on that exact event (never fails ingestion).
+            try:
+                from intelligence.risk360.assessment_producer import assess_event_device_integrity
+
+                await assess_event_device_integrity(
+                    tenant_id=str(tenant.tenant_id), payloads=accepted_payloads
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("event device integrity assessment failed: %s", type(exc).__name__)
+        if accepted_payloads:
             from ingestion.sdk_distribution.install_verifier import (
                 schedule_install_projection,
             )

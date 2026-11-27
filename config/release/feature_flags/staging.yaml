@@ -128,6 +128,7 @@ runtime:
       - AETHER_PROVIDER_BRIDGE_ENABLED
       - AETHER_PROVIDER_PRIVY_ENABLED
       - AETHER_SOCIAL360_ENABLED
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -207,6 +208,9 @@ runtime:
       # Social360 master switch: relationship routes, relationship consent
       # evaluation and follows promotion to governed FOLLOWS edges.
       - AETHER_SOCIAL360_ENABLED
+      # Agent behavior snapshots, drift and Risk360 assessments: the supervised
+      # job plus a per-agent pass when that agent's own execution facts land.
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED

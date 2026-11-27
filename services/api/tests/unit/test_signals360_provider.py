@@ -330,7 +330,8 @@ async def test_signals360_projects_exact_subject_risk_signal_records(
 
     assert source.calls == [(TENANT_A, subject_kind, subject_id, 100)]
     section = _sections(result)["risk_flags"]
-    assert section.state == "degraded"
+    # A complete exact read of usable records: available, unknowns disclosed.
+    assert section.state == "available"
     assert section.canonicalAuthorityRefs == ["risk_outputs"]
     assert section.content["coverage"] == "exact_tenant_typed_subject_risk_signal_records"
     signal = section.content["signals"][0]

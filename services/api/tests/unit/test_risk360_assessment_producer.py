@@ -52,3 +52,52 @@ async def test_a_signal_for_another_tenant_or_subject_is_refused():
     with pytest.raises(ValueError):
         await assess_subject_signals(tenant_id="t-producer-4", subject_kind="entity",
                                      subject_id="ent-producer-1", new_signals=foreign)
+
+
+@pytest.mark.asyncio
+async def test_failed_or_forged_device_attestation_assesses_that_exact_event(monkeypatch) -> None:
+    from intelligence.risk360 import assessment_producer as producer
+
+    assessed = []
+
+    async def assess(**kwargs):
+        assessed.append(kwargs)
+        return {"assessment_id": "a-1"}
+
+    monkeypatch.setattr(producer, "assess_subject_signals", assess)
+    payloads = [
+        {"event_id": "evt-forged", "anonymous_id": "anon-1",
+         "server_context": {"device_integrity": {"verdict": "invalid_token"}}},
+        {"event_id": "evt-ok", "server_context": {"device_integrity": {"verdict": "verified",
+                                                                       "platform": "ios"}}},
+        {"event_id": "evt-plain"},
+    ]
+    assert await producer.assess_event_device_integrity(tenant_id="t-1", payloads=payloads) == 1
+    [call] = assessed
+    assert (call["tenant_id"], call["subject_kind"], call["subject_id"]) == ("t-1", "event", "evt-forged")
+    [signal] = call["new_signals"]
+    assert (signal.subject_kind, signal.subject_id) == ("event", "evt-forged")
+    assert signal.score is None
+
+
+@pytest.mark.asyncio
+async def test_agent_behavior_assessment_is_gated_and_scoped_to_agent_execution_rows(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from intelligence.risk360 import assessment_producer as producer
+
+    calls = []
+
+    async def assess(*, tenant_id, agent_ref):
+        calls.append((tenant_id, agent_ref))
+        return True
+
+    monkeypatch.setattr(producer, "assess_agent_behavior", assess)
+    results = [
+        SimpleNamespace(table="silver_agent_execution_facts",
+                        rows=[{"tenant_id": "t-1", "agent_id": "agent-a"},
+                              {"tenant_id": "t-1", "agent_id": "agent-a"}]),
+        SimpleNamespace(table="silver_touchpoint_facts", rows=[{"tenant_id": "t-1", "agent_id": "x"}]),
+    ]
+    assert await producer.assess_agents_for_silver_results(results) == 1
+    assert calls == [("t-1", "agent-a")]

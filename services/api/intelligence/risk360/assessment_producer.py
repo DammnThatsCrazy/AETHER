@@ -117,4 +117,93 @@ async def assess_behavioral_scan(
         return None
 
 
-__all__ = ["MAX_SUBJECT_SIGNALS", "assess_behavioral_scan", "assess_subject_signals"]
+async def assess_agent_behavior(*, tenant_id: str, agent_ref: str) -> bool:
+    """Run the agent behavior pass for one agent whose facts just landed.
+
+    The supervised behavior job (``intelligence.agent_behavior.scheduler``)
+    assesses deployment agents every few hours; this runs the same per-agent
+    pass (snapshot, drift, behavior-model RiskSignals, persisted assessment)
+    as soon as that agent's own execution facts persist, so its Risk360 state
+    is current. Gated by the same ``AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`` flag;
+    an agent with no facts gets no assessment. Failures are logged and never
+    fail projection.
+    """
+    from config.settings import settings
+
+    if not tenant_id or not agent_ref:
+        return False
+    if not bool(getattr(settings.external_agent_telemetry, "behavior_jobs_enabled", False)):
+        return False
+    try:
+        from intelligence.agent_behavior.scheduler import PassReport, last_complete_day, run_agent
+
+        window = last_complete_day()
+        report = PassReport(window=window)
+        await run_agent(tenant_id, agent_ref, window, report)
+        return report.assessments_persisted > 0
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails projection
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "agent_behavior"})
+        logger.warning("agent behavior assessment failed: %s", type(exc).__name__)
+        return False
+
+
+#: Server-stamped device integrity verdicts that are risk evidence for the event.
+_RISKY_INTEGRITY_VERDICTS = frozenset({"failed", "virtual", "invalid_token"})
+
+
+async def assess_event_device_integrity(*, tenant_id: str, payloads: Sequence[Any]) -> int:
+    """Assess each accepted SDK event whose device integrity check did not pass.
+
+    Ingestion verifies ``context.device.integrity`` and stamps only the server
+    verdict on ``server_context.device_integrity``. A ``failed`` or ``virtual``
+    attestation, or a missing/forged token (``invalid_token``), is exact,
+    server-evidenced risk on that one event: it becomes a derived, uncalibrated
+    device-risk RiskSignal on subject ``event:<event_id>`` (through
+    ``signal_from_device_risk``) and the event is assessed. Events with no
+    integrity block or a passing verdict produce nothing. Never fails ingestion.
+    """
+    from intelligence.risk360.signals import signal_from_device_risk
+
+    assessed = 0
+    for payload in payloads or ():
+        try:
+            if not isinstance(payload, dict):
+                continue
+            verdict = ((payload.get("server_context") or {}).get("device_integrity") or {}).get("verdict")
+            event_id = payload.get("event_id")
+            if verdict not in _RISKY_INTEGRITY_VERDICTS or not isinstance(event_id, str) or not event_id:
+                continue
+            signals = signal_from_device_risk(
+                {"risk_state": "suspect", "risk_signals": [f"device_integrity_{verdict}"],
+                 "device_id": payload.get("anonymous_id") or event_id},
+                subject_kind="event", subject_id=event_id, tenant_id=tenant_id,
+            )
+            if signals and await assess_subject_signals(
+                tenant_id=tenant_id, subject_kind="event", subject_id=event_id, new_signals=signals,
+            ):
+                assessed += 1
+        except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails ingestion
+            metrics.increment("risk_assessment_producer_failed", labels={"source": "device_integrity"})
+            logger.warning("device integrity assessment failed: %s", type(exc).__name__)
+    return assessed
+
+
+async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
+    """Assess each agent named by freshly persisted agent execution facts."""
+    agents: set[tuple[str, str]] = set()
+    for result in results or ():
+        if getattr(result, "table", None) != "silver_agent_execution_facts":
+            continue
+        for row in getattr(result, "rows", None) or ():
+            if isinstance(row, dict) and row.get("tenant_id") and row.get("agent_id"):
+                agents.add((str(row["tenant_id"]), str(row["agent_id"])))
+    assessed = 0
+    for tenant_id, agent_ref in sorted(agents):
+        if await assess_agent_behavior(tenant_id=tenant_id, agent_ref=agent_ref):
+            assessed += 1
+    return assessed
+
+
+__all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
+           "assess_event_device_integrity",
+           "assess_behavioral_scan", "assess_subject_signals"]

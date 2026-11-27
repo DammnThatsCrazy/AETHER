@@ -1764,9 +1764,10 @@ def _risk_flags_section(
         state = "unknown"
         reason = "no_exact_subject_risk_signals_observed"
     else:
-        # The linked records are usable, but the lack of producer coverage,
-        # policy, history and freshness still makes the posture partial.
-        state = "degraded"
+        # A complete exact read of usable, evidence-backed records is an
+        # available record; producer coverage, policy, history and freshness
+        # stay disclosed as unknown on the slot.
+        state = "available"
 
     claims = [
         ClaimEnvelope(

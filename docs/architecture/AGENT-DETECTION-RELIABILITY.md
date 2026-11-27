@@ -15,7 +15,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agent detection and classification are unchanged; this document needs no other change.'}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
-  "config/release/feature_flags/staging.yaml": "sha256:52aa32ae54e7d2ba0480944a7a0eb40553359b041ad64e6ad25b33e4c6abd68f"
+  "config/release/feature_flags/staging.yaml": "sha256:d57e14b659ca9799eca9a2a6d122d818e76131bdbd413fe46ab95ec26046630d"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -37,7 +37,7 @@ source_hashes:
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"
   "services/api/ingestion/device_integrity/tokens.py": "sha256:cbe855db578486a6a1c156d5ab8d47a8ebf37b4798dda3f89aae918de6124cd7"
-  "services/api/ingestion/ingestion/batch.py": "sha256:9258176973bad6548413d491cd3f78d459a3af9fc193f0b41af9c454f07c3cc8"
+  "services/api/ingestion/ingestion/batch.py": "sha256:f5db887433b44583a684a9a8fab207946bebd798fe0f8d4440bc57ce9dd816e4"
   "services/api/ingestion/silver/dispatcher.py": "sha256:639734743df3095b14e860048c52db03c7ae3c08615e1f73008874b7a8ef7b79"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
@@ -324,7 +324,11 @@ anonymous id and platform. The SDK sends it as `context.device.integrity.token`;
 `server_context.device_integrity`, and always removes the token. Classification:
 `failed` → `machine` (not a genuine app on a genuine device); `verified`,
 `basic`, `virtual` and an invalid token are evidence only (`device_integrity:<verdict>`),
-never proof of a human. Limit: the token is a bearer credential for its
+never proof of a human. A `failed` or `virtual` verdict, or an invalid token,
+also becomes a derived, uncalibrated device-risk RiskSignal on that exact event
+(`event:<event_id>`), which is assessed in Risk360 and shown by Signals360
+`risk_flags` (`intelligence/risk360/assessment_producer.assess_event_device_integrity`,
+run after the V2 batch commit). Limit: the token is a bearer credential for its
 lifetime; per-event App Attest assertions would bind each event to the key.
 
 Configuration (`settings.device_integrity`, documented in

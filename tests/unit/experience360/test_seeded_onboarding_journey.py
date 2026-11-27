@@ -148,3 +148,10 @@ def test_the_identified_person_has_a_profile_that_presents(journey):
     slots = {slot["id"]: slot["state"] for slot in journey["profile360"]}
     not_presenting = {s: slots.get(s) for s in MUST_PRESENT if slots.get(s) not in PRESENTING}
     assert not not_presenting, not_presenting
+
+
+def test_a_forged_device_attestation_is_risk_evidence_on_that_event(journey):
+    # The Android screen view carried a forged integrity token: ingestion keeps
+    # only the server verdict, which becomes a RiskSignal on that exact event.
+    slots = {slot["id"]: slot for slot in journey["signals360_attested_event"]}
+    assert slots["risk_flags"]["state"] == "available", slots["risk_flags"]

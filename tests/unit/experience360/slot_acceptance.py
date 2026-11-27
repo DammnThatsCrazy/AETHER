@@ -43,9 +43,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                          "risk_events", "tool_calls"),
         "journey360": ("agent_interventions", "journey_summary"),
         "profile360": ("agent_delegations", "location_temporal"),
-        # The onboarding web site's page view: gateway validation joined to the
-        # site's install heartbeat.
-        "signals360": ("quality",),
+        # quality: the onboarding web page view's gateway validation joined to
+        # its install heartbeat; risk_flags: the onboarding Android event's
+        # forged device attestation, assessed on that exact event.
+        "signals360": ("quality", "risk_flags"),
     },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
@@ -131,7 +132,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
         'policy_flags', 'propagation_paths', 'social_contagion',
     ),
-    "signals360": ('risk_flags',),
     "social360": (
         'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
