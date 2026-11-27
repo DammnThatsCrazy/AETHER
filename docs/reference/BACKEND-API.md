@@ -40,7 +40,7 @@ source_hashes:
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
-  "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
+  "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
   "services/api/ingestion/": "sha256:53b5fdde9f03d1f07317ed88290cb86c7efc5723d8b8b531dd9833d5538bd4be"
   "services/api/intelligence/": "sha256:3d7430013dea5a2ab6a04f357adbc2dae17c1f4133dc2416bb9f2ea9d6cf576f"
   "services/api/journeys/": "sha256:c0c615229f26a29cf0a64bc6ef4ce5059599d7a7e96e71b0a6b97f5b11b791d8"
@@ -2382,8 +2382,10 @@ providers' `in_flight` registry status.
 
 Additional partial paths expose Identity360 `devices_sessions` identifier-type
 metadata from exact tenant-scoped source-identity records, with per-observation
-evidence references and no raw values or hashes; a dedicated device/session
-inventory and its completeness/freshness authority remain unjoined. Execution360
+evidence references and no raw values or hashes. The slot now also joins the
+canonical analytics session rollup through the SDK user ids identity resolution
+assigns to the person, and is available only when the alias, session and
+source-identity reads are all complete; no separate device registry exists. Execution360
 `risk_events` joins bounded canonical RiskSignals and RiskAssessment snapshots
 to exact execution subject IDs admitted from tenant server lifecycle records.
 Producer and snapshot history coverage, causality, and freshness remain
@@ -2724,9 +2726,14 @@ stored on tenant episode records and admits only registered conversion
 definitions with canonical evidence. Workflow360 `outcomes` follows exact
 outcome IDs from tenant/run AI invocation facts through the canonical outcome
 store and describes reference association without claiming workflow causality.
-Identity360 `namespace_map` resolves only the exact recorded `source_system_id`
-to allowlisted provider runtime metadata. Each remains partial: incomplete
-source coverage, policy, freshness, or historical behavior stays unknown.
+Identity360 `namespace_map` resolves the exact recorded `source_system_id`
+to allowlisted provider runtime metadata, and SDK-origin identities through
+their own namespace: `site:<id>` only against the tenant's SDK site registry
+row and `tenant:<id>` only for the same tenant. A fully resolved map is
+available (registry freshness stays reported, never capping).
+Identity360 `policy_redactions` uses the frame runtime's own per-slot policy
+decision and is available only for an evaluated, timed `allowed` decision.
+Incomplete source coverage and historical behavior stay unknown.
 
 ### Support case lifecycle evidence ingress
 
