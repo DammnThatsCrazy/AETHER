@@ -154,6 +154,8 @@ def _journey() -> dict:
             scan = call("POST", f"/v1/behavioral/scan/{profile_id}")
             diagnostics["behavioral_signals_computed"] = (scan.get("data") or {}).get("signals_computed")
             reads.append(("signals360", "entity", profile_id))
+            # The scan's derived signals feed the person's Risk360 assessment.
+            reads.append(("risk360", "entity", profile_id))
         if journey_id and __import__("os").environ.get("SEEDED_DIAG_SECTION_REFS"):
             diagnostics["section_ref_mismatches"] = client.portal.call(
                 _section_ref_mismatches, journey_id)

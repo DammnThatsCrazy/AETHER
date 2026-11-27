@@ -7170,7 +7170,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof."
+          "disclosedLimitations": [
+            "Renders only from a persisted exact-subject RiskAssessment. Entity assessments come from the tenant's behavioral scan (derived, uncalibrated signals, so dimension scores stay unscored), agent assessments from the agent behavior job and the fraud-network delegation detector. Relationship and cluster subjects have no assessment producer; calibration, detector coverage, historical replay and freshness remain unknown."
+          ]
         },
         {
           "id": "anomaly_events",
@@ -7599,7 +7601,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects."
+          "disclosedLimitations": [
+            "Bound to the persisted RiskAssessment, its RiskSignals and source ingress evidence. Signals derived from model outputs carry typed model_output evidence, not source events; complete lineage coverage and freshness remain unknown."
+          ]
         },
         {
           "id": "risk_assessment_state",

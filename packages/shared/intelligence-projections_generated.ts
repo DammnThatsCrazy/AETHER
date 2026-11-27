@@ -5381,8 +5381,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['bronze_sdk_events', 'computation', 'entity_graph', 'evidence', 'flow_trace_paths', 'flow_traces', 'graph', 'relationship_facts', 'risk_assessments', 'risk_intervention_records', 'risk_outputs', 'risk_signals', 'social_relationship_evidence_events', 'source_provenance', 'transfers'],
         description: 'Exact assessment, signal, and source ingress evidence references.',
+        disclosedLimitations: ['Bound to the persisted RiskAssessment, its RiskSignals and source ingress evidence. Signals derived from model outputs carry typed model_output evidence, not source events; complete lineage coverage and freshness remain unknown.'],
         id: 'evidence_trace',
-        partialImplementationReason: 'Bound to persisted RiskAssessment, RiskSignal and source ingress evidence; without an assessment or signal producer reachable from tenant routes in the staging release (see risk_summary) the trace stays missing for seeded subjects.',
         projectionBindings: [
           {
             projectionId: 'risk360',
@@ -5554,8 +5554,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['bronze_sdk_events', 'computation', 'entity_graph', 'evidence', 'flow_trace_paths', 'flow_traces', 'graph', 'relationship_facts', 'risk_assessments', 'risk_intervention_records', 'risk_outputs', 'risk_signals', 'social_relationship_evidence_events', 'transfers'],
         description: 'Exact scoped canonical assessment and dimension state with evidence and confidence.',
+        disclosedLimitations: ['Renders only from a persisted exact-subject RiskAssessment. Entity assessments come from the tenant\'s behavioral scan (derived, uncalibrated signals, so dimension scores stay unscored), agent assessments from the agent behavior job and the fraud-network delegation detector. Relationship and cluster subjects have no assessment producer; calibration, detector coverage, historical replay and freshness remain unknown.'],
         id: 'risk_summary',
-        partialImplementationReason: 'Renders only from a persisted exact-subject RiskAssessment. In the staging release no tenant route produces one: entity, relationship and cluster subjects have no assessment producer, and agent assessments come only from the agent behavior job (off in staging) or the fraud-network agentic delegation detector, whose fan-out count alone is not evidence of risk and is not used as proof.',
         projectionBindings: [
           {
             projectionId: 'risk360',

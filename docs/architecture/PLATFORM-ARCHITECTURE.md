@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:5586c5c05933c0dc838f19874d531c43e19e6e0ebd888cc0b71a3a1913b60805"
+  "packages/shared/": "sha256:effefd62f29aa8fa0f048073e11cb2375ffa86fed56752ffb4d5c5cd08798dc1"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -726,7 +726,12 @@ Profile360's required `risk_summary` slot now binds to Risk360 assessments and
 evidence for exact tenant-scoped entity and Agent subjects. Its freshness is
 evaluated against the tenant's `risk_outputs` source watermark (6 hours). Its
 limits are disclosed on the slot (`disclosedLimitations`) rather than capping
-it; it still needs a persisted assessment to show anything.
+it. It shows a persisted assessment, which the Risk360 assessment producer
+(`intelligence/risk360/assessment_producer.py`) writes for an entity after each
+`POST /v1/behavioral/scan/{entity_id}`: the scan's computed families become
+derived, uncalibrated RiskSignals, merged with the entity's persisted signals,
+and assessed by the deterministic Risk360 pipeline (dimension scores stay
+unscored for uncalibrated signals).
 Profile360's required `value_summary` slot now binds to Economic360's exact
 tenant-scoped entity and Agent summary/evidence, and for entity subjects joins
 Outcome360 outcomes recorded for the same-id human (`user`) subject. Freshness is

@@ -67,7 +67,8 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "profile": {
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
-        "profile360": ("evidence_trace", "journey_participation"),
+        "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
+        "risk360": ("evidence_trace", "risk_summary"),
         "signals360": ("signal_summary",),
     },
     "provider": {
@@ -104,7 +105,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
     "profile360": (
-        'communications', 'likely_next_states', 'relationships', 'risk_summary', 'session_history',
+        'communications', 'likely_next_states', 'relationships', 'session_history',
         'syndicates', 'value_summary',
     ),
     "risk360": (
