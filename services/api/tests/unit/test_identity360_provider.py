@@ -397,7 +397,8 @@ async def test_namespace_map_joins_only_exact_registered_source_system_identity(
     namespaces = result.slot("namespace_map")
     mapping = namespaces.content["mappings"][0]
     assert source.provider_registry_reads == ["shopify.admin.orders_read"]
-    assert namespaces.state == "partial"
+    # Fully resolved: available; registry freshness stays reported, not capping.
+    assert namespaces.state == "available"
     assert mapping["sourceNamespace"] == "crm:customers"
     assert mapping["providerIdentity"] == "shopify.admin.orders_read"
     assert mapping["provider"]["providerFamily"] == "shopify"
@@ -407,7 +408,7 @@ async def test_namespace_map_joins_only_exact_registered_source_system_identity(
     assert summary["joinState"] == "resolved"
     assert summary["resolvedEntries"] == 1
     assert summary["freshness"]["state"] == "unknown"
-    assert namespaces.reason == "provider_registry_freshness_unknown"
+    assert namespaces.reason is None
     assert "must-not-escape-provider-registry" not in json.dumps(_payload(result))
 
     # A namespace prefix that resembles a provider never substitutes for its

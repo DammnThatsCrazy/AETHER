@@ -1528,7 +1528,8 @@ async def test_identity360_scopes_direct_authority_reads_and_attaches_lineage() 
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             authority_calls.append(
                 (
                     tenant_id,
@@ -1646,7 +1647,8 @@ async def test_identity360_preserves_partial_direct_authority_slot_state() -> No
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             return Identity360Result(
                 tenant_id=tenant_id,
                 subject_kind=subject_kind,
@@ -1721,7 +1723,8 @@ async def test_identity360_source_subject_uses_identity_record_not_provider_sour
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             authority_calls.append(
                 (
                     tenant_id,

@@ -64,6 +64,12 @@ class IdentityBatchRead:
     reason: Optional[str] = None
 
 
+#: The source system the SDK identity worker records for SDK-origin identities.
+#: Its namespaces resolve through the SDK namespace authority, not the provider
+#: runtime registry (the SDK is first-party, not a provider plugin).
+SDK_SOURCE_SYSTEM_ID = "aether-sdk"
+
+
 @dataclass(frozen=True)
 class IdentityProviderRegistryRead:
     """Exact provider-runtime registry lookup for one recorded source system."""
@@ -176,6 +182,52 @@ class RepositoryIdentity360Source:
                 reason=f"source_identities_{type(exc).__name__}",
             )
         return IdentityRecordRead(record=row)
+
+    async def sdk_namespace_entry(
+        self, tenant_id: str, source_namespace: str
+    ) -> IdentityProviderRegistryRead:
+        """Resolve one exact server-stamped Aether SDK identity namespace.
+
+        SDK ingestion stamps ``site:<site_id>`` (a publishable key bound to a
+        registered site) or ``tenant:<tenant_id>`` (a tenant-wide secret key)
+        and never reads scope from the event; wallet identities nest as
+        ``<namespace>:wallet:<chain>``. ``site:`` resolves only to this
+        tenant's row in the canonical SDK site registry; ``tenant:`` only to
+        the same tenant. Anything else stays unresolved.
+        """
+        namespace = (source_namespace or "").strip()
+        base = namespace.split(":wallet:", 1)[0]
+        entry = {
+            "identityKey": SDK_SOURCE_SYSTEM_ID,
+            "providerFamily": "aether_sdk",
+            "displayName": "Aether SDK",
+            "category": "first_party_sdk",
+        }
+        if base == f"tenant:{tenant_id}":
+            return IdentityProviderRegistryRead(entry={
+                **entry, "namespaceAuthority": "server_stamped_tenant_namespace",
+            })
+        if base.startswith("site:") and len(base) > len("site:"):
+            site_id = base[len("site:"):]
+            try:
+                from ingestion.sdk_distribution.sites import SDKSiteRepository
+
+                site = await SDKSiteRepository().get(tenant_id, site_id)
+            except Exception as exc:  # noqa: BLE001 - lookup failures stay content-free
+                return IdentityProviderRegistryRead(
+                    available=False, reason=f"sdk_site_registry_{type(exc).__name__}",
+                )
+            if (
+                not isinstance(site, dict)
+                or site.get("tenant_id") != tenant_id
+                or str(site.get("site_id") or site.get("id") or "") != site_id
+            ):
+                return IdentityProviderRegistryRead(reason="sdk_site_not_registered_for_tenant")
+            return IdentityProviderRegistryRead(entry={
+                **entry, "namespaceAuthority": "sdk_site_registry", "siteId": site_id,
+                "siteStatus": _safe_text(site.get("status")),
+            })
+        return IdentityProviderRegistryRead(reason="sdk_namespace_not_server_stamped")
 
     async def provider_registry_entry(
         self, source_system_id: str
@@ -410,6 +462,51 @@ class RepositoryIdentity360Source:
             )
         return IdentityBatchRead(rows=tuple(rows[:limit]), truncated=len(rows) > limit)
 
+    async def analytics_sessions_for_entity(
+        self, tenant_id: str, entity_id: str, *, limit: int
+    ) -> IdentityBatchRead:
+        """Canonical analytics session rollups for the entity's SDK user ids.
+
+        Analytics sessions are keyed by the SDK user id each event named. The
+        user ids are the ones identity resolution currently assigns to this
+        exact entity (live alias ownership, ``resolved_sdk_user_ids``); an
+        unavailable or truncated alias read, or a capped session page, is
+        reported truncated rather than as a complete inventory. Rows are
+        filtered to the exact tenant and ``record_type = analytics_session``.
+        """
+        try:
+            from identity.identity import profile_identity
+            from repositories.repos import BaseRepository
+
+            alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, entity_id)
+            user_ids = sorted({uid for uid in alias_read.user_ids if isinstance(uid, str) and uid})
+            alias_complete = bool(alias_read.available) and not alias_read.truncated
+            store = BaseRepository("sessions")
+            rows: list[dict[str, Any]] = []
+            truncated = not alias_complete
+            for user_id in user_ids:
+                page = await store.find_many(
+                    filters={"tenant_id": tenant_id, "user_id": user_id,
+                             "record_type": "analytics_session"},
+                    limit=limit + 1,
+                )
+                if not isinstance(page, list):
+                    return IdentityBatchRead(available=False, reason="analytics_sessions_invalid_response")
+                truncated = truncated or len(page) > limit
+                rows.extend(
+                    row for row in page[:limit]
+                    if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+                    and row.get("user_id") == user_id
+                    and row.get("record_type") == "analytics_session"
+                )
+        except Exception as exc:  # noqa: BLE001 - provider reports bounded degradation
+            return IdentityBatchRead(available=False, reason=f"analytics_sessions_{type(exc).__name__}")
+        return IdentityBatchRead(
+            rows=tuple(rows[:limit]),
+            truncated=truncated or len(rows) > limit,
+            reason=None if alias_complete else "entity_sdk_user_alias_read_incomplete",
+        )
+
 
 @dataclass(frozen=True)
 class Identity360Slot:
@@ -466,8 +563,14 @@ class Identity360Provider:
         subject_id: str,
         *,
         requested_slot_ids: Optional[set[str]] = None,
+        policy_decisions: Optional[dict[str, Any]] = None,
     ) -> Identity360Result:
-        """Read one exact tenant-scoped identity subject and its evidence."""
+        """Read one exact tenant-scoped identity subject and its evidence.
+
+        ``policy_decisions`` carries the Experience360 frame runtime's own
+        server-derived policy disposition per requested slot; it is never
+        caller-supplied request data.
+        """
         if not tenant_id.strip() or not subject_id.strip():
             raise ValueError("tenant_id and subject_id are required")
         if subject_kind not in {"entity", "agent", "source"}:
@@ -594,6 +697,9 @@ class Identity360Provider:
         conflicts_read = IdentityBatchRead()
         verification_read = IdentityBatchRead()
         wallet_inventory_read = IdentityBatchRead(reason="wallet_inventory_not_requested")
+        analytics_sessions_read = IdentityBatchRead(
+            available=False, reason="analytics_sessions_not_requested"
+        )
         claim_read = IdentityBatchRead()
         provider_registry_reads: dict[str, IdentityProviderRegistryRead] = {}
 
@@ -655,6 +761,18 @@ class Identity360Provider:
                     "identity_verification_evidence",
                     self._source.verification_for_entity(tenant_id, entity_id, limit=self._limit),
                 )
+            if want_devices:
+                sessions_reader = getattr(self._source, "analytics_sessions_for_entity", None)
+                analytics_sessions_read = (
+                    await self._safe_batch(
+                        "analytics_sessions",
+                        sessions_reader(tenant_id, entity_id, limit=self._limit),
+                    )
+                    if callable(sessions_reader)
+                    else IdentityBatchRead(
+                        available=False, reason="device_session_inventory_authority_not_joined"
+                    )
+                )
             if want_wallets:
                 wallet_inventory_reader = getattr(
                     self._source, "wallet_inventory_for_entity", None
@@ -685,10 +803,23 @@ class Identity360Provider:
                 and _safe_text(row.get("source_namespace"))
                 and (source_system_id := _safe_text(row.get("source_system_id")))
             }
-            for source_system_id in sorted(provider_system_ids):
+            for source_system_id in sorted(provider_system_ids - {SDK_SOURCE_SYSTEM_ID}):
                 provider_registry_reads[source_system_id] = (
                     await self._safe_provider_registry_entry(source_system_id)
                 )
+            # First-party SDK identities resolve per exact server-stamped
+            # namespace through the SDK namespace authority.
+            for row in source_rows:
+                key = _namespace_registry_key(row)
+                if (
+                    key is not None
+                    and key not in provider_registry_reads
+                    and _safe_text(row.get("source_system_id")) == SDK_SOURCE_SYSTEM_ID
+                    and not _is_suppressed(row.get("status"))
+                ):
+                    provider_registry_reads[key] = await self._safe_sdk_namespace_entry(
+                        tenant_id, str(row.get("source_namespace"))
+                    )
 
         aliases, aliases_read = self._validated_rows(
             aliases_read,
@@ -977,8 +1108,7 @@ class Identity360Provider:
             if not item.get("sourceNamespace"):
                 continue
             source_row = source_row_by_id.get(str(item.get("id") or ""), {})
-            source_system_id = _safe_text(source_row.get("source_system_id"))
-            provider_read = provider_registry_reads.get(source_system_id or "")
+            provider_read = provider_registry_reads.get(_namespace_registry_key(source_row) or "")
             provider_entry = provider_read.entry if provider_read is not None else None
             provider_join_state = (
                 "resolved"
@@ -1015,12 +1145,12 @@ class Identity360Provider:
                 warnings.append("source_system_id_not_recorded")
         namespace_metadata_incomplete = len(namespace_items) < len(source_items)
         namespace_provider_reads = [
-            provider_registry_reads[source_system_id]
+            provider_registry_reads[registry_key]
             for row in source_rows
             if not _is_suppressed(row.get("status"))
             and _safe_text(row.get("source_namespace"))
-            and (source_system_id := _safe_text(row.get("source_system_id")))
-            and source_system_id in provider_registry_reads
+            and (registry_key := _namespace_registry_key(row))
+            and registry_key in provider_registry_reads
         ]
         namespace_registry_degraded = any(
             not provider_read.available for provider_read in namespace_provider_reads
@@ -1032,8 +1162,10 @@ class Identity360Provider:
             and len(namespace_provider_reads) == len(namespace_items)
             and all(provider_read.entry is not None for provider_read in namespace_provider_reads)
         )
+        # A fully resolved namespace map is available: registry freshness is
+        # reported in ``freshness`` per slot and never caps the slot.
         namespace_registry_summary = {
-            "state": "partial"
+            "state": "available"
             if namespace_registry_complete
             else "degraded"
             if namespace_registry_degraded
@@ -1041,6 +1173,7 @@ class Identity360Provider:
             if source_items
             else "unknown",
             "authority": "provider_runtime_registry",
+            "sdkNamespaceAuthority": "sdk_site_registry_and_server_stamped_tenant_namespace",
             "joinState": "resolved"
             if namespace_registry_complete
             else "degraded"
@@ -1081,8 +1214,8 @@ class Identity360Provider:
                 namespace_state = "suppressed"
                 namespace_reason = "source_identity_suppressed"
             elif namespace_items and namespace_registry_complete:
-                namespace_state = "partial"
-                namespace_reason = "provider_registry_freshness_unknown"
+                namespace_state = "available"
+                namespace_reason = None
             elif namespace_items and namespace_registry_degraded:
                 namespace_state = "degraded"
                 namespace_reason = "source_provider_registry_read_degraded"
@@ -1119,8 +1252,8 @@ class Identity360Provider:
                     else "source_namespace_metadata_incomplete"
                 )
             elif namespace_registry_complete:
-                namespace_state = "partial"
-                namespace_reason = "provider_registry_freshness_unknown"
+                namespace_state = "available"
+                namespace_reason = None
             elif namespace_items:
                 namespace_state = "partial"
                 namespace_reason = "source_provider_identity_unresolved"
@@ -1239,12 +1372,32 @@ class Identity360Provider:
                     "evidenceRef": evidence_ref.model_dump(mode="json", exclude_none=True),
                 }
             )
+        session_items: list[dict[str, Any]] = []
+        session_refs: list[EvidenceRef] = []
+        for row in analytics_sessions_read.rows:
+            record_id = _safe_text(row.get("id"))
+            session_id = _safe_text(row.get("session_id"))
+            if record_id is None or session_id is None:
+                continue
+            ref = EvidenceRef(
+                id=record_id, type="document", source="analytics_sessions",
+                observedAt=_safe_text(row.get("last_seen_at")),
+            )
+            session_refs.append(ref)
+            session_items.append({
+                "sessionRecordId": record_id,
+                "firstSeenAt": _safe_text(row.get("first_seen_at")),
+                "lastSeenAt": _safe_text(row.get("last_seen_at")),
+                "eventCount": row.get("event_count"),
+                "evidenceRef": ref.model_dump(mode="json", exclude_none=True),
+            })
         device_session_refs = _dedupe_refs(
             [
                 lineage_ref_by_source_id[str(item["sourceIdentityId"])]
                 for item in device_session_items
                 if str(item.get("sourceIdentityId") or "") in lineage_ref_by_source_id
             ]
+            + session_refs
         )
         if subject_kind == "source":
             devices_state: IdentitySlotState = (
@@ -1274,22 +1427,65 @@ class Identity360Provider:
                 else "device_session_inventory_authority_not_joined"
             )
         else:
-            devices_state = (
-                "degraded"
-                if not source_rows_read.available or device_session_evidence_missing
-                else "truncated"
-                if source_rows_read.truncated
-                else "partial"
-                if device_session_items
-                else "unknown"
+            # Sessions: the canonical analytics session rollups for the SDK user
+            # ids resolution assigns to this entity. Devices: the device
+            # identifiers on the entity's own source identities.
+            sessions_complete = (
+                analytics_sessions_read.available and not analytics_sessions_read.truncated
             )
-            devices_reason = source_rows_read.reason or (
-                "identity_subject_not_resolved"
-                if not subject_scope_known
-                else "device_session_evidence_ref_missing"
-                if device_session_evidence_missing
-                else "device_session_inventory_authority_not_joined"
+            sources_complete = (
+                subject_scope_known
+                and source_rows_read.available
+                and not source_rows_read.truncated
+                and not device_session_evidence_missing
             )
+            if sources_complete and sessions_complete and (device_session_items or session_items):
+                devices_state = "available"
+            elif sources_complete and sessions_complete:
+                devices_state = "empty"
+            else:
+                devices_state = (
+                    "degraded"
+                    if not source_rows_read.available or device_session_evidence_missing
+                    else "truncated"
+                    if source_rows_read.truncated or analytics_sessions_read.truncated
+                    else "partial"
+                    if device_session_items or session_items
+                    else "unknown"
+                )
+            devices_reason = (
+                None
+                if devices_state in {"available", "empty"}
+                else source_rows_read.reason
+                or (
+                    "identity_subject_not_resolved"
+                    if not subject_scope_known
+                    else "device_session_evidence_ref_missing"
+                    if device_session_evidence_missing
+                    else analytics_sessions_read.reason
+                    or "device_session_inventory_authority_not_joined"
+                )
+            )
+
+        # Authorization policy: the frame runtime's own server-derived
+        # disposition for this slot. Only an evaluated ``allowed`` decision is
+        # joined; anything else keeps the slot degraded.
+        policy_decision = _policy_decision((policy_decisions or {}).get("policy_redactions"))
+        if policy_decision is not None and policy_decision["state"] == "allowed":
+            policy_state: IdentitySlotState = "available"
+            policy_reason: Optional[str] = None
+            policy_authorization: dict[str, Any] = {
+                **policy_decision,
+                "authority": "experience360_policy_evaluator",
+            }
+        else:
+            policy_state = "degraded"
+            policy_reason = "policy_context_and_decision_authority_not_joined"
+            policy_authorization = {
+                "state": "unknown",
+                "reason": policy_reason,
+                "freshness": "unknown",
+            }
 
         wallet_candidates = [
             {
@@ -1554,11 +1750,19 @@ class Identity360Provider:
                         "sourceIdentityObservations": device_session_items,
                         "sourceIdentityCoverage": source_identity_coverage,
                         "observedIdentifierCount": len(device_session_items),
-                        "inventoryState": "unknown",
+                        "analyticsSessions": session_items,
+                        "inventoryState": (
+                            "complete_for_resolved_sdk_user_ids_and_source_identities"
+                            if devices_state in {"available", "empty"}
+                            else "unknown"
+                        ),
                         "identifierValuesIncluded": False,
                         "limitations": [
-                            "This is source identity identifier metadata, not a device or session inventory.",
-                            "Dedicated device and session authorities are not joined by Identity360.",
+                            "Devices are the device identifiers on this entity's own source identities; "
+                            "no separate device registry is joined.",
+                            "Sessions are canonical analytics session rollups for the SDK user ids "
+                            "identity resolution currently assigns to this entity; anonymous-only "
+                            "sessions and historical alias ownership are not included.",
                         ],
                         "freshness": freshness,
                     }
@@ -1643,19 +1847,15 @@ class Identity360Provider:
             ),
             Identity360Slot(
                 id="policy_redactions",
-                state=slot_state("policy_redactions", "degraded"),
+                state=slot_state("policy_redactions", policy_state),
                 content=(
                     {
-                        "state": "degraded",
+                        "state": policy_state,
                         "projectionRedaction": {
                             "state": "applied",
                             "authority": "identity360_output_sanitizer",
                         },
-                        "authorizationPolicy": {
-                            "state": "unknown",
-                            "reason": "policy_context_and_decision_authority_not_joined",
-                            "freshness": "unknown",
-                        },
+                        "authorizationPolicy": policy_authorization,
                         "redactedCategories": [
                             "raw_identifier_values",
                             "identifier_hashes",
@@ -1670,7 +1870,7 @@ class Identity360Provider:
                 ),
                 evidence_refs=all_refs if want_policy else (),
                 reason=(
-                    "policy_context_and_decision_authority_not_joined"
+                    policy_reason
                     if want_policy
                     else "identity_slot_not_requested"
                 ),
@@ -1858,6 +2058,38 @@ class Identity360Provider:
                 },
             }
         )
+
+    async def _safe_sdk_namespace_entry(
+        self, tenant_id: str, source_namespace: str
+    ) -> IdentityProviderRegistryRead:
+        """Resolve one SDK namespace; an absent reader keeps it explicitly unknown."""
+        reader = getattr(self._source, "sdk_namespace_entry", None)
+        if not callable(reader):
+            return IdentityProviderRegistryRead(reason="sdk_namespace_authority_not_joined")
+        try:
+            result = await reader(tenant_id, source_namespace)
+        except Exception as exc:  # noqa: BLE001 - keep registry diagnostics private
+            return IdentityProviderRegistryRead(
+                available=False, reason=f"sdk_namespace_{type(exc).__name__}",
+            )
+        if not isinstance(result, IdentityProviderRegistryRead):
+            return IdentityProviderRegistryRead(
+                available=False, reason="sdk_namespace_invalid_read_result",
+            )
+        if not result.available or result.entry is None:
+            return result
+        if result.entry.get("identityKey") != SDK_SOURCE_SYSTEM_ID:
+            return IdentityProviderRegistryRead(
+                available=False, reason="sdk_namespace_identity_mismatch",
+            )
+        return IdentityProviderRegistryRead(entry={
+            field: _safe_text(result.entry.get(field))
+            for field in (
+                "identityKey", "providerFamily", "displayName", "category",
+                "namespaceAuthority", "siteId", "siteStatus",
+            )
+            if _safe_text(result.entry.get(field)) is not None
+        })
 
     @staticmethod
     def _scope_record(
@@ -2269,6 +2501,37 @@ def _safe_text(value: Any) -> Optional[str]:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _policy_decision(value: Any) -> Optional[dict[str, Any]]:
+    """Normalize one evaluated slot policy disposition, or None when unusable."""
+    if value is None:
+        return None
+    data = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+    if not isinstance(data, dict):
+        return None
+    state = _safe_text(data.get("state"))
+    evaluated_at = _safe_text(data.get("evaluatedAt"))
+    if state not in {"allowed", "redacted", "denied", "unknown", "not_applicable"} or not evaluated_at:
+        return None
+    return {
+        "state": state,
+        "policyIds": [str(p) for p in data.get("policyIds") or [] if isinstance(p, str)],
+        "reasonCodes": [str(r) for r in data.get("reasonCodes") or [] if isinstance(r, str)],
+        "evaluatedAt": evaluated_at,
+    }
+
+
+def _namespace_registry_key(row: Any) -> Optional[str]:
+    """Registry-read key for a source row: the provider system id, or for a
+    first-party SDK identity the system plus its exact namespace."""
+    if not isinstance(row, dict):
+        return None
+    source_system_id = _safe_text(row.get("source_system_id"))
+    if source_system_id != SDK_SOURCE_SYSTEM_ID:
+        return source_system_id
+    namespace = _safe_text(row.get("source_namespace"))
+    return f"{SDK_SOURCE_SYSTEM_ID}|{namespace}" if namespace else None
 
 
 def _is_suppressed(value: Any) -> bool:
