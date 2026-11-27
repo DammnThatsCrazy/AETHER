@@ -55,6 +55,15 @@ def provider_thread_observation(row: dict[str, Any]) -> dict[str, Any] | None:
     for key in ("campaign_id", "source_connector_id"):
         if isinstance(row.get(key), str) and row[key]:
             payload["source_id" if key == "source_connector_id" else key] = row[key]
+    # The recipient's canonical profile, carried only when identity resolution
+    # recorded it on the Silver fact (profile_id equal to the resolved
+    # recipient entity); an unresolved recipient carries no profile link.
+    profile_id = row.get("profile_id")
+    if (
+        isinstance(profile_id, str) and profile_id.strip()
+        and row.get("recipient_entity_id") == profile_id
+    ):
+        payload["profile_id"] = profile_id
     return {
         "fact_id": f"communication360_thread_{digest[:32]}",
         "tenant_id": row["tenant_id"],

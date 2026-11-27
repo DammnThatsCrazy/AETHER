@@ -2535,6 +2535,7 @@ class Communication360Provider:
             scope.identity_evidence,
         )
         claims.extend(self._journey_link_claims(request, journey_links))
+        claims.extend(self._profile_link_claims(request, profile_links))
         claims.extend(self._risk_flag_claims(request, risk_flags))
         claims.extend(self._author_delegation_claims(request, scope, in_scope_rows, author_delegations))
         claims.extend(self._response_event_claims(request, response_links))
@@ -3809,6 +3810,40 @@ class Communication360Provider:
             else "profile_identity_authority_unavailable"
         )
         return ProfileLinksRead(state, reason, tuple(all_refs), tuple(links))
+
+    def _profile_link_claims(
+        self, request: ProjectionRequest, read: ProfileLinksRead
+    ) -> list[ClaimEnvelope]:
+        """Ground each resolved profile link in its communication fact and identity records."""
+        if read.state != "available":
+            return []
+        domain_slot_ids = _communication_slot_ids(
+            request.subject.kind, {"profile_links"}, {"evidence", "state"}
+        )
+        claims: list[ClaimEnvelope] = []
+        for link in read.links:
+            if link.get("resolutionState") != "resolved":
+                continue
+            refs = [EvidenceRef.model_validate(ref) for ref in link.get("evidenceRefs") or []]
+            if not refs:
+                continue
+            profile_id = link["profileId"]
+            claims.append(
+                ClaimEnvelope(
+                    id=f"profile-link.{profile_id}",
+                    kind="communication_profile_link",
+                    subject=request.subject,
+                    evidenceRefs=refs,
+                    claims=[
+                        f"An evidence-backed communication fact references profile {profile_id}, "
+                        "which resolves to the same tenant profile and canonical human entity."
+                    ],
+                    confidence=1.0,
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=domain_slot_ids,
+                )
+            )
+        return claims
 
     def _journey_link_claims(
         self, request: ProjectionRequest, read: JourneyLinkRead

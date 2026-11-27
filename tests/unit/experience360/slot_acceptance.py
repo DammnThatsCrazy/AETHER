@@ -55,7 +55,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "comms": {
         "campaign360": ("evidence_trace", "touchpoints"),
-        "communications360": ("campaign_links", "evidence_trace", "message_inventory"),
+        # profile_links: the recipient's resolved canonical profile, carried from
+        # the Silver fact onto its canonical thread observation.
+        "communications360": ("campaign_links", "evidence_trace", "message_inventory", "profile_links"),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -109,7 +111,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
     "commerce360": ('risk',),
     "communications360": (
-        'agent_authorship', 'journey_links', 'participants', 'policy_state', 'profile_links',
+        'agent_authorship', 'journey_links', 'participants', 'policy_state',
         'response_events', 'risk_flags',
     ),
     "episode360": (
