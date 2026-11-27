@@ -62,7 +62,8 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
         # session for the Shopify order, by its exact commerce order reference.
-        "value360": ("web2_value", "web3_value"),
+        # Tenant-side computed commerce value for the person (gross, refunds, net).
+        "value360": ("evidence_trace", "value_summary", "web2_value", "web3_value"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),

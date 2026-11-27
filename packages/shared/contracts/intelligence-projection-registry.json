@@ -8141,7 +8141,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing."
+          "disclosedLimitations": [
+            "Economic360 summary reads computed economic results and AI execution facts. Campaign and canonical person subjects receive tenant-side computed commerce value (gross order value, refunds, net) from the exact order references admitted to them, in USD only; journey economics still come only from the operator gold backfill. Values are observed order totals, not attributed revenue; non-USD orders, partial reads, historical replay and freshness remain unknown."
+          ]
         },
         {
           "id": "web2_value",
@@ -8481,7 +8483,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present."
+          "disclosedLimitations": [
+            "Bound to the Economic360 summary and evidence sections: computed commerce value results (model-output evidence over exact order references) and commerce and conversion evidence. Complete source lineage, journey-scope economics and freshness remain unknown."
+          ]
         },
         {
           "id": "economic_facts_and_state",

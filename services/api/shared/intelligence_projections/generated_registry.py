@@ -6634,8 +6634,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "canonical_conversions", "commerce", "economic_facts", "payments"),
                 "description": "Canonical economic, payment, commerce, and conversion evidence references for exact supported subjects.",
+                "disclosedLimitations": ("Bound to the Economic360 summary and evidence sections: computed commerce value results (model-output evidence over exact order references) and commerce and conversion evidence. Complete source lineage, journey-scope economics and freshness remain unknown.",),
                 "id": "evidence_trace",
-                "partialImplementationReason": "Bound to the Economic360 summary and evidence sections; the summary half stays missing until a computed economic results producer runs for the subject (see value_summary), so the trace is degraded with only commerce and conversion evidence present.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -6759,8 +6759,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "currency_value_normalization", "economic_facts"),
                 "description": "Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation.",
+                "disclosedLimitations": ("Economic360 summary reads computed economic results and AI execution facts. Campaign and canonical person subjects receive tenant-side computed commerce value (gross order value, refunds, net) from the exact order references admitted to them, in USD only; journey economics still come only from the operator gold backfill. Values are observed order totals, not attributed revenue; non-USD orders, partial reads, historical replay and freshness remain unknown.",),
                 "id": "value_summary",
-                "partialImplementationReason": "Economic360 summary reads computed economic results and AI execution facts only. Journey and campaign computed economics are produced solely by the Kyber operator gold backfill (no tenant route or scheduled producer), no producer exists for entity subjects, and AI execution facts are off in the staging release, so seeded subjects read the summary as missing.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",

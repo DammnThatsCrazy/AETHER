@@ -96,6 +96,13 @@ class BaseProjector:
         except Exception as exc:  # noqa: BLE001
             logger.warning("session episode producer failed: %s", type(exc).__name__)
         try:
+            # Computed commerce value for the campaign and person an order names.
+            from value.economic.commerce_value_producer import materialize_for_activities
+
+            await materialize_for_activities(emitted)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("commerce value producer failed: %s", type(exc).__name__)
+        try:
             from journeys.measurement.activity_rebuild import request_for_activities
 
             await request_for_activities(emitted)

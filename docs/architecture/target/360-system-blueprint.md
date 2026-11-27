@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:c942a401c920a230d5d3aada9eb90eb2e84ed3e2be9f5aa1b3909972adb90458"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a37ad3ac5a1b15422ad5cd5ee269eb98e205039e2bf8641b5a78eff875a3a25"
 ---
 
 # 360 System Blueprint
@@ -162,7 +162,7 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 13 carry a build gap and 127 carry only
+Of 196 required slots, 11 carry a build gap and 129 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
 with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
@@ -178,7 +178,7 @@ have no build gap today.
 | Journey360 | 11 | 1 | stages | 8 |
 | Communications360 | 11 | 0 | none | 8 |
 | Risk360 | 12 | 2 | agent_amplification, source_trust | 10 |
-| Value360 | 11 | 3 | evidence_trace, reconciliation, value_summary | 8 |
+| Value360 | 11 | 1 | reconciliation | 10 |
 | Social360 | 10 | 0 | none | 7 |
 | Campaign360 | 11 | 1 | performance | 5 |
 | Signals360 | 10 | 2 | evidence_trace, freshness | 8 |

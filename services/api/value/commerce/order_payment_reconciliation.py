@@ -36,6 +36,19 @@ _PAYMENT_SOURCE_DETAIL_FIELDS = (
 )
 
 
+
+async def _refresh_subject_value(tenant_id: str, record: Any) -> None:
+    """Recompute computed commerce value for subjects that name this order."""
+    ref = record.get("commerceOrderRef") if isinstance(record, dict) else None
+    if not ref:
+        return
+    try:
+        from value.economic.commerce_value_producer import materialize_for_order_ref
+
+        await materialize_for_order_ref(tenant_id, str(ref))
+    except Exception:  # noqa: BLE001 - economics never fail a ledger write
+        return
+
 class CommerceOrderPaymentLedger:
     """Replay-safe ledger for exact-reference commerce reconciliation."""
 
@@ -118,7 +131,9 @@ class CommerceOrderPaymentLedger:
             self._reconcile(record)
             return record
 
-        return await update_atomically(self._store, key, _apply)
+        record = await update_atomically(self._store, key, _apply)
+        await _refresh_subject_value(tenant_id, record)
+        return record
 
     async def record_payment(
         self,
@@ -255,7 +270,9 @@ class CommerceOrderPaymentLedger:
             self._reconcile(record)
             return record
 
-        return await update_atomically(self._store, key, _apply)
+        record = await update_atomically(self._store, key, _apply)
+        await _refresh_subject_value(tenant_id, record)
+        return record
 
     async def record_adjustment(
         self,
@@ -324,7 +341,9 @@ class CommerceOrderPaymentLedger:
             record["updatedAt"] = max(str(record.get("updatedAt") or ""), occurred_at)
             return record
 
-        return await update_atomically(self._store, key, _apply)
+        record = await update_atomically(self._store, key, _apply)
+        await _refresh_subject_value(tenant_id, record)
+        return record
 
     async def record_settlement(
         self,
@@ -418,7 +437,9 @@ class CommerceOrderPaymentLedger:
             self._reconcile(record)
             return record
 
-        return await update_atomically(self._store, key, _apply)
+        record = await update_atomically(self._store, key, _apply)
+        await _refresh_subject_value(tenant_id, record)
+        return record
 
     async def get(self, tenant_id: str, commerce_order_ref: str) -> dict[str, Any] | None:
         ref = _required(commerce_order_ref, "commerce_order_ref")
