@@ -14,7 +14,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "services/api/connectors/integrations/connectors/adapters.py": "sha256:f308f8c9b61fb9516998ec4859ab1c3879bda32d8a596d620544961e8f933b9a"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:639734743df3095b14e860048c52db03c7ae3c08615e1f73008874b7a8ef7b79"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
   "services/api/journeys/measurement/silver_adapters.py": "sha256:52a74f7a143de2a7f289072ead6f045e94b9daf47811f84a96649f4189c9bc52"
 ---

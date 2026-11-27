@@ -20,7 +20,7 @@ source_hashes:
   "services/api/journeys/comms/repository.py": "sha256:d004eebae56513405edd97c485121aca171786de9e85a5fce808cdabc997a2cf"
   "services/api/journeys/comms/routes.py": "sha256:816319a48cf4eab15af231b7af59fbb4deced94f5266dfcbb9cfe8a1e4e0850c"
   "services/api/journeys/communication360/contracts.py": "sha256:f6f10414aec7e8659fbc6952b183cb0312b2eab43346e3373d940b20cd3bbf1a"
-  "services/api/journeys/communication360/observations.py": "sha256:e564be344a2ee6380d8c79c1c9b89e8648b8bf3bd0e4c928108699172c90d0f8"
+  "services/api/journeys/communication360/observations.py": "sha256:2c63d1ef76c12645634dc1a254830b282f786ec8ee93e16532afaa1edfbd3a81"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/repository.py": "sha256:acd4fe9dd547ff1092511e4571910085494ba818c03d7d8efa2fe1576867b989"
 ---

@@ -34,16 +34,16 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:ea19eede9fa4da5098caea4c1e7a93bac5a9f894b7c7b0d220cf54d8603f8fe6"
+  "services/api/actions/": "sha256:f8fa533e3a97147b9d7e82ab08c40d120f7a3bf7f67966c3ca1a3c9dd770889e"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
-  "services/api/ingestion/": "sha256:53b5fdde9f03d1f07317ed88290cb86c7efc5723d8b8b531dd9833d5538bd4be"
-  "services/api/intelligence/": "sha256:3d7430013dea5a2ab6a04f357adbc2dae17c1f4133dc2416bb9f2ea9d6cf576f"
-  "services/api/journeys/": "sha256:c0c615229f26a29cf0a64bc6ef4ce5059599d7a7e96e71b0a6b97f5b11b791d8"
+  "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
+  "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
+  "services/api/journeys/": "sha256:90843d6e9e5c31de4a063142504f4d3e1565dd303ff5394690ffc0d4aac252e0"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:3fdd0853f9540d0fc270a3d8b6ee91c5ff08a15f28f464e24c6a9133506a8538"
@@ -2032,7 +2032,9 @@ adds no endpoint and establishes neither identity/authority nor causal response
 outcomes, complete message history or freshness.
 
 The Silver writer also persists an exact provider-thread observation in the same
-database transaction. Communication360 composes bounded provider/account/thread
+database transaction; it carries the recipient's canonical `profile_id` only
+when identity resolution recorded it on the fact, which Communication360
+`profile_links` resolves with an exact claim. Communication360 composes bounded provider/account/thread
 message groups and resolves source-subject inventories through exact canonical
 source references and Silver fact rejoins. Durable Silver replies require no
 synthetic act to expose the same bounded reply association. Incomplete or
@@ -2548,7 +2550,17 @@ unique active tenant USER_ID aliases, and joins exact x402 approval records
 referenced by admitted run-linked AgentExecutions. AgentExecution stores the
 workflow run and invocation references only when a unique tenant-scoped AI
 invocation has `action_id` equal to the stable execution ID; the provider checks
-the exact tenant, run, action, and agent links before admitting a step. Workflow
+the exact tenant, run, action, and agent links before admitting a step.
+Tenant agents now get run-linked AgentExecutions from a canonical writer
+(`actions/agent/run_linked_execution_writer.py`, fed by the Silver dispatcher
+and the AI-invocation projector): lifecycle events with explicit `runId` and
+`workflowRunId`, an agent from exactly one active explicit identity binding,
+invocations whose `action_id` equals the execution id, a trigger only when it
+resolves to exactly one tenant event, and a workflow definition only for the
+revision in force at start; conflicting rows are never overwritten. A tool call
+inside such an execution writes one CALLED_TOOL edge through the graph mutation
+gateway. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+`actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted
 event metadata only for exact tenant analytics events referenced by admitted
