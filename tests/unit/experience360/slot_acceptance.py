@@ -73,6 +73,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "risk360": ("evidence_trace", "risk_summary"),
         "signals360": ("signal_summary",),
     },
+    "social": {
+        "social360": ("communities", "evidence_trace", "relationship_map"),
+    },
     "provider": {
         "account360": ("evidence_trace",),
     },
@@ -118,8 +121,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'source_inventory',
     ),
     "social360": (
-        'communities', 'evidence_trace', 'influence_paths', 'multi_hop_paths', 'propagation',
-        'relationship_map', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+        'influence_paths', 'multi_hop_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
     "support360": (
         'agents', 'callbacks', 'case_summary', 'conversation_history', 'evidence_trace', 'journey_links',

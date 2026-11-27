@@ -2112,6 +2112,7 @@ authenticated tenant and actor rather than caller-supplied identity:
 | GET | `/v1/workflows/definitions/{workflow_id}` | Read the latest exact-tenant revision; incomplete or unavailable authority reads return 503 |
 | POST | `/v1/social360/evidence/trust-edges` | Record an operator trust assertion against exact canonical entity and event evidence; admin permission required |
 | POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals; write permission required |
+| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; write permission required |
 
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain

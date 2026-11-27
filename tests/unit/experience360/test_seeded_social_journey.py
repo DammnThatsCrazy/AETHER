@@ -1,0 +1,46 @@
+"""CI check (WO-08): tenant social records reach Social360 over public routes."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from slot_acceptance import PROOFS, assert_proofs  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def journey() -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-W", "ignore", str(HERE / "seeded_social_journey.py")],
+        capture_output=True, text=True, timeout=600, check=False,
+    )
+    for line in completed.stdout.splitlines():
+        if line.startswith("SEEDED_SOCIAL_RESULT "):
+            return json.loads(line[len("SEEDED_SOCIAL_RESULT "):])
+    pytest.fail(f"seeded social journey produced no result\nexit={completed.returncode}\n"
+                f"stdout:\n{completed.stdout[-3000:]}\nstderr:\n{completed.stderr[-3000:]}")
+
+
+def test_every_record_is_accepted_and_both_identities_bind(journey):
+    assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
+    assert journey["ingest"]["accepted"] == 10
+    # The development session is a server-held credential and both people exist.
+    assert journey["ingest"]["identity_bindings_kept"] == 2
+    assert journey["ingest"]["identity_bindings_dropped"] == 0
+
+
+def test_slot_acceptance_proofs_hold(journey):
+    assert_proofs("social", journey["frames"])
+
+
+def test_proven_slots_carry_evidence(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["social360"]}
+    for slot_id in PROOFS["social"]["social360"]:
+        assert slots[slot_id]["evidenceCount"] > 0, slot_id

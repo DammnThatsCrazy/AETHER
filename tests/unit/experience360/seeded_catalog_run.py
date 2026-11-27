@@ -36,6 +36,7 @@ JOURNEYS = (
     "seeded_people_slots_journey.py",
     "seeded_commerce_slots_journey.py",
     "seeded_comms_journey.py",
+    "seeded_social_journey.py",
 )
 
 

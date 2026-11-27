@@ -951,6 +951,9 @@ def create_app() -> FastAPI:
     from services.social360.routes import router as social360_evidence_router
 
     app.include_router(social360_evidence_router)
+    from services.social360.routes import records_router as social360_records_router
+
+    app.include_router(social360_records_router)  # /v1/social360/records
     from intelligence.propagation.routes import router as propagation_router
 
     app.include_router(propagation_router)  # /v1/social360/propagation — flag-gated
