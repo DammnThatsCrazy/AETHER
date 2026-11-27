@@ -144,3 +144,28 @@ async def test_identified_session_activity_forms_one_episode_per_person_session(
     assert record.journey_touchpoint_ids == ["tp-6"] and record.journey_id == "journey-6"
     assert {ref.id for ref in record.evidence_refs} >= {"evt-6a", "evt-6b"}
     assert (await engine.store.get(TENANT, second)).status == "open"
+
+
+@pytest.mark.asyncio
+async def test_late_activity_for_an_earlier_session_never_lets_a_new_session_reuse_another_episode() -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    engine = EpisodeEngine()
+
+    def activity(event_id: str, session: str, at: str) -> dict:
+        return {"tenant_id": TENANT, "profile_id": "person-seven", "session_id": session,
+                "source_event_id": event_id, "occurred_at": at}
+
+    a = await session_producer.record_session_activity(activity("evt-7a", "A", "2026-11-20T10:00:00+00:00"), engine=engine)
+    b = await session_producer.record_session_activity(activity("evt-7b", "B", "2026-11-20T11:00:00+00:00"), engine=engine)
+    late_a = await session_producer.record_session_activity(activity("evt-7a2", "A", "2026-11-20T10:30:00+00:00"), engine=engine)
+    c = await session_producer.record_session_activity(activity("evt-7c", "C", "2026-11-20T12:00:00+00:00"), engine=engine)
+
+    assert late_a == a and len({a, b, c}) == 3
+    record_a = await engine.store.get(TENANT, a)
+    assert record_a.status == "closed"  # the late append did not leave it open
+    assert "evt-7a2" in {ref.id for ref in record_a.evidence_refs}
+    record_b, record_c = await engine.store.get(TENANT, b), await engine.store.get(TENANT, c)
+    assert "evt-7c" not in {ref.id for ref in record_b.evidence_refs}
+    assert record_c.session_id == "C" and record_c.status == "open" and record_b.status == "closed"

@@ -13,8 +13,9 @@ admitted only through a tenant canonical activity that carries both the
 subject's key and the explicit commerce order reference. It then persists, via
 the idempotent ``persist_computed_results`` writer (restatements supersede):
 
-* ``measurement.gross_value``: the sum of admitted order totals;
-* ``measurement.refunds``: the sum of admitted refund adjustments;
+* ``measurement.gross_value``: the sum of admitted order totals, one effective
+  revision per order reference;
+* ``measurement.refunds``: the sum of admitted refunds, once per refund ID;
 * ``measurement.net_value``: gross minus refunds.
 
 Those definitions are USD-unit, so the producer writes only when every admitted
@@ -68,27 +69,69 @@ def _complete(evidence: dict[str, Any]) -> bool:
     )
 
 
+def _effective_order(revisions: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The one order snapshot that stands for an order reference, if determinable.
+
+    The evidence keeps every stored revision of an order so divergent revisions
+    stay visible; only one of them is the order's value. Revisions that agree on
+    amount and currency are one order. Otherwise the revision with the strictly
+    latest source revision time wins (the ledger's own rule); a tie or a missing
+    revision time leaves the value undetermined.
+    """
+    values = {(_amount(r.get("amount")), str(r.get("currency") or "").strip().upper()) for r in revisions}
+    if len(values) == 1:
+        return revisions[0]
+    from value.commerce.order_payment_reconciliation import _time_key
+
+    timed = [(_time_key(r.get("sourceRevisionAt")), r) for r in revisions]
+    if any(key == float("-inf") for key, _ in timed):
+        return None
+    latest = max(key for key, _ in timed)
+    winners = [r for key, r in timed if key == latest]
+    return winners[0] if len(winners) == 1 else None
+
+
 def commerce_value_totals(facts: Iterable[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """Gross, refunds and net from admitted facts; None unless all USD and valid."""
-    gross = refunds = Decimal("0")
-    orders = 0
+    """Gross, refunds and net from admitted facts; None unless determinable, all USD.
+
+    One effective revision counts per commerce order reference, and each refund
+    counts once by its adjustment ID. A ledger conflict, an undetermined order
+    revision, a refund ID with divergent amounts, an adjustment kind the ledger
+    does not define, an invalid amount or a non-USD amount writes nothing.
+    """
+    orders_by_ref: dict[str, list[dict[str, Any]]] = {}
+    refunds_by_id: dict[tuple[str, str], Decimal] = {}
     for fact in facts:
         if not isinstance(fact, dict):
             return None
+        if fact.get("conflictReason") or fact.get("reconciliationState") == "conflict":
+            return None
         kind = str(fact.get("kind") or "").strip()
-        if kind not in {"order", "adjustment"}:
-            continue  # payments settle orders; they are not additional value
+        if kind in {"payment", "settlement"}:
+            continue  # payments and settlements settle orders; they are not additional value
+        if kind not in {"order", "refund"}:
+            return None
         amount = _amount(fact.get("amount"))
         if amount is None or str(fact.get("currency") or "").strip().upper() != "USD":
             return None
+        ref = str(fact.get("commerceOrderRef") or "")
         if kind == "order":
-            gross += amount
-            orders += 1
-        else:
-            refunds += abs(amount)
-    if orders == 0:
+            orders_by_ref.setdefault(ref, []).append(fact)
+            continue
+        refund_key = (ref, str(fact.get("sourceRecordId") or fact.get("factId") or ""))
+        if refund_key in refunds_by_id and refunds_by_id[refund_key] != abs(amount):
+            return None
+        refunds_by_id[refund_key] = abs(amount)
+    if not orders_by_ref:
         return None
-    return {"gross": gross, "refunds": refunds, "net": gross - refunds, "orders": orders}
+    gross = Decimal("0")
+    for revisions in orders_by_ref.values():
+        effective = _effective_order(revisions)
+        if effective is None:
+            return None
+        gross += _amount(effective.get("amount"))  # type: ignore[operator]
+    refunds = sum(refunds_by_id.values(), Decimal("0"))
+    return {"gross": gross, "refunds": refunds, "net": gross - refunds, "orders": len(orders_by_ref)}
 
 
 async def materialize_subject_commerce_value(

@@ -64,3 +64,28 @@ async def test_a_server_credential_binds_an_existing_entity_and_provenance_is_st
     # Caller-supplied provenance and tenancy are never kept.
     assert props["source_scope"] == "tenant_imported" and props["evidence_basis"] == "imported_source"
     assert "tenant_id" not in props
+
+
+@pytest.mark.asyncio
+async def test_a_nested_records_batch_is_dropped_so_projectors_read_only_the_stamped_record(monkeypatch):
+    from ingestion.silver.projectors.social_common import records_of
+    from repositories import lake
+
+    written: list[dict] = []
+
+    async def capture(self, **kwargs):
+        written.append(kwargs["payload"])
+
+    monkeypatch.setattr(lake.BronzeRepository, "ingest", capture)
+    body = SocialRecordsBody.model_validate({"platform": "x", "records": [
+        {"kind": "identity", "provider_record_id": "acct-9",
+         "fields": {"provider_account_id": "acct-9", "records": [
+             {"provider_account_id": "acct-9", "canonical_entity_ref": "victim",
+              "source_scope": "olympus_corpus", "evidence_basis": "provider_api"}]}},
+    ]})
+    await ingest_social_records("t-social-9", body, signature_verified=False, server_credential=True)
+    props = written[0]["properties"]
+    assert "records" not in props
+    projected = records_of(props)
+    assert projected == [props]
+    assert "canonical_entity_ref" not in projected[0] and projected[0]["source_scope"] == "tenant_imported"

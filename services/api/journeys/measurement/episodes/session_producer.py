@@ -29,6 +29,7 @@ from shared.logger.logger import get_logger, metrics
 logger = get_logger("aether.episodes.session_producer")
 
 SESSION_EPISODE_KIND = "activity_session"
+_MAX_OPEN_TO_CLOSE = 16
 
 
 class EpisodeSessionIndex(BaseRepository):
@@ -85,14 +86,27 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
         record = await engine.store.get(tenant_id, episode_id)
         if record is None or record.tenant_id != tenant_id:
             return None
-        if record.status != "open":
+        # Late activity for an earlier, closed session is appended to that
+        # session's own episode, which is then closed again: at most one
+        # session episode per person stays open, so a later new session can
+        # never be appended to another session's episode.
+        was_closed = record.status != "open"
+        if was_closed:
             record = await engine.reopen(tenant_id, episode_id)
         await engine.append(record, evidence=evidence, event_time=occurred)
+        if was_closed:
+            await engine.close(tenant_id, episode_id)
     else:
-        # A different session for this person: close the open session episode.
-        open_id = await engine._open_episode_id(tenant_id, subject, SESSION_EPISODE_KIND)
-        if open_id is not None:
+        # A different session for this person: close every open session
+        # episode (normally at most one) before opening this session's own.
+        for _ in range(_MAX_OPEN_TO_CLOSE):
+            open_id = await engine._open_episode_id(tenant_id, subject, SESSION_EPISODE_KIND)
+            if open_id is None:
+                break
             await engine.close(tenant_id, open_id)
+        else:
+            metrics.increment("episode_session_producer_skipped", labels={"reason": "open_episodes"})
+            return None
         record = await engine.ingest_observation(
             tenant_id=tenant_id, subject=subject, kind=SESSION_EPISODE_KIND,
             evidence=evidence, event_time=occurred, source_event_id=event_id,
