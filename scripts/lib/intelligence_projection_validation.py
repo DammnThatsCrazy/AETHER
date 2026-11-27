@@ -266,6 +266,12 @@ _MEASUREMENT_OR_RISK_KINDS = frozenset({"measurement_360", "risk_360"})
 
 _OUTPUT_SECTIONS = frozenset(
     {
+        # Economic360 per-observation sections (each carries only its own state).
+        "conversion_inventory",
+        "revenue_events",
+        "ltv",
+        "attribution_credits",
+        "value_reconciliation",
         "summary",
         "state",
         "financial_risk",

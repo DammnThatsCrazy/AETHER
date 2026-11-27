@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:dad76c5281b14ba399197d3d5f77a3ca1f7380b3075913deb8b7c6fe0fffc6c7"
+  "packages/shared/": "sha256:84206944ac5ed5cee8f580f91a34f3ce63c636cc8959599db34bc22ce1ff0922"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -117,7 +117,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:f2e4d9a401fe5458202ec6af80634e8d2e06d894e31bdbe31b25eba99bc83942"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
+  "services/api/value/economic/economic360_provider.py": "sha256:011bf1efd42cea09833ecb8d9b10d39df0daa7a5dbdfc0aa9169a111ac420991"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -1026,6 +1026,15 @@ confirmed or adjusted conversion net-value observations by native currency
 for exact supported subjects and occurred-at scope. It does not emit an LTV
 amount while lifecycle completeness, outcome attribution, and freshness remain
 unknown.
+Economic360 also emits each Value360 observation as its own section
+(`conversion_inventory`, `revenue_events`, `ltv`, `attribution_credits`,
+`value_reconciliation`), each carrying only that observation's state, beside
+the combined `evidence` section. Value360's `conversion_inventory`,
+`revenue_events`, `ltv`, `attribution_credits` and `reconciliation` slots bind
+those sections, so LTV's unproven lifetime coverage no longer degrades the
+conversion, revenue and attribution slots. In local mode the conversion
+repository mirrors the campaign joins (active attribution credits, and with
+`include_unattributed` the campaign's touchpoint profiles and clusters).
 Value360's `web2_value` and `web3_value` slots now classify only exact
 order-linked completed payment facts. Web2 requires an explicit supported card,
 ACH, wire, SEPA, or bank-transfer rail. Web3 requires an explicit crypto flow or

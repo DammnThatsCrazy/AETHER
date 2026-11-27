@@ -1636,7 +1636,12 @@
         "evidence",
         "outcomes",
         "findings",
-        "agent_mediated_activity"
+        "agent_mediated_activity",
+        "conversion_inventory",
+        "revenue_events",
+        "ltv",
+        "attribution_credits",
+        "value_reconciliation"
       ],
       "supportedTemporalModes": [
         "window",
@@ -8213,7 +8218,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "conversion_inventory"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8247,7 +8252,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "attribution_credits"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8283,7 +8288,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "revenue_events"
               ],
               "subjectKinds": [
                 "conversion",
@@ -8315,7 +8320,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "ltv"
               ],
               "subjectKinds": [
                 "profile",
@@ -8349,7 +8354,7 @@
               "projectionId": "economic360",
               "role": "primary",
               "sectionIds": [
-                "evidence"
+                "value_reconciliation"
               ],
               "subjectKinds": [
                 "campaign",

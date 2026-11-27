@@ -230,6 +230,7 @@ async def test_project_emits_exact_registry_sections(healthy_source: FakeSource)
     assert [s.id for s in result.sections] == list(OUTPUT_SECTIONS)
     assert OUTPUT_SECTIONS == (
         "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
+        "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
     )
 
 

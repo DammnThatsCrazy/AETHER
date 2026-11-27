@@ -57,8 +57,6 @@ MUST_PRESENT = {
         "ltv",
         "measured_outcomes",
         "payments_and_commerce_evidence",
-        "reconciliation",
-        "revenue_events",
         "web2_value",
         "web3_value",
     },
@@ -134,3 +132,14 @@ def test_slot_acceptance_proofs_hold(journey):
     from slot_acceptance import assert_proofs
 
     assert_proofs("campaign", journey["frames"])
+
+
+def test_value_observations_report_their_own_state(journey):
+    """Each Value360 observation reads its own section: the campaign has no
+    revenue adjustments (empty, not degraded by another observation) and no
+    reconciliation observation yet (a build gap, never shown as data)."""
+    slots = _states(journey, "value360")
+    assert slots["revenue_events"]["state"] in {"empty", "available"}
+    assert slots["reconciliation"]["state"] in {"unknown", "degraded"}
+    assert slots["conversion_inventory"]["state"] == "available"
+    assert slots["attribution_credits"]["state"] == "available"

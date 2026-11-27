@@ -504,7 +504,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("outcome360", "profile360", "relationship360"),
         "optionalProjectionDependencies": [],
         "inputRefs": ("EntityRef", "EvidenceRef", "FilterExpression", "GraphResult", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("agent_mediated_activity", "evidence", "findings", "outcomes", "state", "summary"),
+        "outputSections": ("agent_mediated_activity", "attribution_credits", "conversion_inventory", "evidence", "findings", "ltv", "outcomes", "revenue_events", "state", "summary", "value_reconciliation"),
         "supportedTemporalModes": ("compare", "relative", "window"),
         "surfaceIds": ("campaign360", "economic360", "product_intelligence"),
         "capabilityKeys": ("economic360.explore", "economic360.read"),
@@ -6568,7 +6568,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "episode", "journey", "profile", "source"),
-                        "sectionIds": ("evidence",)
+                        "sectionIds": ("attribution_credits",)
                     }
                 ],
                 "requirement": "required"
@@ -6612,7 +6612,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "journey", "profile"),
-                        "sectionIds": ("evidence",)
+                        "sectionIds": ("conversion_inventory",)
                     }
                 ],
                 "requirement": "required"
@@ -6678,7 +6678,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("account", "agent", "campaign", "cluster", "entity", "journey", "profile"),
-                        "sectionIds": ("evidence",)
+                        "sectionIds": ("ltv",)
                     }
                 ],
                 "requirement": "required"
@@ -6722,7 +6722,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("campaign", "entity", "journey"),
-                        "sectionIds": ("evidence",)
+                        "sectionIds": ("value_reconciliation",)
                     }
                 ],
                 "requirement": "required"
@@ -6737,7 +6737,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("account", "agent", "campaign", "cluster", "conversion", "entity", "journey", "profile"),
-                        "sectionIds": ("evidence",)
+                        "sectionIds": ("revenue_events",)
                     }
                 ],
                 "requirement": "required"

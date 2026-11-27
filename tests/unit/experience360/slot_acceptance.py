@@ -46,6 +46,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
+        "value360": ("attribution_credits", "conversion_inventory"),
     },
     "comms": {
         "campaign360": ("evidence_trace", "touchpoints"),
@@ -125,7 +126,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'participants', 'resolution', 'risk', 'sla',
     ),
     "value360": (
-        'attribution_credits', 'confidence', 'conversion_inventory', 'financial_risk', 'ltv',
+        'confidence', 'financial_risk', 'ltv',
         'revenue_events', 'web2_value', 'web3_value',
     ),
     "workflow360": (

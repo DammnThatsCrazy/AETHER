@@ -1253,7 +1253,14 @@ def test_value_conversion_inventory_routes_exact_conversion_claim_with_partial_s
                 id="evidence",
                 state="available",
                 content={"conversion_inventory": {"evidenceRefs": [conversion_ref]}},
-            )
+            ),
+            # The slot binds the per-observation section, which carries only
+            # the conversion inventory's own state.
+            ProjectionSection(
+                id="conversion_inventory",
+                state="available",
+                content={"state": "available", "evidenceRefs": [conversion_ref]},
+            ),
         ],
         claims=[
             ClaimEnvelope(

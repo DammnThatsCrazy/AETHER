@@ -594,10 +594,46 @@ class ConversionRepository:
         """
         pool = await self._pool()
         if pool is None:
+            # Local mode mirrors the SQL joins below over the local stores:
+            # attributed conversions join active attribution credits for the
+            # campaign; include_unattributed widens to conversions whose
+            # profile or cluster touched the campaign (touchpoint facts).
+            from journeys.measurement.repositories import attribution_run_repo, touchpoint_repo
+
+            active_runs = {
+                run_id for run_id, run in attribution_run_repo._local_runs.items()
+                if run.get("tenant_id") == tenant_id and run.get("is_active") is True
+            }
+            credited = {
+                str(c.get("conversion_id")) for c in attribution_run_repo._local_credits
+                if c.get("campaign_id") == campaign_id
+                and str(c.get("attribution_run_id")) in {str(r) for r in active_runs}
+                and (attribution_run_id is None or str(c.get("attribution_run_id")) == str(attribution_run_id))
+                and (channel is None or c.get("channel") == channel)
+                and (creative_id is None or c.get("creative_id") == creative_id)
+            }
+            touched_profiles: set[str] = set()
+            touched_clusters: set[str] = set()
+            if include_unattributed:
+                for tp in touchpoint_repo._local_store.values():
+                    if tp.get("tenant_id") == tenant_id and tp.get("campaign_id") == campaign_id:
+                        if tp.get("profile_id"):
+                            touched_profiles.add(str(tp["profile_id"]))
+                        if tp.get("cluster_id"):
+                            touched_clusters.add(str(tp["cluster_id"]))
+
+            def _linked(r: dict[str, Any]) -> bool:
+                if r.get("campaign_id") == campaign_id or str(r.get("conversion_id")) in credited:
+                    return True
+                return include_unattributed and (
+                    (r.get("profile_id") and str(r["profile_id"]) in touched_profiles)
+                    or (r.get("cluster_id") and str(r["cluster_id"]) in touched_clusters)
+                )
+
             rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id
-                and r.get("campaign_id") == campaign_id
+                and _linked(r)
                 and (cluster_id is None or r.get("cluster_id") == cluster_id)
                 and (conversion_type is None or r.get("conversion_type") == conversion_type)
                 and (status is None or r.get("conversion_status") == status)

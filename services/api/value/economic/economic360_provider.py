@@ -74,6 +74,7 @@ from value.economic.revenue_adjustment_observations import (
 # Sections the registry declares for economic360 (must match outputSections).
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
+    "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
 )
 
 # Product-frame slots are explicit routing metadata. The composer deliberately
@@ -206,6 +207,57 @@ def _dependency_missing(dep_state: list[Any], projection_id: str) -> bool:
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+
+
+#: Per-observation sections. The combined ``evidence`` section degrades when
+#: ANY of its observations is partial (an LTV that cannot prove lifetime
+#: coverage degraded conversions, revenue and attribution with it). Each
+#: observation is also emitted as its own section carrying only its own state,
+#: so a slot binds to exactly the observation it reads.
+_OBSERVATION_SECTIONS = (
+    ("conversion_inventory", "Conversion inventory"),
+    ("revenue_events", "Revenue events"),
+    ("ltv", "Lifetime value evidence"),
+    ("attribution_credits", "Attribution credits"),
+    ("value_reconciliation", "Value reconciliation"),
+)
+_SECTION_STATES = {"available", "degraded", "empty", "missing", "unknown", "stale", "suppressed"}
+
+
+def _observation_sections(
+    *,
+    conversion_inventory: Optional[dict[str, Any]],
+    revenue_adjustments: Optional[dict[str, Any]],
+    ltv_observation: Optional[dict[str, Any]],
+    attribution_credits: Optional[dict[str, Any]],
+    value_reconciliation: Optional[dict[str, Any]],
+) -> list[ProjectionSection]:
+    observations = {
+        "conversion_inventory": conversion_inventory,
+        "revenue_events": revenue_adjustments,
+        "ltv": ltv_observation,
+        "attribution_credits": attribution_credits,
+        "value_reconciliation": value_reconciliation,
+    }
+    sections: list[ProjectionSection] = []
+    for section_id, title in _OBSERVATION_SECTIONS:
+        observation = observations[section_id]
+        if not isinstance(observation, dict) or not observation:
+            sections.append(ProjectionSection(
+                id=section_id, state="unknown", title=title,
+                content={"reasonCode": f"{section_id}_not_observed_for_subject"},
+                warnings=[f"{section_id}_not_observed_for_subject"],
+            ))
+            continue
+        state = str(observation.get("state") or "unknown")
+        if state not in _SECTION_STATES:
+            state = "unknown"
+        reason = observation.get("reason")
+        sections.append(ProjectionSection(
+            id=section_id, state=state, title=title, content=observation,
+            warnings=[str(reason)] if state != "available" and reason else None,
+        ))
+    return sections
 
 class EconomicSourceReader(Protocol):
     """Canonical economic read seam for the provider.
@@ -3512,6 +3564,13 @@ class Economic360Provider:
             self._outcomes_section(tenant_filtered, dep_state, source_partial),
             self._findings_section(warnings, evidence, source_partial),
             await self._agent_mediated_activity_section(request),
+            *_observation_sections(
+                conversion_inventory=conversion_inventory,
+                revenue_adjustments=revenue_adjustments,
+                ltv_observation=ltv_observation,
+                attribution_credits=attribution_credits,
+                value_reconciliation=value_reconciliation,
+            ),
         ]
         claims = self._build_claims(
             request,
