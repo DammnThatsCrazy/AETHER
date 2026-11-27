@@ -91,6 +91,8 @@ async def ingest_social_records(
     bronze = BronzeRepository("sdk_events")
     provider_identity = f"social.{body.platform}.tenant_records"
     accepted = bindings_kept = bindings_dropped = 0
+    bindings: dict[str, str] = {}
+    connections: list[dict[str, Any]] = []
     for record in body.records:
         fields = {k: v for k, v in record.fields.items() if k not in _RESERVED_FIELDS}
         fields, _ = scrub_sensitive_fields(fields)
@@ -105,6 +107,8 @@ async def ingest_social_records(
                     else "tenant_server_credential_assertion"
                 )
                 bindings_kept += 1
+                if isinstance(fields.get("social_identity_id"), str):
+                    bindings[fields["social_identity_id"]] = entity
             else:
                 bindings_dropped += 1
         properties = {
@@ -120,6 +124,8 @@ async def ingest_social_records(
             properties.setdefault("observed_at", record.occurred_at)
         event_type = SOCIAL_RECORD_EVENT_TYPES[record.kind]
         event_id = f"social:{body.platform}:{record.kind}:{record.provider_record_id}"
+        if record.kind == "connection":
+            connections.append({"event_id": event_id, "fields": fields, "occurred_at": record.occurred_at})
         normalized = {
             "event_id": event_id,
             "tenant_id": tenant_id,
@@ -154,8 +160,17 @@ async def ingest_social_records(
             metrics.increment("social_ingest_publish_failures_total")
         accepted += 1
     metrics.increment("social_records_ingested_total", accepted)
+    promoted: dict[str, int] = {}
+    if connections:
+        try:
+            from services.social360.follows_promotion import promote_follows
+
+            promoted = await promote_follows(tenant_id, connections, bindings)
+        except Exception as exc:  # noqa: BLE001 - promotion never fails ingestion
+            logger.warning("social follows promotion failed: %s", type(exc).__name__)
     return {"accepted": accepted, "identity_bindings_kept": bindings_kept,
-            "identity_bindings_dropped": bindings_dropped}
+            "identity_bindings_dropped": bindings_dropped,
+            "follows_promoted": promoted.get("projected", 0) + promoted.get("existing", 0)}
 
 
 __all__ = ["MAX_RECORDS_PER_REQUEST", "SOCIAL_RECORD_EVENT_TYPES", "SocialRecordsBody",

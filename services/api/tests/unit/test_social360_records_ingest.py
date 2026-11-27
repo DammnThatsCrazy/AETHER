@@ -27,7 +27,8 @@ def _body(entity: str) -> SocialRecordsBody:
 async def test_a_publishable_or_unsigned_request_never_binds_an_identity():
     counts = await ingest_social_records("t-social-1", _body("anyone"), signature_verified=False,
                                          server_credential=False)
-    assert counts == {"accepted": 1, "identity_bindings_kept": 0, "identity_bindings_dropped": 1}
+    assert counts == {"accepted": 1, "identity_bindings_kept": 0, "identity_bindings_dropped": 1,
+                      "follows_promoted": 0}
 
 
 @pytest.mark.asyncio

@@ -127,6 +127,7 @@ runtime:
       - AETHER_PROVIDER_MOONPAY_ENABLED
       - AETHER_PROVIDER_BRIDGE_ENABLED
       - AETHER_PROVIDER_PRIVY_ENABLED
+      - AETHER_SOCIAL360_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -203,6 +204,9 @@ runtime:
       - AETHER_PROVIDER_MOONPAY_ENABLED
       - AETHER_PROVIDER_BRIDGE_ENABLED
       - AETHER_PROVIDER_PRIVY_ENABLED
+      # Social360 master switch: relationship routes, relationship consent
+      # evaluation and follows promotion to governed FOLLOWS edges.
+      - AETHER_SOCIAL360_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -289,7 +293,6 @@ runtime:
       - AETHER_SDK_VERSION_COMPAT_ENABLED
       - AETHER_SILVER_EXACT_MONEY_ENABLED
       - AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED
-      - AETHER_SOCIAL360_ENABLED
       - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_STABLECOIN_API_ENABLED
       - AETHER_STABLECOIN_FLOWS_ENABLED

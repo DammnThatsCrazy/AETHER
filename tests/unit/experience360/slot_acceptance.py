@@ -87,7 +87,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                        "source_inventory"),
     },
     "social": {
-        "social360": ("communities", "evidence_trace", "relationship_map"),
+        # Imported follows between bound people promoted to governed FOLLOWS
+        # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
+        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map"),
     },
     "provider": {
         "account360": ("evidence_trace",),
@@ -131,7 +133,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "signals360": ('risk_flags',),
     "social360": (
-        'influence_paths', 'multi_hop_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
     "support360": (
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',

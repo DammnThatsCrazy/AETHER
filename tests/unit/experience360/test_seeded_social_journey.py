@@ -30,9 +30,9 @@ def journey() -> dict:
 
 def test_every_record_is_accepted_and_both_identities_bind(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["ingest"]["accepted"] == 10
+    assert journey["ingest"]["accepted"] == 12
     # The development session is a server-held credential and both people exist.
-    assert journey["ingest"]["identity_bindings_kept"] == 2
+    assert journey["ingest"]["identity_bindings_kept"] == 3
     assert journey["ingest"]["identity_bindings_dropped"] == 0
 
 

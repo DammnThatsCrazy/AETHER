@@ -1,6 +1,6 @@
 """Seeded Social360 journey (WO-08), through public routes only.
 
-Run as a script. A tenant registers two people, then reports their social
+Run as a script. A tenant registers three people, then reports their social
 records from its own systems through ``POST /v1/social360/records``: each
 person's X identity (bound to the canonical person by the tenant's server
 credential), mutual follows, a reply and a like, a post, membership of one
@@ -23,8 +23,8 @@ sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 
-ALICE, BOB = "soc-person-1", "soc-person-2"
-ALICE_X, BOB_X = "x:alice", "x:bob"
+ALICE, BOB, CAROL = "soc-person-1", "soc-person-2", "soc-person-3"
+ALICE_X, BOB_X, CAROL_X = "x:alice", "x:bob", "x:carol"
 COMMUNITY = "x:community:builders"
 AT = "2026-11-26T09:00:00Z"
 
@@ -39,6 +39,13 @@ def _records() -> list[dict]:
          "fields": {"social_identity_id": BOB_X, "provider_account_id": "acct-bob", "handle": "bob",
                     "account_type": "person", "verification_state": "self_asserted",
                     "canonical_entity_ref": BOB}},
+        {"kind": "identity", "provider_record_id": "acct-carol", "occurred_at": AT,
+         "fields": {"social_identity_id": CAROL_X, "provider_account_id": "acct-carol", "handle": "carol",
+                    "account_type": "person", "verification_state": "self_asserted",
+                    "canonical_entity_ref": CAROL}},
+        {"kind": "connection", "provider_record_id": "follow-bob-carol", "occurred_at": AT,
+         "fields": {"source_social_identity_ref": BOB_X, "target_social_identity_ref": CAROL_X,
+                    "connection_type": "follow", "observed_at": AT}},
         {"kind": "connection", "provider_record_id": "follow-alice-bob", "occurred_at": AT,
          "fields": {"source_social_identity_ref": ALICE_X, "target_social_identity_ref": BOB_X,
                     "connection_type": "follow", "observed_at": AT}},
@@ -98,7 +105,7 @@ def _journey() -> dict:
 
         call("POST", "/v1/auth/development-session")
         client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
-        for person, name in ((ALICE, "Alice"), (BOB, "Bob")):
+        for person, name in ((ALICE, "Alice"), (BOB, "Bob"), (CAROL, "Carol")):
             call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
             call("POST", "/v1/consent/records", {
                 "user_id": person, "purposes": ["analytics", "marketing", "personalization"],
