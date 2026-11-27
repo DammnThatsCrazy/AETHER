@@ -28,6 +28,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "workflow360": ("runs",),
     },
     "agentic_slots": {
+        "episode360": ("episode_summary", "evidence_trace", "timeline"),
         "execution360": ("failures",),
         "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
     },
@@ -63,7 +64,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "people_slots": {
         "identity360": ("conflicts",),
         "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
-        "profile360": ("identity_spine", "known_unknown_resolution"),
+        "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
     "profile": {
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
@@ -90,8 +91,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'response_events', 'risk_flags',
     ),
     "episode360": (
-        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'episode_summary',
-        'evidence_trace', 'participants', 'risk_flags', 'sessions', 'timeline', 'touchpoints',
+        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'participants', 'risk_flags', 'sessions', 'touchpoints',
     ),
     "execution360": ('authority_check',),
     "identity360": ('devices_sessions', 'namespace_map', 'policy_redactions', 'wallets'),
@@ -105,7 +105,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
     "profile360": (
-        'communications', 'likely_next_states', 'relationships', 'session_history',
+        'communications', 'likely_next_states', 'session_history',
         'syndicates', 'value_summary',
     ),
     "risk360": (

@@ -5083,7 +5083,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         id: 'relationship_context',
         requirement: 'optional',
         description: 'Relationship context through the Profile360 identity and policy gate.',
-        canonicalAuthorityRefs: ['relationship_facts'],
+        canonicalAuthorityRefs: ['graph', 'relationship_facts'],
         projectionBindings: [
           {
             projectionId: 'profile360',

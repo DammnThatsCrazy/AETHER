@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:f6297fc04d30ed7cc973cdafb3aae8b1f307d0527c3c9fb8b5cc08211c3e65aa"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:4d4cdde2f401fae7a14df216271fab139b0cbcabed6e36e51fa162a739e889d0"
 ---
 
 # 360 System Blueprint
@@ -122,8 +122,13 @@ source namespaces, aware occurrence times, and evidence reach tenant/subject-sco
 `semantic_observation_stream` episodes through exact canonical typed links.
 Unclassified, untyped, or unsupported observations remain unlinked. Complete
 activity/session coverage, policy, freshness, historical completeness, and
-continuity remain unknown; these are disclosed limitations of the slot, which
-still awaits a seeded proof.
+continuity remain unknown; these are disclosed limitations of the slot. The
+timeline section follows the episode read (available when the episode records
+are read completely) instead of being fixed at degraded. Episode subject graph
+context uses the ledger replay's completeness watermark: when the replay read
+the tenant's whole mutation ledger, observed relationships are complete through
+that ledger offset. With the episode engine on in staging, the seeded agentic
+journey proves Episode360 `episode_summary`, `evidence_trace` and `timeline`.
 
 ## Full product catalog and current partial slots
 

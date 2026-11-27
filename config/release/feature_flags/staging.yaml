@@ -118,6 +118,7 @@ runtime:
       - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
       - AETHER_ACTIVATION_ENABLED
       - AETHER_AI_EXECUTION_FACTS_ENABLED
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -166,6 +167,8 @@ runtime:
       # AI invocation telemetry from tenant server credentials becomes
       # ai_execution_facts (Workflow360, Execution360 cost, Value360 AI cost).
       - AETHER_AI_EXECUTION_FACTS_ENABLED
+      # Classified semantic observations open episodes (Episode360).
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -179,7 +182,6 @@ runtime:
       - AETHER_ASSETS_API_ENABLED
       - AETHER_ASSETS_GRAPH_ENABLED
       - AETHER_ASSETS_INGESTION_ENABLED
-      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
       - AETHER_BACKEND_RELATIONSHIP_FACT_ENABLED
       - AETHER_CARD_LINKED_CAMPAIGN_ATTRIBUTION_ENABLED
       - AETHER_CARD_LINKED_CLUSTERING_ENABLED

@@ -195,6 +195,10 @@ class SemanticEventConsumer:
             observation_authority="semantic_intelligence.silver_semantic_observations",
             event_time=observation.occurred_at.isoformat(),
             source_event_id=observation.source_event_id,
+            # This producer records no journey touchpoint references. An
+            # explicit empty inventory says exactly that; None would read as a
+            # legacy record whose reference list is unavailable.
+            journey_touchpoint_ids=[],
         )
 
     async def on_validated_event(self, event: Event) -> None:

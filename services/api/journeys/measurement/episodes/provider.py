@@ -506,6 +506,9 @@ class EpisodeSubjectGraphRead:
     subject_id: str
     events: tuple[Any, ...] = ()
     live_edges: tuple[tuple[str, str, str], ...] = ()
+    #: The replay's completeness watermark (see ``SubjectHistory``).
+    ledger_complete: Optional[bool] = None
+    ledger_through_offset: Optional[int] = None
 
 
 class EpisodeSubjectRelationshipReader(Protocol):
@@ -530,6 +533,8 @@ class RepositoryEpisodeSubjectRelationshipReader:
             subject_id=history.subject_id,
             events=history.events,
             live_edges=history.live_edges,
+            ledger_complete=getattr(history, "ledger_complete", None),
+            ledger_through_offset=getattr(history, "ledger_through_offset", None),
         )
 
 
@@ -2845,13 +2850,28 @@ class Episode360Provider:
                     "evidenceRefId": mutation_id,
                 }
             )
+        truncated = len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP
+        if result.ledger_complete is True and not truncated:
+            # The replay read the tenant's whole ledger prefix: the observed
+            # relationships are complete through that ledger offset.
+            return {
+                **base,
+                "coverage": "complete_through_ledger_offset",
+                "ledgerThroughOffset": result.ledger_through_offset,
+                "state": "available" if relationships else "empty",
+                "observedRelationships": relationships,
+                "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
+                "truncated": False,
+            }
         return {
             **base,
             "state": "degraded" if relationships else "unknown",
-            "reason": "graph_history_replay_has_no_completeness_watermark",
+            "reason": "graph_history_replay_has_no_completeness_watermark"
+            if result.ledger_complete is None
+            else "graph_history_replay_ledger_read_truncated",
             "observedRelationships": relationships,
             "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
-            "truncated": len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP,
+            "truncated": truncated,
         }
 
     async def _project_journey(
@@ -3663,8 +3683,12 @@ class Episode360Provider:
             ),
             ProjectionSection(
                 id="timeline",
+                # The timeline is the episodes' own recorded observation stream:
+                # it follows the episode read (available when complete). Activity
+                # coverage beyond the recorded stream is a disclosed limitation,
+                # not a reason to degrade a complete read.
                 state=(
-                    "degraded"
+                    availability
                     if episodes
                     else "unknown"
                     if availability not in {"empty", "missing"}

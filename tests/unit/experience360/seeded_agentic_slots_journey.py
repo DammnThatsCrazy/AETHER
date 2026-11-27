@@ -28,6 +28,7 @@ set by billing or an operator, not by the tenant.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import sys
 import time
@@ -156,7 +157,8 @@ def _journey() -> dict:
         })
         _wait_for_outbox()
 
-        for surface, kind, subject_id in READS:
+        reads = list(READS)
+        for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
@@ -194,6 +196,27 @@ def _journey() -> dict:
                 facts["topics"] = sorted(
                     item["label"] for item in _section(slots["topics"], "topics").get("topics") or []
                 )
+        # The searches' classified observations open an episode for the agent
+        # (episode engine). Episode360 for the agent entity names it; the
+        # episode is then read as its own subject.
+        episode_ids: list[str] = []
+        deadline = time.monotonic() + 30
+        while not episode_ids and time.monotonic() < deadline:
+            listing = call("POST", "/v1/experience360/frames",
+                           {"surfaceId": "episode360", "subject": {"kind": "entity", "id": AGENT}})
+            episode_ids = sorted(set(re.findall(r"ep-[0-9a-f]{16}", json.dumps(listing))))
+            if not episode_ids:
+                time.sleep(1.0)
+        facts["episode_ids"] = episode_ids
+        if episode_ids:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "episode360", "subject": {"kind": "episode", "id": episode_ids[0]}})
+            frames["episode360"] = [
+                {"id": slot["id"], "state": slot["state"],
+                 "reasonCodes": slot.get("reasonCodes", []),
+                 "evidenceCount": len(slot.get("evidenceRefs") or [])}
+                for slot in frame["slots"]
+            ]
     return {
         "steps": steps,
         "run_accepted": run.get("accepted"),

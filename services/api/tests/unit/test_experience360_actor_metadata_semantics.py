@@ -741,7 +741,7 @@ def test_unknown_actor_and_authority_metadata_remains_explicit_on_available_slot
     )
 
     slot = frame.slots[0]
-    assert slot.state == ("degraded" if surface_id == "execution360" else "available")
+    assert slot.state == "available"
     assert slot.content is not None
     assert slot.evidenceRefs
     assert slot.provenance
