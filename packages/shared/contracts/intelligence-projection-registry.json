@@ -10398,7 +10398,7 @@
           ],
           "projectionBindings": [],
           "disclosedLimitations": [
-            "Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity; the bounded ledger and graph scans do not establish complete roster coverage, historical membership, or freshness."
+            "Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity. When the tenant graph scan is not truncated and the whole mutation ledger is read, the roster is complete through Aether's mutation ledger (memberships declared to Aether); members never declared to Aether, historical membership and freshness remain unknown."
           ]
         },
         {
@@ -10437,7 +10437,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded."
+          "disclosedLimitations": [
+            "Relationship360 replays the exact entity's graph mutation-ledger history. When the whole tenant ledger is read, replayed edges are complete through the ledger (relationships declared to Aether); relationships never recorded in Aether, historical validity beyond recorded valid time, and a freshness SLA remain unknown."
+          ]
         },
         {
           "id": "journeys",
@@ -10521,7 +10523,9 @@
             "graph"
           ],
           "projectionBindings": [],
-          "partialImplementationReason": "Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded."
+          "disclosedLimitations": [
+            "Observed canonical agent members come from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay. When the tenant graph scan is not truncated and the whole ledger is read, the roster is complete through Aether's mutation ledger, the record of memberships declared to Aether; agents never declared to Aether, historical membership and freshness remain unknown."
+          ]
         },
         {
           "id": "contracts",

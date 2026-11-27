@@ -49,6 +49,7 @@ def _apply_world_flags() -> None:
 if __name__ == "__main__":
     _apply_world_flags()
     TestClient.request = catalog_probe._recording_request
+    TestClient.__exit__ = catalog_probe._capturing_exit
     statuses = {}
     for arg in sys.argv[1:]:
         journey = Path(arg).resolve()
@@ -65,7 +66,7 @@ if __name__ == "__main__":
         if "failed_step" in sink.getvalue():
             status = "failed: " + sink.getvalue()[:300]
         statuses[journey.name] = status
-    catalog = catalog_probe._read_catalog()
+    catalog = catalog_probe._CAPTURED.get("catalog") or catalog_probe._read_catalog()
     print("WORLD_PROBE_RESULT " + json.dumps({"journeys": statuses,
                                                "subjects": sorted(f"{k}:{i}" for k, i in catalog_probe._SEEN),
                                                "catalog": catalog, "errors": catalog_probe._ERRORS[:20]}, default=str))

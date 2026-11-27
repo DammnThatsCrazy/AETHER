@@ -563,10 +563,11 @@ async def test_account360_composes_only_canonical_tenant_scoped_projection_resul
     ]
     value_slot = slots[_catalog_slot_id("value", "economic_context")]
     evidence_slot = slots[_catalog_slot_id("evidence_trace", "evidence_and_limitations")]
-    # The relationships slot carries a partialImplementationReason (bounded
-    # ledger replay), so the runtime presents its evidence as degraded.
-    assert relationship_slot.state == "degraded"
-    assert "slot_partial_implementation" in relationship_slot.reasonCodes
+    # The relationships slot discloses its limits (relationships never recorded
+    # in Aether stay unknown) without a build gap, so the available sections
+    # present as available.
+    assert relationship_slot.state == "available"
+    assert "slot_disclosed_limitations" in relationship_slot.reasonCodes
     assert EVIDENCE in relationship_slot.evidenceRefs
     assert IDENTITY_EVIDENCE not in relationship_slot.evidenceRefs
     assert value_slot.state == "unknown"

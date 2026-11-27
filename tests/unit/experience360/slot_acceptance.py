@@ -53,7 +53,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "communications360": ("campaign_links", "evidence_trace", "message_inventory"),
     },
     "commerce_slots": {
-        "account360": ("account_summary",),
+        "account360": ("account_summary", "agents", "members", "relationships"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
     },
@@ -83,7 +83,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('contracts', 'journeys', 'members', 'profiles', 'risk'),
+    "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "agent360": ('policy_boundary', 'risk_summary'),
     "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
     "commerce360": ('cart_checkout', 'exposures', 'risk'),

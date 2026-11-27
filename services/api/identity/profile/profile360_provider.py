@@ -51,6 +51,11 @@ from graph.temporal360.history_replay import GraphHistoryReplay, SubjectHistory
 from journeys.communication360.contracts import CommunicationMessage
 
 
+#: Relationship360 coverage values: "unknown" for a possibly partial ledger
+#: prefix, "complete_through_mutation_ledger" when the replay read the whole
+#: tenant ledger.
+_RELATIONSHIP_COVERAGE_STATES = frozenset({"unknown", "complete_through_mutation_ledger"})
+
 PROJECTION_ID = "profile360"
 
 # Canonical registry section order for provider result sorting.
@@ -2333,8 +2338,8 @@ class Profile360Provider:
             or summary_content.get("subject")
             != {"kind": request.subject.kind, "id": request.subject.id}
             or summary_content.get("readAuthority") != "graph_history_replay"
-            or summary_content.get("coverage") != "unknown"
-            or interaction_content.get("coverage") != "unknown"
+            or summary_content.get("coverage") not in _RELATIONSHIP_COVERAGE_STATES
+            or interaction_content.get("coverage") not in _RELATIONSHIP_COVERAGE_STATES
             or not isinstance(interaction_content.get("edges"), list)
             or not isinstance(evidence_content.get("items"), list)
         ):

@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a3b0633cb3f3a06a232e6e0c7e8c750badf2c9912081927e9c96bc5b02dde1e"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:c942a401c920a230d5d3aada9eb90eb2e84ed3e2be9f5aa1b3909972adb90458"
 ---
 
 # 360 System Blueprint
@@ -130,6 +130,17 @@ the tenant's whole mutation ledger, observed relationships are complete through
 that ledger offset. With the episode engine on in staging, the seeded agentic
 journey proves Episode360 `episode_summary`, `evidence_trace` and `timeline`.
 
+The same ledger completeness watermark now reaches Relationship360 and
+Account360. Relationship360 sections report `complete_through_mutation_ledger`
+coverage (and read available, or empty when nothing is recorded) when the
+replay read the tenant's whole ledger, and Profile360 accepts that coverage on
+its nested relationship read. Account360's member roster is complete when the
+tenant MEMBER_OF graph scan is not truncated, the whole ledger is read, and
+every membership live in the ledger is a verified member; the members and
+agents slots then read available, and a slot with a build gap is never lifted.
+Account360 `agents` and `relationships` lose their build gaps (roster and
+replay completeness are now provable through the ledger).
+
 ## Full product catalog and current partial slots
 
 Support360 now routes ticket and conversation subjects through authenticated,
@@ -151,7 +162,7 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 15 carry a build gap and 125 carry only
+Of 196 required slots, 13 carry a build gap and 127 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
 with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
@@ -171,7 +182,7 @@ have no build gap today.
 | Social360 | 10 | 0 | none | 7 |
 | Campaign360 | 11 | 1 | performance | 5 |
 | Signals360 | 10 | 2 | evidence_trace, freshness | 8 |
-| Account360 | 11 | 4 | agents, communications, relationships, value | 5 |
+| Account360 | 11 | 2 | communications, value | 7 |
 | Location360 | 11 | 0 | none | 8 |
 | Workflow360 | 11 | 0 | none | 8 |
 | Memory360 | 10 | 0 | none | 4 |

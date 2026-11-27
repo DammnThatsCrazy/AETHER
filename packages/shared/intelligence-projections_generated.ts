@@ -1886,8 +1886,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['entity_registry', 'graph'],
         description: 'Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems.',
+        disclosedLimitations: ['Observed canonical agent members come from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay. When the tenant graph scan is not truncated and the whole ledger is read, the roster is complete through Aether\'s mutation ledger, the record of memberships declared to Aether; agents never declared to Aether, historical membership and freshness remain unknown.'],
         id: 'agents',
-        partialImplementationReason: 'Observed canonical agent members are read from live tenant MEMBER_OF edges confirmed by exact graph mutation-ledger replay; bounded graph and ledger scans cannot establish complete agent roster coverage, which needs an authoritative account roster source that is not connected, so observed agents stay degraded.',
         projectionBindings: [],
         requirement: 'required'
       },
@@ -1967,7 +1967,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['entity_registry', 'graph'],
         description: 'Current tenant MEMBER_OF graph edges are candidates only; each positive membership requires an exact live graph mutation-ledger aggregate and canonical member entity.',
-        disclosedLimitations: ['Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity; the bounded ledger and graph scans do not establish complete roster coverage, historical membership, or freshness.'],
+        disclosedLimitations: ['Positive current membership requires a live tenant-scoped MEMBER_OF edge whose exact aggregate replay agrees with the graph candidate and whose member resolves to a tenant entity. When the tenant graph scan is not truncated and the whole mutation ledger is read, the roster is complete through Aether\'s mutation ledger (memberships declared to Aether); members never declared to Aether, historical membership and freshness remain unknown.'],
         id: 'members',
         projectionBindings: [],
         requirement: 'required'
@@ -1983,8 +1983,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['graph', 'relationship_facts'],
         description: 'Entity scoped relationship evidence for the exact account identity.',
+        disclosedLimitations: ['Relationship360 replays the exact entity\'s graph mutation-ledger history. When the whole tenant ledger is read, replayed edges are complete through the ledger (relationships declared to Aether); relationships never recorded in Aether, historical validity beyond recorded valid time, and a freshness SLA remain unknown.'],
         id: 'relationships',
-        partialImplementationReason: 'Relationship360 replays a bounded graph mutation-ledger prefix for the exact entity; ledger replay completeness and a freshness SLA are not established, so replayed relationship edges stay degraded.',
         projectionBindings: [
           {
             projectionId: 'relationship360',

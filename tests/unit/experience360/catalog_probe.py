@@ -37,12 +37,32 @@ def _recording_request(self, method, url, *args, **kwargs):
     return _original_request(self, method, url, *args, **kwargs)
 
 
-def _read_catalog() -> dict:
+_original_exit = TestClient.__exit__
+_CAPTURED: dict = {}
+
+
+def _capturing_exit(self, *exc_info):
+    """Read the whole catalog inside the journey's own app session, just before
+    it shuts down: a later fresh lifespan rebuilds the provider registry and
+    loses the in-memory graph, a fixture artifact rather than product
+    behaviour. The last session to close wins."""
+    if _SEEN:
+        try:
+            _CAPTURED["catalog"] = _read_catalog(self)
+        except Exception as exc:  # noqa: BLE001 - fall back to a fresh read
+            _ERRORS.append(f"in-session read failed: {type(exc).__name__}")
+    return _original_exit(self, *exc_info)
+
+
+def _read_catalog(client=None) -> dict:
     import main
     from shared.intelligence_projections.generated_registry import PRODUCT_360_SURFACE_DEFINITIONS
 
     catalog: dict[str, dict[str, dict]] = {}
-    with TestClient(main.app, base_url="https://testserver") as client:
+    if client is None:
+        client = TestClient(main.app, base_url="https://testserver")
+        client.__enter__()
+    if True:
         client.post("/v1/auth/development-session")
         for surface_id, surface in sorted(PRODUCT_360_SURFACE_DEFINITIONS.items()):
             kinds = set(surface.get("subjectKinds") or ())
@@ -84,6 +104,7 @@ if __name__ == "__main__":
     journey = Path(sys.argv[1]).resolve()
     sys.path.insert(0, str(journey.parent))
     TestClient.request = _recording_request
+    TestClient.__exit__ = _capturing_exit
     status = "ok"
     sink = io.StringIO()
     try:
@@ -93,7 +114,7 @@ if __name__ == "__main__":
         status = f"exit: {str(exc)[:300]}"
     if "failed_step" in sink.getvalue():
         status = "failed: " + sink.getvalue()[:300]
-    catalog = _read_catalog()
+    catalog = _CAPTURED.get("catalog") or _read_catalog()
     print("CATALOG_PROBE_RESULT " + json.dumps({"journey": journey.name, "status": status,
                                                  "subjects": sorted(f"{k}:{i}" for k, i in _SEEN),
                                                  "catalog": catalog}, default=str))
