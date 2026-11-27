@@ -206,7 +206,10 @@ class RepositoryCommerceObservedEventSource:
             }
         return {
             **base,
-            "sourceState": "degraded",
+            # Exact, valid, untruncated source-asserted records for the exact
+            # catalog key are an available record; producer coverage, effect
+            # and freshness stay disclosed as unknown on the slot.
+            "sourceState": "degraded" if invalid or truncated else "available",
             "reason": (
                 "commerce_observation_rows_invalid_or_truncated"
                 if invalid or truncated

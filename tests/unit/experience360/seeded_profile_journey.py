@@ -112,6 +112,12 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
         time.sleep(3.0)
+        if __import__("os").environ.get("SEEDED_DIAG_BRONZE"):
+            diagnostics["bronze"] = [
+                {"pk": sorted(r.get("payload") or {}), "env": {k: (sorted(v) if isinstance(v, dict) else v) for k, v in ((r.get("payload") or {}).get("observation_envelope") or {}).items()}}
+                for name, rows in _IN_MEMORY_STORES.items() if "sdk_events" in name
+                for r in list(rows.values())[:6]
+            ] + [n for n in _IN_MEMORY_STORES if "bronze" in n]
         diagnostics["stores"] = sorted(
             name for name, rows in _IN_MEMORY_STORES.items() if rows
         )
@@ -156,13 +162,16 @@ def _journey() -> dict:
             reads.append(("signals360", "entity", profile_id))
             # The scan's derived signals feed the person's Risk360 assessment.
             reads.append(("risk360", "entity", profile_id))
+        # Signals360 is built around one exact SDK event: read it for the
+        # tenant's own tracked product view as well as for the person.
+        reads.append(("signals360", "event", "seed-web-evt-2"))
         if journey_id and __import__("os").environ.get("SEEDED_DIAG_SECTION_REFS"):
             diagnostics["section_ref_mismatches"] = client.portal.call(
                 _section_ref_mismatches, journey_id)
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
-            frames[surface] = [
+            frames[surface if kind != "event" else f"{surface}:event"] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]
@@ -264,5 +273,5 @@ if __name__ == "__main__":
     import os
 
     os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
-    logging.disable(logging.WARNING)
+    logging.disable(logging.WARNING) if not __import__("os").environ.get("SEEDED_LOGS") else None
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

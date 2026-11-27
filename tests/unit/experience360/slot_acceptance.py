@@ -37,15 +37,19 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "catalog": {
         "agent360": ("capabilities", "delegation_chain", "evidence_trace", "owner_delegator"),
         "campaign360": ("signal_sources", "source_classification"),
-        "commerce360": ("catalog_links", "product_offer_summary"),
+        "commerce360": ("cart_checkout", "catalog_links", "exposures", "product_offer_summary"),
         "communications360": ("thread_summary",),
         "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
                          "risk_events", "tool_calls"),
         "journey360": ("agent_interventions", "journey_summary"),
         "profile360": ("agent_delegations", "location_temporal"),
+        # The onboarding web site's page view: gateway validation joined to the
+        # site's install heartbeat.
+        "signals360": ("quality",),
     },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
+        "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
     "comms": {
@@ -71,7 +75,8 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
         "risk360": ("evidence_trace", "risk_summary"),
-        "signals360": ("signal_summary",),
+        "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
+                       "source_inventory"),
     },
     "social": {
         "social360": ("communities", "evidence_trace", "relationship_map"),
@@ -90,7 +95,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "agent360": ('policy_boundary', 'risk_summary'),
     "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
-    "commerce360": ('cart_checkout', 'exposures', 'risk'),
+    "commerce360": ('risk',),
     "communications360": (
         'agent_authorship', 'journey_links', 'participants', 'policy_state', 'profile_links',
         'response_events', 'risk_flags',
@@ -117,10 +122,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
         'policy_flags', 'propagation_paths', 'social_contagion',
     ),
-    "signals360": (
-        'campaign_links', 'classification', 'linked_entities', 'normalization', 'quality', 'risk_flags',
-        'source_inventory',
-    ),
+    "signals360": ('risk_flags',),
     "social360": (
         'influence_paths', 'multi_hop_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),

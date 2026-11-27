@@ -42,11 +42,11 @@ source_hashes:
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
   "services/api/ingestion/": "sha256:85be8483e91d388fcfe62a513455b40d8137c63b1ae972910dbe56852b426335"
-  "services/api/intelligence/": "sha256:fc0ce3a279611635086583ac6289b6dbac1c43690e600aa2958ec8d336a02361"
+  "services/api/intelligence/": "sha256:c0dae2afbc842184ab7ded37c975f9437f25425122e60ae81beefc291b6028ba"
   "services/api/journeys/": "sha256:76530912eec30965d7f95c17366abe22aed3ffc8460f985de59f7af8064351bf"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:ea2919515d7806692120e91c87cc231a5ae540c544490d11ea1bbed91548add4"
+  "services/api/value/": "sha256:d7b9b483402fb702169a7818b9aa475adfd8f8b45069a0634b6a79aac483173d"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2512,6 +2512,17 @@ namespace. `source_inventory` also joins the exact current tenant site registry
 record as a source fact, without claiming historical site status or fleet
 coverage. It preserves installation evidence while leaving event-time and
 fleet health, mobile installation linkage, and freshness unknown.
+Signals360 reads an exact SDK event written by either intake path: the V1
+`provider_record_id` row, or the `/v1/batch` V2 typed row addressed by its
+exact SDK `event_id` (a row whose own record id conflicts is rejected). Before
+this, events accepted through the V2 path were never found. Staging now turns
+on `AETHER_OBSERVATION_ENVELOPE_ENABLED` and
+`AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED`, so accepted SDK events carry a
+gateway-stamped Envelope-B. A fully verified normalization lineage is
+`available`; `quality` is `available` only when the gateway validation and the
+authenticated site's install signal are both joined, and `degraded` with the
+gateway dimension alone. Semantic correctness, producer coverage, source
+reliability and freshness stay disclosed as unknown.
 A follow-up slice adds partial Signals360 `classification` evidence for exact
 gateway-accepted SDK event types and registry families; source attribution,
 semantic classification, policy, and freshness remain unknown. Workflow360 now

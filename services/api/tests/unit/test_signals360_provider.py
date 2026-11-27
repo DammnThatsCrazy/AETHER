@@ -791,7 +791,8 @@ async def test_signals360_quality_joins_only_exact_authenticated_site_install_he
     )
     result = await Signals360Provider(source=source).project(request, _context())
     quality = _sections(result)["quality"]
-    assert quality.state == "degraded"
+    # Both named quality observations joined: available; gateway-only: degraded.
+    assert quality.state == ("available" if expected_state == "observed" else "degraded")
     assert quality.content["siteInstallHealth"]["state"] == expected_state
     assert "must-not-be-projected" not in str(result.model_dump())
     if expected_state == "observed":
@@ -1356,6 +1357,55 @@ async def test_repository_signals360_source_reads_only_exact_tenant_event_bronze
 
 
 @pytest.mark.asyncio
+async def test_repository_signals360_source_reads_a_typed_v2_bronze_row_by_exact_event_id() -> None:
+    """The /v1/batch V2 writer stores the typed row under its SDK event_id."""
+    observation_id = "evt-signals-typed-v2"
+    envelope = {
+        "tenancy": {"tenant_id": TENANT_A},
+        "observation": {"observation_id": observation_id},
+        "quality": {"validation_state": "gateway:accepted"},
+    }
+    bronze = FakeBronzeRepository(
+        [
+            {"tenant_id": TENANT_A, "event_id": observation_id, "source": "sdk",
+             "payload": {"observation_envelope": envelope}},
+            {"tenant_id": "tenant-signals-b", "event_id": observation_id, "source": "sdk",
+             "payload": {}},
+            # A different event's row is never addressed under this id.
+            {"tenant_id": TENANT_A, "event_id": "evt-other", "source": "sdk", "payload": {}},
+        ]
+    )
+
+    read = await RepositorySignal360Source(bronze=bronze).observation_quality(
+        tenant_id=TENANT_A, observation_id=observation_id,
+    )
+
+    assert [call["filters"] for call in bronze.calls] == [
+        {"tenant_id": TENANT_A, "provider_record_id": observation_id},
+        {"tenant_id": TENANT_A, "event_id": observation_id},
+    ]
+    assert read.available is True and read.complete is True
+    assert read.record["provider_record_id"] == observation_id
+    assert read.record["event_id"] == observation_id
+
+
+@pytest.mark.asyncio
+async def test_repository_signals360_source_rejects_a_typed_row_with_a_conflicting_record_id() -> None:
+    observation_id = "evt-signals-typed-conflict"
+    bronze = FakeBronzeRepository(
+        [{"tenant_id": TENANT_A, "event_id": observation_id, "provider_record_id": "other",
+          "source": "sdk", "payload": {}}]
+    )
+
+    read = await RepositorySignal360Source(bronze=bronze).observation_quality(
+        tenant_id=TENANT_A, observation_id=observation_id,
+    )
+
+    assert read.record is None
+    assert read.reason == "sdk_observation_scope_mismatch"
+
+
+@pytest.mark.asyncio
 async def test_signals360_reports_empty_only_for_a_complete_exact_entity_read() -> None:
     source = FakeSignalSource(SignalSummaryRead((), available=True, complete=True))
 
@@ -1625,7 +1675,8 @@ async def test_signals360_normalization_discloses_only_exact_gateway_adapter_lin
     result = await Signals360Provider(source=source).project(request, _context())
     section = _sections(result)["normalization"]
     assert source.quality_calls == [(TENANT_A, event_id)]
-    assert section.state == "degraded"
+    # The full lineage verifies: available, with the unknowns kept in content.
+    assert section.state == "available"
     assert section.content["adapterVersion"] == "1.0.0"
     assert section.content["envelopeSchemaVersion"] == "1.0.0"
     assert section.content["semanticCorrectness"] == "unknown"

@@ -210,6 +210,16 @@ def _journey() -> dict:
              {"productId": PRODUCT_ID, "name": "Seed Mug", "price": 50, "currency": "USD"}),
             ("product_viewed", "2026-11-22T10:00:30.000Z",
              {"productId": PROVIDER_PRODUCT_ID, "name": "SDK Kettle Name", "price": 41, "currency": "USD"}),
+            # The storefront's recommendation module shows the mug, and the
+            # shopper adds it to the cart and starts checkout: exact
+            # catalog-keyed exposure and cart/checkout observations.
+            ("recommendation_exposed", "2026-11-22T10:00:10.000Z",
+             {"contentType": "product", "contentId": PRODUCT_ID, "recommendationId": "seed-reco-1",
+              "position": 1}),
+            ("cart_item_added", "2026-11-22T10:00:40.000Z",
+             {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "quantity": 1}),
+            ("checkout_started", "2026-11-22T10:00:50.000Z",
+             {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "checkoutId": "seed-checkout-1"}),
             ("order_completed", "2026-11-22T10:01:00.000Z",
              {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
               "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),

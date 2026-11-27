@@ -158,10 +158,14 @@ def _journey() -> dict:
                 break
             time.sleep(0.5)
 
-        for surface, kind in SURFACES:
+        # Signals360 describes the exact landing event, linked to the campaign
+        # by its tenant-scoped touchpoint.
+        reads = [(surface, kind, campaign_id, surface) for surface, kind in SURFACES]
+        reads.append(("signals360", "event", "seed-campaign-evt-0", "signals360:event"))
+        for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
-                         {"surfaceId": surface, "subject": {"kind": kind, "id": campaign_id}})
-            frames[surface] = [
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            frames[key] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]

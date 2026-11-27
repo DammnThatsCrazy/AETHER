@@ -339,6 +339,12 @@ def _journey() -> dict:
                 (view, "2026-11-23T10:00:05.000Z",
                  {"name": "Pricing"} if option["native"] else {"path": "/pricing", "title": "Pricing"}),
             ]
+            if sdk_id == "web":
+                # The web loader's own install heartbeat (heartbeat.ts), which
+                # the install verifier reads back for the site's health.
+                beat = {"siteId": site_id, "installMode": "snippet"}
+                events += [("sdk_loaded", "2026-11-23T09:59:58.000Z", beat),
+                           ("sdk_initialized", "2026-11-23T09:59:59.000Z", beat)]
             response = sdk.request("POST", "/v1/batch", json={
                 "sentAt": "2026-11-23T10:00:06.000Z",
                 "batch": [
@@ -382,6 +388,14 @@ def _journey() -> dict:
         frame = call(client, "POST", "/v1/experience360/frames",
                      {"surfaceId": "profile360", "subject": {"kind": "entity", "id": profile_id}})
         out["profile360"] = [
+            {"id": slot["id"], "state": slot["state"], "reasonCodes": slot.get("reasonCodes", [])}
+            for slot in frame["slots"]
+        ]
+        # Signals360 describes one exact SDK event: the web site's page view,
+        # with its gateway validation and the site's install health.
+        frame = call(client, "POST", "/v1/experience360/frames",
+                     {"surfaceId": "signals360", "subject": {"kind": "event", "id": "seed-onboard-web-1"}})
+        out["signals360_event"] = [
             {"id": slot["id"], "state": slot["state"], "reasonCodes": slot.get("reasonCodes", [])}
             for slot in frame["slots"]
         ]

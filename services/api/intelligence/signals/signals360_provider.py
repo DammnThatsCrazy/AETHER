@@ -433,6 +433,18 @@ class RepositorySignal360Source:
                 },
                 limit=2,
             )
+            if isinstance(rows, list) and not rows:
+                # The /v1/batch V2 writer (``bronze_bulk``) stores the typed row
+                # under its exact SDK ``event_id`` (unique per tenant and schema
+                # version) and has no ``provider_record_id`` column. Read it by
+                # that exact id; the row is then addressed by the same id.
+                rows = [
+                    _typed_sdk_row(row, observation_id)
+                    for row in await self._bronze.find_many(
+                        filters={"tenant_id": tenant_id, "event_id": observation_id},
+                        limit=2,
+                    )
+                ]
         except Exception:  # noqa: BLE001 - storage diagnostics stay private
             return ObservationQualityRead(None, False, False, "sdk_observation_bronze_unavailable")
 
@@ -2615,7 +2627,12 @@ def _quality_section(
     quality_evidence = [evidence, *([site_evidence] if site_evidence else [])]
     section = ProjectionSection(
         id="quality",
-        state="degraded",
+        # Both quality observations the slot names (the gateway's accepted
+        # validation of this exact event and its authenticated site's current
+        # install signal) are joined: the record is available, with source
+        # reliability, semantics and freshness SLA disclosed as unknown. An
+        # event with no site install join keeps only one dimension: degraded.
+        state="available" if site_evidence else "degraded",
         title="Observation ingestion quality",
         content={
             "tenantId": tenant_id,
@@ -2668,7 +2685,7 @@ def _normalization_section(
 
     The envelope proves that the gateway accepted one normalized event. It
     does not prove semantic correctness, complete source mapping, or producer
-    coverage, so the slot remains degraded even with a valid record.
+    coverage; those stay disclosed as unknown on an otherwise available record.
     """
     reason: Optional[str] = None
     row: Optional[dict[str, Any]] = None
@@ -2759,7 +2776,11 @@ def _normalization_section(
     )
     section = ProjectionSection(
         id="normalization",
-        state="degraded",
+        # The exact event's full normalization lineage (adapter, adapter
+        # version, envelope schema, registry-valid type and family, gateway
+        # acceptance) is verified above; semantic correctness, producer
+        # coverage and freshness stay disclosed as unknown in the content.
+        state="available",
         title="Canonical observation normalization",
         content={
             "tenantId": tenant_id,
@@ -3133,6 +3154,22 @@ _ENGINE_SIGNAL_KIND = "behavioral_engine_observation"
 #: observation shape (``id``/``signal_family``/``outputs``): the behavioral
 #: engines (``POST /v1/behavioral/scan/{entity_id}``).
 _ENGINE_SOURCE_TAGS = frozenset({"behavioral_engine"})
+
+
+def _typed_sdk_row(row: Any, observation_id: str) -> Any:
+    """Address a typed V2 Bronze SDK row by its exact ``event_id``.
+
+    Only a row whose own ``event_id`` equals the requested id and that carries
+    no conflicting ``provider_record_id`` is addressed; anything else is
+    returned unchanged so the caller's exact-scope checks reject it.
+    """
+    if (
+        isinstance(row, dict)
+        and row.get("event_id") == observation_id
+        and row.get("provider_record_id") in (None, observation_id)
+    ):
+        return {**row, "provider_record_id": observation_id}
+    return row
 
 
 def _normalize_signal_row(row: Any) -> Any:

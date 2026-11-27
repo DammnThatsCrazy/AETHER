@@ -112,7 +112,7 @@ def test_signed_order_webhook_reaches_bronze_outbox_and_silver_revenue(journey):
 
 
 def test_sdk_product_view_fills_the_catalog_gap(journey):
-    assert journey["sdk_accepted"] == 3, journey["sdk_rejected"]
+    assert journey["sdk_accepted"] == 6, journey["sdk_rejected"]
     assert journey["catalog_product"] == {"source_provider": "sdk", "title": "Seed Mug"}
 
 

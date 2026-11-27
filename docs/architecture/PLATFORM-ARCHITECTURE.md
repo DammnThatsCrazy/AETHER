@@ -112,7 +112,7 @@ source_hashes:
   "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:88d986fc8b487465208f239ce6bf90c7666ec925f1076d6abc3a9c713cad974d"
-  "services/api/value/commerce/commerce360_provider.py": "sha256:635f93631d2946d681c9f3d98c8f6b2bb929fc9a200c42b70afeeacdd49b085c"
+  "services/api/value/commerce/commerce360_provider.py": "sha256:2a4652b8fbbf520aa58845c60dbd381a6e36681e19330877770a050d27cd7ea9"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:f2e4d9a401fe5458202ec6af80634e8d2e06d894e31bdbe31b25eba99bc83942"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
@@ -978,7 +978,11 @@ aggregate; a positive claim uses its live mutation ID. Historical and bounded
 membership reads remain unknown, and roster completeness and freshness remain
 unavailable. Commerce360 exposes lifecycle and provenance for exact product or
 offer catalog revisions only; inventory availability, current offer price, and
-freshness remain unknown. Location360 `timezone` remains unknown because no
+freshness remain unknown. Its `exposures` and `cart_checkout` slots are
+`available` when exact, valid, untruncated source-asserted Silver rows exist for
+the canonical product or offer (invalid or truncated reads stay `degraded`);
+producer coverage, effect, current cart state and freshness remain disclosed as
+unknown, and `evidence_trace` follows the observation reads it traces. Location360 `timezone` remains unknown because no
 exact tenant-scoped geographic timezone mapping is connected, and the provider
 does not infer a zone from coordinates, place labels, or source-clock metadata.
 
