@@ -116,6 +116,13 @@ async def write_execution_fact(
         "ai_execution_fact_written_total",
         labels={"provider": observed.provider, "cost_basis": selection.cost_basis},
     )
+    try:
+        # Link the fact to its exact run-linked AgentExecution when one exists.
+        from actions.agent.run_linked_execution_writer import link_invocation_fact
+
+        await link_invocation_fact(fact.model_dump(mode="json"))
+    except Exception as exc:  # noqa: BLE001 - linking never fails the fact write
+        logger.warning("ai_execution_fact execution link failed: %s", type(exc).__name__)
     return DISPOSITION_WRITTEN, fact
 
 

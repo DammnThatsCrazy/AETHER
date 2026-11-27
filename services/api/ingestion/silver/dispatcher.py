@@ -658,6 +658,23 @@ class SilverDispatcher:
                         # after verified referral + campaign resolution.
                         await projector._emit_to_canonical_activity(result.table, result.rows)
                     outcome.results.append(result)
+                    if isinstance(projector, AgentExecutionProjector) and result.rows:
+                        # Canonical run-linked AgentExecution from a validated
+                        # deployment's lifecycle event (exact refs only).
+                        try:
+                            from actions.agent.run_linked_execution_writer import (
+                                LIFECYCLE_STATUS,
+                                TOOL_CALL_EVENTS,
+                                record_lifecycle_execution,
+                                record_tool_call_edge,
+                            )
+
+                            if event_type in LIFECYCLE_STATUS:
+                                await record_lifecycle_execution(event, result.rows[0])
+                            elif event_type in TOOL_CALL_EVENTS:
+                                await record_tool_call_edge(event, result.rows[0])
+                        except Exception as exc:  # noqa: BLE001 - never fails Silver
+                            logger.warning("run-linked execution write failed: %s", type(exc).__name__)
                     # Fire-and-forget graph mutations; never block or fail Silver writes
                     asyncio.create_task(_graph_projector.maybe_emit(result, event))
                     # Fire-and-forget capability-catalog maintenance; mirrors the graph

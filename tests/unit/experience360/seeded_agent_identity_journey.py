@@ -90,6 +90,15 @@ def _journey() -> dict:
             "effective_at": "2026-11-01T00:00:00Z",
         })
 
+        # The run happens after its definition is registered: a run can only
+        # reference a definition revision that existed when the run started.
+        from datetime import datetime, timedelta, timezone
+
+        base = datetime.now(timezone.utc)
+
+        def at_offset(milliseconds: int) -> str:
+            return (base + timedelta(milliseconds=milliseconds)).isoformat().replace("+00:00", "Z")
+
         def event(seq: int, name: str, at: str, **props) -> dict:
             return {"id": f"ai-agent-{seq}", "type": name, "timestamp": at, "userId": PERSON,
                     "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
@@ -98,17 +107,27 @@ def _journey() -> dict:
                     "context": {"agentDeployment": {"deploymentId": deployment},
                                 "library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}}
 
-        accepted = call("POST", "/v1/batch", {"sentAt": "2026-11-26T10:00:10.000Z", "batch": [
-            event(0, "agent_execution_started", "2026-11-26T10:00:00.000Z", toolName="search"),
-            event(1, "agent_tool_invocation_observed", "2026-11-26T10:00:02.000Z", toolName="search",
+        time.sleep(1.0)  # every event time below is now in the past
+        accepted = call("POST", "/v1/batch", {"sentAt": at_offset(900), "batch": [
+            # The person's request that the tenant's workflow run reacts to; the
+            # run names it as its trigger by exact event id.
+            {"id": "ai-trigger-1", "type": "track", "timestamp": at_offset(50), "userId": PERSON,
+             "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
+             "properties": {"event": "shopping_task_requested"},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"},
+                         "surface": "server", "schemaVersion": "1.0.0",
+                         "sequence": {"event": 1, "session": 1}}},
+            event(0, "agent_execution_started", at_offset(100), toolName="search",
+                  triggerEventId="ai-trigger-1", workflowRevision=1),
+            event(1, "agent_tool_invocation_observed", at_offset(300), toolName="search",
                   serverName=MCP_SERVER, provider="catalog-co", protocol="mcp"),
-            event(2, "agent_execution_succeeded", "2026-11-26T10:00:05.000Z"),
+            event(2, "agent_execution_succeeded", at_offset(600)),
             # Model invocation telemetry from the tenant's server credential: the
             # agent runtime reports usage and cost, never prompt or completion.
-            {"id": "ai-invocation-1", "type": "ai_invocation_observed", "timestamp": "2026-11-26T10:00:03.000Z",
+            {"id": "ai-invocation-1", "type": "ai_invocation_observed", "timestamp": at_offset(400),
              "userId": PERSON, "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
              "properties": {
-                 "invocation_id": "ai-invocation-1", "observed_at": "2026-11-26T10:00:03Z",
+                 "invocation_id": "ai-invocation-1", "observed_at": at_offset(400),
                  "workflow_run_id": WORKFLOW_RUN, "action_id": RUN, "agent_id": AGENT, "entity_id": PERSON,
                  "task_type": "product_search", "provider": "model-provider", "model": "model-x",
                  "status": "succeeded", "currency": "USD", "input_tokens": 1200, "output_tokens": 300,

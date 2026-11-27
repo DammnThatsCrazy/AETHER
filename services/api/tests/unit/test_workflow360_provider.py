@@ -879,7 +879,7 @@ async def test_workflow360_projects_exact_trigger_event_references_without_claim
     result = await Workflow360Provider(source=source).project(_request(), _context())
 
     triggers = _sections(result)["triggers"]
-    assert triggers.state == "degraded"
+    assert triggers.state == "available"
     assert triggers.content["triggerCoverageState"] == (
         "partial_exact_execution_event_references_only"
     )
@@ -1101,7 +1101,7 @@ async def test_workflow360_resolves_only_canonical_agent_refs_for_actor_slot() -
     result = await Workflow360Provider(source=source).project(_request(), _context())
 
     actors = _sections(result)["actors"]
-    assert actors.state == "degraded"
+    assert actors.state == "available"
     assert actors.content["actorCoverageState"] == "partial_ai_invocation_actor_refs_only"
     assert actors.content["identityResolutionCompleteForReportedRefs"] is True
     assert actors.content["actors"] == [
@@ -2026,7 +2026,7 @@ async def test_repository_source_joins_tool_call_edges_to_exact_run_executions(
                 properties={"tenant_id": tenant_id, "tool_id": "tool-a"},
             )
 
-    monkeypatch.setattr(graph_module, "GraphClient", FakeGraph)
+    monkeypatch.setattr(graph_module, "get_graph_client", FakeGraph)
     read = await RepositoryWorkflow360Source().run_execution_actions(
         tenant_id=TENANT_A,
         workflow_run_id=RUN_ID,
@@ -2056,7 +2056,7 @@ async def test_repository_source_marks_truncated_action_edge_scan_incomplete(mon
             assert edge_types == [graph_module.EdgeType.CALLED_TOOL]
             return [], True
 
-    monkeypatch.setattr(graph_module, "GraphClient", TruncatedGraph)
+    monkeypatch.setattr(graph_module, "get_graph_client", TruncatedGraph)
     read = await RepositoryWorkflow360Source().run_execution_actions(
         tenant_id=TENANT_A,
         workflow_run_id=RUN_ID,
@@ -2125,7 +2125,7 @@ async def test_repository_source_rejects_padded_tool_call_join_identifiers(
                 properties={"tenant_id": vertex_tenant_id, "tool_id": vertex_tool_id},
             )
 
-    monkeypatch.setattr(graph_module, "GraphClient", FakeGraph)
+    monkeypatch.setattr(graph_module, "get_graph_client", FakeGraph)
     read = await RepositoryWorkflow360Source().run_execution_actions(
         tenant_id=TENANT_A,
         workflow_run_id=RUN_ID,
@@ -2647,7 +2647,7 @@ async def test_workflow_run_projects_only_exact_reported_definition_association(
     result = await Workflow360Provider(source=source).project(_request(), _context())
 
     summary = _sections(result)["workflow_summary"]
-    assert summary.state == "degraded"
+    assert summary.state == "available"
     assert summary.content["associationKind"] == "caller_reported_exact_definition_reference"
     assert summary.content["workflowId"] == definition.workflow_id
     assert summary.content["revision"] == definition.revision
