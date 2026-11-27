@@ -112,12 +112,6 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
         time.sleep(3.0)
-        if __import__("os").environ.get("SEEDED_DIAG_BRONZE"):
-            diagnostics["bronze"] = [
-                {"pk": sorted(r.get("payload") or {}), "env": {k: (sorted(v) if isinstance(v, dict) else v) for k, v in ((r.get("payload") or {}).get("observation_envelope") or {}).items()}}
-                for name, rows in _IN_MEMORY_STORES.items() if "sdk_events" in name
-                for r in list(rows.values())[:6]
-            ] + [n for n in _IN_MEMORY_STORES if "bronze" in n]
         diagnostics["stores"] = sorted(
             name for name, rows in _IN_MEMORY_STORES.items() if rows
         )
@@ -273,5 +267,5 @@ if __name__ == "__main__":
     import os
 
     os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
-    logging.disable(logging.WARNING) if not __import__("os").environ.get("SEEDED_LOGS") else None
+    logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))
