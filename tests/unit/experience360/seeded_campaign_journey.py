@@ -22,6 +22,7 @@ set by billing or an operator, not by the tenant.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import sys
 import time
@@ -34,7 +35,8 @@ from seeded_agentic_journey import _apply_staging_flags  # noqa: E402
 
 TENANT = "local-development"
 ANONYMOUS = "seed-campaign-anon-1"
-USER = "seed-campaign-user-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-campaign-user-1")
 SESSION = "seed-campaign-session-1"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
 UTM = {

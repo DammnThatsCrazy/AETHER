@@ -20,6 +20,7 @@ those frames must present.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import sys
 import time
@@ -30,7 +31,8 @@ sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 
-USER = "seed-user-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-user-1")
 ANONYMOUS = "seed-anon-p1"
 SESSION = "seed-session-p1"
 LIBRARY = {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"}

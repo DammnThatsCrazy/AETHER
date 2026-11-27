@@ -28,6 +28,7 @@ state, reason codes and evidence count.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import sys
 import time
@@ -39,7 +40,8 @@ sys.path.insert(0, str(HERE))
 from seeded_agentic_journey import TENANT  # noqa: E402
 from seeded_commerce_slots_journey import _apply_flags, _slots  # noqa: E402
 
-USER = "seed-comms-recipient-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-comms-recipient-1")
 ANONYMOUS = "seed-comms-anon-1"
 SESSION = "seed-comms-session-1"
 RECIPIENT = "seed-recipient@example.com"

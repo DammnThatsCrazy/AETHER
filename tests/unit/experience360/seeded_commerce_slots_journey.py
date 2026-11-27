@@ -51,7 +51,8 @@ SHOP_ACCOUNT = f"shop:{SHOP_DOMAIN}"
 WEBHOOK_SECRET = "seed-shopify-webhook-secret"
 ORGANIZATION = "seed-commerce-org-1"
 AGENT = "seed-commerce-agent-1"
-USER = "seed-commerce-buyer-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-commerce-buyer-1")
 ANONYMOUS = "seed-commerce-anon-1"
 SESSION = "seed-commerce-session-1"
 FIXTURES = HERE / "fixtures"

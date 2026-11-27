@@ -37,7 +37,8 @@ sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 
-USER = "people-user-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "people-user-1")
 SECOND_USER = "people-user-2"
 ANONYMOUS = "people-anon-1"
 SESSION = "people-session-1"

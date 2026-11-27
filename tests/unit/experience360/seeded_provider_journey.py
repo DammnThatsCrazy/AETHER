@@ -66,7 +66,8 @@ PRODUCT_SEARCH_RESPONSE = {
                   "inventory": [{"quantity": 3}]}],
     }]},
 }
-USER = "seed-buyer-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-buyer-1")
 ANONYMOUS = "seed-buyer-anon-1"
 ORDER = {
     "order_id": ORDER_ID,

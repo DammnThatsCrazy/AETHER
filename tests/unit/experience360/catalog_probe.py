@@ -14,6 +14,7 @@ import io
 import json
 import runpy
 import sys
+import time
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -24,6 +25,7 @@ RANK = {"available": 6, "partial": 5, "degraded": 4, "stale": 4, "empty": 3,
         "unknown": 2, "missing": 1, "suppressed": 1, "not_applicable": 0}
 
 _SEEN: set[tuple[str, str]] = set()
+_ERRORS: list[str] = []
 _original_request = TestClient.request
 
 
@@ -48,11 +50,20 @@ def _read_catalog() -> dict:
             for kind, subject_id in sorted(_SEEN):
                 if kind not in kinds:
                     continue
-                response = _original_request(client, "POST", "/v1/experience360/frames", json={
-                    "surfaceId": surface_id, "subject": {"kind": kind, "id": subject_id}})
+                for _attempt in range(30):
+                    response = _original_request(client, "POST", "/v1/experience360/frames", json={
+                        "surfaceId": surface_id, "subject": {"kind": kind, "id": subject_id}})
+                    if response.status_code != 429:
+                        break
+                    # A shared tenant reads many frames; honour the burst limit.
+                    time.sleep(min(float(response.headers.get("Retry-After") or 1), 5.0))
                 if response.status_code != 200:
+                    _ERRORS.append(f"{surface_id} {kind}:{subject_id} -> {response.status_code} {response.text[:160]}")
                     continue
-                for slot in response.json().get("slots") or []:
+                body = response.json()
+                if not body.get("slots"):
+                    _ERRORS.append(f"{surface_id} {kind}:{subject_id} -> no slots: {str(body)[:200]}")
+                for slot in body.get("slots") or []:
                     current = best.get(slot["id"])
                     if current is None or RANK.get(slot["state"], 0) > RANK.get(current["state"], 0):
                         best[slot["id"]] = {"state": slot["state"], "subject": f"{kind}:{subject_id}",
