@@ -50,17 +50,20 @@ MUST_PRESENT = {
     "value360": {
         "attribution_credits",
         "campaign_and_attribution_context",
-        "confidence",
         "conversion_inventory",
         "economic_facts_and_state",
         "evidence_trace",
         "ltv",
         "measured_outcomes",
         "payments_and_commerce_evidence",
-        "web2_value",
-        "web3_value",
     },
 }
+#: Slots whose own read is complete but finds nothing for this campaign: no
+#: completed payment on a supported Web2/Web3 rail (the payment-rails producer
+#: is off in staging) and no model-reported attribution confidence. They read
+#: ``empty`` rather than being capped by an unrelated source (AI execution cost
+#: has no campaign scope).
+MUST_BE_EMPTY = {"value360": {"confidence", "web2_value", "web3_value"}}
 
 
 @pytest.fixture(scope="module")
@@ -105,6 +108,12 @@ def test_seeded_slots_present_data(journey, surface):
         if slots[slot_id]["state"] not in PRESENTING
     }
     assert not not_presenting, f"{surface} slots stopped presenting: {not_presenting}"
+    not_empty = {
+        slot_id: slots[slot_id]["state"]
+        for slot_id in MUST_BE_EMPTY.get(surface, ())
+        if slots[slot_id]["state"] != "empty"
+    }
+    assert not not_empty, f"{surface} slots should read empty: {not_empty}"
     not_available = {
         slot_id: slots[slot_id]["state"]
         for slot_id in MUST_BE_AVAILABLE[surface]

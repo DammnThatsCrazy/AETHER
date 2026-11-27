@@ -20,7 +20,7 @@ source_hashes:
   "services/api/alembic/versions/20261104_value_confidence_evaluations.py": "sha256:a1fe73a59fdb96e4a6f52d449351a15a3eb29bdc4a382240a5cbddac5e1dd1a0"
   "services/api/alembic/versions/20261104_value_model_approval_policy_evidence.py": "sha256:a1ae593245fa190b8ae220494b38735641f40df0d220c50ba70cbf6bfcc52270"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
-  "services/api/value/economic/economic360_provider.py": "sha256:011bf1efd42cea09833ecb8d9b10d39df0daa7a5dbdfc0aa9169a111ac420991"
+  "services/api/value/economic/economic360_provider.py": "sha256:8dc29cae30d8e90e59e53c6734cc89f80dad4a2bdaebde64d05495531a61ec29"
   "services/api/value/economic/routes.py": "sha256:06f9a6abcc075c506423253e071386eedcc3a7cb88589752e4bfd3cf60235ec7"
   "services/api/value/economic/value_confidence_evaluation.py": "sha256:f13f70a0f685487f0770981b77ddd2ac09beec99d55a602250f72a6c937a5d41"
 ---

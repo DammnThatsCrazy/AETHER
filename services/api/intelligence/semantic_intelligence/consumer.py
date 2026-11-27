@@ -184,7 +184,7 @@ class SemanticEventConsumer:
             return
         from journeys.measurement.episodes.engine import EpisodeEngine
 
-        await EpisodeEngine().ingest_observation(
+        record = await EpisodeEngine().ingest_observation(
             tenant_id=tenant_id,
             subject=EntityRef(
                 kind=observation.target_type.value,
@@ -195,11 +195,16 @@ class SemanticEventConsumer:
             observation_authority="semantic_intelligence.silver_semantic_observations",
             event_time=observation.occurred_at.isoformat(),
             source_event_id=observation.source_event_id,
-            # This producer records no journey touchpoint references. An
-            # explicit empty inventory says exactly that; None would read as a
-            # legacy record whose reference list is unavailable.
+            # Opened with an explicit empty inventory (None would read as a
+            # legacy record whose reference list is unavailable); the exact
+            # touchpoint and journey links are added by the linker below.
             journey_touchpoint_ids=[],
         )
+        # Exact cross-domain links: the touchpoint and current journey that the
+        # same source event produced (never a subject or time join).
+        from journeys.measurement.episodes.reference_linker import link_episode_source_event
+
+        await link_episode_source_event(tenant_id, record.episode_id, observation.source_event_id)
 
     async def on_validated_event(self, event: Event) -> None:
         payload = event.payload or {}

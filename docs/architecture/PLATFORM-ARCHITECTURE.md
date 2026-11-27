@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:e840cc3c35f3f682614a643152b0f1d570c9339b525b12e3e39747c7b06d1249"
+  "packages/shared/": "sha256:d45e71ef93aca0df9d79f6ba9e0cffd4df6b833b513bea646777fb6adcb8a123"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -117,7 +117,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:f2e4d9a401fe5458202ec6af80634e8d2e06d894e31bdbe31b25eba99bc83942"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:011bf1efd42cea09833ecb8d9b10d39df0daa7a5dbdfc0aa9169a111ac420991"
+  "services/api/value/economic/economic360_provider.py": "sha256:8dc29cae30d8e90e59e53c6734cc89f80dad4a2bdaebde64d05495531a61ec29"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -1159,7 +1159,14 @@ unknown, and all four product slots remain partial.
 Three required slots remain incomplete because of missing source contracts.
 Episode360 `touchpoints` now resolves only `journey_touchpoint_ids` explicitly
 recorded by tenant-scoped EpisodeRecords against canonical tenant-scoped
-touchpoint rows with evidence. Legacy records, complete link inventory,
+touchpoint rows with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. A `ProjectionSection` that several
+domain slots bind may carry `slotStates`, one state per slot; composition then
+uses that slot's own state instead of the shared section aggregate (evidence
+and exact-claim rules unchanged). Economic360's shared `evidence` section uses
+it so Value360 `web2_value`, `web3_value` and `confidence` follow their own
+payment and attribution-credit reads: AI execution cost, which has no journey or
+campaign scope, no longer caps them, and a complete read with no qualifying
+claim is `empty`. Legacy records, complete link inventory,
 policy, freshness, and attribution links remain unknown; Journey touchpoints,
 timing, labels, and attribution records do not create episode links. Risk360
 `anomaly_events` remains partial: typed-subject Gold alerts and optional exact

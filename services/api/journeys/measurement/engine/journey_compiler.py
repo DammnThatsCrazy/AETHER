@@ -468,6 +468,13 @@ class JourneyCompiler:
         persisted = await self._journey_repo.create_version(
             new_version, steps=steps
         )
+        # Episodes built from this version's touchpoint events gain their exact
+        # touchpoint and journey links (best-effort; never fails compilation).
+        from journeys.measurement.episodes.reference_linker import link_journey_version_episodes
+
+        await link_journey_version_episodes(
+            tenant_id, persisted if isinstance(persisted, dict) else new_version
+        )
 
         logger.info(
             "Journey compiled v2: tenant=%s profile=%s activities=%d web3=%d agent=%d "

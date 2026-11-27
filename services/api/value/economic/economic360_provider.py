@@ -3611,6 +3611,18 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # A slot whose own read is complete but produced no exact claim (no
+        # qualifying Web2/Web3 payment, no model-reported confidence) is empty,
+        # not available.
+        claimed_slots = {slot for claim in claims for slot in (claim.domainSlotIds or [])}
+        sections = [
+            section.model_copy(update={"slotStates": {
+                slot: ("empty" if state == "available" and slot not in claimed_slots else state)
+                for slot, state in section.slotStates.items()
+            }})
+            if section.slotStates else section
+            for section in sections
+        ]
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,
@@ -3961,8 +3973,24 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # Several Value360 slots bind this one section. Each slot's own read
+        # decides its state, so an unrelated incomplete source (for example AI
+        # execution cost, which has no journey or campaign scope) does not cap
+        # payment value or confidence. Composition still requires each slot's
+        # exact evidence-backed claim.
+        slot_states: dict[str, str] = {}
+        if operation_evidence is not None:
+            operations_complete = (
+                not operation_evidence_partial
+                and operation_evidence.get("completeness") != "unknown"
+            )
+            for slot in (VALUE_WEB2_SLOT_ID, VALUE_WEB3_SLOT_ID):
+                slot_states[slot] = "available" if operations_complete else "degraded"
+        if attribution_credits.get("state") in {"available", "degraded"}:
+            slot_states[VALUE_CONFIDENCE_SLOT_ID] = str(attribution_credits["state"])
         return ProjectionSection(
             id="evidence",
+            slotStates=slot_states or None,
             state=(
                 "degraded"
                 if source_partial

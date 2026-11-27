@@ -354,6 +354,36 @@ class JourneyRepository:
             )
             return [dict(r) for r in rows]
 
+    async def find_current_by_touchpoint_id(
+        self, tenant_id: str, touchpoint_id: str, *, limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Current journey versions whose recorded ``touchpoint_ids`` hold this id.
+
+        An exact containment read: callers needing one canonical journey pass a
+        small ``limit`` and treat more than one match as ambiguous.
+        """
+        if not tenant_id or not touchpoint_id or limit <= 0:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [
+                v for v in _local_store.values()
+                if v.get("tenant_id") == tenant_id
+                and v.get("is_current")
+                and touchpoint_id in [str(t) for t in (v.get("touchpoint_ids") or [])]
+            ]
+            return rows[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM journey_versions
+                WHERE tenant_id=$1 AND is_current=TRUE AND touchpoint_ids @> $2::jsonb
+                LIMIT $3
+                """,
+                tenant_id, json.dumps([touchpoint_id]), limit,
+            )
+            return [dict(r) for r in rows]
+
     async def list_current(
         self,
         tenant_id: str,

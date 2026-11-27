@@ -42,11 +42,11 @@ source_hashes:
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:2441d77929be24596f4d4b1fa399a5f778a7cb19ab8cc3d056ce2f93ef8d8190"
   "services/api/ingestion/": "sha256:85be8483e91d388fcfe62a513455b40d8137c63b1ae972910dbe56852b426335"
-  "services/api/intelligence/": "sha256:c0dae2afbc842184ab7ded37c975f9437f25425122e60ae81beefc291b6028ba"
-  "services/api/journeys/": "sha256:76530912eec30965d7f95c17366abe22aed3ffc8460f985de59f7af8064351bf"
+  "services/api/intelligence/": "sha256:08bbc9516ba11d2761a630deaf01b0652d0193731b4c423cb0f7b2b37d6167b2"
+  "services/api/journeys/": "sha256:d21a1548aa4f55825e9a788834d1580c7f80b28cb9b7d4aaab1ec66828f9a4c0"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:d7b9b483402fb702169a7818b9aa475adfd8f8b45069a0634b6a79aac483173d"
+  "services/api/value/": "sha256:cd8bb36ca8298e15ea6b665ffb3e63eb5fdd81bcb0be233583692d917adc5b93"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2457,7 +2457,7 @@ changes add no HTTP routes and do not complete any surface.
 
 Episode360 `touchpoints` now resolves only explicitly recorded
 `journey_touchpoint_ids` from tenant-scoped episode rows to canonical
-tenant-scoped touchpoint records with evidence. Legacy references, complete
+tenant-scoped touchpoint records with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. Legacy references, complete
 link inventory, policy, freshness, and attribution links remain unknown.
 Journey360 `episodes` also joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy

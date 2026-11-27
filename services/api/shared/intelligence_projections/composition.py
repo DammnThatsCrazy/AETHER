@@ -636,8 +636,11 @@ def _compose_slot_content(
                 binding_states.append("missing")
                 reasons.append("bound_projection_section_missing")
                 continue
-            source_states.append(section.state)
-            binding_states.append(section.state)
+            # A section shared by several slots may state each slot's own
+            # state; this slot is then composed from it, not the aggregate.
+            section_state = (section.slotStates or {}).get(slot_id, section.state)
+            source_states.append(section_state)
+            binding_states.append(section_state)
             section_authorities = binding_authorities
             if section.canonicalAuthorityRefs is not None:
                 requested_authorities = section.canonicalAuthorityRefs
@@ -652,11 +655,11 @@ def _compose_slot_content(
                     section_authorities = []
                 else:
                     section_authorities = sorted(set(requested_authorities))
-            if section.state == "suppressed":
+            if section_state == "suppressed":
                 source_policy_suppressed = True
-            if section.state == "conflicted":
+            if section_state == "conflicted":
                 source_conflicted = True
-            if section.state in {
+            if section_state in {
                 "missing",
                 "unknown",
                 "unavailable",
@@ -666,21 +669,21 @@ def _compose_slot_content(
                 incomplete_bound_source = True
                 # Say why: the section's own state and warnings, so a slot that
                 # cannot be read is never left without a reason.
-                reasons.append(f"bound_projection_section_{section.state}")
+                reasons.append(f"bound_projection_section_{section_state}")
                 reasons.extend(str(w) for w in (section.warnings or []) if w)
             section_evidence: list[EvidenceRef] = []
-            if section.state == "available" and section.content is not None:
+            if section_state == "available" and section.content is not None:
                 section_payload = {
                     "projectionId": projection_id,
                     "sectionId": section_id,
-                    "state": section.state,
+                    "state": section_state,
                     "content": copy.deepcopy(section.content),
                     "warnings": list(section.warnings or []),
                 }
                 section_evidence = _collect_evidence_refs(section_payload["content"])
                 section_payloads.append(section_payload)
                 evidence_refs.extend(section_evidence)
-            elif section.state == "available":
+            elif section_state == "available":
                 reasons.append("available_section_content_missing")
 
             provenance.append(

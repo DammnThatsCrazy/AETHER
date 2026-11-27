@@ -3139,3 +3139,42 @@ async def test_profile_location_temporal_routes_exact_entity_to_geographic360_af
         "timeline",
     }
     assert "slot_disclosed_limitations" in slot.reasonCodes
+
+
+def _slot_state_frame(state_section: ProjectionSection):
+    claim = ClaimEnvelope(
+        id="profile-claim-slot-state", kind="identity_observation", subject=SUBJECT,
+        evidenceRefs=[EVIDENCE], claims=["The entity has an observed profile record."],
+        domainSlotIds=[SLOT_ID],
+    )
+    return _compose(_result(
+        [
+            ProjectionSection(id="summary", state="available",
+                              content={"entityId": SUBJECT.id, "evidenceRefs": [EVIDENCE]}),
+            state_section,
+        ],
+        degradation=ProjectionDegradation(level="partial", reasons=["dependency_unavailable"]),
+        claims=[claim],
+    ))
+
+
+def test_a_shared_section_states_this_slots_own_state() -> None:
+    # The shared section is degraded for a sibling slot, but reports this slot
+    # complete: the slot is composed from its own state.
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="degraded", content={"evidenceRefs": [EVIDENCE]},
+        slotStates={SLOT_ID: "available"},
+    ))
+    slot = frame.slots[0]
+    assert slot.state == "available"
+    assert "slot_contains_partial_evidence" not in slot.reasonCodes
+
+
+def test_a_slot_state_can_hold_back_an_available_shared_section() -> None:
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="available", content={"evidenceRefs": [EVIDENCE]},
+        slotStates={SLOT_ID: "degraded"},
+    ))
+    slot = frame.slots[0]
+    assert slot.state == "degraded"
+    assert "bound_projection_section_degraded" in slot.reasonCodes
