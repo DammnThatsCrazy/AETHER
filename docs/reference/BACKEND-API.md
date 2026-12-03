@@ -42,7 +42,7 @@ source_hashes:
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
   "services/api/ingestion/": "sha256:0339ef03021af5d4314e66887efc66e458ec52dfb50d0f72315ef7f2cade42d1"
-  "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
+  "services/api/intelligence/": "sha256:ce7b056c166166d6c4b37da7cd6bac538072f4f0f30fe4e44a3e00fcabcdb9f4"
   "services/api/journeys/": "sha256:0581852ee515a7a227ef60cb204631c845d908eb05bc8bc6e4a1aba4a6de321b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
@@ -2354,6 +2354,15 @@ for the exact subject, including lifecycle and evidence references. It exposes
 metadata only and does not independently verify source poisoning; detector
 coverage, population completeness, source identity, and freshness remain
 unknown.
+`POST /v1/intelligence/risk-interventions` records an operator's intervention
+decision (`proposed`, `approved`, `rejected` or `withdrawn`) for an exact
+subject. It requires a persisted Risk360 assessment with findings for that
+subject and cites it; the actor is the authenticated principal; approving or
+rejecting needs `admin`; `idempotency_key` makes retries return the same record
+(`replayed: true`) and a changed body under the same key is a 409. Risk360's
+`interventions` and `audit_history` read these records. A frame read without
+`asOf` (an unbounded window) reads current intervention and poisoning records;
+bounded ranges and compare/relative reads remain unsupported for them.
 Risk360's required `policy_flags` slot reads exact tenant-and-Agent
 `obs_agent_risk_signals` records as reported observations with evidence. It
 does not present them as evaluated decisions: policy evaluation is unattested,

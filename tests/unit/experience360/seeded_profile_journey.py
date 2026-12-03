@@ -156,6 +156,40 @@ def _journey() -> dict:
             reads.append(("signals360", "entity", profile_id))
             # The scan's derived signals feed the person's Risk360 assessment.
             reads.append(("risk360", "entity", profile_id))
+            # An analyst reviews the person's risk read, selects one signal
+            # with a single source event as an anomaly alert (Gold
+            # materialization verifies the signal/event binding), and proposes
+            # a human review grounded on the persisted assessment.
+            risk = call("POST", "/v1/experience360/frames",
+                        {"surfaceId": "risk360", "subject": {"kind": "entity", "id": profile_id}})
+            signal_context = list({
+                item["signalId"]: item
+                for slot in risk.get("slots") or []
+                for section in (slot.get("content") or {}).get("sections") or []
+                for item in (section.get("content") or {}).get("signalContext") or []
+                if item.get("signalId")
+            }.values())
+            alertable = sorted(
+                item["signalId"] for item in signal_context
+                if sum(1 for ref in item.get("evidenceRefs") or [] if ref.get("type") == "event") == 1
+            )
+            diagnostics["risk_signals"] = len(signal_context)
+            if alertable:
+                call("POST", "/v1/lake/materialize", {
+                    "domain": "identity", "metric_name": "anomaly_alert",
+                    "entity_id": profile_id, "entity_type": "entity", "value": 1,
+                    "dimensions": {"risk_signal_id": alertable[0]},
+                    "source_tag": "seeded_profile_journey",
+                })
+                diagnostics["anomaly_alert_signal"] = alertable[0]
+            decision = call("POST", "/v1/intelligence/risk-interventions", {
+                "subject_kind": "entity", "subject_id": profile_id,
+                "intervention_type": "require_human_review", "decision_state": "proposed",
+                "label": "Review this person's derived behavioral risk",
+                "idempotency_key": "seeded-profile-review-1",
+            })
+            diagnostics["intervention_decision"] = ((decision.get("data") or {}).get("record") or {}).get(
+                "decision_state")
         # Signals360 is built around one exact SDK event: read it for the
         # tenant's own tracked product view as well as for the person.
         reads.append(("signals360", "event", "seed-web-evt-2"))

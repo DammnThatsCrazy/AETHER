@@ -145,3 +145,11 @@ def test_slot_acceptance_proofs_hold(journey):
     from slot_acceptance import assert_proofs
 
     assert_proofs("profile", journey["frames"])
+
+
+def test_an_operator_review_is_recorded_against_the_persisted_assessment(journey):
+    """The proposed review is accepted only because the person has an assessment."""
+    assert journey["diagnostics"]["intervention_decision"] == "proposed"
+    # The behavioral scan's signal cites a model output, not a source event,
+    # so no anomaly alert can be bound to it (anomaly_events stays unproven).
+    assert journey["diagnostics"].get("anomaly_alert_signal") is None

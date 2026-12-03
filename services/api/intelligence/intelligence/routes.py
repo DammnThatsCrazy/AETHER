@@ -876,6 +876,55 @@ async def record_decision(recommendation_id: str, body: DecisionRequest, request
     return APIResponse(data=saved).to_dict()
 
 
+class RiskInterventionDecisionRequest(BaseModel):
+    """An operator's decision on one risk intervention for an exact subject."""
+
+    subject_kind: str = Field(min_length=1, max_length=64)
+    subject_id: str = Field(min_length=1, max_length=256)
+    intervention_type: Literal[
+        "quarantine_source", "downgrade_source_trust", "require_human_review",
+        "freeze_attribution_updates", "disable_agent_action",
+        "restrict_campaign_resolution", "metadata_only_comms", "alert_security_operator",
+    ]
+    decision_state: Literal["proposed", "approved", "rejected", "withdrawn"]
+    label: str = Field(min_length=1, max_length=256)
+    reversible: bool = True
+    requires_confirmation: bool = True
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    #: Omit to open a new intervention; pass it to decide on an existing one.
+    intervention_id: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+@router.post("/risk-interventions")
+async def record_risk_intervention_decision(body: RiskInterventionDecisionRequest, request: Request):
+    """Record a risk intervention decision (proposed/approved/rejected/withdrawn).
+
+    Grounded on the subject's latest persisted risk assessment; the actor is
+    the authenticated principal. Approving or rejecting requires ``admin``.
+    Nothing executes here: an approved decision is what a risk action dispatch
+    later checks.
+    """
+    from shared.common.common import ConflictError
+    from intelligence.risk360.intervention_decisions import (
+        InterventionDecisionConflict, InterventionDecisionRejected, record_intervention_decision,
+    )
+    from intelligence.risk360.store import RiskInterventionConflict
+
+    try:
+        record, replayed = await record_intervention_decision(
+            tenant=request.state.tenant, **body.model_dump(),
+        )
+    except InterventionDecisionRejected as exc:
+        raise BadRequestError(str(exc)) from exc
+    except (InterventionDecisionConflict, RiskInterventionConflict) as exc:
+        raise ConflictError(str(exc)) from exc
+    metrics.increment(
+        "risk_intervention_decisions_recorded_total",
+        labels={"decision_state": record.decision_state or "", "replayed": str(replayed).lower()},
+    )
+    return APIResponse(data={"record": record.model_dump(mode="json"), "replayed": replayed}).to_dict()
+
+
 @router.post("/actions")
 async def log_action(body: ActionLogRequest, request: Request):
     tenant = request.state.tenant

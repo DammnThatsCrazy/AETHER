@@ -14,7 +14,7 @@ toc_depth: 3
 source_hashes:
   "services/api/intelligence/intelligence/action_targets/base.py": "sha256:455280d204f34cf4b774550f1d46024b320ae8e0f2f77eed44b3db8b6b7c2672"
   "services/api/intelligence/intelligence/action_targets/registry.py": "sha256:06edc4a24ff4a7e14927a05414e5ce40b8da8d187af3895b0e893b21cb98d56c"
-  "services/api/intelligence/intelligence/routes.py": "sha256:60d5307836ffcd38c784710b60689c803347d7a3dbb0f7608a64ba66ef150241"
+  "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
 ---
 
 # Governed Action Dispatch
@@ -74,6 +74,15 @@ decision, selected action, and recommendation linkage. It returns the reserved
 dispatch and latest intelligence receipt without invoking the connector again;
 the stored Journey or Risk association is used as recorded and is not treated
 as proof that the referenced decision remains current.
+
+A Risk association names an intervention decision record. Those records come
+from `POST /v1/intelligence/risk-interventions`: an operator proposes,
+approves, rejects or withdraws one intervention for an exact subject. The
+decision is accepted only when the subject has a persisted Risk360 assessment
+with findings, which the record cites; the actor is the authenticated principal,
+approving or rejecting requires `admin`, and the call is idempotent per
+`idempotency_key`. Recording a decision executes nothing: a new risk dispatch
+still requires that record to be the current approved decision.
 
 When a concrete target returns a delivered receipt, it must include a real
 external evidence id (simulation-shaped ids are rejected). When the target is

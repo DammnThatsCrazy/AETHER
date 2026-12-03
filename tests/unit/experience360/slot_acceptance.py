@@ -100,7 +100,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                         "match_evidence", "namespace_map", "policy_redactions"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
         "journey360": ("episodes", "evidence_trace", "touchpoints"),
-        "risk360": ("evidence_trace", "risk_summary"),
+        # An operator's proposed review, grounded on the person's persisted
+        # assessment, is the intervention record and its audit history.
+        "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
         "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
                        "source_inventory"),
     },
@@ -146,7 +148,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'syndicates',
     ),
     "risk360": (
-        'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
+        'anomaly_events', 'financial_contagion', 'poisoning_evidence',
         'policy_flags', 'propagation_paths', 'social_contagion',
     ),
     "social360": (

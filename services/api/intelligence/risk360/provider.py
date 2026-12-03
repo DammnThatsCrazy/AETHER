@@ -5171,12 +5171,13 @@ class Risk360Provider:
         request: ProjectionRequest,
         context: ProjectionContext,
     ) -> tuple[Optional[datetime], Optional[str]]:
-        """Resolve a point-in-time anchor or explain unsupported temporal reads."""
-        if request.timeRange is not None or request.temporalMode in {
-            "window",
-            "compare",
-            "relative",
-        }:
+        """Resolve a point-in-time anchor or explain unsupported temporal reads.
+
+        An unbounded ``window`` read (no ``timeRange``, which is how a frame
+        without ``asOf`` asks for the current state) reads what is known now.
+        Bounded ranges, compare and relative reads stay unsupported.
+        """
+        if request.timeRange is not None or request.temporalMode in {"compare", "relative"}:
             return None, "poisoning_evidence_window_history_unavailable"
 
         request_anchor = _aware_datetime(request.asOf) if request.asOf is not None else None
@@ -5198,12 +5199,13 @@ class Risk360Provider:
         request: ProjectionRequest,
         context: ProjectionContext,
     ) -> tuple[Optional[datetime], Optional[str]]:
-        """Resolve an exact known-then anchor; range reads are not supported."""
-        if request.timeRange is not None or request.temporalMode in {
-            "window",
-            "compare",
-            "relative",
-        }:
+        """Resolve an exact known-then anchor; range reads are not supported.
+
+        An unbounded ``window`` read (no ``timeRange``, which is how a frame
+        without ``asOf`` asks for the current state) reads what is known now.
+        Bounded ranges, compare and relative reads stay unsupported.
+        """
+        if request.timeRange is not None or request.temporalMode in {"compare", "relative"}:
             return None, "risk_intervention_window_history_unavailable"
         request_anchor = _aware_datetime(request.asOf) if request.asOf is not None else None
         context_anchor = _aware_datetime(context.asOf) if context.asOf is not None else None
