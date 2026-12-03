@@ -23,7 +23,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:70ea10cd9d1e11a9d065a1d68bb591c1e730f53e7358c67b8a872a34078ee1cc"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:f2f0616bc82b94025fe45e3445296750f7e74808dbdccefa7023b8bde9acedf5"
+  "services/api/actions/agent/": "sha256:838d3241b0fbf11cdf9f305933ee11f1ea7030de16a742682c9ce1a776b20148"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -709,7 +709,10 @@ evaluation timestamp, and the provider accepts it only when it does not
 postdate the execution record. Legacy missing timestamps remain unknown; the
 recorded decision still does not claim current or standing authority.
 Duplicate, malformed, or incomplete joins remain degraded, while x402
-approvals and other authority sources remain separate or unknown.
+approvals and other authority sources remain separate or unknown. The
+decision is written by the run-linked execution writer: a bound agent's run
+start that names its requested action and resource gets AETHER's own
+delegation-engine evaluation, recorded once before the row is created.
 If the persisted execution delegation ID and the stored policy decision's
 delegation ID conflict, the provider omits that decision and its observed
 authority claim, degrades the scope, and leaves the frame action outcome

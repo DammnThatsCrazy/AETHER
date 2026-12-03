@@ -29,6 +29,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # AgentExecution, each read completely and linked by exact run id.
         "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "runs", "triggers",
                         "workflow_summary"),
+        # authority_check: the run's start names its requested action, and
+        # AETHER records its own delegation-engine decision for the bound Agent.
+        "execution360": ("authority_check",),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
@@ -152,7 +155,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
     "episode360": ('agent_handoffs', 'risk_flags'),
-    "execution360": ('authority_check',),
     "identity360": ('wallets',),
     "journey360": ('dropoffs', 'recommended_actions'),
     "location360": (

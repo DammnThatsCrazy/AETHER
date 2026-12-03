@@ -456,3 +456,94 @@ async def test_a_stale_concurrent_write_never_overwrites_an_accepted_failure(mon
     assert row["ended_at"] == "2026-01-01T00:00:09+00:00"
     assert row["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}
     assert row["workflow_run_invocation_ids"] == ["inv-1", "inv-2"]
+
+
+class FakeDelegations:
+    grants: list[dict[str, Any]] = []
+    calls: list[tuple[str, str]] = []
+
+    async def active_for(self, grantee_entity_id: str, tenant_id: str):
+        self.calls.append((grantee_entity_id, tenant_id))
+        return [g for g in self.grants if g["grantee_entity_id"] == grantee_entity_id
+                and g["tenant_id"] == tenant_id]
+
+
+@pytest.fixture
+def delegations(monkeypatch: pytest.MonkeyPatch):
+    FakeDelegations.grants = [{
+        "delegation_id": "grant-1", "tenant_id": TENANT, "grantee_entity_id": AGENT,
+        "scope": {"actions": ["purchase"], "resources": ["sku:*"], "max_amount": "50.00"},
+    }]
+    FakeDelegations.calls = []
+    monkeypatch.setattr(repos_module, "DelegationRepository", FakeDelegations)
+    import actions.delegation.engine as engine_module
+
+    monkeypatch.setattr(engine_module, "DelegationRepository", FakeDelegations)
+    return FakeDelegations
+
+
+@pytest.mark.asyncio
+async def test_start_records_the_delegation_engine_decision_for_the_requested_action(
+    fakes, delegations,
+) -> None:
+    record = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z",
+               action="purchase", resource="sku:123", amount="20.00"), _row(),
+    )
+    check = record["policy_log"]["delegation_check"]
+    assert check["allowed"] is True
+    assert check["delegation_id"] == "grant-1"
+    assert check["matched_scope"]["actions"] == ["purchase"]
+    assert check["evaluated_at"]
+    assert record["policy_log"]["delegation_check_tenant_id"] == TENANT
+    assert record["input_snapshot"] == {"action": "purchase", "resource": "sku:123", "amount": "20.00"}
+    assert record["delegation_id"] == "grant-1"
+    assert delegations.calls == [(AGENT, TENANT)]
+
+    # Later lifecycle events keep the recorded decision and never re-evaluate.
+    done = await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:05Z",
+               action="purchase", resource="sku:999"), _row(),
+    )
+    assert done["policy_log"] == record["policy_log"]
+    assert done["input_snapshot"] == record["input_snapshot"]
+    assert delegations.calls == [(AGENT, TENANT)]
+
+
+@pytest.mark.asyncio
+async def test_start_records_a_deny_when_no_grant_covers_the_request(fakes, delegations) -> None:
+    record = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z",
+               action="purchase", resource="sku:123", amount="500.00"), _row(),
+    )
+    check = record["policy_log"]["delegation_check"]
+    assert check["allowed"] is False
+    assert check["delegation_id"] is None
+    assert record["delegation_id"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("props", [{}, {"action": "purchase"}, {"action": "purchase", "resource": "sku:1", "amount": 5}])
+async def test_start_without_an_exact_request_records_no_decision(fakes, delegations, props) -> None:
+    record = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z", **props), _row(),
+    )
+    assert "delegation_check" not in record["policy_log"]
+    assert delegations.calls == []
+
+
+@pytest.mark.asyncio
+async def test_engine_failure_leaves_the_decision_unknown(fakes, monkeypatch) -> None:
+    class Broken:
+        async def active_for(self, *args):
+            raise RuntimeError("down")
+
+    import actions.delegation.engine as engine_module
+
+    monkeypatch.setattr(repos_module, "DelegationRepository", Broken)
+    monkeypatch.setattr(engine_module, "DelegationRepository", Broken)
+    record = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z", action="purchase", resource="sku:1"), _row(),
+    )
+    assert record["status"] == "running"
+    assert "delegation_check" not in record["policy_log"]

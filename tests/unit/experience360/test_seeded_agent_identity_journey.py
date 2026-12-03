@@ -3,7 +3,9 @@
 A canonical Agent bound to the deployment it reports from, with a scoped
 delegation from its owner and an MCP tool call observed as an installation,
 reads ``identity`` and ``authority_envelope`` available, beside its execution
-history and tool usage.
+history and tool usage. The run's start names the action it requests, so
+AETHER records its own delegation-engine decision for that run and Execution360
+``authority_check`` reads available.
 """
 
 from __future__ import annotations
@@ -42,3 +44,8 @@ def test_every_agent_event_is_accepted(journey):
 
 def test_agent360_identity_and_authority_are_proven(journey):
     assert_proofs("agent_identity", journey["frames"])
+
+
+def test_the_run_records_the_delegation_decision_for_its_requested_action(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["execution360:ai-shopping-agent"]}
+    assert slots["authority_check"]["state"] == "available"

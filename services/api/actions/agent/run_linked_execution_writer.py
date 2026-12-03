@@ -26,6 +26,14 @@ reports, and only from exact references:
   force at the execution's start, which must declare an agent step for that
   Agent.
 
+* when the start event names the ``action`` and ``resource`` the run asks
+  to perform (and optionally an ``amount``), AETHER evaluates its own
+  delegation engine for that canonical Agent before the row is first written
+  and records the decision in ``policy_log.delegation_check`` (allowed,
+  matched grant and scope, reason, ``evaluated_at``) with the requested
+  action in ``input_snapshot``. The decision is request-time evidence only; a
+  later event never re-evaluates or replaces it.
+
 Nothing is inferred from timing, names or amounts. A conflicting existing row
 (other tenant, agent or run) is never overwritten. Failures never fail
 ingestion.
@@ -194,6 +202,44 @@ async def _definition_link(
 _WRITE_ATTEMPTS = 8
 
 
+async def _delegation_check(
+    tenant_id: str, agent_id: str, properties: dict[str, Any],
+) -> Optional[tuple[dict[str, Any], dict[str, Any], Optional[str]]]:
+    """Evaluate the delegation engine for the action a starting run requests.
+
+    Returns ``(policy_log, input_snapshot, delegation_id)`` or ``None`` when
+    the event names no exact action and resource, or the engine cannot answer
+    (the decision then stays unknown rather than defaulting to a deny).
+    """
+    action = _identifier(properties.get("action"))
+    resource = _identifier(properties.get("resource"))
+    if action is None or resource is None:
+        return None
+    raw_amount = properties.get("amount")
+    amount = _identifier(raw_amount) if isinstance(raw_amount, str) else None
+    if raw_amount is not None and amount is None:
+        return None
+    try:
+        from actions.delegation.engine import DelegationEngine
+        from repositories.repos import DelegationRepository
+
+        decision = await DelegationEngine(DelegationRepository()).evaluate(
+            agent_id, action, resource, amount=amount, tenant_id=tenant_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - authority stays unknown, ingestion continues
+        logger.warning(f"run-linked delegation check failed: {type(exc).__name__}")
+        metrics.increment("run_linked_execution_delegation_check_unavailable")
+        return None
+    snapshot: dict[str, Any] = {"action": action, "resource": resource}
+    if amount is not None:
+        snapshot["amount"] = amount
+    policy_log = {
+        "delegation_check": decision.to_dict(),
+        "delegation_check_tenant_id": tenant_id,
+    }
+    return policy_log, snapshot, decision.delegation_id if decision.allowed else None
+
+
 async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any]) -> Optional[dict]:
     """Record or advance the canonical execution for one lifecycle event."""
     from repositories.repos import AgentExecutionRepository
@@ -258,6 +304,16 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
                 properties.get("workflowRevision") or properties.get("workflow_revision"),
                 agent_id, started_at,
             )
+        preserved = _preserved_evidence(existing)
+        input_snapshot = existing.get("input_snapshot") or {}
+        delegation_id = _identifier(row.get("delegation_id")) or existing.get("delegation_id")
+        # The delegation decision is made once, before the row is first
+        # written, so its evaluation time precedes the record's creation.
+        if stored is None and reported_status == "running":
+            checked = await _delegation_check(tenant_id, agent_id, properties)
+            if checked is not None:
+                preserved["policy_log"], input_snapshot, matched_grant = checked
+                delegation_id = matched_grant or delegation_id
         error = None
         # Only the failure event itself carries failure evidence. A delayed start
         # after a failure keeps the reported reason and its source event, and a
@@ -270,21 +326,21 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
             execution_id=execution_id,
             agent_id=agent_id,
             tenant_id=tenant_id,
-            delegation_id=_identifier(row.get("delegation_id")) or existing.get("delegation_id"),
+            delegation_id=delegation_id,
             triggered_by_event_id=trigger,
             status=status,
             started_at=started_at.isoformat(),
             ended_at=ended_at,
             error=error or existing.get("error"),
             output=existing.get("output"),
-            input_snapshot=existing.get("input_snapshot") or {},
+            input_snapshot=input_snapshot,
             workflow_run_id=workflow_run_id,
             workflow_run_invocation_ids=await _linked_invocation_ids(
                 tenant_id, workflow_run_id, execution_id, agent_id,
             ),
             workflow_definition_link=link,
             initiating_principal_user_id=existing.get("initiating_principal_user_id"),
-            **_preserved_evidence(existing),
+            **preserved,
         )
         if record is not None:
             metrics.increment("run_linked_execution_recorded", labels={"status": status})
