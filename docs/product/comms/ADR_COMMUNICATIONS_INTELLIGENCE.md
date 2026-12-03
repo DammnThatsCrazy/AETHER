@@ -14,7 +14,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
-  "services/api/journeys/comms/projector.py": "sha256:e6ebefb5b7e4926236a9b24bf032ae28a4144a895b319e527683757b45b2aef5"
+  "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
 ---
 
 # Architecture Decision Records — Communications Intelligence
@@ -167,6 +167,11 @@ server-owned bridge logic. Provider payload fields that resemble canonical
 recipient IDs or consent fields are stripped from persisted payloads. A receipt
 is retained only when its tenant, subject, and identity-binding reference
 match the resolved recipient; otherwise the stored consent state is `unknown`.
+Only server-built connector ingress (the comms webhook and connector paths,
+which set a server-only `connector_ingress` marker the Silver envelope
+carries as `source: connector`) may supply those bindings and receipts; an
+event's own context, including a `sourceConnectorId`, never can, because an
+SDK client controls its context.
 
 **Enforcement.** `tests/unit/comms/test_comms_state.py::TestSuppressionScopes`.
 

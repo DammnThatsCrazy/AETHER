@@ -2537,6 +2537,7 @@ class Communication360Provider:
         claims.extend(self._journey_link_claims(request, journey_links))
         claims.extend(self._profile_link_claims(request, profile_links))
         claims.extend(self._risk_flag_claims(request, risk_flags))
+        claims.extend(self._policy_state_claims(request, policy_state))
         claims.extend(self._author_delegation_claims(request, scope, in_scope_rows, author_delegations))
         claims.extend(self._response_event_claims(request, response_links))
         requested_domains = set(request.includeSections or []) & DOMAIN_SECTIONS
@@ -3837,6 +3838,58 @@ class Communication360Provider:
                     claims=[
                         f"An evidence-backed communication fact references profile {profile_id}, "
                         "which resolves to the same tenant profile and canonical human entity."
+                    ],
+                    confidence=1.0,
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=domain_slot_ids,
+                )
+            )
+        return claims
+
+    def _policy_state_claims(
+        self, request: ProjectionRequest, read: ConsentPolicyRead
+    ) -> list[ClaimEnvelope]:
+        """One claim per exact recipient/purpose the consent authority decided now.
+
+        Only a decided evaluation is claimed: ``allowed`` must cite the server
+        receipt the authority returned, ``denied`` cites the message and binding
+        evidence it was evaluated for. An unverifiable or unavailable decision
+        claims nothing. The claim covers current consent only; non-consent
+        policy and the write-time decision stay disclosed as not evaluated.
+        """
+        if read.state not in {"available", "degraded"}:
+            return []
+        domain_slot_ids = _communication_slot_ids(
+            request.subject.kind, {"policy_state"}, {"policy_state"}
+        )
+        claims: list[ClaimEnvelope] = []
+        for entry in read.content.get("currentEvaluations") or []:
+            decision = entry.get("decision")
+            subject_id = entry.get("subjectEntityId")
+            purpose = entry.get("purpose")
+            authority_refs = [
+                EvidenceRef.model_validate(ref) for ref in entry.get("authorityEvidenceRefs") or []
+            ]
+            subject_refs = [
+                EvidenceRef.model_validate(ref) for ref in entry.get("subjectEvidenceRefs") or []
+            ]
+            if decision not in {"allowed", "denied"} or not subject_refs:
+                continue
+            if decision == "allowed" and not any(
+                ref.source == "governance.consent.authority" for ref in authority_refs
+            ):
+                continue
+            claims.append(
+                ClaimEnvelope(
+                    id=f"consent-policy.{subject_id}.{purpose}",
+                    kind="communication_current_consent_decision",
+                    subject=request.subject,
+                    evidenceRefs=_dedupe_refs([*subject_refs, *authority_refs]),
+                    claims=[
+                        f"The consent authority currently {decision} purpose {purpose} for "
+                        f"recipient {subject_id}, bound to these messages by a verified "
+                        "provider identity.",
+                        "Only current consent is evaluated; other policy is not.",
                     ],
                     confidence=1.0,
                     claimState=EpistemicStatus.OBSERVED,

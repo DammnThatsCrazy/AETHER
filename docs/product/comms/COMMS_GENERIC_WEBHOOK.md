@@ -16,7 +16,7 @@ source_hashes:
   "services/api/connectors/integrations/connectors/routes.py": "sha256:d537cd13e0607f0d8e9c9db85797bdfcf42cb450815883dee6a44c8cca987a5e"
   "services/api/connectors/integrations/providers/payment_rails/signature_verify.py": "sha256:45848e154923bd4fa5709d52a1a6d858cdfbdfb36ece7446b61df7163eb5f7e4"
   "services/api/connectors/integrations/providers/payment_rails/webhook_endpoints.py": "sha256:050445ded102390adceb94fe01203eecd04b3602874f32f1e6e87cbc3f21e10a"
-  "services/api/journeys/comms/ingest.py": "sha256:e5b199aaff506d136758b1a89c12a36c3622da3c224e5c39732cc4b428ed22a5"
+  "services/api/journeys/comms/ingest.py": "sha256:f3b3dcfe965ea1f73a5e9bc080b2a1e67be6686c372e2a89ffbc700d976b62ee"
   "services/api/journeys/comms/repository.py": "sha256:d004eebae56513405edd97c485121aca171786de9e85a5fce808cdabc997a2cf"
   "services/api/journeys/comms/routes.py": "sha256:816319a48cf4eab15af231b7af59fbb4deced94f5266dfcbb9cfe8a1e4e0850c"
   "services/api/journeys/communication360/contracts.py": "sha256:f6f10414aec7e8659fbc6952b183cb0312b2eab43346e3373d940b20cd3bbf1a"
@@ -163,7 +163,10 @@ rejected and counted (`comms_webhook_signature_failures_total`).
   consent receipts are resolved by server-side authorities. Provider payload
   fields cannot set canonical entity IDs or consent state. Missing identity
   bindings remain unresolved; missing or non-matching consent evidence remains
-  unknown and is handled by the applicable fail-closed policy.
+  unknown and is handled by the applicable fail-closed policy. The resolved
+  recipient binding and consent lineage reach Silver through a server-only
+  connector-ingress marker on the webhook's own payload; an SDK event's context
+  cannot vouch for them.
 - Up to 500 events per request.
 - Idempotency: `provider + external_id` dedupes replays end to end.
 

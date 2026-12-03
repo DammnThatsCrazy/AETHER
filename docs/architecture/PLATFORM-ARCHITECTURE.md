@@ -105,7 +105,7 @@ source_hashes:
   "services/api/intelligence/risk360/provider.py": "sha256:c8510f0b064fa2420515f3c9e69def3dd477ba23e8bb96bc00a6d0eecd69c423"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
-  "services/api/journeys/communication360/provider.py": "sha256:cc9a76945a1e5bef1a8e8679779621080b0411bf3a8490b7d90241c74d84de26"
+  "services/api/journeys/communication360/provider.py": "sha256:4206bc0c439e1b0bb9b89f0b950267e560ddc0f1c7db3ee3039ab031b263b2cf"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/main.py": "sha256:bd80f529e31303fe791fe4d07a1eca5ba5954484b3810329299eb2e388c80842"
   "services/api/middleware/middleware.py": "sha256:1896aa7edc0fd7c31073addaa37674ba6e9e831f53be58c17960d74b5bcd5b85"
@@ -961,7 +961,8 @@ status.
 The next provider slice adds three partial paths: Communications360
 `policy_state` evaluates current consent for exact tenant, recipient-entity, and
 purpose pairs while retaining historical communication-time outcomes
-separately; Risk360 `propagation_paths` exposes bounded consent-gated observed
+separately, and each decided (allowed with its server receipt, or denied)
+recipient/purpose pair is a `policy_state` slot claim; Risk360 `propagation_paths` exposes bounded consent-gated observed
 FOLLOWS paths with relationship evidence but no causal contagion claim; and
 Value360 `reconciliation` returns separate economic and order-linked commerce
 observations, resolving settlement references only by exact provider payment

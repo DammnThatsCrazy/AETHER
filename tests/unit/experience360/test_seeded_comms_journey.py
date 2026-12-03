@@ -14,6 +14,9 @@ What this pins:
   admitted, none dropped;
 - Campaign 360 touchpoints join campaign touchpoints with Communication 360
   evidence, timeline and interactions (provider thread observations);
+- the recipient binding and consent lineage the webhook resolved survive into
+  Silver, so Communications 360 claims the current consent decision
+  (``policy_state``) and the recipient's Profile 360 shows their messages;
 - the slots ``slot_acceptance.PROOFS["comms"]`` lists read ``available``.
 """
 
@@ -75,6 +78,24 @@ def test_message_inventory_and_trace_carry_evidence(journey, key):
     slots = {slot["id"]: slot for slot in journey["frames"][key]}
     assert slots["message_inventory"]["evidenceRefs"] >= 1
     assert slots["evidence_trace"]["evidenceRefs"] >= 1
+
+
+@pytest.mark.parametrize(
+    "key", ["communications360:campaign", "communications360:message", "communications360:recipient"],
+)
+def test_messages_keep_the_server_resolved_recipient_and_its_current_consent(journey, key):
+    """The webhook's resolved recipient binding and consent receipt survive into
+    Silver, so the current consent decision is claimed for every view of it."""
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    assert slots["policy_state"]["state"] == "available"
+    assert slots["policy_state"]["evidenceRefs"] >= 1
+
+
+def test_the_recipients_profile_shows_their_messages(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["profile360:recipient"]}
+    # Recipient-side message history only: degraded, never unknown.
+    assert slots["communications"]["state"] == "degraded"
+    assert slots["communications"]["evidenceRefs"] >= 1
 
 
 def test_slot_acceptance_proofs_hold(journey):

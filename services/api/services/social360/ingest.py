@@ -151,6 +151,7 @@ async def ingest_social_records(
             "batch_id": f"social:{body.platform}:{uuid.uuid4()}",
             "schema_version": "1.0.0",
             "source": "connector",
+            "connector_ingress": True,
         }
         await bronze.ingest(
             source="connector",

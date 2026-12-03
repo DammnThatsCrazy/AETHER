@@ -456,6 +456,14 @@ def _bus_payload_to_sdk_envelope(payload: dict) -> dict:
     # builders drop it, so carry it across here (either spine setting).
     if isinstance(payload.get("server_context"), dict):
         envelope["server_context"] = dict(payload["server_context"])
+    # Connector ingress (comms webhook, social records) resolves the recipient
+    # binding and consent lineage server side and stamps them in the context.
+    # Both envelope builders drop the payload's top-level marker, so without
+    # this the comms projector could not tell those server-resolved fields from
+    # an SDK client's own context and discarded them. Only the server-set
+    # ``connector_ingress`` flag is honoured, never a client-supplied field.
+    if payload.get("connector_ingress") is True:
+        envelope["source"] = "connector"
     return envelope
 
 

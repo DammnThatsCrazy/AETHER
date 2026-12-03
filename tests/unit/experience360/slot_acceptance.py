@@ -61,7 +61,13 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "campaign360": ("evidence_trace", "touchpoints"),
         # profile_links: the recipient's resolved canonical profile, carried from
         # the Silver fact onto its canonical thread observation.
-        "communications360": ("campaign_links", "evidence_trace", "message_inventory", "profile_links"),
+        # policy_state: the consent authority's current decision for the
+        # recipient and the message's purpose, bound by the verified provider
+        # identity the comms webhook resolved (carried into Silver by the
+        # server-only connector-ingress marker).
+        "communications360": (
+            "campaign_links", "evidence_trace", "message_inventory", "policy_state", "profile_links",
+        ),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -127,7 +133,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": (
-        'agent_authorship', 'journey_links', 'participants', 'policy_state',
+        'agent_authorship', 'journey_links', 'participants',
         'response_events', 'risk_flags',
     ),
     "episode360": (

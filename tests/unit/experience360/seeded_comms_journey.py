@@ -189,6 +189,11 @@ def _journey() -> dict:
             ("communications360:campaign", "communications360", "campaign", campaign_id),
             ("communications360:message", "communications360", "message", MESSAGE),
             ("campaign360", "campaign360", "campaign", campaign_id),
+            # The recipient's own views: their communications and the message
+            # participants, consent policy and reply events seen from them.
+            ("communications360:recipient", "communications360", "profile", profile_id),
+            ("communications360:thread", "communications360", "thread", THREAD),
+            ("profile360:recipient", "profile360", "entity", profile_id),
         ]
         for key, surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",

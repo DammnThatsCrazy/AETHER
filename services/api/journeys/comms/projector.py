@@ -162,7 +162,10 @@ class CommsProjector(BaseProjector):
         )
 
         occurred_at = event.get("timestamp") or datetime.now(timezone.utc).isoformat()
-        connector_ingress = event.get("source") == "connector" or bool(ctx.get("sourceConnectorId"))
+        # Only server-built connector ingress may vouch for the recipient and
+        # sender bindings and consent lineage in the context. A context
+        # ``sourceConnectorId`` is not enough: an SDK client sets its own context.
+        connector_ingress = event.get("source") == "connector"
         recipient_identity_binding_id = (
             _p(ctx, "recipientIdentityBindingId") if connector_ingress else None
         )

@@ -41,9 +41,9 @@ source_hashes:
   "services/api/governance/": "sha256:dc849fcc35f24f8b65eb7c4defc0ba014b3dbf0b6cda710cebbae91f40272c5d"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
-  "services/api/ingestion/": "sha256:0339ef03021af5d4314e66887efc66e458ec52dfb50d0f72315ef7f2cade42d1"
+  "services/api/ingestion/": "sha256:ae52f506b5057c00328476c5fba29093111384f2a3c0639854de337c71290c0d"
   "services/api/intelligence/": "sha256:2043774f23d69303927251eb7987f142d14afad2ca5d1376c32b7dbafff344c8"
-  "services/api/journeys/": "sha256:2c8fe2572ca9e9c0a4b8af892d9697184cd79cd0c8a78510e24258238f5455b7"
+  "services/api/journeys/": "sha256:05d9e955023144292d6de23298736206b3cc34a764209e5d2f9b135494ddf786"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:6e2d0be48c4b4e4cf76818ed53ac0c34d5d696e40f80ca3d51e5c2e3ed5a2bba"
@@ -2604,6 +2604,10 @@ canonical current-consent authority only for exact tenant, recipient-entity,
 and purpose pairs supported by communication identity and evidence; historical
 write-time outcomes remain separate, while non-consent policy, durable current
 decision evidence, complete recipient coverage, and freshness remain unknown.
+Each decided pair (allowed with the authority's receipt, or denied) is claimed
+for the slot. The recipient binding and consent lineage the comms webhook
+resolves reach Silver because its payload carries a server-only
+`connector_ingress` marker into the projector envelope.
 Communications360 `risk_flags` also requires an exact canonical Agent identity
 and a current analytics-consent receipt before reading that Agent's RiskSignals;
 missing, ambiguous, malformed, receipt-less, or denied decisions block the

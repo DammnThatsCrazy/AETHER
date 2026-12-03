@@ -14,7 +14,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
-  "services/api/journeys/comms/projector.py": "sha256:e6ebefb5b7e4926236a9b24bf032ae28a4144a895b319e527683757b45b2aef5"
+  "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
   "services/api/journeys/comms/state.py": "sha256:a25ee352c7f49dbdd6f19e89701500bf174cc9b7273e497dd1131203db9a704b"
 ---
 
@@ -95,6 +95,9 @@ payload fields cannot assert canonical entity IDs, consent state, or consent
 receipts. Without an exact identity binding, the entity association remains
 unknown; without a matching authoritative consent receipt, consent remains
 unknown and downstream analytics apply the existing fail-closed policy.
+Connector ingress is recognised only by the server-only `connector_ingress`
+marker its payload carries into the Silver envelope; a context field such as
+`sourceConnectorId` is client-controlled and is not enough.
 
 ## Surfaces
 
