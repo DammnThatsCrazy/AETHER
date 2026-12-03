@@ -103,7 +103,7 @@ _EPISODE_AGENT_HANDOFF_GAP_REASON = (
     "episode_records_and_observations_do_not_reference_canonical_agent_execution_or_handoff_id"
 )
 _EPISODE_CONVERSION_DEFINITION_REFS = frozenset(
-    {"campaign_conversion", "journey_completion"}
+    {"campaign_conversion", "journey_completion", "purchase_conversion"}
 )
 _JOURNEY_STEP_CAP = 200
 _JOURNEY_TOUCHPOINT_CAP = 200

@@ -256,11 +256,15 @@ async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
         if isinstance(fact, dict) and fact.get("commerceOrderRef"):
             facts_by_ref.setdefault(str(fact["commerceOrderRef"]), []).append(fact)
     activities_by_ref: dict[str, list[str]] = {}
+    source_events_by_ref: dict[str, list[str]] = {}
     for association in evidence.get("association_evidence") or []:
         if isinstance(association, dict) and association.get("commerceOrderRef"):
-            activities_by_ref.setdefault(str(association["commerceOrderRef"]), []).append(
-                str(association.get("activityId"))
-            )
+            order_ref = str(association["commerceOrderRef"])
+            activities_by_ref.setdefault(order_ref, []).append(str(association.get("activityId")))
+            if association.get("sourceEventId"):
+                source_events_by_ref.setdefault(order_ref, []).append(
+                    str(association["sourceEventId"])
+                )
     repository = ConversionRepository()
     written = 0
     for ref, facts in sorted(facts_by_ref.items()):
@@ -285,8 +289,17 @@ async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
         from journeys.measurement.outcome.truth_recorder import persist_outcome_truth
 
         campaign_id = await _canonical_campaign(tenant_id, campaigns)
-        for record in outcome_truth_records({**row, "conversion_id": persisted.get("conversion_id") or row["conversion_id"]}, campaign_id):
+        conversion_id = persisted.get("conversion_id") or row["conversion_id"]
+        records = outcome_truth_records({**row, "conversion_id": conversion_id}, campaign_id)
+        for record in records:
             await persist_outcome_truth(record, register_correlation=False)
+        # Scope the same purchase to the session episodes its own activity
+        # events belong to (exact source-event index; best-effort).
+        from journeys.measurement.episodes.conversion_linker import link_conversion_episodes
+
+        await link_conversion_episodes(
+            tenant_id, records[0], str(conversion_id), source_events_by_ref.get(ref, []),
+        )
     if written:
         metrics.increment("commerce_conversion_producer_materialized")
     return written

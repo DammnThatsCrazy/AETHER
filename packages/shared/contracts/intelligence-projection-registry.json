@@ -4535,7 +4535,7 @@
             }
           ],
           "disclosedLimitations": [
-            "Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion or journey_completion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown."
+            "Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion, journey_completion or purchase_conversion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown."
           ]
         },
         {

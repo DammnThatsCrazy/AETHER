@@ -92,6 +92,13 @@ async def run_conversion_attribution(tenant_id: str, payload: dict[str, Any]) ->
     except ValueError as exc:
         # Ineligible or otherwise not attributable: a retry cannot change that.
         return {"skipped": True, "reason": str(exc)}
+    # Episodes that own this conversion's outcome record the run's credits
+    # (exact, re-validated by the authority writer; best-effort).
+    from journeys.measurement.episodes.conversion_linker import link_conversion_attribution
+
+    await link_conversion_attribution(
+        tenant_id, str(conversion["conversion_id"]), run=run if isinstance(run, dict) else None,
+    )
     return run
 
 

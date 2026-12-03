@@ -73,6 +73,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # ltv: the buyer's paid Shopify order becomes a canonical purchase
         # conversion (commerce_conversion_producer), read complete and exact.
         "value360": ("evidence_trace", "ltv", "value_summary", "web2_value", "web3_value"),
+        # The buyer's session episode: the paid order's own SDK event is an
+        # event the episode recorded, so the purchase outcome and its active
+        # attribution credits link to that exact episode.
+        "episode360": ("attribution_links", "conversion_events"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -121,7 +125,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'response_events', 'risk_flags',
     ),
     "episode360": (
-        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'risk_flags',
+        'agent_handoffs', 'communications', 'risk_flags',
     ),
     "execution360": ('authority_check',),
     "identity360": ('wallets',),

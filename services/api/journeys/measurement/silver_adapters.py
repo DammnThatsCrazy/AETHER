@@ -227,6 +227,9 @@ def adapt_revenue(row: dict[str, Any]) -> dict[str, Any]:
         "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
+        # The SDK session the order was placed in, so the buyer's session
+        # episode records the order event (exact; absent for provider rows).
+        "session_id": row.get("session_id"),
         "activity_status": "confirmed",
         "gross_amount": row.get("gross_amount") or row.get("amount"),
         "currency": row.get("currency", "USD"),

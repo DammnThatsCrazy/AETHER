@@ -324,6 +324,28 @@ def _journey() -> dict:
             if key == "commerce360:campaign":
                 contents = {slot["id"]: slot.get("content") for slot in frame["slots"]
                             if slot["id"] in {"purchase", "value", "campaign_links"}}
+        # The buyer's session episode, found the way the Journey page finds it:
+        # the compiled journey for the SDK user, then its episodes slot.
+        from seeded_profile_journey import _compiled_journey_id
+
+        journey_id = _compiled_journey_id(client, USER, diagnostics)
+        diagnostics["journey_id"] = journey_id
+        if journey_id:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "journey360", "subject": {"kind": "journey", "id": journey_id}})
+            frames["journey360"] = _slots(frame)
+            episode_ids = sorted({
+                episode.get("episodeId")
+                for slot in frame["slots"] if slot["id"] == "episodes"
+                for section in ((slot.get("content") or {}).get("sections") or [])
+                for episode in ((section.get("content") or {}).get("episodes") or [])
+                if episode.get("episodeId")
+            })
+            diagnostics["episode_ids"] = episode_ids
+            for episode_id in episode_ids[:1]:
+                frame = call("POST", "/v1/experience360/frames",
+                             {"surfaceId": "episode360", "subject": {"kind": "episode", "id": episode_id}})
+                frames["episode360"] = _slots(frame)
     return {
         "commerce_contents": contents,
         "steps": steps,
@@ -340,5 +362,8 @@ def _journey() -> dict:
 
 if __name__ == "__main__":
     _apply_flags()
+    # Journey rebuilds are debounced per identity; a short window lets the
+    # fixture read the compiled journey (as the profile journey does).
+    os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

@@ -41,12 +41,12 @@ source_hashes:
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
-  "services/api/ingestion/": "sha256:67207a710f3f70b769e55b0f8bf69db3248a7494f74080f09c38ad3b0875e148"
+  "services/api/ingestion/": "sha256:0339ef03021af5d4314e66887efc66e458ec52dfb50d0f72315ef7f2cade42d1"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
-  "services/api/journeys/": "sha256:73b5f7999ec607ad6b6a946eb3013a437e2423bfe8d6180342d3f5007b34f893"
+  "services/api/journeys/": "sha256:226c382cc5c773bf5e96abfc3f1e10b22e5a64f0b0e8411dfaf6b3f76550f383"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:8d2520bbe69d85d97da599355d7b384c763bd624910524f87617f41deb421259"
+  "services/api/value/": "sha256:297c780f8f079d0cb2389b59e4361f47cfadf46e54d7d58a089220668538f548"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2750,7 +2750,7 @@ exact tenant/source-event campaign touchpoint resolves to a canonical campaign
 for the same tenant. Episode360 `conversion_events` follows exact outcome IDs
 stored on tenant episode records and admits only registered conversion
 definitions with canonical evidence; when every referenced outcome resolves
-with lineage the section is available. Episode360 risk signals are available
+with lineage the section is available. Paid commerce orders now reach the session episode that placed them (`journeys/measurement/episodes/conversion_linker.py`): the SDK order event carries its `sessionId` through `silver_revenue_facts.session_id` onto canonical activity, so the buyer's session episode records it; the commerce conversion producer then writes the same observed purchase as an episode-scoped outcome (`conversion:<id>:episode:<episode_id>`, registered `purchase_conversion`) only for episodes whose exact source-event index holds one of the order's own source events, and records it on the episode. Active attribution credits for that conversion are linked as `episode_attribution_link` records from both sides (when the outcome is written and when an attribution run completes), and the authority writer re-validates every hop. Episode360 `conversion_events` and `attribution_links` are then available for that episode; provider-only orders with no SDK session link nothing. Episode360 risk signals are available
 for a complete read (not truncated, no invalid or cross-tenant records) and
 degraded otherwise. Workflow360 `outcomes` follows exact
 outcome IDs from tenant/run AI invocation facts through the canonical outcome
