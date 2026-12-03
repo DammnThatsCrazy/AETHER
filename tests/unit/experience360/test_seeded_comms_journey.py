@@ -21,7 +21,8 @@ What this pins:
   signed delivery carries the provider's participant roster: the recipient is
   bound by verified provider identity, the thread joins its canonical
   conversation, and the roster's explicit context links the recipient's
-  current journey (Communications 360 participants and journey links, Journey
+  current journey and the session episode their web visit formed
+  (Communications 360 participants and journey links, Journey 360 and Episode
   360 communications);
 - the recipient's inbound reply is observed In-Reply-To the campaign email
   (``response_events``);
@@ -71,10 +72,12 @@ def test_signed_roster_and_reply_are_admitted(journey):
     assert diagnostics["signed_roster_webhook"]["communications"] == 1
     assert diagnostics["replies"]["accepted"] == 1
     assert diagnostics["journey_id_found"] is True
+    assert diagnostics["episode_found"] is True
 
 
 @pytest.mark.parametrize("key", [
     "communications360:conversation", "communications360:reply", "communications360:journey",
+    "communications360:episode",
 ])
 def test_signed_roster_binds_participants_and_the_recipients_journey(journey, key):
     slots = {slot["id"]: slot for slot in journey["frames"][key]}
@@ -92,6 +95,12 @@ def test_the_recipients_reply_is_a_response_event(journey, key):
 
 def test_the_journey_shows_its_communications(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
+    assert slots["communications"]["state"] == "available"
+    assert slots["communications"]["evidenceRefs"] >= 1
+
+
+def test_the_session_episode_shows_its_communications(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["episode360"]}
     assert slots["communications"]["state"] == "available"
     assert slots["communications"]["evidenceRefs"] >= 1
 

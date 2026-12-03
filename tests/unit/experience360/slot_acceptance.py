@@ -75,8 +75,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
             "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
             "policy_state", "profile_links", "response_events",
         ),
-        # communications: that roster's explicit journey context.
+        # communications: that roster's explicit journey and session-episode
+        # context (the episode the recipient's own web session formed).
         "journey360": ("communications",),
+        "episode360": ("communications",),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -142,9 +144,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
-    "episode360": (
-        'agent_handoffs', 'communications', 'risk_flags',
-    ),
+    "episode360": ('agent_handoffs', 'risk_flags'),
     "execution360": ('authority_check',),
     "identity360": ('wallets',),
     "journey360": ('dropoffs', 'recommended_actions'),

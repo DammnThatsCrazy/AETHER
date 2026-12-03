@@ -212,6 +212,22 @@ def _journey() -> dict:
         secret = call("POST", "/v1/comms/webhook-secret")["data"]["webhook_secret"]
         journey_id = _compiled_journey_id(client, profile_id, diagnostics)
         diagnostics["journey_id_found"] = bool(journey_id)
+        # The recipient's web session formed a session episode on the journey
+        # compiled under their SDK user id; the Journey page lists it.
+        session_journey_id = _compiled_journey_id(client, USER, {})
+        episode_ids: list[str] = []
+        if session_journey_id:
+            session_journey = call("POST", "/v1/experience360/frames", {
+                "surfaceId": "journey360", "subject": {"kind": "journey", "id": session_journey_id},
+            })
+            episode_ids = sorted({
+                episode.get("episodeId")
+                for slot in session_journey["slots"] if slot["id"] == "episodes"
+                for section in ((slot.get("content") or {}).get("sections") or [])
+                for episode in ((section.get("content") or {}).get("episodes") or [])
+                if episode.get("episodeId")
+            })[:1]
+        diagnostics["episode_found"] = bool(episode_ids)
         observed = "2026-11-25T08:11:30+00:00"
 
         def evidence(ref: str) -> dict:
@@ -232,6 +248,7 @@ def _journey() -> dict:
             "context_links": {
                 "campaign_id": campaign_id, "profile_ids": [profile_id],
                 **({"journey_ids": [journey_id]} if journey_id else {}),
+                **({"episode_ids": episode_ids} if episode_ids else {}),
                 "evidence_refs": [evidence("seed-roster-context-1")],
             },
         }
@@ -272,6 +289,9 @@ def _journey() -> dict:
         if journey_id:
             reads.append(("communications360:journey", "communications360", "journey", journey_id))
             reads.append(("journey360", "journey360", "journey", journey_id))
+        for episode_id in episode_ids:
+            reads.append(("communications360:episode", "communications360", "episode", episode_id))
+            reads.append(("episode360", "episode360", "episode", episode_id))
         for key, surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
