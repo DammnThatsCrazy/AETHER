@@ -152,6 +152,17 @@ _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
     ("POST", "/v1/profile/resolve"),
 })
+# A signed-in person's own two-step verification. These handlers change only the
+# caller's own user record (tenancy/me/routes.py::_mfa_user), so a view-only
+# member needs ``read`` here, not ``write``, as long as the caller is a human
+# session with a user. API keys and service credentials still need ``write``,
+# and the handlers refuse them anyway. Keep this set exact.
+_SELF_SECURITY_POST_ROUTES = frozenset({
+    ("POST", "/v1/me/mfa/enroll"),
+    ("POST", "/v1/me/mfa/enroll/confirm"),
+    ("POST", "/v1/me/mfa/disable"),
+    ("POST", "/v1/me/mfa/recovery-codes"),
+})
 _UNMETERED_ACCESS_CAPABILITIES = frozenset({"billing.usage.summary.read"})
 _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
 # A delegated MCP token is accepted only for these named read routes. The
@@ -1593,6 +1604,12 @@ def _evaluate_route_policy(
         method = getattr(request, "method", "GET").upper()
         if method in {"POST", "PUT", "PATCH", "DELETE"}:
             if (method, path) in _READ_SEMANTIC_POST_ROUTES:
+                permission = "read"
+            elif (
+                (method, path) in _SELF_SECURITY_POST_ROUTES
+                and credential_class == "human_session"
+                and getattr(context, "user_id", None)
+            ):
                 permission = "read"
             elif path in ("/v1/batch", "/v1/track") or path.startswith("/v1/ingest"):
                 permission = "ingest"

@@ -323,7 +323,7 @@ permission gate beyond authentication.
 | `/v1/me/api-keys/{key_id}` | DELETE | Revoke an API key |
 | `/v1/me/account` | DELETE | Self-service account deletion (GDPR Article 17) |
 | `/v1/me/mfa` | GET | Two-step verification status for the signed-in user: `enabled`, `method` (`totp`), `enrolled_at`, `recovery_codes_remaining`. Requires a signed-in user session; API keys get `403` |
-| `/v1/me/mfa/enroll` | POST | Start authenticator enrolment: returns `secret` and an `otpauth_uri` for a QR code. Nothing changes until it is confirmed (15 minutes) |
+| `/v1/me/mfa/enroll` | POST | Start authenticator enrolment: returns `secret` and an `otpauth_uri` for a QR code. Nothing changes until it is confirmed (15 minutes). This and the other three `/v1/me/mfa` POSTs change only the caller's own record, so from a signed-in user session they need `read`, not `write`: a view-only member can turn two-step on and off and replace recovery codes. Other credentials still need `write` |
 | `/v1/me/mfa/enroll/confirm` | POST | Body `code` from the authenticator. Turns two-step on and returns 10 recovery codes once; the secret is stored encrypted (`BYOK_ENCRYPTION_KEY`) and only hashes of the recovery codes are kept |
 | `/v1/me/mfa/disable` | POST | Body `code` (current code or a recovery code). Turns two-step off. Enrolment confirm, disable and recovery-code replacement take the same per-user lock as `/v1/auth/mfa/verify` and re-read the user inside it (`503` if it is busy) |
 | `/v1/me/mfa/recovery-codes` | POST | Body `code`. Replaces every recovery code and returns the new set once |

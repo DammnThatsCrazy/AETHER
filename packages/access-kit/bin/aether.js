@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 
 import {
   ingestTrackObservation,
@@ -74,6 +75,9 @@ Authentication:
 Set exactly one API credential: AETHER_API_KEY or AETHER_SESSION_TOKEN. The CLI
 uses a saved human session from the OS credential store when neither is supplied.
 The auth login command saves only an Aether revocable session; auth logout revokes it.
+If the sign-in needs a code, auth login asks for it on the terminal: the 6-digit
+code emailed to finish a first-time sign-up, or a two-step verification code
+(an authenticator code or one unused recovery code).
 Read and ingestion credentials are separate. Ingestion sends one generic track event to POST /v1/batch with X-Aether-Site. Aether
 resolves tenant and site binding; no tenant ID override is accepted. The API's per-event
 accepted/duplicate/rejected decisions are returned.
@@ -203,6 +207,26 @@ function packageVersion() {
   return manifest.version;
 }
 
+/** Ask for one line on the terminal; prompts go to stderr so --json output stays clean. */
+function promptCodeOnTerminal({ kind, email, attempt, attemptsLeft }) {
+  const question = kind === 'signup_email_code'
+    ? `Enter the 6-digit code emailed to ${email || 'your address'}: `
+    : 'Enter your authenticator code or an unused recovery code: ';
+  if (attempt > 1) process.stderr.write(`That code was not accepted. ${attemptsLeft} attempt(s) left.\n`);
+  return new Promise((resolve, reject) => {
+    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: Boolean(process.stdin.isTTY) });
+    let answered = false;
+    rl.on('close', () => {
+      if (!answered) reject(new Error('No code was entered; no session was created.'));
+    });
+    rl.question(question, (answer) => {
+      answered = true;
+      rl.close();
+      resolve(answer);
+    });
+  });
+}
+
 async function main() {
   const { positionals, options, json, version } = parseArgs(process.argv.slice(2));
   const [area, command, subcommand, arg] = positionals;
@@ -246,6 +270,7 @@ async function main() {
     const result = await loginWithAuth0Device({
       env: process.env,
       store: credentialStore,
+      promptCode: promptCodeOnTerminal,
       ...(options['no-browser'] ? { openBrowser: async () => {} } : {}),
       onInstructions: ({ verificationUri, activationUri, userCode }) => {
         process.stderr.write('Authorize this Aether CLI session in Auth0:\n');

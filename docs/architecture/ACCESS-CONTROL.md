@@ -33,6 +33,13 @@ to `PermissionGrant`s and evaluates `domain × action × scope` access checks.
 Tenant users are mapped from the existing auth `Role` (`admin`/`editor`/`viewer`)
 plus permissions (`tenant_roles_from_context`).
 
+The route policy checks `write` for every POST, PUT, PATCH and DELETE except
+ingestion (which needs `ingest`) and two exact sets in `middleware.py`: read-only POSTs (`_READ_SEMANTIC_POST_ROUTES`)
+and a signed-in person's own two-step verification (`_SELF_SECURITY_POST_ROUTES`,
+the four `/v1/me/mfa` POSTs). The second set needs only `read`, and only from a
+human session with a user, so a viewer can secure their own account. API keys
+and service credentials still need `write` there.
+
 **No Aether tenant may access Kyber.** Kyber security routes are gated by
 `require_kyber_operator()`, which is fail-closed: an operator is recognised ONLY
 by a signal that tenant tokens never carry — the configured `kyber:operator`
