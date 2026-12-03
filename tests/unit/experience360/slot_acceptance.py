@@ -65,9 +65,18 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # recipient and the message's purpose, bound by the verified provider
         # identity the comms webhook resolved (carried into Silver by the
         # server-only connector-ingress marker).
+        # participants / journey_links: the provider's signed participant
+        # roster (tenant webhook secret from the credential authority) binds
+        # the recipient by verified provider identity and names the canonical
+        # conversation and the recipient's current journey.
+        # response_events: the recipient's inbound reply, In-Reply-To the
+        # campaign email, observed as a provider-reported reply association.
         "communications360": (
-            "campaign_links", "evidence_trace", "message_inventory", "policy_state", "profile_links",
+            "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
+            "policy_state", "profile_links", "response_events",
         ),
+        # communications: that roster's explicit journey context.
+        "journey360": ("communications",),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -132,18 +141,13 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "agent360": ('policy_boundary', 'risk_summary'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
-    "communications360": (
-        'agent_authorship', 'journey_links', 'participants',
-        'response_events', 'risk_flags',
-    ),
+    "communications360": ('agent_authorship', 'risk_flags'),
     "episode360": (
         'agent_handoffs', 'communications', 'risk_flags',
     ),
     "execution360": ('authority_check',),
     "identity360": ('wallets',),
-    "journey360": (
-        'communications', 'dropoffs', 'recommended_actions',
-    ),
+    "journey360": ('dropoffs', 'recommended_actions'),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',

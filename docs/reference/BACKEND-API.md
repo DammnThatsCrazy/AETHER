@@ -37,13 +37,13 @@ source_hashes:
   "services/api/actions/": "sha256:cf1d2958c411dd6f774ba417f13f90f421d04f3d06e713213f5f96829491898b"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
+  "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:dc849fcc35f24f8b65eb7c4defc0ba014b3dbf0b6cda710cebbae91f40272c5d"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:ae52f506b5057c00328476c5fba29093111384f2a3c0639854de337c71290c0d"
   "services/api/intelligence/": "sha256:2043774f23d69303927251eb7987f142d14afad2ca5d1376c32b7dbafff344c8"
-  "services/api/journeys/": "sha256:05d9e955023144292d6de23298736206b3cc34a764209e5d2f9b135494ddf786"
+  "services/api/journeys/": "sha256:e0a0619767696b14e3db2bfc834296579c9b42430f8f855e0a1bffefae76ce9b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:6e2d0be48c4b4e4cf76818ed53ac0c34d5d696e40f80ca3d51e5c2e3ed5a2bba"
@@ -4810,7 +4810,16 @@ Communications tenant surface (`/v1/comms/*`):
   writer requires exact tenant/provider/account identity mappings plus
   source-role evidence. HMAC authenticates the source, not participant identity
   or role. Provider conversation IDs remain source claims until canonical
-  Conversation membership and message coverage are joined.
+  Conversation membership and message coverage are joined. The tenant's
+  signing secret is read from the credential authority (provider
+  `comms_webhook`, active plus in-overlap previous); once one exists every
+  delivery must be signed, and an unreadable authority refuses with `503`.
+- `POST /v1/comms/webhook-secret` — admin only. Mints or rotates the tenant's
+  communications webhook signing secret and returns it once; the previous
+  secret keeps verifying for the rotation overlap window.
+- `POST /v1/comms/replies` — inbound reply metadata (no bodies). The provider's
+  opaque `provider_profile_id` / `provider_recipient_id` are kept so the
+  identity bridge resolves the reply's sender exactly; addresses never do.
 - `POST /v1/comms/click-tokens` — issues signed per-recipient click tokens
   (tenant-bound, expiring, key-versioned, no raw PII; a supplied
   `recipient_email` is hashed to a tenant-scoped alias) for the sender to

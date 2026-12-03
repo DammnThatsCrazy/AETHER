@@ -17,6 +17,14 @@ What this pins:
 - the recipient binding and consent lineage the webhook resolved survive into
   Silver, so Communications 360 claims the current consent decision
   (``policy_state``) and the recipient's Profile 360 shows their messages;
+- the tenant admin mints the webhook signing secret over the public route and a
+  signed delivery carries the provider's participant roster: the recipient is
+  bound by verified provider identity, the thread joins its canonical
+  conversation, and the roster's explicit context links the recipient's
+  current journey (Communications 360 participants and journey links, Journey
+  360 communications);
+- the recipient's inbound reply is observed In-Reply-To the campaign email
+  (``response_events``);
 - the slots ``slot_acceptance.PROOFS["comms"]`` lists read ``available``.
 """
 
@@ -55,6 +63,37 @@ def journey() -> dict:
 def test_every_journey_step_succeeds(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
     assert journey["diagnostics"]["sdk_accepted"] == 2
+
+
+def test_signed_roster_and_reply_are_admitted(journey):
+    diagnostics = journey["diagnostics"]
+    assert diagnostics["signed_roster_webhook"]["accepted"] is True
+    assert diagnostics["signed_roster_webhook"]["communications"] == 1
+    assert diagnostics["replies"]["accepted"] == 1
+    assert diagnostics["journey_id_found"] is True
+
+
+@pytest.mark.parametrize("key", [
+    "communications360:conversation", "communications360:reply", "communications360:journey",
+])
+def test_signed_roster_binds_participants_and_the_recipients_journey(journey, key):
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    for slot_id in ("participants", "journey_links"):
+        assert slots[slot_id]["state"] == "available", (key, slot_id)
+        assert slots[slot_id]["evidenceRefs"] >= 1, (key, slot_id)
+
+
+@pytest.mark.parametrize("key", ["communications360:conversation", "communications360:reply"])
+def test_the_recipients_reply_is_a_response_event(journey, key):
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    assert slots["response_events"]["state"] == "available"
+    assert slots["response_events"]["evidenceRefs"] >= 1
+
+
+def test_the_journey_shows_its_communications(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
+    assert slots["communications"]["state"] == "available"
+    assert slots["communications"]["evidenceRefs"] >= 1
 
 
 def test_every_lifecycle_event_is_admitted(journey):

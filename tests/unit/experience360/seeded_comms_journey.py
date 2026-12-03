@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import TENANT  # noqa: E402
 from seeded_commerce_slots_journey import _apply_flags, _slots  # noqa: E402
+from seeded_profile_journey import _compiled_journey_id  # noqa: E402
 
 # WORLD_USER (world_probe.py) makes every journey act for one shared person.
 USER = os.environ.get("WORLD_USER", "seed-comms-recipient-1")
@@ -47,6 +48,8 @@ SESSION = "seed-comms-session-1"
 RECIPIENT = "seed-recipient@example.com"
 MESSAGE = "seed-klaviyo-message-1"
 THREAD = "seed-klaviyo-thread-1"
+CONVERSATION = "seed-comms-conversation-1"
+REPLY = "seed-klaviyo-reply-1"
 EXTERNAL_CAMPAIGN = "seed-klaviyo-campaign-1"
 UTM = {"utm_source": "klaviyo", "utm_medium": "email", "utm_campaign": "seed-comms-winback"}
 CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
@@ -109,6 +112,21 @@ def _journey() -> dict:
                     "body": response.text[:800], "steps": steps,
                 }))
             return response.json() if response.content else {}
+
+        def call_signed(secret: str, path: str, body: dict) -> dict:
+            from governance.security.integration_security import sign_payload
+
+            raw = json.dumps(body).encode()
+            response = client.request("POST", path, content=raw, headers={
+                **sign_payload(secret, raw), "Content-Type": "application/json",
+            })
+            steps.append({"step": f"POST {path} (signed)", "status": response.status_code})
+            if response.status_code >= 300:
+                raise SystemExit(json.dumps({
+                    "failed_step": f"POST {path} (signed)", "status": response.status_code,
+                    "body": response.text[:800], "steps": steps,
+                }))
+            return response.json()
 
         call("POST", "/v1/auth/development-session")
         client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
@@ -185,6 +203,60 @@ def _journey() -> dict:
         })["data"]
         diagnostics["comms_webhook"] = comms
         _wait_for_outbox(repos)
+
+        # The tenant admin mints the webhook signing secret (shown once); from
+        # then on deliveries are signed, and a signed delivery may carry the
+        # provider's participant roster for the thread: who took part, the
+        # canonical conversation it belongs to, and its explicit context (the
+        # campaign, the recipient's profile and the journey they are on).
+        secret = call("POST", "/v1/comms/webhook-secret")["data"]["webhook_secret"]
+        journey_id = _compiled_journey_id(client, profile_id, diagnostics)
+        diagnostics["journey_id_found"] = bool(journey_id)
+        observed = "2026-11-25T08:11:30+00:00"
+
+        def evidence(ref: str) -> dict:
+            return {"id": ref, "type": "event", "source": PROVIDER, "observedAt": observed}
+
+        roster = {
+            "conversation_id": THREAD, "provider_account_id": PROVIDER_ACCOUNT,
+            "completeness_state": "complete", "expected_binding_count": 1,
+            "completeness_evidence_refs": [evidence("seed-roster-snapshot-1")],
+            "bindings": [{
+                "binding_id": "seed-binding-recipient-1",
+                "source_identity": {"provider_profile_id": PROVIDER_PROFILE},
+                "role": "actor", "valid_from": "2026-11-25T08:00:00+00:00",
+                "evidence_refs": [evidence("seed-roster-role-1")],
+            }],
+            "membership": {"conversation_id": CONVERSATION, "external_thread_id": THREAD,
+                           "evidence_refs": [evidence("seed-roster-membership-1")]},
+            "context_links": {
+                "campaign_id": campaign_id, "profile_ids": [profile_id],
+                **({"journey_ids": [journey_id]} if journey_id else {}),
+                "evidence_refs": [evidence("seed-roster-context-1")],
+            },
+        }
+        signed = call_signed(secret, "/v1/comms/webhook", {"provider": PROVIDER, "events": [{
+            "event_type": "email_opened", "external_id": "seed-evt-roster",
+            "occurred_at": observed,
+            "properties": {
+                "provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                "provider_event_id": "seed-evt-roster", "provider_profile_id": PROVIDER_PROFILE,
+                "recipient_email": RECIPIENT, "external_campaign_id": EXTERNAL_CAMPAIGN,
+                "external_message_id": MESSAGE, "external_thread_id": THREAD,
+                "campaign_id": campaign_id, "channel": "email", "message_category": "marketing",
+            },
+            "participant_roster": roster,
+        }]})["data"]
+        diagnostics["signed_roster_webhook"] = signed
+        # The recipient answers: the ESP's inbound parse reports the reply's
+        # In-Reply-To (the campaign email) and the sender's provider profile.
+        replies = call("POST", "/v1/comms/replies", {"provider": PROVIDER, "replies": [{
+            "from": RECIPIENT, "message_id": REPLY, "in_reply_to": MESSAGE,
+            "provider_thread_id": THREAD, "provider_account_id": PROVIDER_ACCOUNT,
+            "provider_profile_id": PROVIDER_PROFILE, "received_at": "2026-11-25T09:00:00+00:00",
+        }]})["data"]
+        diagnostics["replies"] = replies
+        _wait_for_outbox(repos)
         reads = [
             ("communications360:campaign", "communications360", "campaign", campaign_id),
             ("communications360:message", "communications360", "message", MESSAGE),
@@ -194,7 +266,12 @@ def _journey() -> dict:
             ("communications360:recipient", "communications360", "profile", profile_id),
             ("communications360:thread", "communications360", "thread", THREAD),
             ("profile360:recipient", "profile360", "entity", profile_id),
+            ("communications360:conversation", "communications360", "thread", CONVERSATION),
+            ("communications360:reply", "communications360", "message", REPLY),
         ]
+        if journey_id:
+            reads.append(("communications360:journey", "communications360", "journey", journey_id))
+            reads.append(("journey360", "journey360", "journey", journey_id))
         for key, surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
