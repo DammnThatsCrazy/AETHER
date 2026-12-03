@@ -60,6 +60,21 @@ def _text(value: Any) -> Optional[str]:
     return None
 
 
+async def _close_open_session_episodes(engine: Any, tenant_id: str, subject: Any,
+                                       keep: Optional[str] = None) -> None:
+    """Close every open session episode for this person except ``keep``.
+
+    A person has at most one open session episode. Without this, reopening an
+    earlier session (late activity for it) left the later one open too, and the
+    engine's open-episode lookup could then hand the next new session to the
+    wrong episode, mixing two sessions' evidence.
+    """
+    for record in await engine.store.list_for_subject(tenant_id, subject.kind, subject.id):
+        if (record.tenant_id == tenant_id and record.kind == SESSION_EPISODE_KIND
+                and record.status == "open" and record.episode_id != keep):
+            await engine.close(tenant_id, record.episode_id)
+
+
 async def record_session_activity(activity: dict[str, Any], *, engine: Any = None) -> Optional[str]:
     """Add one canonical activity to its person's session episode; returns its id."""
     from graph.operational_intelligence.models import EntityRef, EvidenceRef
@@ -86,19 +101,24 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
         if record is None or record.tenant_id != tenant_id:
             return None
         if record.status != "open":
+            await _close_open_session_episodes(engine, tenant_id, subject, keep=episode_id)
             record = await engine.reopen(tenant_id, episode_id)
         await engine.append(record, evidence=evidence, event_time=occurred)
     else:
-        # A different session for this person: close the open session episode.
-        open_id = await engine._open_episode_id(tenant_id, subject, SESSION_EPISODE_KIND)
-        if open_id is not None:
-            await engine.close(tenant_id, open_id)
+        # A different session for this person: close their open session episodes
+        # so the observation below opens a new one instead of joining another
+        # session's.
+        await _close_open_session_episodes(engine, tenant_id, subject)
         record = await engine.ingest_observation(
             tenant_id=tenant_id, subject=subject, kind=SESSION_EPISODE_KIND,
             evidence=evidence, event_time=occurred, source_event_id=event_id,
-            journey_touchpoint_ids=[],
+            journey_touchpoint_ids=[], genesis=f"session:{session_id}",
         )
         episode_id = record.episode_id
+        if record.session_id not in (None, session_id):
+            # Never index a session to an episode that belongs to another one.
+            logger.warning("session episode lookup returned another session's episode")
+            return None
         if record.session_id is None:
             record.session_id = session_id
             await engine.store.upsert(record)

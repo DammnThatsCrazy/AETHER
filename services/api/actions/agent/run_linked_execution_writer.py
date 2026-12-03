@@ -106,7 +106,12 @@ async def _linked_invocation_ids(
 ) -> list[str]:
     from value.economic.ai_aggregation import list_facts
 
-    facts = await list_facts(tenant_id, workflow_run_id=workflow_run_id, limit=_MAX_INVOCATIONS + 1)
+    # Filter to this execution and agent before bounding: a long run's later
+    # steps must not lose their invocations to the run's first ones.
+    facts = await list_facts(
+        tenant_id, workflow_run_id=workflow_run_id, action_id=execution_id, agent_id=agent_id,
+        limit=_MAX_INVOCATIONS + 1,
+    )
     return sorted({
         fact["invocation_id"]
         for fact in facts[:_MAX_INVOCATIONS]
@@ -230,12 +235,20 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
     trigger = existing.get("triggered_by_event_id") or await _verified_trigger_event(
         tenant_id, _identifier(properties.get("triggerEventId") or properties.get("trigger_event_id")),
     )
-    link = existing.get("workflow_definition_link") or await _definition_link(
-        tenant_id, workflow_run_id,
-        _identifier(properties.get("workflowId") or properties.get("workflow_id")),
-        properties.get("workflowRevision") or properties.get("workflow_revision"),
-        agent_id, started_at,
-    )
+    # A definition link is checked as of the execution start. When a delayed
+    # start moves ``started_at`` earlier, the cached link was checked at the
+    # wrong instant (possibly against a later revision), so check it again.
+    existing_link = existing.get("workflow_definition_link")
+    if isinstance(existing_link, dict) and _instant(existing_link.get("reference_checked_at")) == started_at:
+        link = existing_link
+    else:
+        link = await _definition_link(
+            tenant_id, workflow_run_id,
+            _identifier(properties.get("workflowId") or properties.get("workflow_id"))
+            or (_identifier(existing_link.get("workflow_id")) if isinstance(existing_link, dict) else None),
+            properties.get("workflowRevision") or properties.get("workflow_revision"),
+            agent_id, started_at,
+        )
     error = None
     if status == "failed":
         error = {"reason_code": _identifier(properties.get("errorCode") or properties.get("error_code"))

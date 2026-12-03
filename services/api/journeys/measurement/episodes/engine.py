@@ -74,6 +74,7 @@ class EpisodeEngine:
         source_event_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
         completion_hint: bool = False,
+        genesis: Optional[str] = None,
     ) -> EpisodeRecord:
         """Open-or-append an episode for one observation.
 
@@ -90,8 +91,11 @@ class EpisodeEngine:
         """
         open_id = await self._open_episode_id(tenant_id, subject, kind)
         if open_id is None:
+            # ``genesis`` lets a caller that knows what makes an episode distinct
+            # (a session) say so; otherwise two episodes whose first events share
+            # a timestamp would get the same id and overwrite each other.
             genesis = _first_str(
-                observation_id, event_time, source_event_id,
+                genesis, observation_id, event_time, source_event_id,
                 evidence.id if evidence is not None else None,
             )
             record = EpisodeRecord(
@@ -137,6 +141,7 @@ class EpisodeEngine:
                 source_event_id=source_event_id,
                 correlation_id=correlation_id,
                 completion_hint=completion_hint,
+                genesis=genesis,
             )
         return await self.append(
             record,

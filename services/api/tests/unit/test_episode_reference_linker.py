@@ -144,3 +144,47 @@ async def test_identified_session_activity_forms_one_episode_per_person_session(
     assert record.journey_touchpoint_ids == ["tp-6"] and record.journey_id == "journey-6"
     assert {ref.id for ref in record.evidence_refs} >= {"evt-6a", "evt-6b"}
     assert (await engine.store.get(TENANT, second)).status == "open"
+
+
+@pytest.mark.asyncio
+async def test_late_activity_for_an_earlier_session_never_mixes_two_sessions() -> None:
+    """Sessions s1, s2, s1, s3, each written by a fresh engine as in production."""
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+
+    def activity(event_id: str, session: str, at: str) -> dict:
+        return {"tenant_id": TENANT, "profile_id": "person-seven", "session_id": session,
+                "source_event_id": event_id, "occurred_at": at}
+
+    s1 = await session_producer.record_session_activity(activity("evt-7a", "s1", "2026-11-20T10:00:00+00:00"))
+    s2 = await session_producer.record_session_activity(activity("evt-7b", "s2", "2026-11-20T11:00:00+00:00"))
+    late = await session_producer.record_session_activity(activity("evt-7c", "s1", "2026-11-20T10:30:00+00:00"))
+    s3 = await session_producer.record_session_activity(activity("evt-7d", "s3", "2026-11-20T12:00:00+00:00"))
+
+    assert late == s1
+    assert len({s1, s2, s3}) == 3
+    store = EpisodeEngine().store
+    episodes = {eid: await store.get(TENANT, eid) for eid in (s1, s2, s3)}
+    assert {eid: rec.session_id for eid, rec in episodes.items()} == {s1: "s1", s2: "s2", s3: "s3"}
+    assert {ref.id for ref in episodes[s3].evidence_refs} == {"evt-7d"}
+    assert {ref.id for ref in episodes[s2].evidence_refs} == {"evt-7b"}
+    # Only the latest session stays open.
+    assert [eid for eid, rec in episodes.items() if rec.status == "open"] == [s3]
+
+
+@pytest.mark.asyncio
+async def test_two_sessions_starting_at_the_same_instant_are_two_episodes() -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    at = "2026-11-20T10:00:00+00:00"
+    first = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "person-eight", "session_id": "s1", "source_event_id": "evt-8a", "occurred_at": at})
+    second = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "person-eight", "session_id": "s2", "source_event_id": "evt-8b", "occurred_at": at})
+
+    assert first != second
+    store = EpisodeEngine().store
+    assert {ref.id for ref in (await store.get(TENANT, first)).evidence_refs} == {"evt-8a"}
+    assert (await store.get(TENANT, first)).session_id == "s1"

@@ -11,9 +11,9 @@ source_files: [services/api/governance/consent/erasure_jobs.py, services/api/gov
 source_hashes:
   "config/storage_policies.yaml": "sha256:aaf4336c68bec43259eaa5de75bc370f5a93fb91448ee06b3cb0878588ed8efa"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:48c1663ad19c44589f1d6f8f9efae58283293bbf3c00f9edb1a22187871b5fbc"
-  "services/api/governance/consent/erasure_planes.py": "sha256:969cc0fb0579e54852ab388de6bb702aa194c1ba28f809f48f70ebf9a8557ad7"
-  "services/api/governance/dsr_propagation/models.py": "sha256:dc637c93dfb5223b5f45ce3f82e03a25fc0bc92cb0efcc60e415e1fa6c63a619"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:c92eae2da685c2e297a9948a5711e5a5dcc80f05e9776c01ea2e29b77bc76a16"
+  "services/api/governance/consent/erasure_planes.py": "sha256:9c568833015bb1b3e9cb5e7ab7119f20d7eb74904edf4300a0720f744e186c2f"
+  "services/api/governance/dsr_propagation/models.py": "sha256:16f2ce2b053bea00b8827ca62b67e684f0504aa9254ad95d7a131a2e731b3373"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
@@ -118,6 +118,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `financial_holdings_records` | `cd_accounts` owned by the subject and their `cd_positions`, `cd_orders`, `cd_executions`, `cd_balances`, `cd_cash_movements`; `cd_business_events`, `cd_identity_links`, `rwa_holders` | hard delete; `cd_compliance_actions` are legal retention and stay | rows deleted per table; `requires_recompute` when any |
 | `agent_correlation_records` | `agent_correlation_observations` naming the subject anywhere in the stored observation, and their `agent_correlation_keys` | hard delete; `agent_correlation_verdicts` are legal retention and stay | rows deleted per table |
 | `intelligence_subject_findings` | `risk_assessments`, `risk_signals` (every source, not only fan-out), `recommendations` with their `recommendation_feedback`, `outcome_observations`; `fraud_hypotheses`, `fleet_hypotheses`, `exploration_result_snapshots`, `external_outcome_events` naming the subject anywhere | hard delete; an aggregate record naming the subject is deleted whole, because it was computed with that subject | rows deleted per table; `requires_recompute` when any |
+| `activity_session_episodes` | episode store (`activity_session` episodes with subject `user:<id>`), `episode_session_index`, `episode_source_event_index` | hard delete the subject's person-session episodes (found through the session index and by subject, so an unindexed one still goes), their `(person, session)` index rows, and the source-event index rows pointing at them; other subjects' and other kinds' episodes stay. An active legal hold on `episode_session_index` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted per store |
 
 Matching in exports is exact-value (a short id never matches as a substring);
 an artifact that cannot be decoded is purged conservatively because it is a

@@ -81,6 +81,10 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
                            (hard delete); cd_compliance_actions are legal retention
   agent_correlation_records correlation observations naming the subject and their key
                            index rows (hard delete); verdicts are legal retention
+  activity_session_episodes the subject's person-session episodes (subject
+                           ``user:<id>``, kind ``activity_session``), their
+                           episode_session_index rows and the episode_source_event_index
+                           rows pointing at them (hard delete); legal hold skips
   intelligence_subject_findings risk_assessments and risk_signals (every source),
                            recommendations with their feedback, outcome_observations,
                            and fraud / fleet hypotheses, exploration snapshots and
@@ -145,6 +149,7 @@ AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
 FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
+ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -2075,6 +2080,84 @@ async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str
         subject, INTELLIGENCE_FINDINGS_COMPONENT, INTELLIGENCE_FINDINGS_SPECS, recompute=True)
 
 
+async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete the subject's person-session episodes and the indexes naming them.
+
+    The session producer records one ``activity_session`` episode per identified
+    person per session (subject ``user:<profile id>``) and two indexes: the
+    ``(person, session) -> episode`` map and the ``source event -> episode`` map.
+    All three name the person or their activity, so all three go. Episodes are
+    found both through the index and by subject, so an episode whose index row
+    was never written is still erased. An active legal hold on
+    ``episode_session_index`` for any subject ref skips the plane.
+    """
+    from journeys.measurement.episodes.reference_linker import EpisodeSourceEventIndex
+    from journeys.measurement.episodes.session_producer import (
+        SESSION_EPISODE_KIND,
+        EpisodeSessionIndex,
+    )
+    from shared.backend_interpretation.stores import EpisodeStore
+    from shared.storage.lifecycle import StorageLifecycle
+
+    tenant = subject.tenant_id
+    ids = sorted(subject.entity_refs)
+    lifecycle = StorageLifecycle()
+    for ref in ids:
+        hold = await lifecycle.active_hold(tenant, "episode_session_index", ref)
+        if hold is not None:
+            return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+
+    session_index = EpisodeSessionIndex()
+    episode_ids: set[str] = set()
+    for profile_id in ids:
+        offset = 0
+        while True:
+            page = await session_index.find_many(
+                filters={"tenant_id": tenant, "profile_id": profile_id}, limit=500, offset=offset,
+            )
+            episode_ids.update(
+                r["episode_id"] for r in page
+                if r.get("tenant_id") == tenant and isinstance(r.get("episode_id"), str)
+            )
+            if len(page) < 500:
+                break
+            offset += 500
+
+    store = EpisodeStore()
+    for profile_id in ids:
+        for record in await store.list_for_subject(tenant, "user", profile_id):
+            if record.kind == SESSION_EPISODE_KIND:
+                episode_ids.add(record.episode_id)
+
+    episodes = 0
+    for episode_id in sorted(episode_ids):
+        record = await store.get(tenant, episode_id)
+        # Only this person's session episodes, never another subject's or kind's.
+        if (record is None or record.kind != SESSION_EPISODE_KIND
+                or record.subject.kind != "user" or record.subject.id not in ids):
+            continue
+        if await store.delete(tenant, episode_id):
+            episodes += 1
+    index_rows = await session_index.delete_for_tenant_where(tenant, "profile_id", ids)
+    event_index_rows = (
+        await EpisodeSourceEventIndex().delete_for_tenant_where(tenant, "episode_id", sorted(episode_ids))
+        if episode_ids else 0
+    )
+    return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
+        records_impacted=episodes + index_rows + event_index_rows,
+        requires_recompute=False,
+        detail={
+            "activity_session_episodes": episodes,
+            "episode_session_index": index_rows,
+            "episode_source_event_index": event_index_rows,
+        },
+    )}
+
+
 # Entity-keyed planes, run in this order before the identity plane. The ML
 # artifact assessment is sequenced by the job right after ``feature_rows``
 # (it reads the feature plane's training-eligible count).
@@ -2115,6 +2198,11 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
     ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
+    (
+        "activity_session_episodes",
+        (ACTIVITY_SESSION_EPISODES_COMPONENT,),
+        erase_activity_session_episodes_plane,
+    ),
     ("cached_views", (CACHED_VIEWS_COMPONENT,), erase_cached_views_plane),
 )
 ML_ARTIFACT_COMPONENTS = (TRAINING_DATASETS_COMPONENT, MODEL_ARTIFACTS_COMPONENT)

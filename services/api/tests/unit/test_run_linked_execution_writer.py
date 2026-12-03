@@ -270,3 +270,55 @@ async def test_tool_call_edge_ignores_non_tool_events_and_unbound_agents(fakes, 
         _event("agent_tool_called", "2026-01-01T00:00:03Z", toolName="search"), _row(),
     ) is None
     assert gateway.intents == []
+
+
+@pytest.mark.asyncio
+async def test_a_delayed_start_rechecks_the_definition_link_at_the_real_start(fakes, monkeypatch) -> None:
+    calls: list[tuple[Any, Any]] = []
+
+    async def link(tenant_id, workflow_run_id, workflow_id, revision, agent_id, started_at):
+        calls.append((workflow_id, started_at))
+        return {"workflow_id": workflow_id, "reference_checked_at": started_at.isoformat()}
+
+    monkeypatch.setattr(writer, "_definition_link", link)
+    done = await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:05Z", workflowId="wf"), _row(),
+    )
+    assert done["workflow_definition_link"]["reference_checked_at"] == "2026-01-01T00:00:05+00:00"
+
+    # The start arrives late and without the workflow id: the link is checked
+    # again as of the real start, for the workflow the run already named.
+    started = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z"), _row(),
+    )
+    assert started["started_at"] == "2026-01-01T00:00:01+00:00"
+    assert calls[-1][0] == "wf" and calls[-1][1].isoformat() == "2026-01-01T00:00:01+00:00"
+    assert started["workflow_definition_link"]["reference_checked_at"] == "2026-01-01T00:00:01+00:00"
+
+    # Nothing moved: the checked link is kept, not re-read.
+    before = len(calls)
+    await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:09Z", workflowId="wf"), _row(),
+    )
+    assert len(calls) == before
+
+
+@pytest.mark.asyncio
+async def test_a_late_step_keeps_its_invocations_in_a_long_run(monkeypatch) -> None:
+    from shared.store import get_store, reset_in_memory_stores
+    from value.economic.ai_aggregation import AI_EXECUTION_FACTS_STORE
+
+    reset_in_memory_stores()
+    store = get_store(AI_EXECUTION_FACTS_STORE)
+    for i in range(writer._MAX_INVOCATIONS + 50):
+        await store.set(f"early-{i}", {
+            "tenant_id": TENANT, "workflow_run_id": "wf-run-1", "action_id": "step-early",
+            "agent_id": AGENT, "invocation_id": f"inv-early-{i}",
+            "observed_at": f"2026-01-01T00:00:{i % 60:02d}+00:00",
+        })
+    await store.set("late", {
+        "tenant_id": TENANT, "workflow_run_id": "wf-run-1", "action_id": "step-late",
+        "agent_id": AGENT, "invocation_id": "inv-late", "observed_at": "2026-01-01T09:00:00+00:00",
+    })
+
+    assert await writer._linked_invocation_ids(TENANT, "wf-run-1", "step-late", AGENT) == ["inv-late"]
