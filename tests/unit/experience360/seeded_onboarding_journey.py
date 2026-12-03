@@ -255,11 +255,36 @@ def _reimport_with_saved_template(attempt, client) -> dict:
 
 
 def _run_commit_job(client, tenant_id: str, import_id: str) -> dict:
-    """Run the queued ``import.commit`` job the way the worker does."""
-    from ingestion.imports.commit import commit_import
+    """Run the queued ``import.commit`` job the way the worker does.
 
-    record = client.portal.call(commit_import, tenant_id, import_id)
+    The app's own job worker runs in the same lifespan and may claim the job
+    first; then the import is already committed and its record is read back.
+    """
+    from ingestion.imports.commit import commit_import
+    from shared.common.common import ConflictError
+
+    try:
+        record = client.portal.call(commit_import, tenant_id, import_id)
+    except ConflictError:
+        response = client.request("GET", f"/v1/imports/{import_id}")
+        record = response.json().get("data") or response.json()
     return {"status": record.get("status"), "error": record.get("failure_reason") or record.get("error")}
+
+
+class _CookielessClient:
+    """SDK requests on the shared client, without the operator's session cookie."""
+
+    def __init__(self, client) -> None:
+        self._client = client
+
+    def request(self, method: str, path: str, **kwargs):
+        saved = dict(self._client.cookies)
+        self._client.cookies.clear()
+        try:
+            return self._client.request(method, path, **kwargs)
+        finally:
+            for name, value in saved.items():
+                self._client.cookies.set(name, value)
 
 
 
@@ -282,8 +307,10 @@ def _journey() -> dict:
 
     steps: list[dict] = []
     out: dict = {}
-    with TestClient(main.app, base_url="https://testserver") as client, \
-            TestClient(main.app, base_url="https://testserver") as sdk:
+    # One lifespan, one event loop: a second lifespan client would start the
+    # app's background workers again on another loop and share their locks.
+    with TestClient(main.app, base_url="https://testserver") as client:
+        sdk = _CookielessClient(client)
 
         def call(target, method: str, path: str, body: dict | None = None, headers: dict | None = None) -> dict:
             response = target.request(method, path, json=body, headers=headers or {})

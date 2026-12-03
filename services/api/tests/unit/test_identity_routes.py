@@ -15,23 +15,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 BACKEND_ROOT = ROOT / "services" / "api"
 
-# Stub heavy optional dependencies before imports
-_STUBBED: list[str] = []
-for _mod in (
-    "jwt",
-    "cryptography",
-    "cryptography.hazmat",
-    "cryptography.hazmat.primitives",
-    "cryptography.hazmat.primitives.asymmetric",
-    "cryptography.hazmat.primitives.asymmetric.ec",
-    "cryptography.hazmat.bindings",
-    "cryptography.hazmat.bindings._rust",
-    "cryptography.hazmat._oid",
-):
-    if _mod not in sys.modules:
-        sys.modules[_mod] = MagicMock()
-        _STUBBED.append(_mod)
-
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
@@ -278,15 +261,3 @@ async def test_list_suppressions_returns_empty_list(monkeypatch):
     assert "data" in response
     assert "suppressions" in response["data"]
     assert isinstance(response["data"]["suppressions"], list)
-
-
-# ---------------------------------------------------------------------------
-# Cleanup
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="module", autouse=True)
-def cleanup_stubs():
-    yield
-    for mod in _STUBBED:
-        sys.modules.pop(mod, None)
