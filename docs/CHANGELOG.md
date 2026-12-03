@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:1c2333a9cb4af16b9199f59aa1837351e18d4c5453c25028992063fc84aad1b8"
+  "CHANGELOG.md": "sha256:a432717f0e8f1803ba0cb52173ddad243d84cfaec97069d963fe5293189b10d5"
 ---
 # Changelog
 
@@ -65,6 +65,7 @@ source_hashes:
 - Two-step verification: sign-in now refuses (`503`) instead of skipping the second factor when the user record cannot be read; challenges and pending enrolments use the shared cache instead of process memory, so any API process can finish them; and overlapping verifies are serialized per user, so a challenge, recovery code or authenticator time step can be used only once.
 - View-only members can manage their own two-step verification. The four `/v1/me/mfa` POSTs (enroll, confirm, disable, replace recovery codes) change only the caller's own record, so from a signed-in user session they now need `read` instead of `write`; other credentials still need `write`.
 - `/v1/me/sessions` now covers only the signed-in person's own sessions. Before, it listed every member's sessions, any member with `write` could revoke a teammate's, and "sign out everywhere else" signed out the whole team. Viewers can now revoke their own sessions (including `aether auth logout`), and owners and admins see which members have two-step on in Settings → People. Settings → Security points to where each person manages two-step and sessions instead of listing two-step as unavailable.
+- Owners and admins can reset a member's two-step verification (for a lost authenticator and recovery codes) and sign a member out of every session, from Settings → People or `POST /v1/account/organization/members/{member_id}/two-step/reset` and `.../sessions/revoke`. Neither works on the organization owner or on your own membership, and each is recorded in the audit log.
 - `aether auth login` (Access Kit CLI) finishes sign-ins that need a code: it asks for the 6-digit code emailed on a first-time sign-up and for a two-step verification code (authenticator or recovery code) when the account has one, retries a refused code up to three times, and stores nothing until a session is issued.
 - The pilot Terraform plan policy allows the Google and Apple Auth0 social connections and their Aether client associations, which are created when their credentials are provisioned. In the pilot the Google association holds only the Aether clients (`social_kyber_enabled=false`), and the policy refuses an association change that enables Kyber or drops an enabled client; deleting or replacing them is still rejected.
 - x402 settlement observer: a report whose terms differ from an already verified receipt for the same transaction is now `conflicting` and records nothing; settled events carry the verified receipt's terms, never the report's.

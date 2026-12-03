@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:6e134bea495d53d225e5ed4eefa9582d01a77da5ac24443815b00a2473957739"
+  "apps/aether-web/src/": "sha256:80007c9008ff6a007bafc59cf80d0786c48a9ed11da36ca7d237ba9abb02f7a3"
   "apps/kyber-web/src/": "sha256:f6d0046be35e2b8c0542783270658feaf92c98ca28445c5c2185e718034f23aa"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -535,7 +535,9 @@ design elements without a backing read are omitted or empty-stated.
   marking unbuilt controls as not available yet. Members & Access has People
   and Invitations tabs (role change, remove, invite, revoke; a new invite
   token is shown once); People shows owners and admins each member's
-  two-step status (`two_step_enabled`). Workspace edits the name and
+  two-step status (`two_step_enabled`) and, on other members' rows, Reset
+  two-step (when it is on) and Sign out everywhere, each behind an inline
+  confirmation. Workspace edits the name and
   timezone; Security links each person to their own two-step verification
   and sessions; Sessions lists the signed-in person's own sessions with
   sign-out, for any role; Billing & Usage shows API limits, and a peak

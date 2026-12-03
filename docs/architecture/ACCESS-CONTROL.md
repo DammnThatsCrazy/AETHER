@@ -51,6 +51,15 @@ when the caller is an owner or admin, so they can follow up with members who
 have not turned it on; it is `null` for other callers and when a member's user
 record cannot be read.
 
+Owners and admins can also act for a member who cannot: reset their two-step
+verification (`POST .../members/{member_id}/two-step/reset`, for a lost
+authenticator and recovery codes) and sign them out of every session
+(`POST .../members/{member_id}/sessions/revoke`). Neither can target the
+organization owner or the caller's own membership, the reset takes the same
+per-user lock as sign-in, and each writes an audit event
+(`organization.member.two_step_reset`, `organization.member.sessions_revoked`)
+naming the actor and the member.
+
 **No Aether tenant may access Kyber.** Kyber security routes are gated by
 `require_kyber_operator()`, which is fail-closed: an operator is recognised ONLY
 by a signal that tenant tokens never carry — the configured `kyber:operator`

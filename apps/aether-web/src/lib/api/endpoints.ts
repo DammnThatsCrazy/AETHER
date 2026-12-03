@@ -2013,6 +2013,12 @@ export const api = {
       restClient.patch(`/v1/account/organization/members/${encodeURIComponent(memberId)}/role`, wrap(organizationMemberSchema), { role }).then(r => r.data),
     removeMember: (memberId: string) =>
       restClient.delete(`/v1/account/organization/members/${encodeURIComponent(memberId)}`, wrap(z.object({ member_id: z.string(), removed: z.boolean() }))).then(r => r.data),
+    /** Owner/admin only: turn off a member's two-step so they can set it up again. Audited. */
+    resetMemberTwoStep: (memberId: string) =>
+      restClient.post(`/v1/account/organization/members/${encodeURIComponent(memberId)}/two-step/reset`, wrap(z.object({ member_id: z.string(), two_step_enabled: z.boolean() })), {}).then(r => r.data),
+    /** Owner/admin only: revoke every active session a member holds in this workspace. Audited. */
+    signOutMember: (memberId: string) =>
+      restClient.post(`/v1/account/organization/members/${encodeURIComponent(memberId)}/sessions/revoke`, wrap(z.object({ member_id: z.string(), revoked_count: z.number().int().nonnegative() })), {}).then(r => r.data),
   },
 
   // ── API key management ─────────────────────────────────────────────────────

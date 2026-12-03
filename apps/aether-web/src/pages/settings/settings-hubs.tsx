@@ -396,7 +396,42 @@ export function MembersHub() {
     onSuccess: () => queryCache.invalidatePrefix(MEMBERS),
     onError: (message, input) => setFailure(`Could not remove ${input.who}. ${message}`),
   });
+  const resetTwoStep = useMutation({
+    mutationFn: (input: { memberId: string; who: string }) => api.organization.resetMemberTwoStep(input.memberId),
+    onSuccess: () => queryCache.invalidatePrefix(MEMBERS),
+    onError: (message, input) => setFailure(`Could not reset ${input.who}'s two-step verification. ${message}`),
+  });
+  const signOut = useMutation({
+    mutationFn: (input: { memberId: string; who: string }) => api.organization.signOutMember(input.memberId),
+    onError: (message, input) => setFailure(`Could not sign ${input.who} out. ${message}`),
+  });
+  const { user } = useAuth();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function resetMemberTwoStep(memberId: string, who: string): Promise<boolean> {
+    setFailure(null);
+    setNotice(null);
+    setPendingId(memberId);
+    const result = await resetTwoStep.mutate({ memberId, who });
+    setPendingId(null);
+    if (result) setNotice(`Two-step verification is off for ${who}. They can sign in with their password and set it up again.`);
+    return result !== null;
+  }
+
+  async function signOutMember(memberId: string, who: string): Promise<boolean> {
+    setFailure(null);
+    setNotice(null);
+    setPendingId(memberId);
+    const result = await signOut.mutate({ memberId, who });
+    setPendingId(null);
+    if (result) {
+      setNotice(result.revoked_count === 0
+        ? `${who} had no active sessions.`
+        : `Signed ${who} out of ${result.revoked_count} session${result.revoked_count === 1 ? '' : 's'}.`);
+    }
+    return result !== null;
+  }
 
   async function setRole(memberId: string, who: string, role: Exclude<MemberRole, 'owner'>) {
     setFailure(null);
@@ -428,6 +463,10 @@ export function MembersHub() {
           people.map(m => {
             const who = m.display_name ?? m.email ?? m.user_id;
             const busy = pendingId === m.member_id;
+            // The two-step status only comes back for owners and admins, so it
+            // doubles as "you may manage this person's sign-in". Never your own
+            // row: that is handled in your personal settings.
+            const canManageSignIn = typeof m.two_step_enabled === 'boolean' && m.role !== 'owner' && m.user_id !== user?.id;
             return (
               <SettingsRow
                 key={m.member_id}
@@ -460,7 +499,25 @@ export function MembersHub() {
                   </span>
                 )}
                 {m.role !== 'owner' && (
-                  <span className="ml-auto">
+                  <span className="ml-auto flex flex-wrap items-center gap-2">
+                    {canManageSignIn && m.two_step_enabled && (
+                      <ConfirmAction
+                        label="Reset two-step"
+                        question={`Turn off two-step for ${who}?`}
+                        busy={busy}
+                        onConfirm={() => resetMemberTwoStep(m.member_id, who)}
+                        testId={`reset-two-step-${m.member_id}`}
+                      />
+                    )}
+                    {canManageSignIn && (
+                      <ConfirmAction
+                        label="Sign out everywhere"
+                        question={`Sign ${who} out of every session?`}
+                        busy={busy}
+                        onConfirm={() => signOutMember(m.member_id, who)}
+                        testId={`sign-out-${m.member_id}`}
+                      />
+                    )}
                     <ConfirmAction
                       label="Remove"
                       question={`Remove ${who}?`}
@@ -475,6 +532,9 @@ export function MembersHub() {
           })
         )}
         {failure && <WriteError>{failure}</WriteError>}
+        {notice && (
+          <div className="pb-1 pt-2" data-testid="members-notice"><InlineNotice tone="sage">{notice}</InlineNotice></div>
+        )}
       </SettingsBlock>
       <SettingsBlock title="Access">
         <LinkRow label="Your permissions" description="The permissions resolved for your account." to="/security" />

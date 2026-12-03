@@ -22,16 +22,20 @@ from tenancy.account_organization.routes import (
     list_organization_invitations,
     list_organization_members,
     remove_organization_member,
+    reset_organization_member_two_step,
+    revoke_organization_member_sessions,
     revoke_organization_invitation,
     update_organization_profile,
 )
 from shared.auth.auth import Role, TenantContext
-from shared.common.common import ConflictError, ForbiddenError
+from shared.common.common import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 
 
 class FakeRequest:
     def __init__(self, tenant: TenantContext) -> None:
         self.state = SimpleNamespace(tenant=tenant)
+        self.client = SimpleNamespace(host="203.0.113.7")
+        self.headers = {"user-agent": "pytest"}
 
 
 @pytest.fixture(autouse=True)
@@ -343,3 +347,86 @@ async def test_only_owners_and_admins_see_who_has_two_step_on(organization):
 
     seen_by_viewer = await list_organization_members(request_for("plain-a"), limit=50, offset=0)
     assert all(m["two_step_enabled"] is None for m in seen_by_viewer["data"])
+
+
+@pytest.fixture
+def audit_events(monkeypatch):
+    from governance.security.audit_ledger import audit_ledger
+
+    events: list[dict] = []
+
+    async def record(**kwargs):
+        events.append(kwargs)
+
+    monkeypatch.setattr(audit_ledger, "record", record)
+    return events
+
+
+@pytest.mark.asyncio
+async def test_admin_can_reset_a_members_two_step_and_it_is_audited(organization, audit_events):
+    from repositories.repos import UserRepository
+
+    repo, _ = organization
+    locked_out = await repo.add_member("tenant-a", user_id="locked-a", role="member")
+    users = UserRepository()
+    await users.insert("locked-a", {
+        "tenant_id": "tenant-a", "mfa_enabled": True, "mfa_totp_secret": "sealed",
+        "mfa_recovery_hashes": ["h1", "h2"], "mfa_last_counter": 7,
+    })
+
+    result = await reset_organization_member_two_step(request_for("owner-a"), locked_out["id"])
+
+    assert result["data"] == {"member_id": locked_out["id"], "two_step_enabled": False}
+    user = await users.find_by_id("locked-a")
+    assert user["mfa_enabled"] is False
+    assert user["mfa_totp_secret"] is None
+    assert user["mfa_recovery_hashes"] == []
+    assert [e["event_type"] for e in audit_events] == ["organization.member.two_step_reset"]
+    assert audit_events[0]["actor_id"] == "owner-a"
+    assert audit_events[0]["metadata"]["target_user_id"] == "locked-a"
+
+    # Nothing left to reset.
+    with pytest.raises(BadRequestError):
+        await reset_organization_member_two_step(request_for("owner-a"), locked_out["id"])
+
+
+@pytest.mark.asyncio
+async def test_member_admin_actions_refuse_non_managers_the_owner_and_self(organization, audit_events):
+    repo, _ = organization
+    owner = await repo.get_active_member_by_user("tenant-a", "owner-a")
+    admin = await repo.add_member("tenant-a", user_id="admin-a", role="admin")
+    member = await repo.add_member("tenant-a", user_id="member-a", role="member")
+
+    for action in (reset_organization_member_two_step, revoke_organization_member_sessions):
+        with pytest.raises(ForbiddenError):
+            await action(request_for("member-a"), admin["id"])
+        with pytest.raises(ConflictError):
+            await action(request_for("admin-a"), owner["id"])
+        with pytest.raises(ConflictError):
+            await action(request_for("admin-a"), admin["id"])
+        # Another workspace's admin cannot reach this member.
+        with pytest.raises(NotFoundError):
+            await action(request_for("admin-a", role="admin", tenant_id="tenant-b"), member["id"])
+    assert audit_events == []
+
+
+@pytest.mark.asyncio
+async def test_admin_sign_out_ends_only_that_members_sessions(organization, audit_events):
+    from tenancy.auth.sessions import session_service
+
+    repo, _ = organization
+    target = await repo.add_member("tenant-a", user_id="target-a", role="viewer")
+    await repo.add_member("tenant-a", user_id="admin-a", role="admin")
+    first = await session_service.create_session("tenant-a", "target-a")
+    second = await session_service.create_session("tenant-a", "target-a")
+    admins = await session_service.create_session("tenant-a", "admin-a")
+    elsewhere = await session_service.create_session("tenant-b", "target-a")
+
+    result = await revoke_organization_member_sessions(request_for("admin-a"), target["id"])
+
+    assert result["data"] == {"member_id": target["id"], "revoked_count": 2}
+    repo_sessions = session_service._repo
+    for issued, status in ((first, "revoked"), (second, "revoked"), (admins, "active"), (elsewhere, "active")):
+        assert (await repo_sessions.find_by_id(issued.session_id))["status"] == status
+    assert [e["event_type"] for e in audit_events] == ["organization.member.sessions_revoked"]
+    assert audit_events[0]["metadata"]["revoked_count"] == 2

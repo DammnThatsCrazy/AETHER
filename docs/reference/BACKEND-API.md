@@ -45,7 +45,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
   "services/api/journeys/": "sha256:90843d6e9e5c31de4a063142504f4d3e1565dd303ff5394690ffc0d4aac252e0"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:727133d306889e090d4c765846ebdb2d283bef71b6ce65e8eeec2846b506f63e"
+  "services/api/tenancy/": "sha256:afa36583de5bbb9377e0976507ac362f4e952a809fbc2f4e95124b872da04748"
   "services/api/value/": "sha256:3fdd0853f9540d0fc270a3d8b6ee91c5ff08a15f28f464e24c6a9133506a8538"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -330,6 +330,17 @@ permission gate beyond authentication.
 | `/v1/me/sessions` | GET | The signed-in person's own sessions (`limit` ≤ 100, `offset`), without token hashes. A credential with no user (an API key) lists the tenant's |
 | `/v1/me/sessions/{session_id}` | DELETE | Revoke one of your own sessions; a teammate's or another tenant's reads as `404`. From a signed-in user session it needs `read`, so viewers can sign out their own devices (`aether auth logout`) |
 | `/v1/me/sessions/revoke-others` | POST | Revoke your other active sessions, never a teammate's. Needs a human session; `read` is enough |
+
+When a member cannot do this themselves (a lost authenticator and recovery
+codes, or a lost device), an owner or admin can act for them. Both routes
+refuse the organization owner and the caller's own membership (`409`), need
+the owner or admin organization role (`403` otherwise), and write an audit
+event:
+
+| Path | Method | Description |
+|---|---|---|
+| `/v1/account/organization/members/{member_id}/two-step/reset` | POST | Turn the member's two-step verification off (secret, recovery codes and any pending enrolment cleared) so they sign in with their first factor and set it up again. `400` if it is already off. Audit event `organization.member.two_step_reset`. Their sessions are left alone |
+| `/v1/account/organization/members/{member_id}/sessions/revoke` | POST | Revoke every active session the member holds in this workspace and return `revoked_count`. Audit event `organization.member.sessions_revoked` |
 
 `GET /v1/me` includes `graph_scope` with `tenant_id`, `workspace_id`,
 `environment_id`, and `scope_model`. In the current

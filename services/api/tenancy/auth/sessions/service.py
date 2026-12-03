@@ -258,6 +258,21 @@ class SessionService:
         except Exception:
             return False
 
+    async def revoke_all_for_principal(self, tenant_id: str, principal_id: str) -> int:
+        """Revoke every active session one person holds in this tenant (an admin action)."""
+        revoked = 0
+        sessions = await self._repo.find_many(filters=self._scope(tenant_id, principal_id), limit=1000)
+        for rec in sessions:
+            sid = rec.get("id")
+            if (
+                sid
+                and rec.get("status") == "active"
+                and rec.get("principal_id") == principal_id
+                and await self.revoke_session(sid)
+            ):
+                revoked += 1
+        return revoked
+
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:
         revoked = 0
         sessions = await self._repo.find_many(filters={"tenant_id": tenant_id}, limit=1000)
