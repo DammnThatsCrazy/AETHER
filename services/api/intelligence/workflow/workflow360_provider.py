@@ -4569,9 +4569,18 @@ def _evidence_trace_section(
     reason: Optional[str],
 ) -> ProjectionSection:
     all_refs = _dedupe_evidence_refs(refs + agent_execution_refs + trigger_refs)
-    state = "degraded" if all_refs else "unknown"
+    # Both run lineages are present and each was read completely: every
+    # invocation fact and canonical AgentExecution the run references is in
+    # the trace. Workflow definition and event lineage stay disclosed limits.
+    lineage_complete = bool(
+        refs and agent_execution_refs and available and complete
+        and agent_execution_available and agent_execution_complete
+    )
+    state = "available" if lineage_complete else "degraded" if all_refs else "unknown"
     reason_code = "workflow_ai_invocation_and_agent_execution_lineage_partial"
-    if not all_refs:
+    if lineage_complete:
+        reason_code = "workflow_invocation_and_agent_execution_lineage_linked_by_exact_run_reference"
+    elif not all_refs:
         reason_code = reason or "workflow_evidence_trace_not_available"
     elif not agent_execution_refs:
         reason_code = "only_ai_invocation_fact_lineage_is_connected"

@@ -1541,8 +1541,56 @@ async def test_workflow360_projects_only_exact_tenant_run_linked_agent_execution
     step_claims = [claim for claim in result.claims if "agent_steps" in claim.domainSlotIds]
     assert len(step_claims) == 1
     assert step_claims[0].evidenceRefs[0].id == "agent-execution-a"
-    assert "agent-execution-a" in str(_sections(result)["evidence_trace"].content)
+    trace = _sections(result)["evidence_trace"]
+    assert "agent-execution-a" in str(trace.content)
+    # Rows from another tenant or run were rejected: the trace stays partial.
+    assert trace.state == "degraded"
     assert "private-tenant-execution" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_workflow360_evidence_trace_is_available_when_both_run_lineages_are_complete() -> None:
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(),), available=True, complete=True,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    trace = _sections(result)["evidence_trace"]
+    assert trace.state == "available"
+    assert trace.content["reasonCode"] == (
+        "workflow_invocation_and_agent_execution_lineage_linked_by_exact_run_reference"
+    )
+    # The workflow event lineage stays a disclosed limit.
+    assert trace.content["workflowEventLineageState"] == "unknown"
+    assert set(trace.canonicalAuthorityRefs) >= {"ai_execution_facts", "agent_executions"}
+
+
+@pytest.mark.asyncio
+async def test_workflow360_evidence_trace_stays_degraded_when_execution_read_is_incomplete() -> None:
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(),), available=True, complete=False,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    trace = _sections(result)["evidence_trace"]
+    assert trace.state == "degraded"
+    assert trace.content["reasonCode"] == "workflow_ai_invocation_and_agent_execution_lineage_partial"
 
 
 @pytest.mark.asyncio

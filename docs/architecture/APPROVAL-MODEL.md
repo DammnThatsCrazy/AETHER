@@ -16,7 +16,7 @@ estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:467774c5781ca28fac688f1b014f581760b3718b87029403328cfd0c17fdaf5f"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:5281efce418c0602a9808789f8c34f69d1c41737760140d8454829bb501b1d1c"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
 ---

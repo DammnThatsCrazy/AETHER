@@ -25,7 +25,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "agent_identity": {
         "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
-        "workflow360": ("actions", "actors", "agent_steps", "runs", "triggers", "workflow_summary"),
+        # evidence_trace: the run's AI invocation facts and its canonical
+        # AgentExecution, each read completely and linked by exact run id.
+        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "runs", "triggers",
+                        "workflow_summary"),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
@@ -176,7 +179,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'revenue_events',
     ),
     "workflow360": (
-        'approvals', 'evidence_trace', 'failures', 'risk',
+        'approvals', 'failures', 'risk',
     ),
 }
 
