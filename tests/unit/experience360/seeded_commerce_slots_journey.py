@@ -55,13 +55,36 @@ AGENT = "seed-commerce-agent-1"
 USER = os.environ.get("WORLD_USER", "seed-commerce-buyer-1")
 ANONYMOUS = "seed-commerce-anon-1"
 SESSION = "seed-commerce-session-1"
+WORKFLOW_RUN = "seed-commerce-workflow-run-1"
 FIXTURES = HERE / "fixtures"
 ORDER = json.loads((FIXTURES / "shopify_order_paid.json").read_text(encoding="utf-8"))
 SHOP = json.loads((FIXTURES / "shopify_shop.json").read_text(encoding="utf-8"))
 ORDER_ID = str(ORDER["id"])
 COMMERCE_ORDER_REF = f"shopify:{SHOP_ACCOUNT}:{ORDER_ID}"
+
+
+def _drain_outbox(repos) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        outbox = repos._IN_MEMORY_STORES.get("event_outbox", {})
+        if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+            break
+        time.sleep(0.25)
+    time.sleep(3.0)
+
+
+def _walk(value):
+    """Every dict nested in a frame slot's content."""
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk(child)
+
 UTM = {"utm_source": "newsletter", "utm_medium": "email", "utm_campaign": "seed-commerce-launch"}
-CONSENT_PURPOSES = ["analytics", "commerce", "marketing", "personalization"]
+CONSENT_PURPOSES = ["agent", "analytics", "commerce", "marketing", "personalization"]
 CREDENTIAL_GATED_PROVIDER_FLAGS = ("AETHER_PROVIDER_RUNTIME_ENABLED", "PROVIDER_GATEWAY_ENABLED")
 
 
@@ -282,13 +305,7 @@ def _journey() -> dict:
             ],
         })
 
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            outbox = repos._IN_MEMORY_STORES.get("event_outbox", {})
-            if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
-                break
-            time.sleep(0.25)
-        time.sleep(3.0)
+        _drain_outbox(repos)
 
         resolved = call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data") or {}
         profile_id = resolved.get("canonical_entity_id")
@@ -321,9 +338,43 @@ def _journey() -> dict:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
             frames[key] = _slots(frame)
+            if key == "value360:profile":
+                purchase_ids = sorted({
+                    row.get("conversionId")
+                    for slot in frame["slots"] if slot["id"] == "conversion_inventory"
+                    for row in _walk(slot.get("content"))
+                    if row.get("conversionType") == "purchase" and row.get("conversionId")
+                })
             if key == "commerce360:campaign":
                 contents = {slot["id"]: slot.get("content") for slot in frame["slots"]
                             if slot["id"] in {"purchase", "value", "campaign_links"}}
+        # The tenant's shopping agent runtime reads the purchase's canonical
+        # conversion over the public frames route, then reports (server
+        # credential) the model call its workflow run made, naming that
+        # canonical purchase outcome by exact outcome id.
+        diagnostics["purchase_conversion_ids"] = purchase_ids
+        if len(purchase_ids) == 1:
+            invocation = call("POST", "/v1/batch", {"sentAt": "2026-11-24T09:04:00.000Z", "batch": [
+                {"id": "seed-commerce-ai-invocation-1", "type": "ai_invocation_observed",
+                 "timestamp": "2026-11-24T09:03:30.000Z", "userId": USER,
+                 "anonymousId": "seed-commerce-agent-anon-1", "sessionId": "seed-commerce-agent-session-1",
+                 "properties": {
+                     "invocation_id": "seed-commerce-ai-invocation-1",
+                     "observed_at": "2026-11-24T09:03:30.000Z",
+                     "workflow_run_id": WORKFLOW_RUN, "entity_id": USER,
+                     "outcome_id": f"conversion:{purchase_ids[0]}",
+                     "task_type": "checkout_assist", "provider": "model-provider", "model": "model-x",
+                     "status": "succeeded", "currency": "USD", "input_tokens": 900, "output_tokens": 120,
+                     "latency_ms": 610.0,
+                     "provenance": {"source": "sdk", "raw_event_hash": "seed-hash-commerce-ai-invocation-1",
+                                    "schema_version": "ai.execution.v1"}},
+                 "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
+            ]})
+            diagnostics["invocation_accepted"] = invocation.get("accepted")
+            _drain_outbox(repos)
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "workflow360", "subject": {"kind": "workflow_run", "id": WORKFLOW_RUN}})
+            frames["workflow360"] = _slots(frame)
         # The buyer's session episode, found the way the Journey page finds it:
         # the compiled journey for the SDK user, then its episodes slot.
         from seeded_profile_journey import _compiled_journey_id

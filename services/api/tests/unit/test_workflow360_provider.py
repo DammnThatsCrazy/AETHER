@@ -596,7 +596,10 @@ async def test_workflow360_projects_exact_canonical_outcome_links_without_causal
     result = await Workflow360Provider(source=source).project(_request(), _context())
 
     outcomes = _sections(result)["outcomes"]
-    assert outcomes.state == "degraded"
+    # Every referenced outcome resolved exactly: available, with causation and
+    # wider coverage disclosed rather than claimed.
+    assert outcomes.state == "available"
+    assert outcomes.canonicalAuthorityRefs == ["ai_execution_facts", "outcome_facts"]
     assert outcomes.content["outcomeCoverageState"] == (
         "partial_explicit_invocation_outcome_refs_only"
     )
@@ -2852,3 +2855,48 @@ async def test_workflow_action_authorities_require_slot_envelopes_and_keep_effec
         "reasonCode": "approved_resource_access_read_truncated",
     }
     assert truncated_actions.content["actions"][0]["approvedResource"]["state"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_workflow360_outcomes_stay_degraded_when_a_referenced_outcome_is_missing() -> None:
+    invocations = (
+        _row("invocation-a", outcome_id="canonical-outcome-a"),
+        _row("invocation-b", outcome_id="canonical-outcome-missing"),
+    )
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(invocations, True, True),
+        outcomes=WorkflowOutcomeRead(
+            rows=(
+                {
+                    "tenant_id": TENANT_A,
+                    "workflow_run_id": RUN_ID,
+                    "outcome_id": "canonical-outcome-a",
+                    "invocation_ids": ["invocation-a"],
+                    "outcome_record": {
+                        "tenant_id": TENANT_A,
+                        "outcome_id": "canonical-outcome-a",
+                        "definition_ref": "qualified_value",
+                        "state": "final",
+                        "claim_type": "observed",
+                        "achieved_at": "2026-10-18T12:00:00Z",
+                        "value_state": "missing",
+                        "observed_at": "2026-10-18T12:00:00Z",
+                        "evidence_refs": [{
+                            "id": "outcome-event-a", "type": "event", "source": "outcome_facts",
+                            "observedAt": "2026-10-18T12:00:00Z",
+                            "uri": "store://outcome_facts/outcome-event-a",
+                        }],
+                    },
+                },
+            ),
+            available=True,
+            complete=False,
+            reason="canonical_outcome_reference_read_incomplete",
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    outcomes = _sections(result)["outcomes"]
+    assert outcomes.state == "degraded"
+    assert outcomes.content["sourceReadCompleteForReportedOutcomeRefs"] is False

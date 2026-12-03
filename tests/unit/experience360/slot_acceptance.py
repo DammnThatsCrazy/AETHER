@@ -98,6 +98,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # (the conversion's evidence names this journey's own activity), and the
         # attribution run is linked to that exact current journey version.
         "journey360": ("attribution", "conversions"),
+        # outcomes: the tenant's shopping agent runtime reports the model call
+        # its workflow run made, naming the paid order's canonical purchase
+        # outcome (read back over the public Value360 frame) by exact id.
+        "workflow360": ("outcomes",),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -172,7 +176,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'revenue_events',
     ),
     "workflow360": (
-        'approvals', 'evidence_trace', 'failures', 'outcomes', 'risk',
+        'approvals', 'evidence_trace', 'failures', 'risk',
     ),
 }
 

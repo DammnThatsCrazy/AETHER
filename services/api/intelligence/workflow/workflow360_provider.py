@@ -68,7 +68,9 @@ _OUTCOME_VALUE_STATES = frozenset(VALUE_STATES)
 _SOURCE = "ai_execution_facts"
 _AGENT_EXECUTION_SOURCE = "agent_executions"
 _EVENT_SOURCE = "services/api/repositories/repos.py:events"
-_OUTCOME_SOURCE = "outcome_truth"
+# The durable outcome-truth store, under its registered canonical authority
+# name (Profile360 cites the same store as ``outcome_facts``).
+_OUTCOME_SOURCE = "outcome_facts"
 
 
 @dataclass(frozen=True)
@@ -3772,13 +3774,15 @@ def _linked_outcomes_section(
     if invalid_window:
         state = "unknown"
         reason_code = "workflow_outcome_time_window_invalid"
+    elif records and complete and not invalid_rows and reason is None:
+        # Every outcome the run's invocations reference resolved exactly in the
+        # tenant outcome authority: a complete exact read for those references.
+        # Association only; causation and wider coverage stay disclosed limits.
+        state = "available"
+        reason_code = "canonical_outcomes_linked_by_invocation_reference_only"
     elif records:
         state = "degraded"
-        reason_code = reason or (
-            "canonical_outcomes_linked_by_invocation_reference_only"
-            if complete and not invalid_rows
-            else "workflow_outcome_reference_coverage_incomplete"
-        )
+        reason_code = reason or "workflow_outcome_reference_coverage_incomplete"
     else:
         state = "unknown"
         reason_code = (

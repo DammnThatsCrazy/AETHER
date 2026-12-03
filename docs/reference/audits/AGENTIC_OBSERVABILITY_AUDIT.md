@@ -43,7 +43,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:1231dcb7463a0e8cfae0bf8aa2963b5c857df7741eaeaa4f4a95184cb6c119af"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:467774c5781ca28fac688f1b014f581760b3718b87029403328cfd0c17fdaf5f"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
@@ -486,7 +486,8 @@ campaign only after a same-tenant canonical campaign lookup. Episode360
 rows and admits registered conversion definitions with canonical evidence.
 Workflow360 `outcomes` follows outcome IDs referenced by exact tenant/run AI
 invocation facts through `OutcomeTruthStore`, without claiming workflow
-causality; historical reads are suppressed. These paths preserve incomplete
+causality; a complete exact read of the referenced outcomes is available,
+anything less degraded, and historical reads are suppressed. These paths preserve incomplete
 coverage and unknown policy/freshness. They do not complete any of the 18
 product surfaces or add action authority.
 

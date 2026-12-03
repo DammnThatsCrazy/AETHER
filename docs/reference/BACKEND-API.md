@@ -42,7 +42,7 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:ae52f506b5057c00328476c5fba29093111384f2a3c0639854de337c71290c0d"
-  "services/api/intelligence/": "sha256:2043774f23d69303927251eb7987f142d14afad2ca5d1376c32b7dbafff344c8"
+  "services/api/intelligence/": "sha256:1574c50bc1283155a0ff3852df2c74f71a6998078f96e910afd5dfc8b67c10ac"
   "services/api/journeys/": "sha256:370ed9821f88ee806dddda36bf7ee9ac2aa48cfed9383b66750b6a2ae7262b23"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2782,6 +2782,11 @@ for a complete read (not truncated, no invalid or cross-tenant records) and
 degraded otherwise. Workflow360 `outcomes` follows exact
 outcome IDs from tenant/run AI invocation facts through the canonical outcome
 store and describes reference association without claiming workflow causality.
+When every referenced outcome resolves exactly (a complete read with no invalid
+rows), the section is available; otherwise it stays degraded. It cites the
+outcome store under its registered `outcome_facts` authority (it cited an
+unregistered `outcome_truth`, so the frame runtime rejected every joined
+outcome).
 Identity360 `namespace_map` resolves the exact recorded `source_system_id`
 to allowlisted provider runtime metadata, and SDK-origin identities through
 their own namespace: `site:<id>` only against the tenant's SDK site registry
