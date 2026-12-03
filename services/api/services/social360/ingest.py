@@ -107,8 +107,17 @@ async def ingest_social_records(
                     else "tenant_server_credential_assertion"
                 )
                 bindings_kept += 1
-                if isinstance(fields.get("social_identity_id"), str):
-                    bindings[fields["social_identity_id"]] = entity
+                # Key the binding by the canonical social_identity_id the
+                # identity projector derives (``<platform>:<account id>``).
+                identity_id = fields.get("social_identity_id")
+                account_id = fields.get("provider_account_id") or fields.get("account_id")
+                if not (isinstance(identity_id, str) and identity_id.strip()):
+                    identity_id = (
+                        f"{body.platform}:{account_id.strip()}"
+                        if isinstance(account_id, str) and account_id.strip() else None
+                    )
+                if identity_id:
+                    bindings[identity_id.strip()] = entity
             else:
                 bindings_dropped += 1
         properties = {
@@ -165,7 +174,7 @@ async def ingest_social_records(
         try:
             from services.social360.follows_promotion import promote_follows
 
-            promoted = await promote_follows(tenant_id, connections, bindings)
+            promoted = await promote_follows(tenant_id, connections, bindings, body.platform)
         except Exception as exc:  # noqa: BLE001 - promotion never fails ingestion
             logger.warning("social follows promotion failed: %s", type(exc).__name__)
     return {"accepted": accepted, "identity_bindings_kept": bindings_kept,

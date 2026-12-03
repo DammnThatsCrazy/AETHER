@@ -64,3 +64,42 @@ async def test_a_server_credential_binds_an_existing_entity_and_provenance_is_st
     # Caller-supplied provenance and tenancy are never kept.
     assert props["source_scope"] == "tenant_imported" and props["evidence_basis"] == "imported_source"
     assert "tenant_id" not in props
+
+
+@pytest.mark.asyncio
+async def test_a_follow_between_bare_account_ids_promotes_through_same_request_bindings(monkeypatch):
+    from repositories import lake
+
+    async def capture(self, **kwargs):
+        return None
+
+    async def exists(tenant_id, entity_id):
+        return entity_id
+
+    async def no_silver_binding(tenant_id, ref):
+        return None
+
+    projected = []
+
+    async def project(assertion, **kwargs):
+        projected.append(assertion)
+        return "projected"
+
+    monkeypatch.setattr(lake.BronzeRepository, "ingest", capture)
+    monkeypatch.setattr("services.social360.ingest._verified_entity", exists)
+    monkeypatch.setattr("services.social360.follows_promotion._silver_binding", no_silver_binding)
+    monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", project)
+    body = SocialRecordsBody.model_validate({"platform": "x", "records": [
+        {"kind": "identity", "provider_record_id": "a",
+         "fields": {"provider_account_id": "a", "canonical_entity_ref": "person-a"}},
+        {"kind": "identity", "provider_record_id": "b",
+         "fields": {"provider_account_id": "b", "canonical_entity_ref": "person-b"}},
+        {"kind": "connection", "provider_record_id": "a-b",
+         "fields": {"source_social_identity_ref": "a", "target_social_identity_ref": "b",
+                    "connection_type": "follows"}},
+    ]})
+    counts = await ingest_social_records("t-social-4", body, signature_verified=False,
+                                         server_credential=True)
+    assert counts["follows_promoted"] == 1
+    [assertion] = projected
+    assert (assertion.source_entity_id, assertion.target_entity_id) == ("person-a", "person-b")
