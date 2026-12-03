@@ -255,11 +255,9 @@ class AttributionEngine:
             else:
                 # No journey — try to find touchpoints by profile/anonymous_id
                 if profile_id:
-                    candidates = await self._touchpoint_repo.list_by_profile(
-                        tenant_id, profile_id,
-                        identity_type=identity_type,
+                    candidates = await _identity_touchpoints(
+                        self._touchpoint_repo, tenant_id, profile_id, identity_type,
                         before_occurred=conversion_ts,
-                        limit=500,
                     )
 
             for tp in candidates:
@@ -540,11 +538,8 @@ class AttributionEngine:
                 profile_id = conversion.get("cluster_id")
             raw_touchpoints: list[dict[str, Any]] = []
             if profile_id:
-                raw_touchpoints = await self._touchpoint_repo.list_by_profile(
-                    tenant_id,
-                    profile_id,
-                    identity_type=identity_type,
-                    limit=500,
+                raw_touchpoints = await _identity_touchpoints(
+                    self._touchpoint_repo, tenant_id, profile_id, identity_type,
                 )
             raw_touchpoints = [
                 tp for tp in raw_touchpoints
@@ -811,3 +806,33 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except Exception:
         return None
+
+
+async def _identity_touchpoints(
+    repo: Any,
+    tenant_id: str,
+    identity_id: str,
+    identity_type: str,
+    *,
+    before_occurred: Optional[datetime] = None,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Touchpoints for a conversion identity.
+
+    A canonical profile also owns the touchpoints observed under its SDK user
+    ids (``list_by_canonical_profile``); a cluster identity reads its own rows.
+    """
+    # Looked up on the class, so only a repository that defines the canonical
+    # read uses it (a test double's auto-attribute does not count).
+    if identity_type == "profile" and callable(
+        getattr(type(repo), "list_by_canonical_profile", None)
+    ):
+        return await repo.list_by_canonical_profile(
+            tenant_id, identity_id, before_occurred=before_occurred, limit=limit,
+        )
+    return await repo.list_by_profile(
+        tenant_id, identity_id,
+        identity_type=identity_type,
+        before_occurred=before_occurred,
+        limit=limit,
+    )

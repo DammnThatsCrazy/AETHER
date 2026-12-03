@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR attribution repository diff: bounded credit reads and exact active journey-run joins were added; run creation, failure status, and this recovery procedure are unchanged."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:ada849d63e056894ee6a6007dcfcd71f15e1a9621d5edc34dde885640be4422c"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:04308450aa711feed90c0dd1058e92f971942e97dcd5c6ca9f002fc52365b232"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -101,6 +101,7 @@ unverified: only a score marked `server_derived` on its row counts.
 | Conversion missing or not eligible | Confirm the conversion ID, tenant, and `attribution_eligible` state before retrying. These errors occur before a run row is created. |
 | `invalid_conversion_timestamp` | Correct the conversion's `occurred_at` through the supported ingestion/correction path, then re-trigger. |
 | Missing touchpoint rows | Inspect `excluded_touchpoint_ids` and `exclusion_reasons`; repair source data as appropriate. Missing touchpoints are excluded and do not alone fail the run. |
+| Empty `input_touchpoint_ids` for a profile conversion | Profile conversions read touchpoints by canonical id and by each SDK user id verified to resolve to that entity alone; an unresolved, ambiguous, or truncated crosswalk is not widened. Resolve the identity and re-run. |
 | Explicit model config unavailable | Restore the config or choose a valid model config. Recomputes without an override reuse the prior run's immutable snapshot. |
 | Transient dependency/database exception | Resolve the exception shown in `failure_reason` and correlated logs, then re-trigger the conversion. |
 | Credit-weight reconciliation log | Inspect measurement logs and model behavior; the current engine logs this condition but does not mark the run failed for it. |

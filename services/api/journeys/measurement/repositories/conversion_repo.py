@@ -589,9 +589,21 @@ class ConversionRepository:
         """Return conversions linked to a campaign.
 
         By default returns only attributed conversions (via attribution_credits join).
-        Set include_unattributed=True to include all conversions that touched this campaign
-        via touchpoint facts (profile_id match), though local mode returns empty for this path.
+        ``include_unattributed=True`` widens to every conversion linked to the
+        campaign: actively credited ones, plus conversions whose profile or
+        cluster touched it. Touchpoints carry the SDK user id while canonical
+        conversions carry the canonical entity id, so touched SDK user ids are
+        also mapped to their canonical entity (``canonical_profiles_for_campaign``);
+        a crosswalk over its bound is not applied.
         """
+        crosswalked: set[str] = set()
+        if include_unattributed:
+            from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+            crosswalked = (
+                await TouchpointRepository().canonical_profiles_for_campaign(tenant_id, campaign_id)
+                or set()
+            )
         pool = await self._pool()
         if pool is None:
             # Local mode mirrors the SQL joins below over the local stores:
@@ -621,6 +633,7 @@ class ConversionRepository:
                             touched_profiles.add(str(tp["profile_id"]))
                         if tp.get("cluster_id"):
                             touched_clusters.add(str(tp["cluster_id"]))
+                touched_profiles |= crosswalked
 
             def _linked(r: dict[str, Any]) -> bool:
                 if r.get("campaign_id") == campaign_id or str(r.get("conversion_id")) in credited:
@@ -644,19 +657,25 @@ class ConversionRepository:
             return rows[:limit]
 
         if include_unattributed:
-            # Join through touchpoint facts — wider net than attribution credits
+            # Every linked conversion, mirroring local mode: actively credited
+            # to the campaign, touched by its profile or cluster (raw touchpoint
+            # identity), or owned by a canonical entity whose SDK user touched it.
             conditions = [
                 "cc.tenant_id = $1",
-                "tp.campaign_id = $2",
-                "tp.tenant_id = $1",
+                "("
+                " EXISTS (SELECT 1 FROM attribution_credits ac"
+                "  JOIN attribution_runs ar ON ar.attribution_run_id = ac.attribution_run_id"
+                "  WHERE ac.conversion_id = cc.conversion_id AND ac.campaign_id = $2"
+                "  AND ar.is_active = TRUE)"
+                " OR EXISTS (SELECT 1 FROM silver_campaign_touchpoint_facts tp"
+                "  WHERE tp.tenant_id = cc.tenant_id AND tp.campaign_id = $2"
+                "  AND (tp.profile_id = cc.profile_id OR tp.cluster_id = cc.cluster_id))"
+                " OR cc.profile_id = ANY($3::text[])"
+                ")",
             ]
-            params: list[Any] = [tenant_id, campaign_id]
-            p = 3
-            join_clause = (
-                "JOIN silver_campaign_touchpoint_facts tp "
-                "ON (tp.profile_id = cc.profile_id OR tp.cluster_id = cc.cluster_id) "
-                "AND tp.tenant_id = cc.tenant_id"
-            )
+            params: list[Any] = [tenant_id, campaign_id, sorted(crosswalked)]
+            p = 4
+            join_clause = ""
         else:
             conditions = ["cc.tenant_id = $1", "ac.campaign_id = $2", "ar.is_active = TRUE"]
             params = [tenant_id, campaign_id]

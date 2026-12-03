@@ -12,7 +12,7 @@ toc_depth: 2
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/conversion_repo.py]
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:3d7fee913a75d27b0ef198a695eebaeb3d2e83f641a68f0a65ac1f717f448565"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:5f83e1a083a8ce58c8e948a7717200a88d61c1fc913e821219014520377cf079"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -72,6 +72,7 @@ presence alone does not explain a missing Campaign360 conversion count.
 | No attribution run completed | Runs are queued automatically (`attribution.conversion_run` job) when a canonical conversion is written; check that job's status (failed jobs retry) and `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, or trigger one manually with `POST /v1/attribution/runs` |
 | Run failed | Check run logs; fix the failure; re-trigger |
 | Conversions use wrong tenant/campaign ID | Verify the SDK `campaign_id` field in the conversion events |
+| Run completed with `input_touchpoint_ids: []` for a known visitor | Attribution reads touchpoints keyed on the conversion's canonical profile plus every SDK user id that currently resolves to it alone. If the visitor's SDK user id is unresolved or ambiguous (held by two entities), or the crosswalk read was truncated, those touchpoints are not used; resolve the identity, then re-run attribution |
 | Attribution run completed but `is_active=false` | Re-activate: `PATCH /v1/attribution/runs/{id}` with `{"is_active": true}` |
 | Time window mismatch | Check that conversion `occurred_at` timestamps fall within the campaign's active period |
 | Conversions counted but revenue is 0 / lower than expected | Foreign-currency conversions with no known FX rate are stored **unconverted** (`exchange_rate` NULL, `provenance.fx_conversion.priced = false`, native amount kept) and are excluded from USD revenue; the campaign summary reports them in `unconverted_credit_count` with `data_quality: partial`. Add a rate source for that currency; never backfill `1.0`. |

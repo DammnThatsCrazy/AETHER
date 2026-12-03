@@ -14,7 +14,7 @@ source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:bff6dee8ceaa52e8bad182e606bde1e74543a26ca59113196e6b3c36dfe557f6"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:3f4377cc33fa5bebe1e54c84e4652b877fad05be35744140623c950344cc3f25"
 ---
 
 # Campaign 360 API Reference
@@ -345,7 +345,11 @@ Journey versions where this campaign appears as a touchpoint source.
 ### GET `/{campaign_id}/conversions`
 
 Conversions linked to this campaign. Returns attributed conversions by default;
-pass `include_unattributed=true` to include all campaign-associated conversions.
+pass `include_unattributed=true` to include all campaign-associated conversions:
+actively credited ones, conversions whose profile or cluster touched the
+campaign, and conversions owned by a canonical entity that one of the
+campaign's SDK touchpoint users resolves to (the crosswalk is skipped, not
+partially applied, when more than 500 distinct touchpoint users touched it).
 
 **Query parameters:**
 
