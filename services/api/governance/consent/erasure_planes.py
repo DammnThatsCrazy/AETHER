@@ -2090,7 +2090,9 @@ async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict
     The session producer records one ``activity_session`` episode per identified
     person per session (subject ``user:<profile id>``) and two indexes: the
     ``(person, session) -> episode`` map and the ``source event -> episode`` map.
-    All three name the person or their activity, so all three go. Episodes are
+    All three name the person or their activity, so all three go, as does every
+    ``conversion -> [(episode, outcome)]`` index row that links one of the
+    erased episodes (the conversion linker's exact episode links). Episodes are
     found both through the index and by subject, so an episode whose index row
     was never written is still erased. An active legal hold on
     ``episode_session_index`` for any subject ref skips the plane.
@@ -2151,15 +2153,52 @@ async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict
         await EpisodeSourceEventIndex().delete_for_tenant_where(tenant, "episode_id", sorted(episode_ids))
         if episode_ids else 0
     )
+    conversion_index_rows = (
+        await _erase_conversion_episode_links(tenant, episode_ids) if episode_ids else 0
+    )
     return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
-        records_impacted=episodes + index_rows + event_index_rows,
+        records_impacted=episodes + index_rows + event_index_rows + conversion_index_rows,
         requires_recompute=False,
         detail={
             "activity_session_episodes": episodes,
             "episode_session_index": index_rows,
             "episode_source_event_index": event_index_rows,
+            "episode_conversion_outcome_index": conversion_index_rows,
         },
     )}
+
+
+async def _erase_conversion_episode_links(tenant: str, episode_ids: set[str]) -> int:
+    """Delete every conversion index row that links one of ``episode_ids``.
+
+    A row is keyed by conversion and lists its episodes, so the tenant's rows
+    are scanned (paged) and a row naming any erased episode is deleted whole.
+    """
+    from journeys.measurement.episodes.conversion_linker import EpisodeConversionOutcomeIndex
+
+    index = EpisodeConversionOutcomeIndex()
+    doomed: list[str] = []
+    offset = 0
+    while True:
+        page = await index.find_many(filters={"tenant_id": tenant}, limit=500, offset=offset)
+        for row in page:
+            links = row.get("links") if isinstance(row, dict) else None
+            if (
+                row.get("tenant_id") == tenant
+                and isinstance(row.get("conversion_id"), str)
+                and isinstance(links, list)
+                and any(isinstance(link, dict) and link.get("episode_id") in episode_ids
+                        for link in links)
+            ):
+                doomed.append(index._key(tenant, row["conversion_id"]))
+        if len(page) < 500:
+            break
+        offset += 500
+    deleted = 0
+    for key in doomed:
+        if await index.delete(key):
+            deleted += 1
+    return deleted
 
 
 async def erase_subject_computed_results_plane(subject: Any) -> dict[str, Receipt]:
