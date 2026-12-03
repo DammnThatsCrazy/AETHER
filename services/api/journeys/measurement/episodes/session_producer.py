@@ -63,6 +63,18 @@ class EpisodeSessionIndex(BaseRepository):
         }, tenant_id)
 
 
+def _session_genesis(tenant_id: str, profile_id: str, session_id: str) -> str:
+    """The genesis that names one person's session episode, unambiguously.
+
+    The engine derives the episode id from ``tenant:kind:subject:kind:genesis``
+    joined with ``:``. Ids may contain ``:``, so a raw session id let two
+    different (person, session) pairs produce the same string. A fixed-length
+    digest of the JSON-encoded tuple leaves only one way to read it.
+    """
+    encoded = json.dumps([tenant_id, profile_id, session_id], separators=(",", ":"))
+    return "session:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _text(value: Any) -> Optional[str]:
     if isinstance(value, str) and value.strip() and len(value) <= 512:
         return value.strip()
@@ -127,7 +139,7 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
         record = await engine.ingest_observation(
             tenant_id=tenant_id, subject=subject, kind=SESSION_EPISODE_KIND,
             evidence=evidence, event_time=occurred, source_event_id=event_id,
-            journey_touchpoint_ids=[], genesis=f"session:{session_id}",
+            journey_touchpoint_ids=[], genesis=_session_genesis(tenant_id, profile_id, session_id),
         )
         episode_id = record.episode_id
         if record.session_id not in (None, session_id):

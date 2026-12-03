@@ -226,3 +226,53 @@ async def test_an_index_row_naming_another_persons_episode_is_never_reused() -> 
     assert result is None
     record = await EpisodeEngine().store.get(TENANT, theirs)
     assert {ref.id for ref in record.evidence_refs} == {"evt-10a"}
+
+
+@pytest.mark.asyncio
+async def test_ids_that_spell_the_same_episode_input_are_still_two_episodes() -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    at = "2026-11-20T10:00:00+00:00"
+    first = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "a", "session_id": "b:activity_session:session:c",
+         "source_event_id": "evt-11a", "occurred_at": at})
+    second = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "a:activity_session:session:b", "session_id": "c",
+         "source_event_id": "evt-11b", "occurred_at": at})
+
+    assert first and second and first != second
+    store = EpisodeEngine().store
+    assert {ref.id for ref in (await store.get(TENANT, first)).evidence_refs} == {"evt-11a"}
+    assert (await store.get(TENANT, first)).subject.id == "a"
+    assert (await store.get(TENANT, second)).subject.id == "a:activity_session:session:b"
+
+
+@pytest.mark.asyncio
+async def test_a_serialized_touchpoint_array_is_decoded_before_the_scan() -> None:
+    engine = EpisodeEngine()
+    _touchpoint("tp-12", "evt-12")
+    episode_id = await _episode(engine, "evt-12")
+    await reference_linker.link_episode_source_event(TENANT, episode_id, "evt-12", engine=engine)
+    _IN_MEMORY_STORES.pop("journey_episode_link_scan", None)
+    version = {"tenant_id": TENANT, "journey_id": "journey-12", "journey_version_id": "journey-12-v1",
+               "touchpoint_ids": '["tp-12"]', "is_current": True}
+    journey_repo._local_store[version["journey_version_id"]] = version
+
+    linked = await reference_linker.link_journey_version_episodes(TENANT, version, engine=engine)
+
+    assert linked == 1
+    assert await reference_linker.JourneyEpisodeLinkScan().complete_for(
+        TENANT, "journey-12", "journey-12-v1") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", ["not json", '{"tp": 1}', '[1, 2]', 7])
+async def test_an_unreadable_touchpoint_inventory_leaves_completeness_unknown(stored) -> None:
+    _IN_MEMORY_STORES.pop("journey_episode_link_scan", None)
+    version = {"tenant_id": TENANT, "journey_id": "journey-13", "journey_version_id": "journey-13-v1",
+               "touchpoint_ids": stored, "is_current": True}
+
+    assert await reference_linker.link_journey_version_episodes(TENANT, version) == 0
+    assert await reference_linker.JourneyEpisodeLinkScan().complete_for(
+        TENANT, "journey-13", "journey-13-v1") is False

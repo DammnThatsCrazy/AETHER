@@ -26,6 +26,7 @@ journey compilation, and a skipped link leaves the episode exactly as before.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
@@ -181,6 +182,27 @@ async def link_episode_source_event(
         return None
 
 
+def _version_touchpoint_ids(value: Any) -> Optional[list[str]]:
+    """The version's touchpoint ids, or None when the stored value is unreadable.
+
+    A JSONB array can come back as its JSON text (the shared asyncpg pool
+    installs no JSON codec), and iterating that string would scan characters,
+    not ids. Decode it, and accept only a list of non-empty strings.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if not isinstance(value, list):
+        return None
+    if not all(isinstance(item, str) and item.strip() for item in value):
+        return None
+    return list(value)
+
+
 async def link_journey_version_episodes(
     tenant_id: str, version: dict[str, Any], *, engine: Any = None,
 ) -> int:
@@ -190,7 +212,12 @@ async def link_journey_version_episodes(
     from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 
     linked = 0
-    touchpoint_ids = list(version.get("touchpoint_ids") or [])
+    touchpoint_ids = _version_touchpoint_ids(version.get("touchpoint_ids"))
+    if touchpoint_ids is None:
+        # Unreadable inventory: link nothing and record no scan, so the
+        # version's episode completeness stays unknown.
+        metrics.increment("episode_reference_link_unreadable_touchpoints")
+        return 0
     scanned = 0
     try:
         index = EpisodeSourceEventIndex()

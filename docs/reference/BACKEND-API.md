@@ -43,7 +43,7 @@ source_hashes:
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
-  "services/api/journeys/": "sha256:25779ce4e81751a2940e229bfaf08db358e6da209f72deec1c2b49f202b25a18"
+  "services/api/journeys/": "sha256:c1bfe465d82ee3f3eac74fb002c069d38ce108bb41a9405de32604852bfea3b7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:194b2746f7c178a6857bf684cdde2e27a9bdf3dbbf4cb0223128bf5b99ed49bc"
@@ -2480,11 +2480,12 @@ naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
 previous one; anonymous activity forms none), and the reference linker links it
 to the touchpoint and current journey its event produced. The episode records
-its one `session_id`; the `(person, session)` index is keyed by an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. So Episode360 reports its participant (the person) and
+its one `session_id`; the `(person, session)` index and the episode's own id are both derived from an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. So Episode360 reports its participant (the person) and
 session inventories as complete with an exact claim. When a journey
 version compiles, the linker records a per-version link scan; Journey360
 `episodes` is complete for the current version only when that scan covered
-every touchpoint.
+every touchpoint; a stored touchpoint list that cannot be decoded records no
+scan, so completeness stays unknown.
 Payment-rail webhooks (`POST /v1/integrations/webhooks/payment-rails/{provider}/{endpoint_id}`)
 and provider controls are mounted in staging; see
 `docs/operations/PAYMENT-RAILS-ACTIVATION.md` for the credential gate.
