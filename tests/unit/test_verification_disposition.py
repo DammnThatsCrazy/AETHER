@@ -148,3 +148,43 @@ def test_risk_comes_from_selected_lane_policy() -> None:
     result = build_disposition([".github/workflows/repo-consistency.yml"])
     assert result["impact"]["selected_lane"] == "integration"
     assert result["impact"]["risk"] == "R3"
+
+
+def test_failed_check_is_named_last_on_stderr_and_stdout_stays_json(
+    monkeypatch, capsys, tmp_path
+) -> None:
+    import json
+
+    def one_failure(checks, *, execute):
+        return [
+            CommandResult(
+                check_id="backend-unit",
+                lane="pr",
+                command=("pytest", "services/api/tests"),
+                status="FAILED",
+                returncode=1,
+                duration_seconds=0.2,
+                output="\n".join(f"noise {i}" for i in range(400)) + "\nFAILED test_x.py::test_y",
+            )
+        ]
+
+    monkeypatch.setattr(disposition_module, "_run_parallel", one_failure)
+    output = tmp_path / "disposition.json"
+    code = disposition_module.main(
+        ["--changed-file", "services/api/main.py", "--execute", "--output", str(output)]
+    )
+    captured = capsys.readouterr()
+
+    assert code == 1
+    assert json.loads(captured.out)["status"] == "FAILED"
+    summary = captured.err.strip().splitlines()
+    assert summary[0] == "verification disposition: FAILED"
+    assert any("blocking failure: backend-unit [FAILED, exit 1] pytest" in line for line in summary)
+    # The failing assertion survives a `| tail -20` of the combined stream.
+    assert any("FAILED test_x.py::test_y" in line for line in summary[-20:])
+    assert summary[-1] == f"  full evidence: {output}"
+
+
+def test_summary_reports_blocked_reason_without_checks() -> None:
+    text = disposition_module.render_summary({"status": "BLOCKED", "reason": "unresolved path"})
+    assert text == "verification disposition: BLOCKED\n  reason: unresolved path\n"
