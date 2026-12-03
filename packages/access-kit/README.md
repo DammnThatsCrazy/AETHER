@@ -409,6 +409,22 @@ support or returns a legacy `api_key`, the CLI stops without saving or
 displaying that key. The API guard refuses session-required exchanges before
 identity or tenant provisioning when human sessions are disabled.
 
+Some sign-ins need one more code, which the CLI asks for on the terminal
+(prompts go to stderr, so `--json` output stays clean):
+
+- **First-time sign-up.** When the API answers `signup_verification_required`,
+  it has emailed a 6-digit code. The CLI asks for it and repeats the same
+  exchange with `signup_code`.
+- **Two-step verification.** When the API answers `mfa_required`, the CLI asks
+  for an authenticator code or one unused recovery code and sends it with the
+  `mfa_challenge` to `POST /v1/auth/mfa/verify`, which returns the session.
+
+A refused code (HTTP 400) can be retried up to three times; any other error, or
+a third refusal, ends the sign-in. The API's own throttles still apply. Codes
+are never printed or stored, and nothing is saved until a session is issued.
+Without an interactive terminal, a sign-in that needs a code stops with an
+explanation instead of a session.
+
 Only the Aether session token and session ID are stored by the native OS
 credential store. On Linux the CLI explicitly requires Secret Service. If the
 store is unavailable, login stops before contacting Auth0. If the session is

@@ -34,19 +34,19 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:f8fa533e3a97147b9d7e82ab08c40d120f7a3bf7f67966c3ca1a3c9dd770889e"
+  "services/api/actions/": "sha256:cf1d2958c411dd6f774ba417f13f90f421d04f3d06e713213f5f96829491898b"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
-  "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
-  "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
-  "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
+  "services/api/governance/": "sha256:73d7bacfb106cb4c26a0b3221a299edd1ce49063b0d52e30edb1ea0ce0b3fb96"
+  "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
+  "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:0339ef03021af5d4314e66887efc66e458ec52dfb50d0f72315ef7f2cade42d1"
-  "services/api/intelligence/": "sha256:ce7b056c166166d6c4b37da7cd6bac538072f4f0f30fe4e44a3e00fcabcdb9f4"
-  "services/api/journeys/": "sha256:0581852ee515a7a227ef60cb204631c845d908eb05bc8bc6e4a1aba4a6de321b"
+  "services/api/intelligence/": "sha256:2043774f23d69303927251eb7987f142d14afad2ca5d1376c32b7dbafff344c8"
+  "services/api/journeys/": "sha256:2c8fe2572ca9e9c0a4b8af892d9697184cd79cd0c8a78510e24258238f5455b7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:cfb10db210a093ed9f07e5ecc3f26b99502ea665b30647a5d9f2377adb95562d"
+  "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
+  "services/api/value/": "sha256:6e2d0be48c4b4e4cf76818ed53ac0c34d5d696e40f80ca3d51e5c2e3ed5a2bba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -323,10 +323,24 @@ permission gate beyond authentication.
 | `/v1/me/api-keys/{key_id}` | DELETE | Revoke an API key |
 | `/v1/me/account` | DELETE | Self-service account deletion (GDPR Article 17) |
 | `/v1/me/mfa` | GET | Two-step verification status for the signed-in user: `enabled`, `method` (`totp`), `enrolled_at`, `recovery_codes_remaining`. Requires a signed-in user session; API keys get `403` |
-| `/v1/me/mfa/enroll` | POST | Start authenticator enrolment: returns `secret` and an `otpauth_uri` for a QR code. Nothing changes until it is confirmed (15 minutes) |
+| `/v1/me/mfa/enroll` | POST | Start authenticator enrolment: returns `secret` and an `otpauth_uri` for a QR code. Nothing changes until it is confirmed (15 minutes). This and the other three `/v1/me/mfa` POSTs change only the caller's own record, so from a signed-in user session they need `read`, not `write`: a view-only member can turn two-step on and off and replace recovery codes. Other credentials still need `write` |
 | `/v1/me/mfa/enroll/confirm` | POST | Body `code` from the authenticator. Turns two-step on and returns 10 recovery codes once; the secret is stored encrypted (`BYOK_ENCRYPTION_KEY`) and only hashes of the recovery codes are kept |
 | `/v1/me/mfa/disable` | POST | Body `code` (current code or a recovery code). Turns two-step off. Enrolment confirm, disable and recovery-code replacement take the same per-user lock as `/v1/auth/mfa/verify` and re-read the user inside it (`503` if it is busy) |
 | `/v1/me/mfa/recovery-codes` | POST | Body `code`. Replaces every recovery code and returns the new set once |
+| `/v1/me/sessions` | GET | The signed-in person's own sessions (`limit` ≤ 100, `offset`), without token hashes. A credential with no user (an API key) lists the tenant's |
+| `/v1/me/sessions/{session_id}` | DELETE | Revoke one of your own sessions; a teammate's or another tenant's reads as `404`. From a signed-in user session it needs `read`, so viewers can sign out their own devices (`aether auth logout`) |
+| `/v1/me/sessions/revoke-others` | POST | Revoke your other active sessions, never a teammate's. Needs a human session; `read` is enough |
+
+When a member cannot do this themselves (a lost authenticator and recovery
+codes, or a lost device), an owner or admin can act for them. Both routes
+refuse the organization owner and the caller's own membership (`409`), need
+the owner or admin organization role (`403` otherwise), and write an audit
+event:
+
+| Path | Method | Description |
+|---|---|---|
+| `/v1/account/organization/members/{member_id}/two-step/reset` | POST | Turn the member's two-step verification off (secret, recovery codes and any pending enrolment cleared) so they sign in with their first factor and set it up again. `400` if it is already off. Audit event `organization.member.two_step_reset`. Their sessions are left alone |
+| `/v1/account/organization/members/{member_id}/sessions/revoke` | POST | Revoke every active session the member holds in this workspace, however much session history they have, and return `revoked_count`. Audit event `organization.member.sessions_revoked` |
 
 `GET /v1/me` includes `graph_scope` with `tenant_id`, `workspace_id`,
 `environment_id`, and `scope_model`. In the current
@@ -2114,7 +2128,7 @@ authenticated tenant and actor rather than caller-supplied identity:
 | GET | `/v1/workflows/definitions/{workflow_id}` | Read the latest exact-tenant revision; incomplete or unavailable authority reads return 503 |
 | POST | `/v1/social360/evidence/trust-edges` | Record an operator trust assertion against exact canonical entity and event evidence; admin permission required |
 | POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals; write permission required |
-| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source` (one record per entry: a nested `records` field is dropped); an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
+| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`, and a nested `records` array in `fields` is dropped so every projected record passes the same checks; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people (a bare account id is read as `<platform>:<id>`, the same canonical social identity the Silver projector stores) is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
 
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain
@@ -2471,19 +2485,19 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
-Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, or the strictly latest source revision), and each refund counts once by its adjustment ID. It writes only complete, all-USD reads, and nothing for a ledger conflict, an undetermined revision or a refund ID with divergent amounts; journey economics still come only from the operator gold backfill. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
+Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
-previous one, late activity for an earlier session is appended to that
-session's own episode and leaves it closed, and anonymous activity forms none), and the reference linker links it
-to the touchpoint and current journey its event produced. The episode records
-its one `session_id`, so Episode360 reports its participant (the person) and
+previous one; anonymous activity forms none), and the reference linker links it
+to the touchpoint and current journey its event produced (every episode an event produced is linked, such as a session episode and a semantic stream from the same event). The episode records
+its one `session_id`; the `(person, session)` index and the episode's own id are both derived from an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. Each activity is merged into the episode with one atomic update, so concurrent activity for the same session keeps every event. So Episode360 reports its participant (the person) and
 session inventories as complete with an exact claim. When a journey
 version compiles, the linker records a per-version link scan; Journey360
 `episodes` is complete for the current version only when that scan covered
-every touchpoint.
+every touchpoint; a stored touchpoint list that cannot be decoded records no
+scan, so completeness stays unknown.
 Payment-rail webhooks (`POST /v1/integrations/webhooks/payment-rails/{provider}/{endpoint_id}`)
 and provider controls are mounted in staging; see
 `docs/operations/PAYMENT-RAILS-ACTIVATION.md` for the credential gate.
@@ -2570,7 +2584,7 @@ and the AI-invocation projector): lifecycle events with explicit `runId` and
 `workflowRunId`, an agent from exactly one active explicit identity binding,
 invocations whose `action_id` equals the execution id, a trigger only when it
 resolves to exactly one tenant event, and a workflow definition only for the
-revision in force at start; conflicting rows are never overwritten. A tool call
+revision in force at start; conflicting rows are never overwritten, and a status or invocation-link update keeps the approval, policy and reasoning evidence the execution already carries; a start that arrives after a failure keeps the reported failure reason and its source event. Each update is a conditional write that a concurrent writer's newer row makes fail, and the writer then re-reads, so concurrent lifecycle and invocation-link updates never overwrite an accepted terminal status or its failure evidence. A tool call
 inside such an execution writes one CALLED_TOOL edge through the graph mutation
 gateway. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow

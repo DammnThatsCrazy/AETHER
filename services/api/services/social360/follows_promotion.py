@@ -55,8 +55,15 @@ async def promote_follows(
     tenant_id: str,
     connections: Iterable[dict[str, Any]],
     bindings: dict[str, str],
+    platform: Optional[str] = None,
 ) -> dict[str, int]:
-    """Evaluate and project FOLLOWS for follow records with two bound endpoints."""
+    """Evaluate and project FOLLOWS for follow records with two bound endpoints.
+
+    Endpoint refs are normalized exactly as the Silver connection projector
+    does (a bare account id becomes ``<platform>:<id>``), so they match the
+    canonical ``social_identity_id`` that bindings and identity facts carry.
+    """
+    from ingestion.silver.projectors.social_connection_projector import _canonical_ref
     from shared.relationship_spine.evidence import EvidenceGroup, Observation
     from shared.relationship_spine.promotion import evaluate_promotion, project_assertion
 
@@ -66,7 +73,8 @@ async def promote_follows(
         token = str(fields.get("connection_type") or "").strip().lower()
         if token not in _FOLLOW_TOKENS:
             continue
-        source_ref, target_ref = fields.get("source_social_identity_ref"), fields.get("target_social_identity_ref")
+        source_ref = _canonical_ref(platform, fields.get("source_social_identity_ref"))
+        target_ref = _canonical_ref(platform, fields.get("target_social_identity_ref"))
         if not isinstance(source_ref, str) or not isinstance(target_ref, str):
             counts["unbound"] += 1
             continue

@@ -26,6 +26,8 @@ journey compilation, and a skipped link leaves the episode exactly as before.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
@@ -38,39 +40,45 @@ logger = get_logger("aether.episodes.reference_linker")
 _MAX_TOUCHPOINTS_PER_EVENT = 20
 #: Touchpoints of one compiled journey version scanned for episode links.
 _MAX_VERSION_TOUCHPOINTS = 500
+#: Episodes linked per source event (one per producer that formed one).
+_MAX_EPISODES_PER_EVENT = 20
 
 
 class EpisodeSourceEventIndex(BaseRepository):
-    """Tenant-scoped ``source event -> episode`` index (first writer wins)."""
+    """Tenant-scoped ``source event -> episodes`` index, one row per pair.
+
+    One event can legitimately produce several episodes: an identified page
+    view joins the person's session episode and, through the semantic
+    consumer, a semantic observation stream. Each one is indexed and linked.
+    """
 
     def __init__(self) -> None:
         super().__init__("episode_source_event_index")
 
     @staticmethod
-    def _key(tenant_id: str, source_event_id: str) -> str:
-        return f"{tenant_id}:{source_event_id}"
+    def _key(tenant_id: str, source_event_id: str, episode_id: str) -> str:
+        encoded = json.dumps([tenant_id, source_event_id, episode_id], separators=(",", ":"))
+        return "event-episode:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     async def record(self, tenant_id: str, source_event_id: str, episode_id: str) -> str:
-        """Index the event; returns the episode the event is indexed to."""
-        key = self._key(tenant_id, source_event_id)
-        inserted = await self.insert_if_absent(key, {
+        """Index the (event, episode) pair; idempotent. Returns the episode id."""
+        await self.insert_if_absent(self._key(tenant_id, source_event_id, episode_id), {
             "tenant_id": tenant_id, "source_event_id": source_event_id, "episode_id": episode_id,
         }, tenant_id)
-        if inserted:
-            return episode_id
-        existing = await self.episode_for(tenant_id, source_event_id)
-        return existing or episode_id
+        return episode_id
 
-    async def episode_for(self, tenant_id: str, source_event_id: str) -> Optional[str]:
-        row = await self.find_by_id(self._key(tenant_id, source_event_id))
-        if (
-            isinstance(row, dict)
-            and row.get("tenant_id") == tenant_id
+    async def episodes_for(self, tenant_id: str, source_event_id: str) -> list[str]:
+        """Every episode indexed to this tenant event, in a stable order."""
+        rows = await self.find_many(
+            filters={"tenant_id": tenant_id, "source_event_id": source_event_id},
+            limit=_MAX_EPISODES_PER_EVENT,
+        )
+        return sorted({
+            row["episode_id"] for row in rows or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
             and row.get("source_event_id") == source_event_id
             and isinstance(row.get("episode_id"), str)
-        ):
-            return row["episode_id"]
-        return None
+        })
 
 
 class JourneyEpisodeLinkScan(BaseRepository):
@@ -171,14 +179,33 @@ async def link_episode_source_event(
     if not tenant_id or not episode_id or not source_event_id:
         return None
     try:
-        indexed = await EpisodeSourceEventIndex().record(tenant_id, source_event_id, episode_id)
-        if indexed != episode_id:
-            return None
+        await EpisodeSourceEventIndex().record(tenant_id, source_event_id, episode_id)
         return await _link_event(tenant_id, episode_id, source_event_id, engine=_engine(engine))
     except Exception as exc:  # noqa: BLE001 - linking never fails ingestion
         metrics.increment("episode_reference_link_failed", labels={"side": "episode"})
         logger.warning("episode reference link failed: %s", type(exc).__name__)
         return None
+
+
+def _version_touchpoint_ids(value: Any) -> Optional[list[str]]:
+    """The version's touchpoint ids, or None when the stored value is unreadable.
+
+    A JSONB array can come back as its JSON text (the shared asyncpg pool
+    installs no JSON codec), and iterating that string would scan characters,
+    not ids. Decode it, and accept only a list of non-empty strings.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if not isinstance(value, list):
+        return None
+    if not all(isinstance(item, str) and item.strip() for item in value):
+        return None
+    return list(value)
 
 
 async def link_journey_version_episodes(
@@ -190,7 +217,12 @@ async def link_journey_version_episodes(
     from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 
     linked = 0
-    touchpoint_ids = list(version.get("touchpoint_ids") or [])
+    touchpoint_ids = _version_touchpoint_ids(version.get("touchpoint_ids"))
+    if touchpoint_ids is None:
+        # Unreadable inventory: link nothing and record no scan, so the
+        # version's episode completeness stays unknown.
+        metrics.increment("episode_reference_link_unreadable_touchpoints")
+        return 0
     scanned = 0
     try:
         index = EpisodeSourceEventIndex()
@@ -203,8 +235,7 @@ async def link_journey_version_episodes(
             if not event_id or event_id in done or touchpoint.get("tenant_id") != tenant_id:
                 continue
             done.add(event_id)
-            episode_id = await index.episode_for(tenant_id, str(event_id))
-            if episode_id:
+            for episode_id in await index.episodes_for(tenant_id, str(event_id)):
                 result = await _link_event(tenant_id, episode_id, str(event_id), engine=_engine(engine))
                 linked += result["touchpoints"]
     except Exception as exc:  # noqa: BLE001 - linking never fails compilation

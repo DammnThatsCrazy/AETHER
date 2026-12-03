@@ -113,7 +113,10 @@ indexes canonical truth, never replaces it.
   and an explicit `close` (or an `episode.close` completion-kind observation)
   closes it. Episode ids are deterministic digests of `(tenant, subject, kind,
   genesis)` so a second episode for the same key after a close never overwrites
-  the closed row. All writes are durable through `EpisodeStore`.
+  the closed row. All writes are durable through `EpisodeStore`; appends,
+  links, close and reopen go through `EpisodeStore.update`, an atomic
+  read-modify-write on the store's conditional writes, so concurrent workers
+  writing one episode merge their evidence instead of overwriting it.
 - `Episode360Provider` (`services/api/journeys/measurement/episodes/provider.py`) is the
   `episode360` intelligence-projection read surface (six sections: evidence /
   interactions / outcomes / state / summary / timeline), grounded in each

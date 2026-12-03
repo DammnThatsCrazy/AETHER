@@ -27,6 +27,8 @@ const s = vi.hoisted(() => ({
   putTimezone: vi.fn(),
   changeMemberRole: vi.fn(),
   removeMember: vi.fn(),
+  resetMemberTwoStep: vi.fn(),
+  signOutMember: vi.fn(),
   invite: vi.fn(),
   revokeInvitation: vi.fn(),
   sessions: vi.fn(),
@@ -66,6 +68,8 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
       updateProfile: (body: unknown) => s.updateProfile(body),
       changeMemberRole: (id: string, role: string) => s.changeMemberRole(id, role),
       removeMember: (id: string) => s.removeMember(id),
+      resetMemberTwoStep: (id: string) => s.resetMemberTwoStep(id),
+      signOutMember: (id: string) => s.signOutMember(id),
       invite: (body: unknown) => s.invite(body),
       revokeInvitation: (id: string) => s.revokeInvitation(id),
     },
@@ -168,7 +172,7 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Security & Governance' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/settings?section=security');
     expect(screen.getByTestId('settings-security')).toBeInTheDocument();
-    expect(screen.getByText('Authentication').closest('div')?.parentElement).toHaveTextContent('Not available yet');
+    expect(screen.getByText('Workspace authentication').closest('div')?.parentElement).toHaveTextContent('Not available yet');
     await userEvent.click(document.querySelector('[data-settings-link="/audit-exports"]') as HTMLElement);
     expect(screen.getByTestId('location')).toHaveTextContent('/audit-exports');
   });
@@ -417,5 +421,64 @@ describe('Settings writes', () => {
     s.usage = settled({ period_start: '2026-10-01T00:00:00Z', period_end: '2026-10-31T00:00:00Z', events_used: null, events_quota: 1000, rpm_peak: null, rpm_limit: 600, overage_events: 0, days_remaining: 15 });
     renderAt('/settings');
     expect(screen.getByText('600 per minute · peak not measured yet')).toBeInTheDocument();
+  });
+
+  it('shows owners and admins who has two-step on, and nothing when the API sends no status', async () => {
+    s.members = () => Promise.resolve({ data: [
+      { ...member('m1', 'Osaze', 'owner'), two_step_enabled: true },
+      { ...member('m2', 'Lucia', 'viewer'), two_step_enabled: false },
+      member('m3', 'Ama', 'member'),
+    ], pagination: {}, meta: {} });
+    renderAt('/settings?section=members');
+    expect(await screen.findByTestId('two-step-m1')).toHaveTextContent('Two-step on');
+    expect(screen.getByTestId('two-step-m2')).toHaveTextContent('No two-step');
+    expect(screen.queryByTestId('two-step-m3')).not.toBeInTheDocument();
+  });
+
+  it('lets owners and admins reset a member\'s two-step and sign them out, never on the owner or their own row', async () => {
+    s.members = () => Promise.resolve({ data: [
+      { ...member('m1', 'Osaze', 'owner'), two_step_enabled: true },
+      { ...member('m2', 'Lucia', 'viewer'), two_step_enabled: true },
+      { ...member('m3', 'Ama', 'member'), two_step_enabled: false },
+      { ...member('m4', 'Me', 'admin'), user_id: 'u1', two_step_enabled: true },
+    ], pagination: {}, meta: {} });
+    s.resetMemberTwoStep.mockResolvedValueOnce({ member_id: 'm2', two_step_enabled: false });
+    s.signOutMember.mockResolvedValueOnce({ member_id: 'm3', revoked_count: 2 });
+    renderAt('/settings?section=members');
+
+    await userEvent.click(await screen.findByTestId('reset-two-step-m2'));
+    expect(s.resetMemberTwoStep).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('reset-two-step-m2-confirm'));
+    expect(s.resetMemberTwoStep).toHaveBeenCalledWith('m2');
+    expect(await screen.findByTestId('members-notice')).toHaveTextContent('Two-step verification is off for Lucia');
+
+    // Nothing to reset for someone without two-step; signing out is still offered.
+    expect(screen.queryByTestId('reset-two-step-m3')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('sign-out-m3'));
+    await userEvent.click(screen.getByTestId('sign-out-m3-confirm'));
+    expect(s.signOutMember).toHaveBeenCalledWith('m3');
+    expect(await screen.findByTestId('members-notice')).toHaveTextContent('Signed Ama out of 2 sessions.');
+
+    for (const id of ['m1', 'm4']) {
+      expect(screen.queryByTestId(`reset-two-step-${id}`)).not.toBeInTheDocument();
+      expect(screen.queryByTestId(`sign-out-${id}`)).not.toBeInTheDocument();
+    }
+  });
+
+  it('offers no sign-in actions to someone the API sends no two-step status to', async () => {
+    s.members = () => Promise.resolve({ data: [member('m1', 'Osaze', 'owner'), member('m2', 'Lucia', 'viewer')], pagination: {}, meta: {} });
+    renderAt('/settings?section=members');
+    expect(await screen.findByTestId('remove-m2')).toBeInTheDocument();
+    expect(screen.queryByTestId('sign-out-m2')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('reset-two-step-m2')).not.toBeInTheDocument();
+  });
+
+  it('sends Security readers to where each person manages their own sign-in', () => {
+    renderAt('/settings?section=security');
+    const block = screen.getByTestId('settings-security-sign-in').parentElement as HTMLElement;
+    expect(within(block).getByText('Two-step verification')).toBeInTheDocument();
+    expect(within(block).getByText('Sessions')).toBeInTheDocument();
+    expect(block.querySelector('[data-settings-link="/settings?section=personal"]')).not.toBeNull();
+    expect(screen.queryByText(/Single sign-on, two-step verification and allowed email domains/)).not.toBeInTheDocument();
   });
 });

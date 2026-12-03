@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
@@ -74,11 +75,7 @@ def decode_state(payload: bytes) -> GraphReplayState:
 def _instant(value: Any) -> Optional[datetime]:
     if not value:
         return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value)
 
 
 class HistoryCheckpointStore:

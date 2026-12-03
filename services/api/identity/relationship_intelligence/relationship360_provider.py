@@ -1271,11 +1271,7 @@ def _anchor_lineage(lineage: dict[str, Any], anchor: str) -> dict[str, Any]:
 def _parse_instant(value: Any) -> Optional[datetime]:
     if not value:
         return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value)
 
 
 def _agent_spawned_agents_section(

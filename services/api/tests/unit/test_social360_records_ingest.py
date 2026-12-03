@@ -67,8 +67,47 @@ async def test_a_server_credential_binds_an_existing_entity_and_provenance_is_st
 
 
 @pytest.mark.asyncio
-async def test_a_nested_records_batch_is_dropped_so_projectors_read_only_the_stamped_record(monkeypatch):
-    from ingestion.silver.projectors.social_common import records_of
+async def test_a_follow_between_bare_account_ids_promotes_through_same_request_bindings(monkeypatch):
+    from repositories import lake
+
+    async def capture(self, **kwargs):
+        return None
+
+    async def exists(tenant_id, entity_id):
+        return entity_id
+
+    async def no_silver_binding(tenant_id, ref):
+        return None
+
+    projected = []
+
+    async def project(assertion, **kwargs):
+        projected.append(assertion)
+        return "projected"
+
+    monkeypatch.setattr(lake.BronzeRepository, "ingest", capture)
+    monkeypatch.setattr("services.social360.ingest._verified_entity", exists)
+    monkeypatch.setattr("services.social360.follows_promotion._silver_binding", no_silver_binding)
+    monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", project)
+    body = SocialRecordsBody.model_validate({"platform": "x", "records": [
+        {"kind": "identity", "provider_record_id": "a",
+         "fields": {"provider_account_id": "a", "canonical_entity_ref": "person-a"}},
+        {"kind": "identity", "provider_record_id": "b",
+         "fields": {"provider_account_id": "b", "canonical_entity_ref": "person-b"}},
+        {"kind": "connection", "provider_record_id": "a-b",
+         "fields": {"source_social_identity_ref": "a", "target_social_identity_ref": "b",
+                    "connection_type": "follows"}},
+    ]})
+    counts = await ingest_social_records("t-social-4", body, signature_verified=False,
+                                         server_credential=True)
+    assert counts["follows_promoted"] == 1
+    [assertion] = projected
+    assert (assertion.source_entity_id, assertion.target_entity_id) == ("person-a", "person-b")
+
+
+@pytest.mark.asyncio
+async def test_a_nested_records_array_cannot_smuggle_an_unchecked_binding_or_provenance(monkeypatch):
+    from ingestion.silver.projectors.social_identity_projector import SocialIdentityProjector
     from repositories import lake
 
     written: list[dict] = []
@@ -78,14 +117,20 @@ async def test_a_nested_records_batch_is_dropped_so_projectors_read_only_the_sta
 
     monkeypatch.setattr(lake.BronzeRepository, "ingest", capture)
     body = SocialRecordsBody.model_validate({"platform": "x", "records": [
-        {"kind": "identity", "provider_record_id": "acct-9",
-         "fields": {"provider_account_id": "acct-9", "records": [
-             {"provider_account_id": "acct-9", "canonical_entity_ref": "victim",
-              "source_scope": "olympus_corpus", "evidence_basis": "provider_api"}]}},
+        {"kind": "identity", "provider_record_id": "acct-1",
+         "fields": {"provider_account_id": "acct-1", "records": [
+             {"provider_account_id": "acct-1", "canonical_entity_ref": "forged-person",
+              "source_scope": "olympus_corpus"},
+         ]}},
     ]})
-    await ingest_social_records("t-social-9", body, signature_verified=False, server_credential=True)
-    props = written[0]["properties"]
-    assert "records" not in props
-    projected = records_of(props)
-    assert projected == [props]
-    assert "canonical_entity_ref" not in projected[0] and projected[0]["source_scope"] == "tenant_imported"
+    counts = await ingest_social_records("t-social-5", body, signature_verified=False,
+                                         server_credential=False)
+    assert counts["identity_bindings_kept"] == 0
+    payload = written[0]
+    assert "records" not in payload["properties"]
+    event = {"type": payload["event_type"], **payload}
+    result = SocialIdentityProjector().project(event)
+    assert result is not None and result.rows
+    for row in result.rows:
+        assert row.get("canonical_entity_ref") in (None, "")
+        assert row.get("source_scope") != "olympus_corpus"

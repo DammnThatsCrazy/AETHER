@@ -188,3 +188,26 @@ async def test_sdk_event_without_envelope_joins_only_when_opted_in_and_consisten
     assert record["sourceIdentityVerified"] is False
     assert record["evidenceRef"]["uri"] == "store://bronze_sdk_events/bronze-row-sdk-event-1"
     assert "must-not-be-exposed" not in str(record)
+
+
+@pytest.mark.asyncio
+async def test_sdk_event_with_a_typed_database_timestamp_still_yields_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def no_pool():
+        return None
+
+    row = _sdk_bronze("sdk-event-typed")
+    # PostgreSQL returns bronze_sdk_events.event_timestamp (TIMESTAMPTZ) as datetime.
+    row["event_timestamp"] = datetime(2026, 10, 25, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setitem(repos._IN_MEMORY_STORES, "bronze_sdk_events", {"typed": row})
+
+    read = await read_execution_source_provenance(
+        tenant_id=TENANT, events=(("sdk-event-typed", "search_reformulated"),),
+        require_observation_envelope=False,
+    )
+
+    [record] = read.rows
+    assert record["observedAt"] == TIME
+    assert record["evidenceRef"]["observedAt"] == TIME

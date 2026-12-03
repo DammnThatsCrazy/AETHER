@@ -3764,3 +3764,39 @@ def test_provider_contract_version_matches_registry() -> None:
     assert Economic360Provider.contract_version == INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION
     # The default reader is the repository-backed one (no injection).
     assert isinstance(Economic360Provider()._sources, RepositoryEconomicSourceReader)
+
+
+async def test_computed_commerce_components_stay_separate_measures(monkeypatch) -> None:
+    from intelligence.computation import repositories
+
+    def row(definition_id: str, value: int) -> dict:
+        return {
+            "tenant_id": "tenant-a", "result_id": definition_id, "definition_id": definition_id,
+            "context_hash": "commerce-context", "computed_at": "2026-11-01T00:00:00Z",
+            "dimensions": {"subject_type": "campaign", "subject_id": "camp-a"},
+            "value": value, "currency": "USD",
+        }
+
+    class FakeRepository:
+        async def list_for_subject(self, tenant_id, subject_type, subject_id, *, limit):
+            return [row("measurement.gross_value", 100), row("measurement.refunds", 20),
+                    row("measurement.net_value", 80)]
+
+    monkeypatch.setattr(repositories, "get_computation_repository", FakeRepository)
+    subject = ProjectionSubject(kind="campaign", id="camp-a")
+    records = await RepositoryEconomicSourceReader()._computed_metric_records("tenant-a", subject)
+
+    assert {r["_evidence_id"]: r["_metric_name"] for r in records} == {
+        "measurement.gross_value": "gross_value",
+        "measurement.refunds": "refund_value",
+        "measurement.net_value": "net_value",
+    }
+
+    result = await Economic360Provider(sources=FakeSource(records)).project(
+        _request(subject=subject), await _make_context(ProviderRegistry())
+    )
+    summary = next(section for section in result.sections if section.id == "summary")
+    # Only net value is a contribution: gross and refunds are already inside it.
+    assert summary.content["total_usd"] == "80"
+    assert summary.content["metrics"]["gross_value"]["usd_value"] == "100"
+    assert summary.content["metrics"]["campaign_spend"]["state"] == "missing"

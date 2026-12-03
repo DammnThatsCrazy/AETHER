@@ -637,3 +637,35 @@ async def test_entity_commerce_evidence_reads_sdk_user_ids_resolved_to_the_profi
         assert reads == ["entity-a"]
         assert result["association_evidence"] == []
         assert result["evidence_truncated"] is True
+
+
+def test_commerce_value_counts_a_revised_order_once_and_its_refund() -> None:
+    from value.economic.commerce_value_producer import commerce_value_totals
+
+    payment = {
+        "provider": "stripe", "providerPaymentId": "pay-1", "amount": "11.00",
+        "currency": "USD", "status": "succeeded",
+        "observedAt": "2026-10-17T11:02:00Z",
+    }
+    facts = _commerce_payment_facts(_ledger_record("ref-1", payments=[payment]), as_of=None)
+
+    totals = commerce_value_totals(facts)
+
+    # Two stored revisions of one order: only the current one (11.00) is value.
+    assert totals is not None
+    assert totals["orders"] == 1
+    assert str(totals["gross"]) == "11.00"
+    assert str(totals["refunds"]) == "2.00"
+    assert str(totals["net"]) == "9.00"
+
+
+def test_commerce_value_publishes_nothing_for_conflicting_order_revisions() -> None:
+    from value.economic.commerce_value_producer import commerce_value_totals
+
+    record = _ledger_record("ref-1", payments=[])
+    record["orderRevisions"][1]["sourceRevisionAt"] = "2026-10-17T10:00:00Z"
+    assert commerce_value_totals(_commerce_payment_facts(record, as_of=None)) is None
+
+    record = _ledger_record("ref-1", payments=[])
+    record["conflictReason"] = "divergent_order_revisions_with_equal_source_time"
+    assert commerce_value_totals(_commerce_payment_facts(record, as_of=None)) is None

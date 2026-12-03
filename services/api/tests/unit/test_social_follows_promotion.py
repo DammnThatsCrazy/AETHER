@@ -51,3 +51,31 @@ async def test_a_follow_between_two_bound_people_is_promoted(projected) -> None:
 async def test_unbound_self_or_non_follow_records_promote_nothing(projected, record, bindings) -> None:
     await follows_promotion.promote_follows("t-1", [record], bindings)
     assert projected == []
+
+
+@pytest.mark.asyncio
+async def test_bare_account_refs_are_normalized_to_the_platform_identity(projected) -> None:
+    # The Silver projector stores bare ``a`` as ``x:a``; promotion must match it.
+    counts = await follows_promotion.promote_follows(
+        "t-1", [_follow("a", "b")], {"x:a": "person-a", "x:b": "person-b"}, "x")
+    assert counts["projected"] == 1
+    [assertion] = projected
+    assert (assertion.source_entity_id, assertion.target_entity_id) == ("person-a", "person-b")
+
+
+@pytest.mark.asyncio
+async def test_bare_refs_look_up_silver_bindings_by_platform_identity(monkeypatch) -> None:
+    looked_up = []
+
+    async def silver_binding(tenant_id, ref):
+        looked_up.append(ref)
+        return {"x:a": "person-a", "x:b": "person-b"}.get(ref)
+
+    async def project(assertion, **kwargs):
+        return "projected"
+
+    monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", project)
+    monkeypatch.setattr(follows_promotion, "_silver_binding", silver_binding)
+    counts = await follows_promotion.promote_follows("t-1", [_follow("a", "b")], {}, "x")
+    assert counts["projected"] == 1
+    assert looked_up == ["x:a", "x:b"]

@@ -24,6 +24,12 @@ class FakeExecutions:
         self.rows[kwargs["execution_id"]] = row
         return row
 
+    async def record_if_unchanged(self, existing, **kwargs: Any):
+        # Conditional like the repository: the stored row must still be the one read.
+        if self.rows.get(kwargs["execution_id"]) is not existing:
+            return None
+        return await self.record(**kwargs)
+
 
 @pytest.fixture
 def fakes(monkeypatch: pytest.MonkeyPatch):
@@ -270,3 +276,183 @@ async def test_tool_call_edge_ignores_non_tool_events_and_unbound_agents(fakes, 
         _event("agent_tool_called", "2026-01-01T00:00:03Z", toolName="search"), _row(),
     ) is None
     assert gateway.intents == []
+
+
+@pytest.mark.asyncio
+async def test_a_delayed_start_rechecks_the_definition_link_at_the_real_start(fakes, monkeypatch) -> None:
+    calls: list[tuple[Any, Any]] = []
+
+    async def link(tenant_id, workflow_run_id, workflow_id, revision, agent_id, started_at):
+        calls.append((workflow_id, started_at))
+        return {"workflow_id": workflow_id, "reference_checked_at": started_at.isoformat()}
+
+    monkeypatch.setattr(writer, "_definition_link", link)
+    done = await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:05Z", workflowId="wf"), _row(),
+    )
+    assert done["workflow_definition_link"]["reference_checked_at"] == "2026-01-01T00:00:05+00:00"
+
+    # The start arrives late and without the workflow id: the link is checked
+    # again as of the real start, for the workflow the run already named.
+    started = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z"), _row(),
+    )
+    assert started["started_at"] == "2026-01-01T00:00:01+00:00"
+    assert calls[-1][0] == "wf" and calls[-1][1].isoformat() == "2026-01-01T00:00:01+00:00"
+    assert started["workflow_definition_link"]["reference_checked_at"] == "2026-01-01T00:00:01+00:00"
+
+    # Nothing moved: the checked link is kept, not re-read.
+    before = len(calls)
+    await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:09Z", workflowId="wf"), _row(),
+    )
+    assert len(calls) == before
+
+
+@pytest.mark.asyncio
+async def test_a_late_step_keeps_its_invocations_in_a_long_run(monkeypatch) -> None:
+    from shared.store import get_store, reset_in_memory_stores
+    from value.economic.ai_aggregation import AI_EXECUTION_FACTS_STORE
+
+    reset_in_memory_stores()
+    store = get_store(AI_EXECUTION_FACTS_STORE)
+    for i in range(writer._MAX_INVOCATIONS + 50):
+        await store.set(f"early-{i}", {
+            "tenant_id": TENANT, "workflow_run_id": "wf-run-1", "action_id": "step-early",
+            "agent_id": AGENT, "invocation_id": f"inv-early-{i}",
+            "observed_at": f"2026-01-01T00:00:{i % 60:02d}+00:00",
+        })
+    await store.set("late", {
+        "tenant_id": TENANT, "workflow_run_id": "wf-run-1", "action_id": "step-late",
+        "agent_id": AGENT, "invocation_id": "inv-late", "observed_at": "2026-01-01T09:00:00+00:00",
+    })
+
+    assert await writer._linked_invocation_ids(TENANT, "wf-run-1", "step-late", AGENT) == ["inv-late"]
+
+
+@pytest.mark.asyncio
+async def test_relinking_and_lifecycle_updates_keep_approval_and_policy_evidence(monkeypatch) -> None:
+    from repositories.repos import AgentExecutionRepository, reset_in_memory_stores
+
+    reset_in_memory_stores()
+    invocations = {"ids": ["inv-1"]}
+
+    async def linked(tenant_id, run_id, execution_id, agent_id):
+        return list(invocations["ids"])
+
+    async def agent_for(tenant_id, deployment_id):
+        return AGENT
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(writer, "_linked_invocation_ids", linked)
+    monkeypatch.setattr(writer, "canonical_agent_for_deployment", agent_for)
+    monkeypatch.setattr(writer, "_verified_trigger_event", nothing)
+    monkeypatch.setattr(writer, "_definition_link", nothing)
+    repo = AgentExecutionRepository()
+    evidence = {
+        "approval_id": "approval-1", "approval_decision_id": "decision-1",
+        "policy_log": {"rule": "spend_cap", "decision": "allow"},
+        "action_association": {"kind": "approval", "record_id": "approval-1"},
+        "reasoning": "approved spend", "confidence": 0.9,
+    }
+    await repo.record(
+        execution_id="run-1", agent_id=AGENT, tenant_id=TENANT, delegation_id=None,
+        triggered_by_event_id=None, status="running", started_at="2026-01-01T00:00:01+00:00",
+        workflow_run_id="wf-run-1", workflow_run_invocation_ids=[], **evidence,
+    )
+
+    def assert_evidence_kept(row: dict) -> None:
+        for key, value in evidence.items():
+            assert row[key] == value, key
+
+    fact = {"tenant_id": TENANT, "action_id": "run-1", "workflow_run_id": "wf-run-1", "agent_id": AGENT}
+    await writer.link_invocation_fact(fact)
+    row = await repo.find_by_id("run-1")
+    assert row["workflow_run_invocation_ids"] == ["inv-1"]
+    assert_evidence_kept(row)
+
+    invocations["ids"] = ["inv-1", "inv-2"]
+    await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:05Z"), _row(),
+    )
+    row = await repo.find_by_id("run-1")
+    assert row["status"] == "succeeded"
+    assert row["workflow_run_invocation_ids"] == ["inv-1", "inv-2"]
+    assert_evidence_kept(row)
+
+
+@pytest.mark.asyncio
+async def test_a_delayed_start_keeps_the_reported_failure_evidence(fakes) -> None:
+    failed = await writer.record_lifecycle_execution(
+        _event("agent_execution_failed", "2026-01-01T00:00:05Z", errorCode="provider_timeout"),
+        _row(source_event_id="failure-event"),
+    )
+    assert failed["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}
+
+    late_start = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z"), _row(source_event_id="start-event"),
+    )
+    assert late_start["status"] == "failed"
+    assert late_start["started_at"].startswith("2026-01-01T00:00:01")
+    assert late_start["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late_writer", ["start", "invocation_link"])
+async def test_a_stale_concurrent_write_never_overwrites_an_accepted_failure(monkeypatch, late_writer) -> None:
+    """A writer that read the run before a failure landed re-reads instead of overwriting it."""
+    import asyncio
+
+    from repositories.repos import AgentExecutionRepository, reset_in_memory_stores
+
+    reset_in_memory_stores()
+    read_done, failure_saved = asyncio.Event(), asyncio.Event()
+    invocations = {"ids": ["inv-1"]}
+    paused = {"once": False}
+
+    async def linked(tenant_id, run_id, execution_id, agent_id):
+        # The late writer pauses here, after its read and before its write,
+        # until the failure handler has saved ``failed``.
+        if asyncio.current_task().get_name() == "late" and not paused["once"]:
+            paused["once"] = True
+            read_done.set()
+            await asyncio.wait_for(failure_saved.wait(), timeout=2)
+        return list(invocations["ids"])
+
+    async def agent_for(tenant_id, deployment_id):
+        return AGENT
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(writer, "_linked_invocation_ids", linked)
+    monkeypatch.setattr(writer, "canonical_agent_for_deployment", agent_for)
+    monkeypatch.setattr(writer, "_verified_trigger_event", nothing)
+    monkeypatch.setattr(writer, "_definition_link", nothing)
+
+    await writer.record_lifecycle_execution(_event("agent_execution_started", "2026-01-01T00:00:01Z"), _row())
+    invocations["ids"] = ["inv-1", "inv-2"]
+
+    async def fail() -> None:
+        await read_done.wait()
+        await writer.record_lifecycle_execution(
+            _event("agent_execution_failed", "2026-01-01T00:00:09Z", errorCode="provider_timeout"),
+            _row(source_event_id="failure-event"),
+        )
+        failure_saved.set()
+
+    if late_writer == "start":
+        late = writer.record_lifecycle_execution(_event("agent_execution_started", "2026-01-01T00:00:00Z"), _row())
+    else:
+        late = writer.link_invocation_fact({
+            "tenant_id": TENANT, "action_id": "run-1", "workflow_run_id": "wf-run-1", "agent_id": AGENT,
+        })
+    await asyncio.gather(asyncio.create_task(late, name="late"), fail())
+
+    row = await AgentExecutionRepository().find_by_id("run-1")
+    assert row["status"] == "failed"
+    assert row["ended_at"] == "2026-01-01T00:00:09+00:00"
+    assert row["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}
+    assert row["workflow_run_invocation_ids"] == ["inv-1", "inv-2"]
