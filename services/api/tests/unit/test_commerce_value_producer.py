@@ -99,3 +99,41 @@ async def test_complete_evidence_persists_gross_refunds_and_net_for_the_subject(
     for result in captured["results"]:
         assert result.currency == "USD" and result.tenant_id == "t-1"
         assert result.dimensions["subject_type"] == "entity" and result.dimensions["subject_id"] == "e-1"
+
+
+@pytest.mark.asyncio
+async def test_a_recompute_that_read_older_evidence_never_supersedes_newer_totals(monkeypatch) -> None:
+    import asyncio
+
+    from shared.intelligence_projections.contracts import ProjectionSubject
+    from value.economic.economic360_provider import RepositoryEconomicSourceReader
+
+    facts = [_fact("order", "100")]
+    first_read, newer_written = asyncio.Event(), asyncio.Event()
+    calls = {"n": 0}
+
+    async def evidence(tenant_id, kind, subject_id):
+        calls["n"] += 1
+        snapshot = {"payment_facts": list(facts)}
+        if calls["n"] == 1:
+            # The first pass read the $100 order, then stalls until a newer
+            # pass has persisted the refund that landed meanwhile.
+            first_read.set()
+            await asyncio.wait_for(newer_written.wait(), timeout=2)
+        return snapshot
+
+    monkeypatch.setattr(producer, "_evidence", evidence)
+    tenant, subject = "t-race", ProjectionSubject(kind="entity", id="e-race")
+
+    async def newer() -> None:
+        await first_read.wait()
+        facts.append(_fact("refund", "20"))
+        await producer.materialize_subject_commerce_value(tenant, "entity", subject.id)
+        newer_written.set()
+
+    await asyncio.gather(producer.materialize_subject_commerce_value(tenant, "entity", subject.id), newer())
+
+    records = await RepositoryEconomicSourceReader()._computed_metric_records(tenant, subject)
+    current = {r["_metric_name"]: r["amount"] for r in records}
+    assert current["refund_value"] == 20.0
+    assert current["net_value"] == 80.0

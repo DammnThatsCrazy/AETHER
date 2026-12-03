@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:4ea096ccd0bc07b5edecd0cdb77e8f6864bde41de6b96ed255b7a0d262d779ee"
+  "CHANGELOG.md": "sha256:5731168e90c2160380b146ea252cca9d81ad550aabd15edda67631dc51640654"
 ---
 # Changelog
 
@@ -59,6 +59,7 @@ source_hashes:
 
 ### Fixed
 
+- Commerce value: concurrent recomputations for one subject no longer let a pass that read older evidence supersede newer totals. Each pass claims the subject's next recompute ticket (an atomic counter in the shared `commerce_value_recompute_tickets` store, keyed by a digest of tenant, subject kind and id) before reading, and recomputes after writing if a later pass started meanwhile, so the last write always reflects the newest evidence.
 - Run-linked AgentExecutions: lifecycle and invocation-link updates are now conditional writes (`AgentExecutionRepository.record_if_unchanged`, guarded by a per-row `revision`). Before, a start event that had read the run before a failure landed could overwrite `failed` with `running` and drop the end time and failure evidence; now the losing writer re-reads and recomputes.
 - Execution360 source provenance: an SDK event joined without an observation envelope now yields provenance on PostgreSQL. Its `TIMESTAMPTZ` event time is returned as a `datetime`, which `EvidenceRef.observedAt` rejected; it is now serialized as ISO-8601.
 - Episodes: concurrent writes to one episode no longer lose evidence. Appends, journey and touchpoint links, close and reopen now go through `EpisodeStore.update`, an atomic read-modify-write that retries on conflict, instead of writing back a snapshot read earlier. Each person's session activity is merged into its session episode in one atomic update (create, reopen or extend), so two workers handling events for the same session keep both events.

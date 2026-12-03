@@ -28,6 +28,8 @@ observed order values, not campaign-attributed revenue.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Optional
 
@@ -142,17 +144,68 @@ def commerce_value_totals(facts: Iterable[dict[str, Any]]) -> Optional[dict[str,
     return {"gross": gross, "refunds": refunds, "net": gross - refunds, "orders": len(orders)}
 
 
+#: Recompute passes one materialization runs before leaving the subject to
+#: the newer pass that keeps superseding it.
+_MAX_RECOMPUTE_PASSES = 5
+_RECOMPUTE_TICKETS_STORE = "commerce_value_recompute_tickets"
+
+
+def _ticket_key(tenant_id: str, subject_kind: str, subject_id: str) -> str:
+    encoded = json.dumps([tenant_id, subject_kind, subject_id], separators=(",", ":"))
+    return "commerce-value:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+async def _claim_ticket(store: Any, key: str) -> int:
+    from shared.store import update_atomically
+
+    def bump(row: Optional[dict[str, Any]]) -> dict[str, Any]:
+        started = row.get("started") if isinstance(row, dict) else 0
+        return {"started": (started if isinstance(started, int) else 0) + 1}
+
+    return int((await update_atomically(store, key, bump))["started"])
+
+
 async def materialize_subject_commerce_value(
     tenant_id: str, subject_kind: str, subject_id: str,
 ) -> Optional[dict[str, Any]]:
-    """Persist the subject's computed commerce value; returns the writer summary."""
+    """Persist the subject's computed commerce value; returns the writer summary.
+
+    Concurrent recomputations for one subject can read the evidence at
+    different moments, and the writer restates on any changed payload, so a
+    pass that read older evidence and wrote last would supersede newer totals.
+    Each pass therefore claims the subject's next recompute ticket (an atomic
+    counter in the shared store) before it reads, and after writing checks
+    whether a later pass has started; if one has, that pass may have written
+    first, so this one recomputes. The final write is then always from a pass
+    that read the evidence after every write that triggered a recompute.
+    """
+    from shared.store import get_store
+
+    if not tenant_id or subject_kind not in {"campaign", "entity"} or not subject_id:
+        return None
+    store = get_store(_RECOMPUTE_TICKETS_STORE)
+    key = _ticket_key(tenant_id, subject_kind, subject_id)
+    summary: Optional[dict[str, Any]] = None
+    for _ in range(_MAX_RECOMPUTE_PASSES):
+        ticket = await _claim_ticket(store, key)
+        summary = await _materialize_once(tenant_id, subject_kind, subject_id)
+        latest = await store.get(key)
+        if not isinstance(latest, dict) or latest.get("started") == ticket:
+            return summary
+        metrics.increment("commerce_value_producer_recompute", labels={"reason": "newer_pass_started"})
+    # Still contended: every newer pass runs this same check after it writes.
+    return summary
+
+
+async def _materialize_once(
+    tenant_id: str, subject_kind: str, subject_id: str,
+) -> Optional[dict[str, Any]]:
+    """One evidence read and one persist of the subject's commerce value."""
     from shared.computation.context import ComputationContext
     from shared.computation.registry import get_definition
     from shared.computation.runtime import money_result
     from value.economic.computed_results import persist_computed_results
 
-    if not tenant_id or subject_kind not in {"campaign", "entity"} or not subject_id:
-        return None
     evidence = await _evidence(tenant_id, subject_kind, subject_id)
     if not isinstance(evidence, dict):
         return None
