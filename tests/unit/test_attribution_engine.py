@@ -367,6 +367,7 @@ async def test_recompute_reuses_prior_model_config_snapshot_semantics():
     ])
     journey_repo = MagicMock()
     journey_repo.find_current_for_profile = AsyncMock(return_value=[])
+    journey_repo.find_current_by_conversion_id = AsyncMock(return_value=[])
 
     engine = AttributionEngine()
     engine._run_repo = run_repo
@@ -446,6 +447,7 @@ async def test_snapshot_lookback_longer_than_resolver_default_is_preserved():
     }])
     journey_repo = MagicMock()
     journey_repo.find_current_for_profile = AsyncMock(return_value=[])
+    journey_repo.find_current_by_conversion_id = AsyncMock(return_value=[])
 
     engine = AttributionEngine()
     engine._run_repo = run_repo
