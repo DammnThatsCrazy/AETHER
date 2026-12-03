@@ -43,7 +43,7 @@ source_hashes:
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
   "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
-  "services/api/journeys/": "sha256:fadc8b271206ef8626b9269194397bc330231a8c173ce1ca823a2f203e9bc949"
+  "services/api/journeys/": "sha256:2d97a3077b9c5ecc7ddac9f780bab0452a57bd8d7353b602ea69b553c1938381"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:a8a9ca648bda39e71a4043bd00ce94090675282f585d8389d5946f8e4c67d2d1"
@@ -2736,7 +2736,10 @@ Signals360 `campaign_links` exposes an event/observation link only after an
 exact tenant/source-event campaign touchpoint resolves to a canonical campaign
 for the same tenant. Episode360 `conversion_events` follows exact outcome IDs
 stored on tenant episode records and admits only registered conversion
-definitions with canonical evidence. Workflow360 `outcomes` follows exact
+definitions with canonical evidence; when every referenced outcome resolves
+with lineage the section is available. Episode360 risk signals are available
+for a complete read (not truncated, no invalid or cross-tenant records) and
+degraded otherwise. Workflow360 `outcomes` follows exact
 outcome IDs from tenant/run AI invocation facts through the canonical outcome
 store and describes reference association without claiming workflow causality.
 Identity360 `namespace_map` resolves the exact recorded `source_system_id`
