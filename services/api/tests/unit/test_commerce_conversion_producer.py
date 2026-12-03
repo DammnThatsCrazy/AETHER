@@ -1,0 +1,209 @@
+"""Paid commerce orders become canonical purchase conversions only on exact joins."""
+
+from __future__ import annotations
+
+import pytest
+
+from value.economic import commerce_conversion_producer as producer
+
+TENANT = "tenant-a"
+ENTITY = "entity-1"
+REF = "order-ref-1"
+
+
+def _order(amount="42.50", currency="USD", revision="rev-1", at="2026-11-01T10:00:00+00:00"):
+    return {"kind": "order", "commerceOrderRef": REF, "amount": amount, "currency": currency,
+            "provider": "shopify", "providerOrderId": "shop-1", "revisionId": revision,
+            "evidenceRecordId": revision, "sourceRevisionAt": at, "occurredAt": at,
+            "reconciliationState": "matched"}
+
+
+def _payment(status="completed", pid="pi_1", at="2026-11-01T10:01:00+00:00"):
+    return {"kind": "payment", "commerceOrderRef": REF, "amount": "42.50", "currency": "USD",
+            "provider": "stripe", "sourceRecordId": pid, "evidenceRecordId": pid,
+            "lifecycleState": status, "occurredAt": at, "reconciliationState": "matched"}
+
+
+def _refund(amount="10.00", rid="re_1", currency="USD", at="2026-11-02T10:00:00+00:00"):
+    return {"kind": "refund", "commerceOrderRef": REF, "amount": amount, "currency": currency,
+            "provider": "stripe", "sourceRecordId": rid, "evidenceRecordId": rid,
+            "occurredAt": at, "reconciliationState": "matched"}
+
+
+def _row(facts, activities=("act-1",)):
+    return producer.purchase_conversion_row(TENANT, ENTITY, REF, facts, list(activities))
+
+
+def test_paid_order_is_a_confirmed_purchase_keyed_like_the_webhook() -> None:
+    row = _row([_order(), _payment()])
+    assert row is not None
+    assert row["conversion_type"] == "purchase"
+    assert row["profile_id"] == ENTITY
+    assert row["order_id"] == REF
+    assert row["payment_id"] == "pi_1"
+    assert (row["gross_value"], row["refund_value"], row["net_value"]) == ("42.50", "0", "42.50")
+    assert row["currency"] == "USD"
+    assert row["conversion_status"] == "confirmed"
+    assert row["authority_rank"] == producer.COMMERCE_CONVERSION_AUTHORITY_RANK
+    assert row["deduplication_key"] == producer.conversion_dedup_key(TENANT, REF)
+    assert row["evidence_ids"] == ["act-1", "pi_1", "rev-1"]
+    # Deterministic identity: a replay converges on the same conversion.
+    assert row["conversion_id"] == _row([_order(), _payment()])["conversion_id"]
+
+
+def test_refunds_adjust_once_per_id_and_a_full_refund_reverses() -> None:
+    adjusted = _row([_order(), _payment(), _refund(), _refund()])
+    assert adjusted["conversion_status"] == "adjusted"
+    assert (adjusted["refund_value"], adjusted["net_value"]) == ("10.00", "32.50")
+    assert adjusted["adjusted_at"] == "2026-11-02T10:00:00+00:00"
+
+    reversed_row = _row([_order(), _payment(), _refund("42.50")])
+    assert reversed_row["conversion_status"] == "reversed"
+    assert reversed_row["net_value"] == "0.00"
+    assert reversed_row["reversed_at"] == "2026-11-02T10:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        pytest.param([_order()], id="no-payment"),
+        pytest.param([_order(), _payment("pending")], id="payment-not-completed"),
+        pytest.param([_payment()], id="no-order"),
+        pytest.param([_order(), {**_payment(), "conflictReason": "amount_mismatch"}], id="ledger-conflict"),
+        pytest.param([_order(), _payment(), _refund("5.00"), _refund("6.00")], id="divergent-refund"),
+        pytest.param([_order(), _payment(), _refund(currency="EUR")], id="refund-currency-mismatch"),
+        pytest.param([_order(), _payment(), _refund("50.00")], id="refunds-exceed-order"),
+        pytest.param([_order(), _payment(), {**_refund(), "kind": "adjustment"}], id="unsupported-adjustment"),
+        pytest.param(
+            [_order("42.50", revision="r1", at="2026-11-01T10:00:00+00:00"),
+             _order("40.00", revision="r2", at="2026-11-01T10:00:00+00:00"), _payment()],
+            id="undetermined-revision",
+        ),
+    ],
+)
+def test_undeterminable_orders_write_nothing(facts) -> None:
+    assert _row(facts) is None
+
+
+class _FakeRepo:
+    def __init__(self) -> None:
+        self.rows: list[dict] = []
+
+    async def upsert(self, row):
+        self.rows.append(row)
+        return row
+
+    async def get_by_dedup_key(self, tenant_id, key):
+        return next((r for r in self.rows if r["deduplication_key"] == key), None)
+
+
+async def _materialize(monkeypatch, *, evidence, owner):
+    from journeys.measurement.repositories import conversion_repo
+    from value.economic import journey_operation_evidence
+
+    repo = _FakeRepo()
+
+    async def fake_evidence(tenant_id, entity_id, **_):
+        return evidence
+
+    async def fake_scope(tenant_id, ref):
+        return owner, set()
+
+    monkeypatch.setattr(journey_operation_evidence, "entity_commerce_operation_evidence", fake_evidence)
+    monkeypatch.setattr(conversion_repo, "ConversionRepository", lambda: repo)
+    monkeypatch.setattr(producer, "_order_scope", fake_scope)
+    from journeys.measurement import attribution_jobs
+
+    queued: list[dict] = []
+
+    async def fake_queue(row):
+        queued.append(row)
+        return True
+
+    monkeypatch.setattr(attribution_jobs, "queue_conversion_attribution", fake_queue)
+    written = await producer.materialize_entity_conversions(TENANT, ENTITY)
+    assert queued == repo.rows  # every persisted conversion queues attribution
+    return written, repo.rows
+
+
+_COMPLETE = {
+    "payment_facts": [_order(), _payment()],
+    "association_evidence": [{"commerceOrderRef": REF, "activityId": "act-1"}],
+}
+
+
+async def test_materializes_only_for_the_sole_canonical_owner(monkeypatch) -> None:
+    written, rows = await _materialize(monkeypatch, evidence=_COMPLETE, owner=ENTITY)
+    assert written == 1 and rows[0]["profile_id"] == ENTITY
+
+    written, rows = await _materialize(monkeypatch, evidence=_COMPLETE, owner="entity-2")
+    assert (written, rows) == (0, [])
+
+    written, rows = await _materialize(monkeypatch, evidence=_COMPLETE, owner=None)
+    assert (written, rows) == (0, [])
+
+
+async def test_partial_evidence_writes_nothing(monkeypatch) -> None:
+    for partial in ({**_COMPLETE, "evidence_truncated": True},
+                    {**_COMPLETE, "unresolved_order_references": 1},
+                    {**_COMPLETE, "reason": "profile_canonical_identity_unresolved"}):
+        written, rows = await _materialize(monkeypatch, evidence=partial, owner=ENTITY)
+        assert (written, rows) == (0, [])
+
+
+def test_outcome_truth_for_buyer_and_only_the_exact_campaign() -> None:
+    row = _row([_order(), _payment()])
+    buyer, = producer.outcome_truth_records(row, None)
+    assert buyer.subject.kind == "user" and buyer.subject.id == ENTITY
+    assert buyer.definition_ref == "purchase_conversion"
+    assert (buyer.value_amount, buyer.value_currency, buyer.value_state) == ("42.50", "USD", "present")
+    assert buyer.state == "reversible" and buyer.claim_type == "observed"
+    assert {ref.id for ref in buyer.evidence_refs} == {row["conversion_id"], "act-1", "pi_1", "rev-1"}
+
+    _, campaign = producer.outcome_truth_records(row, "campaign-1")
+    assert campaign.subject.kind == "campaign" and campaign.subject.id == "campaign-1"
+    assert campaign.definition_ref == "campaign_conversion"
+    assert campaign.outcome_id != buyer.outcome_id
+
+    reversed_row = _row([_order(), _payment(), _refund("42.50")])
+    assert producer.outcome_truth_records(reversed_row, None)[0].value_state == "zero"
+
+
+async def test_campaign_outcome_needs_one_canonical_campaign(monkeypatch) -> None:
+    from value.economic import economic360_provider
+
+    class Reader:
+        async def is_canonical_campaign(self, tenant_id, campaign_id):
+            return campaign_id == "campaign-1"
+
+    monkeypatch.setattr(economic360_provider, "RepositoryCampaignIdentityReader", Reader)
+    assert await producer._canonical_campaign(TENANT, {"campaign-1"}) == "campaign-1"
+    assert await producer._canonical_campaign(TENANT, {"campaign-x"}) is None
+    assert await producer._canonical_campaign(TENANT, {"campaign-1", "campaign-2"}) is None
+    assert await producer._canonical_campaign(TENANT, set()) is None
+
+
+@pytest.mark.parametrize("ledger_first", [True, False])
+async def test_sdk_report_and_ledger_conversion_converge_on_one_row(monkeypatch, ledger_first) -> None:
+    """The client order report and the paid-ledger conversion are one purchase."""
+    from ingestion.silver.projectors.conversion_projector import ConversionProjector
+    from journeys.measurement.repositories import conversion_repo
+
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    sdk_row = ConversionProjector().project({
+        "type": "order_completed", "messageId": "evt-sdk-1", "userId": "sdk-user-1",
+        "timestamp": "2026-11-01T10:02:00+00:00", "context": {"tenantId": TENANT},
+        "properties": {"order_id": "shop-1", "commerceOrderRef": REF, "revenue": "40.00"},
+    }).rows[0]
+    ledger_row = _row([_order(), _payment()])
+    assert sdk_row["deduplication_key"] == ledger_row["deduplication_key"]
+
+    repo = conversion_repo.ConversionRepository()
+    for row in ([ledger_row, sdk_row] if ledger_first else [sdk_row, ledger_row]):
+        await repo.upsert(dict(row))
+    rows = [r for r in conversion_repo._local_store.values() if r["tenant_id"] == TENANT]
+    assert len(rows) == 1
+    stored = rows[0]
+    assert stored["profile_id"] == ENTITY and stored["net_value"] == "42.50"
+    assert stored["conversion_source"] == producer.COMMERCE_CONVERSION_SOURCE
+    assert {"evt-sdk-1", "pi_1", "rev-1"} <= set(stored["evidence_ids"])

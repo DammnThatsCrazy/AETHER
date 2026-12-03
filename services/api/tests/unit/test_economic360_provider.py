@@ -2989,14 +2989,16 @@ async def test_value_ltv_uses_exact_confirmed_rows_and_keeps_currency_partitions
     assert ltv["tenantId"] == "tenant-a"
     assert ltv["subject"] == subject.model_dump()
     assert ltv["canonicalAuthorityRefs"] == ["canonical_conversions"]
-    assert ltv["state"] == "degraded"
+    # A complete exact read with every net value known is available; lifetime
+    # completeness stays disclosed (timeScope / claims), never a total.
+    assert ltv["state"] == "available"
     assert ltv["amount"] is None
     assert ltv["currency"] is None
     assert ltv["amountBasis"] is None
     assert ltv["observedNetValueByCurrency"] == {"EUR": "7.25", "USD": "18.50"}
-    assert ltv["reason"] == "canonical_ltv_lifecycle_coverage_not_proven"
+    assert ltv["reason"] is None
     assert ltv["sourceCompleteness"] == "complete"
-    assert ltv["completeness"] == "partial"
+    assert ltv["completeness"] == "complete"
     assert ltv["eligibleConversionCount"] == 2
     assert ltv["excludedNonFinalCount"] == 1
     assert ltv["coverage"] == {

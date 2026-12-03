@@ -201,6 +201,14 @@ async def materialize_for_activities(activities: Iterable[dict[str, Any]]) -> in
             try:
                 if await materialize_subject_commerce_value(tenant_id, kind, subject_id):
                     written += 1
+                if kind == "entity":
+                    # The person's paid orders also become canonical purchase
+                    # conversions (exact order-ref joins; see the producer).
+                    from value.economic.commerce_conversion_producer import (
+                        materialize_entity_conversions,
+                    )
+
+                    await materialize_entity_conversions(tenant_id, subject_id)
             except Exception as exc:  # noqa: BLE001 - economics never fail ingestion
                 metrics.increment("commerce_value_producer_failed")
                 logger.warning("commerce value materialization failed: %s", type(exc).__name__)

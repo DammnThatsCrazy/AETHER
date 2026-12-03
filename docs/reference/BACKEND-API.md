@@ -41,12 +41,12 @@ source_hashes:
   "services/api/governance/": "sha256:34c667d6f9fb41a59a3243f87fab8aab13fff55b4fc5377d4cd7a82b53313266"
   "services/api/graph/": "sha256:c05c6fb1135a7725b034c13aaa27085806ec5508522ea8e2e34d2559619a8eef"
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
-  "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
+  "services/api/ingestion/": "sha256:67207a710f3f70b769e55b0f8bf69db3248a7494f74080f09c38ad3b0875e148"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
   "services/api/journeys/": "sha256:2d97a3077b9c5ecc7ddac9f780bab0452a57bd8d7353b602ea69b553c1938381"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
-  "services/api/value/": "sha256:a8a9ca648bda39e71a4043bd00ce94090675282f585d8389d5946f8e4c67d2d1"
+  "services/api/value/": "sha256:8d2520bbe69d85d97da599355d7b384c763bd624910524f87617f41deb421259"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2705,7 +2705,12 @@ slot reports only evidenced confirmed/adjusted canonical conversion net-value
 observations by native currency and occurred-at scope. The scalar LTV amount
 stays null because lifetime completeness, outcome attribution, and freshness
 are unproved; missing net values degrade coverage and absent rows do not mean
-zero.
+zero. A complete exact read with every net value known is available (lifetime
+completeness stays disclosed). Paid commerce orders become canonical
+`purchase` conversions for the one canonical person whose activity names the
+order (`commerce_conversion_producer`, no new routes); the Silver conversion
+projector keys an SDK order event by its `commerceOrderRef` when present so
+the client report and the ledger conversion are one canonical row.
 
 Value360 `web2_value` and `web3_value` now classify exact order-linked completed
 payment facts without computing totals. Web2 requires an explicit supported

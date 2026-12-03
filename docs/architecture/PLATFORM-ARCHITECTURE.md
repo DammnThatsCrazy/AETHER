@@ -117,7 +117,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:8dc29cae30d8e90e59e53c6734cc89f80dad4a2bdaebde64d05495531a61ec29"
+  "services/api/value/economic/economic360_provider.py": "sha256:80d52815b78db76a431864e741ee0559072af161b93d68e2afe8eeb5146972e0"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -1029,7 +1029,18 @@ caused a signal or assessment. Value360's `ltv` slot exposes evidenced
 confirmed or adjusted conversion net-value observations by native currency
 for exact supported subjects and occurred-at scope. It does not emit an LTV
 amount while lifecycle completeness, outcome attribution, and freshness remain
-unknown.
+unknown; a complete exact read with every net value known is available, with
+lifetime completeness disclosed rather than capping. Paid commerce orders now
+reach that ledger: `value/economic/commerce_conversion_producer.py` writes one
+`purchase` conversion per paid order reference for the single canonical person
+whose own activity names it (complete exact evidence, one effective order
+revision, a provider-completed payment, refunds once per ID), keyed by the
+commerce order reference exactly as the Silver `ConversionProjector` keys an
+SDK order event carrying it, so both converge on one row; the ledger outranks
+the client report (rank 95) and attribution is queued as for Silver
+conversions. It also records lineaged outcome truth for the buyer and the
+order's single canonical campaign (flag-gated by
+`AETHER_OUTCOME_TRUTH_STORE_ENABLED`, off in staging and production).
 Economic360 also emits each Value360 observation as its own section
 (`conversion_inventory`, `revenue_events`, `ltv`, `attribution_credits`,
 `value_reconciliation`), each carrying only that observation's state, beside

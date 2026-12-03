@@ -66,7 +66,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
         # session for the Shopify order, by its exact commerce order reference.
         # Tenant-side computed commerce value for the person (gross, refunds, net).
-        "value360": ("evidence_trace", "value_summary", "web2_value", "web3_value"),
+        # ltv: the buyer's paid Shopify order becomes a canonical purchase
+        # conversion (commerce_conversion_producer), read complete and exact.
+        "value360": ("evidence_trace", "ltv", "value_summary", "web2_value", "web3_value"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -142,7 +144,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
     ),
     "value360": (
-        'confidence', 'financial_risk', 'ltv',
+        'confidence', 'financial_risk',
         'revenue_events',
     ),
     "workflow360": (

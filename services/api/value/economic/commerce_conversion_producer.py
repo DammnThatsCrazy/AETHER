@@ -1,0 +1,302 @@
+"""Canonical purchase conversions from paid commerce orders (WO-08).
+
+``canonical_conversions`` held only event reports of a purchase: an SDK
+``order_completed`` (Silver ``ConversionProjector``, keyed to the raw SDK user
+and carrying whatever amount the client sent) or a generic-webhook record. A
+paid provider order (Shopify, Stripe) never became a conversion for the
+canonical person it belongs to, so Value360 revenue/LTV, Campaign360
+conversions, attribution and Outcome360 had no provider-confirmed purchase.
+
+This producer writes one ``purchase`` conversion per paid order reference for
+the one canonical person the order belongs to. Joins are exact only:
+
+* the order is admitted to the person through the same exact-reference reader
+  Economic360 uses (a tenant canonical activity carrying both the person's key
+  and the explicit ``commerce_order_ref``), and that read must be complete;
+* every current activity naming the order must resolve to that same canonical
+  person; an anonymous, unresolved or second owner writes nothing;
+* the ledger order must have one effective revision (see
+  ``commerce_value_producer._effective_order``) and at least one payment the
+  provider reports ``completed``; no ledger conflict is tolerated;
+* refunds count once per adjustment ID, in the order's currency; any other
+  adjustment kind, a divergent refund or a currency mismatch writes nothing.
+
+The row is keyed by the commerce order reference exactly as the Silver
+projector keys an SDK order event that carries it, so both converge on one
+canonical row whichever arrives first; at authority rank 95 the provider
+ledger outranks any single event report, so the canonical person and ledger
+amounts own the row (the report's evidence is kept). Attribution is queued as
+for a Silver-written conversion. A lineaged outcome-truth row records the
+purchase for the buyer and, when the order's own activity names exactly one
+canonical campaign, for that campaign (an exact campaign-scoped observation,
+never attribution credit). Amounts stay in their native currency; the
+repository's FX path normalizes them or marks them unconverted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from decimal import Decimal
+from typing import Any, Optional
+
+from shared.logger.logger import get_logger, metrics
+
+logger = get_logger("aether.economic.commerce_conversion_producer")
+
+COMMERCE_CONVERSION_SOURCE = "commerce_order_payment_ledger"
+# A provider-reported order with a provider-completed payment outranks any
+# single event report of the same purchase (the Silver projector ranks an SDK
+# ``order_completed`` at 90), so the canonical person and ledger amounts win.
+COMMERCE_CONVERSION_AUTHORITY_RANK = 95
+_NAMESPACE = uuid.UUID("6c1f4f0e-3b7a-5d2e-9a41-0c0ffee00001")
+
+
+def conversion_dedup_key(tenant_id: str, commerce_order_ref: str) -> str:
+    """The purchase key for this order (the Silver projector's formula)."""
+    return hashlib.sha256(f"{tenant_id}:purchase:{commerce_order_ref}".encode()).hexdigest()
+
+
+def _skip(reason: str) -> None:
+    metrics.increment("commerce_conversion_producer_skipped", labels={"reason": reason})
+    return None
+
+
+def purchase_conversion_row(
+    tenant_id: str,
+    entity_id: str,
+    commerce_order_ref: str,
+    facts: list[dict[str, Any]],
+    activity_ids: list[str],
+) -> Optional[dict[str, Any]]:
+    """The conversion row for one order's admitted facts, or None if undeterminable."""
+    from value.economic.commerce_value_producer import _amount, _effective_order
+
+    orders: list[dict[str, Any]] = []
+    payments: list[dict[str, Any]] = []
+    refunds: dict[str, Decimal] = {}
+    for fact in facts:
+        if fact.get("conflictReason") or fact.get("reconciliationState") == "conflict":
+            return _skip("ledger_conflict")
+        kind = str(fact.get("kind") or "")
+        if kind == "order":
+            orders.append(fact)
+        elif kind == "payment":
+            payments.append(fact)
+        elif kind == "refund":
+            amount = _amount(fact.get("amount"))
+            key = str(fact.get("sourceRecordId") or fact.get("factId") or "")
+            if amount is None or not key:
+                return _skip("invalid_refund")
+            if key in refunds and refunds[key] != abs(amount):
+                return _skip("divergent_refund")
+            refunds[key] = abs(amount)
+        elif kind != "settlement":
+            return _skip("unsupported_adjustment")
+    order = _effective_order(orders) if orders else None
+    if order is None:
+        return _skip("order_revision_undetermined")
+    gross = _amount(order.get("amount"))
+    currency = str(order.get("currency") or "").strip().upper()
+    if gross is None or not currency:
+        return _skip("invalid_order_amount")
+    completed = sorted(
+        (p for p in payments if str(p.get("lifecycleState") or "") == "completed"),
+        key=lambda p: str(p.get("occurredAt") or ""),
+    )
+    if not completed:
+        return _skip("no_completed_payment")
+    refund_facts = [f for f in facts if f.get("kind") == "refund"]
+    if any(str(f.get("currency") or "").strip().upper() != currency for f in refund_facts):
+        return _skip("refund_currency_mismatch")
+    refunded = sum(refunds.values(), Decimal("0"))
+    if refunded > gross:
+        return _skip("refunds_exceed_order")
+    net = gross - refunded
+    status = "reversed" if refunds and net == 0 else "adjusted" if refunds else "confirmed"
+    latest_refund_at = max((str(f.get("occurredAt") or "") for f in refund_facts), default="") or None
+    payment = completed[0]
+    evidence_ids = sorted(
+        {*activity_ids}
+        | {str(f.get("evidenceRecordId")) for f in [order, *completed, *refund_facts] if f.get("evidenceRecordId")}
+    )
+    return {
+        "conversion_id": str(uuid.uuid5(_NAMESPACE, f"{tenant_id}:purchase:{commerce_order_ref}")),
+        "tenant_id": tenant_id,
+        "conversion_type": "purchase",
+        "conversion_name": "Paid commerce order",
+        "profile_id": entity_id,
+        "order_id": commerce_order_ref,
+        "payment_id": payment.get("sourceRecordId"),
+        "transaction_hash": payment.get("txHash"),
+        "external_conversion_id": order.get("providerOrderId"),
+        "gross_value": format(gross, "f"),
+        "refund_value": format(refunded, "f"),
+        "net_value": format(net, "f"),
+        "currency": currency,
+        "occurred_at": order.get("occurredAt"),
+        "confirmed_at": payment.get("occurredAt"),
+        "adjusted_at": latest_refund_at if status == "adjusted" else None,
+        "reversed_at": latest_refund_at if status == "reversed" else None,
+        "conversion_status": status,
+        "conversion_source": COMMERCE_CONVERSION_SOURCE,
+        "authority_rank": COMMERCE_CONVERSION_AUTHORITY_RANK,
+        "deduplication_key": conversion_dedup_key(tenant_id, commerce_order_ref),
+        "attribution_eligible": True,
+        "evidence_ids": evidence_ids,
+        "source_event_id": order.get("revisionId") or order.get("evidenceRecordId"),
+        "provenance": {
+            "producer": "commerce_conversion_producer",
+            "join_basis": "explicit_canonical_profile_scoped_activity_commerce_order_ref",
+            "order_provider": order.get("provider"),
+            "payment_provider": payment.get("provider"),
+            "completed_payments": len(completed),
+            "refund_ids": sorted(refunds),
+        },
+    }
+
+
+async def _order_scope(tenant_id: str, commerce_order_ref: str) -> tuple[Optional[str], set[str]]:
+    """The one canonical person and the campaigns the order's own activity names.
+
+    Every current activity naming the order must resolve to the same canonical
+    person (an anonymous, unresolved or second owner yields no owner). The
+    campaign IDs are the exact ``campaign_id`` values those activities carry.
+    """
+    from identity.identity.profile_identity import canonical_entity_for_sdk_user
+    from journeys.measurement.repositories.activity_repo import ActivityRepository
+
+    rows = await ActivityRepository().list_commerce_by_order_ref(tenant_id, commerce_order_ref)
+    owners: set[Optional[str]] = set()
+    campaigns: set[str] = set()
+    for row in rows:
+        if row.get("campaign_id"):
+            campaigns.add(str(row["campaign_id"]))
+        profile_id = row.get("profile_id")
+        if not isinstance(profile_id, str) or not profile_id:
+            continue  # a campaign- or session-only activity names no person
+        owners.add(await canonical_entity_for_sdk_user(tenant_id, profile_id))
+    if len(owners) != 1 or None in owners:
+        return None, campaigns
+    return next(iter(owners)), campaigns
+
+
+def outcome_truth_records(
+    row: dict[str, Any], campaign_id: Optional[str]
+) -> list[Any]:
+    """Observed purchase outcomes for the buyer and, when exact, its one campaign.
+
+    The person's row is the purchase itself (subject ``user``). A campaign row
+    is written only for the single canonical campaign the order's own activity
+    carries: an exact campaign-scoped observation, not attribution credit.
+    """
+    from graph.operational_intelligence.models import EntityRef, EvidenceRef
+    from shared.backend_interpretation.primitives import OutcomeContextRef, OutcomeTruthRecord
+
+    net = row["net_value"]
+    evidence = [
+        EvidenceRef(id=row["conversion_id"], type="transaction", source="canonical_conversions",
+                    uri=f"store://canonical_conversions/{row['conversion_id']}"),
+        *(EvidenceRef(id=evidence_id, type="transaction", source=COMMERCE_CONVERSION_SOURCE)
+          for evidence_id in row.get("evidence_ids") or []),
+    ]
+    common = {
+        "tenant_id": row["tenant_id"],
+        # A paid order can still be refunded, so the outcome is reversible.
+        "state": "reversible",
+        "achieved_at": row.get("confirmed_at") or row.get("occurred_at"),
+        "value_amount": net,
+        "value_currency": row["currency"],
+        "value_state": "zero" if Decimal(net) == 0 else "present",
+        "claim_type": "observed",
+        "evidence_refs": evidence,
+        "source_event_ids": [row["source_event_id"]] if row.get("source_event_id") else [],
+        "observed_at": row.get("confirmed_at"),
+    }
+    records = [OutcomeTruthRecord(
+        outcome_id=f"conversion:{row['conversion_id']}",
+        definition_ref="purchase_conversion",
+        subject=EntityRef(kind="user", id=row["profile_id"]),
+        **common,
+    )]
+    if campaign_id:
+        records.append(OutcomeTruthRecord(
+            outcome_id=f"conversion:{row['conversion_id']}:campaign:{campaign_id}",
+            definition_ref="campaign_conversion",
+            subject=OutcomeContextRef(kind="campaign", id=campaign_id),
+            **common,
+        ))
+    return records
+
+
+async def _canonical_campaign(tenant_id: str, campaigns: set[str]) -> Optional[str]:
+    if len(campaigns) != 1:
+        return None  # none, or ambiguous between campaigns
+    from value.economic.economic360_provider import RepositoryCampaignIdentityReader
+
+    campaign_id = next(iter(campaigns))
+    canonical = await RepositoryCampaignIdentityReader().is_canonical_campaign(tenant_id, campaign_id)
+    return campaign_id if canonical is True else None
+
+
+async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
+    """Upsert purchase conversions for the person's paid orders; returns rows written."""
+    from journeys.measurement.repositories.conversion_repo import ConversionRepository
+    from value.economic.commerce_value_producer import _complete
+    from value.economic.journey_operation_evidence import entity_commerce_operation_evidence
+
+    if not tenant_id or not entity_id:
+        return 0
+    evidence = await entity_commerce_operation_evidence(tenant_id, entity_id)
+    if not isinstance(evidence, dict) or not _complete(evidence):
+        _skip("partial_evidence")
+        return 0
+    facts_by_ref: dict[str, list[dict[str, Any]]] = {}
+    for fact in evidence.get("payment_facts") or []:
+        if isinstance(fact, dict) and fact.get("commerceOrderRef"):
+            facts_by_ref.setdefault(str(fact["commerceOrderRef"]), []).append(fact)
+    activities_by_ref: dict[str, list[str]] = {}
+    for association in evidence.get("association_evidence") or []:
+        if isinstance(association, dict) and association.get("commerceOrderRef"):
+            activities_by_ref.setdefault(str(association["commerceOrderRef"]), []).append(
+                str(association.get("activityId"))
+            )
+    repository = ConversionRepository()
+    written = 0
+    for ref, facts in sorted(facts_by_ref.items()):
+        owner, campaigns = await _order_scope(tenant_id, ref)
+        if owner != entity_id:
+            _skip("order_owner_not_unique")
+            continue
+        row = purchase_conversion_row(tenant_id, entity_id, ref, facts, activities_by_ref.get(ref, []))
+        if row is None:
+            continue
+        await repository.upsert(row)
+        written += 1
+        # A merge keeps the canonical row's original conversion ID; read it back
+        # so attribution and outcome evidence point at the stored conversion.
+        persisted = await repository.get_by_dedup_key(tenant_id, row["deduplication_key"]) or row
+        # Same automatic attribution as the Silver conversion writer
+        # (idempotent per dedup key + source event, fail-soft, kill-switched).
+        from journeys.measurement.attribution_jobs import queue_conversion_attribution
+
+        await queue_conversion_attribution(persisted)
+        # Lineaged outcome truth for Outcome360 (flag-gated by the recorder).
+        from journeys.measurement.outcome.truth_recorder import persist_outcome_truth
+
+        campaign_id = await _canonical_campaign(tenant_id, campaigns)
+        for record in outcome_truth_records({**row, "conversion_id": persisted.get("conversion_id") or row["conversion_id"]}, campaign_id):
+            await persist_outcome_truth(record, register_correlation=False)
+    if written:
+        metrics.increment("commerce_conversion_producer_materialized")
+    return written
+
+
+__all__ = [
+    "COMMERCE_CONVERSION_AUTHORITY_RANK",
+    "COMMERCE_CONVERSION_SOURCE",
+    "conversion_dedup_key",
+    "materialize_entity_conversions",
+    "outcome_truth_records",
+    "purchase_conversion_row",
+]
