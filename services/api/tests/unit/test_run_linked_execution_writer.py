@@ -375,3 +375,19 @@ async def test_relinking_and_lifecycle_updates_keep_approval_and_policy_evidence
     assert row["status"] == "succeeded"
     assert row["workflow_run_invocation_ids"] == ["inv-1", "inv-2"]
     assert_evidence_kept(row)
+
+
+@pytest.mark.asyncio
+async def test_a_delayed_start_keeps_the_reported_failure_evidence(fakes) -> None:
+    failed = await writer.record_lifecycle_execution(
+        _event("agent_execution_failed", "2026-01-01T00:00:05Z", errorCode="provider_timeout"),
+        _row(source_event_id="failure-event"),
+    )
+    assert failed["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}
+
+    late_start = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z"), _row(source_event_id="start-event"),
+    )
+    assert late_start["status"] == "failed"
+    assert late_start["started_at"].startswith("2026-01-01T00:00:01")
+    assert late_start["error"] == {"reason_code": "provider_timeout", "source_event_id": "failure-event"}

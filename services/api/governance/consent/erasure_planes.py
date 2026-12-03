@@ -85,6 +85,9 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
                            ``user:<id>``, kind ``activity_session``), their
                            episode_session_index rows and the episode_source_event_index
                            rows pointing at them (hard delete); legal hold skips
+  subject_computed_results computed results whose subject is ``entity:<id>``
+                           (active and superseded) and their restatement rows
+                           (hard delete); legal hold skips
   intelligence_subject_findings risk_assessments and risk_signals (every source),
                            recommendations with their feedback, outcome_observations,
                            and fraud / fleet hypotheses, exploration snapshots and
@@ -150,6 +153,7 @@ FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
+SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -2158,6 +2162,42 @@ async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict
     )}
 
 
+async def erase_subject_computed_results_plane(subject: Any) -> dict[str, Receipt]:
+    """Hard-delete computed results whose subject is the erased person.
+
+    Producers such as the commerce value producer persist a person's own
+    totals as computed results with subject dimensions ``entity:<id>``. Active
+    and superseded results, and the restatement rows naming them, are deleted
+    for each of the subject's entity refs, within the tenant. An active legal
+    hold on ``computed_results`` for any subject ref skips the plane.
+    """
+    from intelligence.computation.repositories import get_computation_repository
+    from shared.storage.lifecycle import StorageLifecycle
+
+    tenant = subject.tenant_id
+    ids = sorted(subject.entity_refs)
+    lifecycle = StorageLifecycle()
+    for ref in ids:
+        hold = await lifecycle.active_hold(tenant, "computed_results", ref)
+        if hold is not None:
+            return {SUBJECT_COMPUTED_RESULTS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    repo = get_computation_repository()
+    results = restatements = 0
+    for ref in ids:
+        deleted = await repo.delete_for_subject(tenant, "entity", ref)
+        results += deleted["computed_results"]
+        restatements += deleted["computation_restatements"]
+    return {SUBJECT_COMPUTED_RESULTS_COMPONENT: Receipt(
+        records_impacted=results + restatements,
+        requires_recompute=False,
+        detail={"computed_results": results, "computation_restatements": restatements},
+    )}
+
+
 # Entity-keyed planes, run in this order before the identity plane. The ML
 # artifact assessment is sequenced by the job right after ``feature_rows``
 # (it reads the feature plane's training-eligible count).
@@ -2202,6 +2242,11 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
         "activity_session_episodes",
         (ACTIVITY_SESSION_EPISODES_COMPONENT,),
         erase_activity_session_episodes_plane,
+    ),
+    (
+        "subject_computed_results",
+        (SUBJECT_COMPUTED_RESULTS_COMPONENT,),
+        erase_subject_computed_results_plane,
     ),
     ("cached_views", (CACHED_VIEWS_COMPONENT,), erase_cached_views_plane),
 )

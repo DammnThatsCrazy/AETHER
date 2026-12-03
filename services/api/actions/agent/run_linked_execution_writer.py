@@ -228,6 +228,7 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
     if status == "running" or started_at is None:
         started_at = occurred if started_at is None or occurred < started_at else started_at
     current_status = existing.get("status")
+    reported_status = status
     if current_status in _TERMINAL and status == "running":
         status = current_status  # an out-of-order start never reopens a finished run
     ended_at = occurred.isoformat() if status in _TERMINAL and status != current_status else existing.get("ended_at")
@@ -250,7 +251,10 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
             agent_id, started_at,
         )
     error = None
-    if status == "failed":
+    # Only the failure event itself carries failure evidence. A delayed start
+    # after a failure keeps the reported reason and its source event, and a
+    # repeated failure report keeps the first one.
+    if reported_status == "failed" and current_status != "failed":
         error = {"reason_code": _identifier(properties.get("errorCode") or properties.get("error_code"))
                  or "agent_execution_failed_reported", "source_event_id": row.get("source_event_id")}
     record = await repo.record(

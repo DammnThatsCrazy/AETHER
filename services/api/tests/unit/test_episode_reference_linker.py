@@ -94,12 +94,43 @@ async def test_two_candidate_journeys_or_another_tenants_rows_link_no_journey() 
 
 
 @pytest.mark.asyncio
-async def test_an_event_indexed_to_one_episode_never_links_a_second() -> None:
+async def test_every_episode_one_event_produced_is_linked() -> None:
+    # One identified event can form a session episode and a semantic stream
+    # episode; each gets the event's touchpoint and journey links.
     engine = EpisodeEngine()
     _touchpoint("tp-4", "evt-4")
+    _journey("journey-4", ["tp-4"])
     first = await _episode(engine, "evt-4")
-    await reference_linker.link_episode_source_event(TENANT, first, "evt-4", engine=engine)
-    assert await reference_linker.link_episode_source_event(TENANT, "ep-other", "evt-4", engine=engine) is None
+    second = (await engine.ingest_observation(
+        tenant_id=TENANT, subject=EntityRef(kind="wallet", id="wallet-4"), kind="semantic_observation_stream",
+        event_time="2026-11-20T10:00:00+00:00", source_event_id="evt-4", journey_touchpoint_ids=[],
+    )).episode_id
+    assert first != second
+
+    for episode_id in (first, second):
+        result = await reference_linker.link_episode_source_event(TENANT, episode_id, "evt-4", engine=engine)
+        assert result == {"touchpoints": 1, "journeys": 1}
+        record = await engine.store.get(TENANT, episode_id)
+        assert record.journey_touchpoint_ids == ["tp-4"] and record.journey_id == "journey-4"
+    assert await reference_linker.EpisodeSourceEventIndex().episodes_for(TENANT, "evt-4") == sorted([first, second])
+
+
+@pytest.mark.asyncio
+async def test_a_journey_compiled_later_links_every_episode_of_its_events() -> None:
+    engine = EpisodeEngine()
+    _touchpoint("tp-14", "evt-14")
+    first = await _episode(engine, "evt-14")
+    second = (await engine.ingest_observation(
+        tenant_id=TENANT, subject=EntityRef(kind="wallet", id="wallet-14"), kind="semantic_observation_stream",
+        event_time="2026-11-20T10:00:00+00:00", source_event_id="evt-14", journey_touchpoint_ids=[],
+    )).episode_id
+    for episode_id in (first, second):
+        await reference_linker.link_episode_source_event(TENANT, episode_id, "evt-14", engine=engine)
+    version = _journey("journey-14", ["tp-14"])
+
+    assert await reference_linker.link_journey_version_episodes(TENANT, version, engine=engine) == 2
+    for episode_id in (first, second):
+        assert (await engine.store.get(TENANT, episode_id)).journey_id == "journey-14"
 
 
 @pytest.mark.asyncio
