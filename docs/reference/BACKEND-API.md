@@ -43,7 +43,7 @@ source_hashes:
   "services/api/identity/": "sha256:7fde2827d6512c51e5fde38f170b4402d26cef870acd1062a8e4b3e31d97ba10"
   "services/api/ingestion/": "sha256:67207a710f3f70b769e55b0f8bf69db3248a7494f74080f09c38ad3b0875e148"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
-  "services/api/journeys/": "sha256:cded67deacaa90007ccafc97f45ae03594c8f6851d4e1b38d60d7aa20cc7cea8"
+  "services/api/journeys/": "sha256:73b5f7999ec607ad6b6a946eb3013a437e2423bfe8d6180342d3f5007b34f893"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
   "services/api/value/": "sha256:8d2520bbe69d85d97da599355d7b384c763bd624910524f87617f41deb421259"
@@ -2242,9 +2242,12 @@ timestamp, so the slot stays degraded while the other required Profile slots rem
 evaluated.
 Profile360's required `value_summary` slot reuses Economic360 summary and
 evidence only for exact tenant, subject-kind, and subject-ID matches on
-canonical entity and Agent subjects. Outcome360 does not yet support exact
-entity/profile subjects for attributed outcomes, and Profile-specific freshness
-remains unknown, so the slot stays degraded.
+canonical entity and Agent subjects, and binds Outcome360 for entity subjects
+(same-id human outcome rows only). With the durable outcome-truth store enabled
+(staging), Outcome360 reads the subject's rows through the bounded subject index
+(at most 500, truncation degrades the section), so a reconciled order for the
+exact entity presents the slot available; without outcome rows it stays
+degraded or empty.
 Profile360's required `relationships` slot reads exact entity-subject graph
 ledger evidence through Relationship360 after slot policy evaluation. Profile
 aliases, account-member relationships, graph completeness, and Profile-specific

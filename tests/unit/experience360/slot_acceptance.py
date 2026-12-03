@@ -42,14 +42,18 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
                          "risk_events", "tool_calls"),
         "journey360": ("agent_interventions", "journey_summary"),
-        "profile360": ("agent_delegations", "location_temporal"),
+        # value_summary: the commerce buyer's reconciled order read from the
+        # durable outcome-truth store through its bounded subject index.
+        "profile360": ("agent_delegations", "location_temporal", "value_summary"),
         # quality: the onboarding web page view's gateway validation joined to
         # its install heartbeat; risk_flags: the onboarding Android event's
         # forged device attestation, assessed on that exact event.
         "signals360": ("quality", "risk_flags"),
     },
     "campaign": {
-        "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
+        # conversions: the canonical conversion joined to the campaign through
+        # the touchpoints its SDK user ids made (verified identity crosswalk).
+        "campaign360": ("attribution", "campaign_identity", "conversions", "evidence_trace"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -110,7 +114,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "agent360": ('policy_boundary', 'risk_summary'),
-    "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
+    "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": (
         'agent_authorship', 'journey_links', 'participants', 'policy_state',
@@ -131,7 +135,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
     "profile360": (
         'communications', 'likely_next_states', 'session_history',
-        'syndicates', 'value_summary',
+        'syndicates',
     ),
     "risk360": (
         'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',

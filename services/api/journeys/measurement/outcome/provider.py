@@ -189,7 +189,7 @@ class Outcome360Provider:
         context: ProjectionContext,
     ) -> ProjectionResult:
         """Run one tenant-scoped outcome360 projection over canonical truth."""
-        outcomes = await self._load_outcomes(request)
+        outcomes, truncated = await self._load_outcomes_bounded(request)
 
         # The registry declares outcome360 depends on temporal360. A missing /
         # degraded dependency is a computed state, NEVER a raise: temporal
@@ -198,6 +198,8 @@ class Outcome360Provider:
         temporal = _dependency_state(context, "temporal360")
         temporal_mode = _effective_temporal_mode(request.temporalMode, temporal)
         warnings: list[str] = []
+        if truncated:
+            warnings.append("outcome_truth_subject_read_truncated")
         if temporal is not None and temporal.state != "available":
             warnings.append(
                 f"dependency temporal360 is {temporal.state}; "
@@ -209,6 +211,13 @@ class Outcome360Provider:
         sections = self._build_sections(
             request, render_outcomes, temporal_mode, temporal, warnings
         )
+        if truncated:
+            # A truncated subject read is not the subject's complete outcome set.
+            sections = [
+                section.model_copy(update={"state": "degraded"})
+                if section.state in {"available", "empty"} else section
+                for section in sections
+            ]
         claims = self._build_claims(request, render_outcomes)
 
         return ProjectionResult(
@@ -232,6 +241,16 @@ class Outcome360Provider:
         if self._outcome_store is not None:
             return self._outcome_store
         return _measurement_outcome_store()
+
+    async def _load_outcomes_bounded(
+        self, request: ProjectionRequest
+    ) -> tuple[list[Outcome], bool]:
+        """Outcome rows plus whether the store reported a truncated read."""
+        store = self._effective_store()
+        bounded = getattr(type(store), "list_outcomes_bounded", None) if store is not None else None
+        if callable(bounded):
+            return await store.list_outcomes_bounded(request.tenantId, request.subject)
+        return await self._load_outcomes(request), False
 
     async def _load_outcomes(self, request: ProjectionRequest) -> list[Outcome]:
         """Outcome rows for the request, strictly scoped to its tenant."""
