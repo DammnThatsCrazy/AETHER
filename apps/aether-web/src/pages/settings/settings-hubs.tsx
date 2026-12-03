@@ -454,6 +454,11 @@ export function MembersHub() {
                   </span>
                 )}
                 {m.status !== 'active' && <TonePill tone="amber">{m.status}</TonePill>}
+                {typeof m.two_step_enabled === 'boolean' && (
+                  <span data-testid={`two-step-${m.member_id}`}>
+                    <TonePill tone={m.two_step_enabled ? 'sage' : 'amber'}>{m.two_step_enabled ? 'Two-step on' : 'No two-step'}</TonePill>
+                  </span>
+                )}
                 {m.role !== 'owner' && (
                   <span className="ml-auto">
                     <ConfirmAction
@@ -649,8 +654,13 @@ export function SecurityHub() {
         <LinkRow label="Policy decisions" description="Recent policy decisions and their outcomes." to="/security" />
         <LinkRow label="Audit exports" description="Export recommendation and decision audit trails." to="/audit-exports" />
       </SettingsBlock>
+      <SettingsBlock title="Your sign-in" sub="Each person manages their own, whatever their role." testId="settings-security-sign-in">
+        <LinkRow label="Two-step verification" description="Require an authenticator code when you sign in." to="/settings?section=personal" />
+        <LinkRow label="Sessions" description="Where you are signed in, and signing out other devices." to="/settings?section=sessions" />
+        <LinkRow label="Who has two-step on" description="Owners and admins see each member's status." to="/settings?section=members" />
+      </SettingsBlock>
       <SettingsBlock title="Not available yet" sub="These controls are part of the design but have no backend setting yet.">
-        <UnavailableRow label="Authentication" description="Single sign-on, two-step verification and allowed email domains." />
+        <UnavailableRow label="Workspace authentication" description="Single sign-on, requiring two-step for everyone, and allowed email domains." />
         <UnavailableRow label="Approvals" description="Which actions need a person to approve them." />
         <UnavailableRow label="Privacy defaults and consent handling" description="Identifier masking, reveal reasons and consent rules." />
       </SettingsBlock>
@@ -789,7 +799,7 @@ export function SessionsHub() {
       {sessions.isLoading || sessions.error ? (
         <ReadState loading={sessions.isLoading} error={sessions.error} label="sessions" />
       ) : rows.length === 0 ? (
-        <EmptyRow>No sign-in sessions are recorded for this workspace.</EmptyRow>
+        <EmptyRow>No sign-in sessions are recorded for you.</EmptyRow>
       ) : (
         rows.map(s => (
           <SettingsRow

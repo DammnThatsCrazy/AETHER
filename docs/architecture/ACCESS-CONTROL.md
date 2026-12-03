@@ -35,10 +35,21 @@ plus permissions (`tenant_roles_from_context`).
 
 The route policy checks `write` for every POST, PUT, PATCH and DELETE except
 ingestion (which needs `ingest`) and two exact sets in `middleware.py`: read-only POSTs (`_READ_SEMANTIC_POST_ROUTES`)
-and a signed-in person's own two-step verification (`_SELF_SECURITY_POST_ROUTES`,
-the four `/v1/me/mfa` POSTs). The second set needs only `read`, and only from a
-human session with a user, so a viewer can secure their own account. API keys
+and a signed-in person's own account security (`_SELF_SECURITY_ROUTES`: the
+four `/v1/me/mfa` POSTs, `DELETE /v1/me/sessions/{session_id}` and `POST
+/v1/me/sessions/revoke-others`). The second set needs only `read`, and only from
+a human session with a user, so a viewer can secure their own account. API keys
 and service credentials still need `write` there.
+
+`/v1/me/sessions` is the signed-in person's own: from a session with a user, the
+list and both revocations cover only that user's sessions, and a teammate's
+session reads as not found. Signing out other sessions never signs out the rest
+of the team. A credential with no user (an API key) still sees the tenant's.
+
+`GET /v1/account/organization/members` adds `two_step_enabled` for each member
+when the caller is an owner or admin, so they can follow up with members who
+have not turned it on; it is `null` for other callers and when a member's user
+record cannot be read.
 
 **No Aether tenant may access Kyber.** Kyber security routes are gated by
 `require_kyber_operator()`, which is fail-closed: an operator is recognised ONLY

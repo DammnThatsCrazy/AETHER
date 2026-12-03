@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -165,6 +165,20 @@ def _member_response(record: dict[str, Any]) -> dict[str, Any]:
     return OrganizationMemberResponse.model_validate(payload).model_dump(mode="json")
 
 
+async def _two_step_enabled(user_id: str, tenant_id: str) -> Optional[bool]:
+    """Whether this member's user has two-step on; None when it cannot be read."""
+    from repositories.repos import UserRepository
+    from tenancy.auth import mfa
+
+    try:
+        user = await UserRepository().find_by_id(user_id)
+    except Exception:  # noqa: BLE001 - unknown, not "off"
+        return None
+    if not user or user.get("tenant_id") not in (None, tenant_id):
+        return None
+    return mfa.is_enabled(user)
+
+
 def _invitation_response(record: dict[str, Any]) -> dict[str, Any]:
     payload = {**record}
     payload.setdefault("invitation_id", payload.get("id"))
@@ -226,12 +240,17 @@ async def list_organization_members(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> dict:
-    tenant, _, _ = await _authorize(request, get_organization_repository(), _READ_ROLES)
+    tenant, _, actor_role = await _authorize(request, get_organization_repository(), _READ_ROLES)
     repo = get_organization_repository()
     rows = await repo.list_members(tenant.tenant_id, limit=limit, offset=offset)
     total = await repo.count_members(tenant.tenant_id)
+    members = [_member_response(row) for row in rows]
+    if actor_role in _MANAGE_ROLES:
+        # Owners and admins can see who has two-step on, to follow up with the rest.
+        for member in members:
+            member["two_step_enabled"] = await _two_step_enabled(member["user_id"], tenant.tenant_id)
     return PaginatedResponse(
-        data=[_member_response(row) for row in rows],
+        data=members,
         pagination=PaginationMeta(
             total=total,
             limit=limit,

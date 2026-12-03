@@ -152,16 +152,19 @@ _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
     ("POST", "/v1/profile/resolve"),
 })
-# A signed-in person's own two-step verification. These handlers change only the
-# caller's own user record (tenancy/me/routes.py::_mfa_user), so a view-only
-# member needs ``read`` here, not ``write``, as long as the caller is a human
-# session with a user. API keys and service credentials still need ``write``,
-# and the handlers refuse them anyway. Keep this set exact.
-_SELF_SECURITY_POST_ROUTES = frozenset({
+# A signed-in person's own account security: two-step verification and their
+# own sessions. These handlers change only the caller's own user record or the
+# caller's own sessions (tenancy/me/routes.py scopes both to the session's
+# user), so a view-only member needs ``read`` here, not ``write``, as long as
+# the caller is a human session with a user. API keys and service credentials
+# still need ``write``. Keep this set exact.
+_SELF_SECURITY_ROUTES = frozenset({
     ("POST", "/v1/me/mfa/enroll"),
     ("POST", "/v1/me/mfa/enroll/confirm"),
     ("POST", "/v1/me/mfa/disable"),
     ("POST", "/v1/me/mfa/recovery-codes"),
+    ("DELETE", "/v1/me/sessions/{session_id}"),
+    ("POST", "/v1/me/sessions/revoke-others"),
 })
 _UNMETERED_ACCESS_CAPABILITIES = frozenset({"billing.usage.summary.read"})
 _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
@@ -1606,7 +1609,7 @@ def _evaluate_route_policy(
             if (method, path) in _READ_SEMANTIC_POST_ROUTES:
                 permission = "read"
             elif (
-                (method, path) in _SELF_SECURITY_POST_ROUTES
+                (method, path) in _SELF_SECURITY_ROUTES
                 and credential_class == "human_session"
                 and getattr(context, "user_id", None)
             ):

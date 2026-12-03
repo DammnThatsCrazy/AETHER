@@ -45,7 +45,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
   "services/api/journeys/": "sha256:90843d6e9e5c31de4a063142504f4d3e1565dd303ff5394690ffc0d4aac252e0"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:3476e94ae42a53fa53ce73aa1cda3773c6e31543876cbdc1bc33aa01fb13e751"
+  "services/api/tenancy/": "sha256:727133d306889e090d4c765846ebdb2d283bef71b6ce65e8eeec2846b506f63e"
   "services/api/value/": "sha256:3fdd0853f9540d0fc270a3d8b6ee91c5ff08a15f28f464e24c6a9133506a8538"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -327,6 +327,9 @@ permission gate beyond authentication.
 | `/v1/me/mfa/enroll/confirm` | POST | Body `code` from the authenticator. Turns two-step on and returns 10 recovery codes once; the secret is stored encrypted (`BYOK_ENCRYPTION_KEY`) and only hashes of the recovery codes are kept |
 | `/v1/me/mfa/disable` | POST | Body `code` (current code or a recovery code). Turns two-step off. Enrolment confirm, disable and recovery-code replacement take the same per-user lock as `/v1/auth/mfa/verify` and re-read the user inside it (`503` if it is busy) |
 | `/v1/me/mfa/recovery-codes` | POST | Body `code`. Replaces every recovery code and returns the new set once |
+| `/v1/me/sessions` | GET | The signed-in person's own sessions (`limit` ≤ 100, `offset`), without token hashes. A credential with no user (an API key) lists the tenant's |
+| `/v1/me/sessions/{session_id}` | DELETE | Revoke one of your own sessions; a teammate's or another tenant's reads as `404`. From a signed-in user session it needs `read`, so viewers can sign out their own devices (`aether auth logout`) |
+| `/v1/me/sessions/revoke-others` | POST | Revoke your other active sessions, never a teammate's. Needs a human session; `read` is enough |
 
 `GET /v1/me` includes `graph_scope` with `tenant_id`, `workspace_id`,
 `environment_id`, and `scope_model`. In the current

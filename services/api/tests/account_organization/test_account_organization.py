@@ -319,3 +319,27 @@ async def test_failed_grant_write_rolls_back_a_promotion(organization, monkeypat
     assert (await repo.get_member("tenant-a", member["id"]))["role"] == "viewer"
     user = await users.find_by_id("viewer-a")
     assert (user["role"], user["permissions"]) == ("viewer", ["read", "analytics"])
+
+
+@pytest.mark.asyncio
+async def test_only_owners_and_admins_see_who_has_two_step_on(organization):
+    from repositories.repos import UserRepository
+
+    repo, _ = organization
+    await repo.add_member("tenant-a", user_id="secured-a", role="member")
+    await repo.add_member("tenant-a", user_id="plain-a", role="viewer")
+    await repo.add_member("tenant-a", user_id="admin-a", role="admin")
+    users = UserRepository()
+    await users.insert("secured-a", {"tenant_id": "tenant-a", "mfa_enabled": True, "mfa_totp_secret": "sealed"})
+    await users.insert("plain-a", {"tenant_id": "tenant-a"})
+
+    for manager in ("owner-a", "admin-a"):
+        listed = await list_organization_members(request_for(manager), limit=50, offset=0)
+        status = {m["user_id"]: m["two_step_enabled"] for m in listed["data"]}
+        assert status["secured-a"] is True
+        assert status["plain-a"] is False
+        # No readable user record: unknown, not "off".
+        assert status["owner-a"] is None
+
+    seen_by_viewer = await list_organization_members(request_for("plain-a"), limit=50, offset=0)
+    assert all(m["two_step_enabled"] is None for m in seen_by_viewer["data"])

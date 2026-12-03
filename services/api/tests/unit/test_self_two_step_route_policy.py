@@ -1,4 +1,4 @@
-"""A view-only member manages their own two-step verification from a signed-in session."""
+"""A view-only member manages their own two-step verification and sessions from a signed-in session."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -10,10 +10,12 @@ import middleware.middleware as mw
 from config.settings import settings
 
 SELF_ROUTES = (
-    "/v1/me/mfa/enroll",
-    "/v1/me/mfa/enroll/confirm",
-    "/v1/me/mfa/disable",
-    "/v1/me/mfa/recovery-codes",
+    ("POST", "/v1/me/mfa/enroll"),
+    ("POST", "/v1/me/mfa/enroll/confirm"),
+    ("POST", "/v1/me/mfa/disable"),
+    ("POST", "/v1/me/mfa/recovery-codes"),
+    ("DELETE", "/v1/me/sessions/{session_id}"),
+    ("POST", "/v1/me/sessions/revoke-others"),
 )
 
 
@@ -45,35 +47,38 @@ def _enforced(monkeypatch):
     monkeypatch.setattr(settings, "route_registry", rr, raising=False)
 
 
-@pytest.mark.parametrize("path", SELF_ROUTES)
-def test_a_viewer_session_can_manage_its_own_two_step(path):
-    assert mw._evaluate_route_policy(_request(path), path, _Ctx(["read"])) is None
+def _policy(method, path, ctx):
+    return mw._evaluate_route_policy(_request(path, method), path, ctx)
 
 
-@pytest.mark.parametrize("path", SELF_ROUTES)
-def test_a_session_without_read_is_still_refused(path):
-    assert mw._evaluate_route_policy(_request(path), path, _Ctx([])) is not None
+@pytest.mark.parametrize("method,path", SELF_ROUTES)
+def test_a_viewer_session_can_manage_its_own_account_security(method, path):
+    assert _policy(method, path, _Ctx(["read"])) is None
 
 
-@pytest.mark.parametrize("path", SELF_ROUTES)
+@pytest.mark.parametrize("method,path", SELF_ROUTES)
+def test_a_session_without_read_is_still_refused(method, path):
+    assert _policy(method, path, _Ctx([])) is not None
+
+
+@pytest.mark.parametrize("method,path", SELF_ROUTES)
 @pytest.mark.parametrize("credential_class", ["api_key", "service_credential", "legacy"])
-def test_non_session_credentials_still_need_write(path, credential_class):
-    ctx = _Ctx(["read"], credential_class=credential_class)
-    assert mw._evaluate_route_policy(_request(path), path, ctx) is not None
+def test_non_session_credentials_still_need_write(method, path, credential_class):
+    assert _policy(method, path, _Ctx(["read"], credential_class=credential_class)) is not None
 
 
-@pytest.mark.parametrize("path", SELF_ROUTES)
-def test_a_session_without_a_user_still_needs_write(path):
-    assert mw._evaluate_route_policy(_request(path), path, _Ctx(["read"], user_id=None)) is not None
+@pytest.mark.parametrize("method,path", SELF_ROUTES)
+def test_a_session_without_a_user_still_needs_write(method, path):
+    assert _policy(method, path, _Ctx(["read"], user_id=None)) is not None
 
 
 def test_other_me_writes_still_need_write():
-    for path in ("/v1/me/sessions/revoke-others", "/v1/continuations"):
-        assert mw._evaluate_route_policy(_request(path), path, _Ctx(["read"])) is not None
+    for method, path in (("POST", "/v1/me/api-keys"), ("DELETE", "/v1/me/api-keys/{key_id}"), ("POST", "/v1/continuations")):
+        assert _policy(method, path, _Ctx(["read"])) is not None
 
 
 def test_the_self_security_set_is_exact_and_never_a_delegated_read():
-    assert mw._SELF_SECURITY_POST_ROUTES == {("POST", path) for path in SELF_ROUTES}
-    for path in SELF_ROUTES:
+    assert mw._SELF_SECURITY_ROUTES == set(SELF_ROUTES)
+    for method, path in SELF_ROUTES:
         assert path not in mw._MCP_OAUTH_READ_ROUTES
-        assert ("POST", path) not in mw._READ_SEMANTIC_POST_ROUTES
+        assert (method, path) not in mw._READ_SEMANTIC_POST_ROUTES

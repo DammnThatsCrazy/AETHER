@@ -203,6 +203,8 @@ const organizationMemberSchema = z.object({
   status: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
+  // Sent only to owners and admins; null when unknown or not shown.
+  two_step_enabled: z.boolean().nullable().optional(),
 });
 
 const organizationInvitationSchema = z.object({

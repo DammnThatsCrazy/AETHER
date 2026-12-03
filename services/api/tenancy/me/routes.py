@@ -336,12 +336,13 @@ async def list_my_sessions(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ):
-    """List durable human sessions for the authenticated tenant."""
+    """List the signed-in person's sessions (the tenant's for a credential with no user)."""
     tenant = _require_tenant(request)
     from tenancy.auth.sessions import session_service
 
     sessions, total = await session_service.list_for_tenant(
-        tenant.tenant_id, limit=limit, offset=offset
+        tenant.tenant_id, limit=limit, offset=offset,
+        principal_id=getattr(tenant, "user_id", None),
     )
     return APIResponse(data={
         "sessions": sessions,
@@ -354,11 +355,13 @@ async def list_my_sessions(
 
 @router.delete("/sessions/{session_id}")
 async def revoke_my_session(session_id: str, request: Request):
-    """Revoke a tenant-owned session; cross-tenant identifiers are not revealed."""
+    """Revoke one of the signed-in person's sessions; other people's and other tenants' read as not found."""
     tenant = _require_tenant(request)
     from tenancy.auth.sessions import session_service
 
-    if not await session_service.revoke_for_tenant(tenant.tenant_id, session_id):
+    if not await session_service.revoke_for_tenant(
+        tenant.tenant_id, session_id, principal_id=getattr(tenant, "user_id", None),
+    ):
         raise NotFoundError(f"Session {session_id}")
     metrics.increment("human_sessions_revoked")
     await enqueue_sync_change(
@@ -387,8 +390,12 @@ async def revoke_my_other_sessions(request: Request):
     if current.get("tenant_id") != tenant.tenant_id:
         raise ForbiddenError("Current session does not belong to this tenant")
     current_session_id = current["id"]
+    # Only this person's other sessions: never sign out the rest of the team.
+    principal_id = current.get("principal_id") or getattr(tenant, "user_id", None)
+    if not principal_id:
+        raise ForbiddenError("Current session has no signed-in user")
     revoked = await session_service.revoke_other_sessions(
-        tenant.tenant_id, current_session_id
+        tenant.tenant_id, current_session_id, principal_id=principal_id,
     )
     metrics.increment("human_sessions_revoked", value=revoked)
     if revoked:

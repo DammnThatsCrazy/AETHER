@@ -168,7 +168,7 @@ describe('SettingsPage', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Security & Governance' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/settings?section=security');
     expect(screen.getByTestId('settings-security')).toBeInTheDocument();
-    expect(screen.getByText('Authentication').closest('div')?.parentElement).toHaveTextContent('Not available yet');
+    expect(screen.getByText('Workspace authentication').closest('div')?.parentElement).toHaveTextContent('Not available yet');
     await userEvent.click(document.querySelector('[data-settings-link="/audit-exports"]') as HTMLElement);
     expect(screen.getByTestId('location')).toHaveTextContent('/audit-exports');
   });
@@ -417,5 +417,26 @@ describe('Settings writes', () => {
     s.usage = settled({ period_start: '2026-10-01T00:00:00Z', period_end: '2026-10-31T00:00:00Z', events_used: null, events_quota: 1000, rpm_peak: null, rpm_limit: 600, overage_events: 0, days_remaining: 15 });
     renderAt('/settings');
     expect(screen.getByText('600 per minute · peak not measured yet')).toBeInTheDocument();
+  });
+
+  it('shows owners and admins who has two-step on, and nothing when the API sends no status', async () => {
+    s.members = () => Promise.resolve({ data: [
+      { ...member('m1', 'Osaze', 'owner'), two_step_enabled: true },
+      { ...member('m2', 'Lucia', 'viewer'), two_step_enabled: false },
+      member('m3', 'Ama', 'member'),
+    ], pagination: {}, meta: {} });
+    renderAt('/settings?section=members');
+    expect(await screen.findByTestId('two-step-m1')).toHaveTextContent('Two-step on');
+    expect(screen.getByTestId('two-step-m2')).toHaveTextContent('No two-step');
+    expect(screen.queryByTestId('two-step-m3')).not.toBeInTheDocument();
+  });
+
+  it('sends Security readers to where each person manages their own sign-in', () => {
+    renderAt('/settings?section=security');
+    const block = screen.getByTestId('settings-security-sign-in').parentElement as HTMLElement;
+    expect(within(block).getByText('Two-step verification')).toBeInTheDocument();
+    expect(within(block).getByText('Sessions')).toBeInTheDocument();
+    expect(block.querySelector('[data-settings-link="/settings?section=personal"]')).not.toBeNull();
+    expect(screen.queryByText(/Single sign-on, two-step verification and allowed email domains/)).not.toBeInTheDocument();
   });
 });

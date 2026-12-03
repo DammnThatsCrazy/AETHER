@@ -198,37 +198,52 @@ class SessionService:
             pass
         return record
 
+    @staticmethod
+    def _scope(tenant_id: str, principal_id: Optional[str]) -> dict:
+        """Filters for a tenant's sessions, narrowed to one person when given."""
+        filters = {"tenant_id": tenant_id}
+        if principal_id:
+            filters["principal_id"] = principal_id
+        return filters
+
     async def list_for_tenant(
-        self, tenant_id: str, *, limit: int = 20, offset: int = 0
+        self, tenant_id: str, *, limit: int = 20, offset: int = 0,
+        principal_id: Optional[str] = None,
     ) -> tuple[list[dict], int]:
-        """List a tenant's sessions without ever exposing token hashes."""
-        sessions = await self._repo.find_many(
-            filters={"tenant_id": tenant_id}, limit=limit, offset=offset
-        )
-        total = await self._repo.count(filters={"tenant_id": tenant_id})
+        """List a tenant's sessions (one person's when ``principal_id`` is given) without token hashes."""
+        filters = self._scope(tenant_id, principal_id)
+        sessions = await self._repo.find_many(filters=filters, limit=limit, offset=offset)
+        total = await self._repo.count(filters=filters)
         safe = [
             {key: value for key, value in session.items() if key != "token_hash"}
             for session in sessions
         ]
         return safe, total
 
-    async def revoke_for_tenant(self, tenant_id: str, session_id: str) -> bool:
-        """Revoke a session only when it belongs to the authenticated tenant."""
+    async def revoke_for_tenant(
+        self, tenant_id: str, session_id: str, *, principal_id: Optional[str] = None,
+    ) -> bool:
+        """Revoke a session only when it belongs to the tenant (and to ``principal_id`` when given)."""
         record = await self._repo.find_by_id(session_id)
         if not record or record.get("tenant_id") != tenant_id:
             return False
+        if principal_id and record.get("principal_id") != principal_id:
+            return False
         return await self.revoke_session(session_id)
 
-    async def revoke_other_sessions(self, tenant_id: str, current_session_id: str) -> int:
-        """Revoke all active tenant sessions except the caller's session."""
+    async def revoke_other_sessions(
+        self, tenant_id: str, current_session_id: str, *, principal_id: Optional[str] = None,
+    ) -> int:
+        """Revoke the active sessions except the caller's (only ``principal_id``'s when given)."""
         revoked = 0
-        sessions = await self._repo.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        sessions = await self._repo.find_many(filters=self._scope(tenant_id, principal_id), limit=1000)
         for record in sessions:
             session_id = record.get("id")
             if (
                 session_id
                 and session_id != current_session_id
                 and record.get("status") == "active"
+                and (not principal_id or record.get("principal_id") == principal_id)
                 and await self.revoke_session(session_id)
             ):
                 revoked += 1

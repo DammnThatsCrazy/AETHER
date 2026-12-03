@@ -75,3 +75,23 @@ async def test_session_listing_redacts_hash_and_revocation_is_tenant_scoped():
     listed, _ = await service.list_for_tenant("tenant-a")
     assert {record["status"] for record in listed} == {"revoked"}
     assert (await service.list_for_tenant("tenant-b"))[1] == 1
+
+
+@pytest.mark.asyncio
+async def test_one_persons_session_actions_never_touch_a_teammates_sessions():
+    """Self-service listing and revocation are scoped to the caller, not the whole tenant."""
+    service = SessionService()
+    mine = await service.create_session("tenant-a", "user-a")
+    my_other = await service.create_session("tenant-a", "user-a")
+    teammate = await service.create_session("tenant-a", "user-b")
+
+    listed, total = await service.list_for_tenant("tenant-a", principal_id="user-a")
+    assert total == 2 and {s["id"] for s in listed} == {mine.session_id, my_other.session_id}
+
+    # A teammate's session reads as not found, and is left active.
+    assert not await service.revoke_for_tenant("tenant-a", teammate.session_id, principal_id="user-a")
+
+    # Signing out my other sessions signs out only mine.
+    assert await service.revoke_other_sessions("tenant-a", mine.session_id, principal_id="user-a") == 1
+    statuses = {s["id"]: s["status"] for s in (await service.list_for_tenant("tenant-a"))[0]}
+    assert statuses == {mine.session_id: "active", my_other.session_id: "revoked", teammate.session_id: "active"}
