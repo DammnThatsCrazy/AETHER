@@ -72,22 +72,94 @@ async def queue_conversion_attribution(row: dict[str, Any]) -> bool:
     return True
 
 
+#: Conversions re-attributed per journey version (bounds one recompile's fan-out).
+MAX_JOURNEY_REATTRIBUTIONS = 20
+JOURNEY_TRIGGER_REASON = "journey_version_changed"
+
+
+async def queue_journey_reattribution(version: dict[str, Any]) -> int:
+    """Re-run attribution for a new current journey version's conversions.
+
+    Journey 360 reads credits only from the run linked to the exact current
+    journey version, so a recompile (new activity, a new conversion) leaves
+    every earlier run historical. Each eligible conversion the version records
+    is queued once per version (idempotent on the version id); the job skips a
+    conversion whose active run already links to that version. Never raises.
+    """
+    from journeys.measurement.repositories.conversion_repo import ConversionRepository
+
+    tenant_id = str(version.get("tenant_id") or "")
+    version_id = str(version.get("journey_version_id") or "")
+    conversion_ids = version.get("conversion_ids") or []
+    if isinstance(conversion_ids, str):
+        import json
+
+        try:
+            conversion_ids = json.loads(conversion_ids)
+        except ValueError:
+            return 0
+    if not tenant_id or not version_id or not conversion_ids or not enabled():
+        return 0
+    if len(conversion_ids) > MAX_JOURNEY_REATTRIBUTIONS:
+        metrics.increment("attribution_journey_reattribution_skipped_total")
+        return 0
+    queued = 0
+    try:
+        repository = ConversionRepository()
+        for conversion_id in conversion_ids:
+            row = await repository.get(tenant_id, str(conversion_id))
+            key = str((row or {}).get("deduplication_key") or "")
+            if not key or not (row or {}).get("attribution_eligible", True):
+                continue
+            await _jobs_service().enqueue(
+                tenant_id,
+                JOB_TYPE,
+                {"deduplication_key": key, "journey_version_id": version_id},
+                idempotency_key=f"attribution_journey:{key}:{version_id}",
+                requested_by="journey_compiler",
+                max_attempts=5,
+            )
+            queued += 1
+    except Exception as exc:  # noqa: BLE001 — the journey version is already durable
+        metrics.increment("attribution_journey_reattribution_failed_total")
+        logger.warning("journey reattribution enqueue failed: %s", type(exc).__name__)
+    return queued
+
+
+async def _active_run_links_version(tenant_id: str, conversion_id: str, version_id: str) -> bool:
+    from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
+
+    run = await AttributionRunRepository().get_active_run(tenant_id, conversion_id)
+    return isinstance(run, dict) and str(run.get("journey_version_id") or "") == version_id
+
+
 async def run_conversion_attribution(tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Run attribution for the tenant's canonical conversion behind ``payload``."""
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
 
     key = str(payload.get("deduplication_key") or "")
     source_event_id = str(payload.get("source_event_id") or "")
+    journey_version_id = str(payload.get("journey_version_id") or "")
     conversion = await ConversionRepository().get_by_dedup_key(tenant_id, key)
     if conversion is None:
         # Not (yet) visible for this tenant: fail so the worker retries.
         raise LookupError("canonical conversion not found for tenant")
+    if journey_version_id:
+        trigger = JOURNEY_TRIGGER_REASON
+        idempotency_key = f"{trigger}:{key}:{journey_version_id}"
+        if await _active_run_links_version(
+            tenant_id, str(conversion["conversion_id"]), journey_version_id,
+        ):
+            return {"skipped": True, "reason": "active_run_already_links_journey_version"}
+    else:
+        trigger = TRIGGER_REASON
+        idempotency_key = f"{TRIGGER_REASON}:{key}:{source_event_id}"
     try:
         run = await _engine().run_for_conversion(
             tenant_id,
             str(conversion["conversion_id"]),
-            trigger_reason=TRIGGER_REASON,
-            idempotency_key=f"{TRIGGER_REASON}:{key}:{source_event_id}",
+            trigger_reason=trigger,
+            idempotency_key=idempotency_key,
         )
     except ValueError as exc:
         # Ineligible or otherwise not attributable: a retry cannot change that.

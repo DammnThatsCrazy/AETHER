@@ -217,6 +217,16 @@ class AttributionEngine:
                     profile_id,
                     identity_type=identity_type,
                 )
+                if not journey_versions and identity_type == "profile":
+                    # A canonical person's conversion is recorded on the journey
+                    # compiled under the SDK user it was built from (exact
+                    # activity-evidence join in the compiler). Use that journey
+                    # only when exactly one current version records it.
+                    recorded = await self._journey_repo.find_current_by_conversion_id(
+                        tenant_id, str(conversion_id), limit=2,
+                    )
+                    if len(recorded) == 1:
+                        journey_versions = recorded
                 if journey_versions:
                     jv = journey_versions[0]
                     journey_id = jv.get("journey_id")

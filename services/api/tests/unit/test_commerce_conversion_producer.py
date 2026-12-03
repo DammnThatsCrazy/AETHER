@@ -107,22 +107,36 @@ async def _materialize(monkeypatch, *, evidence, owner):
         return evidence
 
     async def fake_scope(tenant_id, ref):
-        return owner, set()
+        return owner, set(), {"sdk-user-1"}
+
+    events: list[tuple] = []
+
+    async def fake_rebuild(tenant_id, sdk_users):
+        events.append(("rebuild", tenant_id, sorted(sdk_users)))
+        return len(sdk_users)
 
     monkeypatch.setattr(journey_operation_evidence, "entity_commerce_operation_evidence", fake_evidence)
     monkeypatch.setattr(conversion_repo, "ConversionRepository", lambda: repo)
     monkeypatch.setattr(producer, "_order_scope", fake_scope)
+    monkeypatch.setattr(producer, "_rebuild_buyer_journeys", fake_rebuild)
     from journeys.measurement import attribution_jobs
 
     queued: list[dict] = []
 
     async def fake_queue(row):
         queued.append(row)
+        events.append(("queue", row["conversion_id"]))
         return True
 
     monkeypatch.setattr(attribution_jobs, "queue_conversion_attribution", fake_queue)
     written = await producer.materialize_entity_conversions(TENANT, ENTITY)
     assert queued == repo.rows  # every persisted conversion queues attribution
+    # The buyer's SDK-user journey is rebuilt (recording the conversion) before
+    # attribution runs, so the run links to that journey version.
+    assert events == [
+        step for row in repo.rows
+        for step in (("rebuild", TENANT, ["sdk-user-1"]), ("queue", row["conversion_id"]))
+    ]
     return written, repo.rows
 
 

@@ -77,6 +77,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
         "episode360": ("attribution_links", "conversion_events"),
+        # The buyer's SDK-user journey records the canonical person's purchase
+        # (the conversion's evidence names this journey's own activity), and the
+        # attribution run is linked to that exact current journey version.
+        "journey360": ("attribution", "conversions"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -130,7 +134,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "execution360": ('authority_check',),
     "identity360": ('wallets',),
     "journey360": (
-        'attribution', 'communications', 'conversions', 'dropoffs', 'recommended_actions',
+        'communications', 'dropoffs', 'recommended_actions',
     ),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',

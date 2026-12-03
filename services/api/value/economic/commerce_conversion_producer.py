@@ -156,12 +156,16 @@ def purchase_conversion_row(
     }
 
 
-async def _order_scope(tenant_id: str, commerce_order_ref: str) -> tuple[Optional[str], set[str]]:
-    """The one canonical person and the campaigns the order's own activity names.
+async def _order_scope(
+    tenant_id: str, commerce_order_ref: str
+) -> tuple[Optional[str], set[str], set[str]]:
+    """The one canonical person, the campaigns and the SDK users the order's own activity names.
 
     Every current activity naming the order must resolve to the same canonical
     person (an anonymous, unresolved or second owner yields no owner). The
-    campaign IDs are the exact ``campaign_id`` values those activities carry.
+    campaign IDs are the exact ``campaign_id`` values those activities carry,
+    and the SDK users are the exact ``profile_id`` values (the journeys the
+    order's activity was compiled into).
     """
     from identity.identity.profile_identity import canonical_entity_for_sdk_user
     from journeys.measurement.repositories.activity_repo import ActivityRepository
@@ -169,16 +173,41 @@ async def _order_scope(tenant_id: str, commerce_order_ref: str) -> tuple[Optiona
     rows = await ActivityRepository().list_commerce_by_order_ref(tenant_id, commerce_order_ref)
     owners: set[Optional[str]] = set()
     campaigns: set[str] = set()
+    sdk_users: set[str] = set()
     for row in rows:
         if row.get("campaign_id"):
             campaigns.add(str(row["campaign_id"]))
         profile_id = row.get("profile_id")
         if not isinstance(profile_id, str) or not profile_id:
             continue  # a campaign- or session-only activity names no person
+        sdk_users.add(profile_id)
         owners.add(await canonical_entity_for_sdk_user(tenant_id, profile_id))
     if len(owners) != 1 or None in owners:
-        return None, campaigns
-    return next(iter(owners)), campaigns
+        return None, campaigns, sdk_users
+    return next(iter(owners)), campaigns, sdk_users
+
+
+#: SDK-user journeys rebuilt per order (an order names one buyer's few ids).
+_MAX_BUYER_JOURNEY_REBUILDS = 5
+
+
+async def _rebuild_buyer_journeys(tenant_id: str, sdk_users: set[str]) -> int:
+    """Recompile the order's SDK-user journeys; best-effort, never raises."""
+    if not sdk_users or len(sdk_users) > _MAX_BUYER_JOURNEY_REBUILDS:
+        return 0
+    from journeys.measurement.engine.journey_compiler import JourneyCompiler
+
+    rebuilt = 0
+    for user_id in sorted(sdk_users):
+        try:
+            await JourneyCompiler().compile_for_profile(
+                tenant_id, user_id, identity_type="profile", trigger_reason="conversion_received",
+            )
+            rebuilt += 1
+        except Exception as exc:  # noqa: BLE001 - the conversion is already durable
+            metrics.increment("commerce_conversion_journey_rebuild_failed")
+            logger.warning("buyer journey rebuild failed: %s", type(exc).__name__)
+    return rebuilt
 
 
 def outcome_truth_records(
@@ -268,7 +297,7 @@ async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
     repository = ConversionRepository()
     written = 0
     for ref, facts in sorted(facts_by_ref.items()):
-        owner, campaigns = await _order_scope(tenant_id, ref)
+        owner, campaigns, sdk_users = await _order_scope(tenant_id, ref)
         if owner != entity_id:
             _skip("order_owner_not_unique")
             continue
@@ -280,6 +309,10 @@ async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
         # A merge keeps the canonical row's original conversion ID; read it back
         # so attribution and outcome evidence point at the stored conversion.
         persisted = await repository.get_by_dedup_key(tenant_id, row["deduplication_key"]) or row
+        # The buyer's journeys are compiled under the SDK user ids the order's
+        # activity carries; rebuild them so they record this conversion before
+        # attribution looks the journey up.
+        await _rebuild_buyer_journeys(tenant_id, sdk_users)
         # Same automatic attribution as the Silver conversion writer
         # (idempotent per dedup key + source event, fail-soft, kill-switched).
         from journeys.measurement.attribution_jobs import queue_conversion_attribution
