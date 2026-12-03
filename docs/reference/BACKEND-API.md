@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:8eb9471da76cdbd36cf1e58184132230b1de13d30adf1ed1a5cc28159e9ada33"
+  "services/api/actions/": "sha256:cf1d2958c411dd6f774ba417f13f90f421d04f3d06e713213f5f96829491898b"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
@@ -2572,7 +2572,7 @@ and the AI-invocation projector): lifecycle events with explicit `runId` and
 `workflowRunId`, an agent from exactly one active explicit identity binding,
 invocations whose `action_id` equals the execution id, a trigger only when it
 resolves to exactly one tenant event, and a workflow definition only for the
-revision in force at start; conflicting rows are never overwritten, and a status or invocation-link update keeps the approval, policy and reasoning evidence the execution already carries; a start that arrives after a failure keeps the reported failure reason and its source event. A tool call
+revision in force at start; conflicting rows are never overwritten, and a status or invocation-link update keeps the approval, policy and reasoning evidence the execution already carries; a start that arrives after a failure keeps the reported failure reason and its source event. Each update is a conditional write that a concurrent writer's newer row makes fail, and the writer then re-reads, so concurrent lifecycle and invocation-link updates never overwrite an accepted terminal status or its failure evidence. A tool call
 inside such an execution writes one CALLED_TOOL edge through the graph mutation
 gateway. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow

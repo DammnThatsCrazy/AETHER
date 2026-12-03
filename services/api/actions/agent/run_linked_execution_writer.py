@@ -190,6 +190,10 @@ async def _definition_link(
     }
 
 
+#: Conditional-write attempts before a contended execution update is skipped.
+_WRITE_ATTEMPTS = 8
+
+
 async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any]) -> Optional[dict]:
     """Record or advance the canonical execution for one lifecycle event."""
     from repositories.repos import AgentExecutionRepository
@@ -214,71 +218,82 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
         return None
 
     repo = AgentExecutionRepository()
-    existing = await repo.find_by_id(execution_id)
-    if isinstance(existing, dict) and (
-        existing.get("tenant_id") != tenant_id
-        or existing.get("agent_id") != agent_id
-        or existing.get("workflow_run_id") not in (None, workflow_run_id)
-    ):
-        metrics.increment("run_linked_execution_skipped", labels={"reason": "existing_row_conflict"})
-        return None
-    existing = existing if isinstance(existing, dict) else {}
+    event_status = status
+    for _attempt in range(_WRITE_ATTEMPTS):
+        status = event_status
+        existing = await repo.find_by_id(execution_id)
+        if isinstance(existing, dict) and (
+            existing.get("tenant_id") != tenant_id
+            or existing.get("agent_id") != agent_id
+            or existing.get("workflow_run_id") not in (None, workflow_run_id)
+        ):
+            metrics.increment("run_linked_execution_skipped", labels={"reason": "existing_row_conflict"})
+            return None
+        stored = existing if isinstance(existing, dict) else None
+        existing = stored or {}
 
-    started_at = _instant(existing.get("started_at")) if existing else None
-    if status == "running" or started_at is None:
-        started_at = occurred if started_at is None or occurred < started_at else started_at
-    current_status = existing.get("status")
-    reported_status = status
-    if current_status in _TERMINAL and status == "running":
-        status = current_status  # an out-of-order start never reopens a finished run
-    ended_at = occurred.isoformat() if status in _TERMINAL and status != current_status else existing.get("ended_at")
+        started_at = _instant(existing.get("started_at")) if existing else None
+        if status == "running" or started_at is None:
+            started_at = occurred if started_at is None or occurred < started_at else started_at
+        current_status = existing.get("status")
+        reported_status = event_status
+        if current_status in _TERMINAL and status == "running":
+            status = current_status  # an out-of-order start never reopens a finished run
+        ended_at = occurred.isoformat() if status in _TERMINAL and status != current_status else existing.get("ended_at")
 
-    trigger = existing.get("triggered_by_event_id") or await _verified_trigger_event(
-        tenant_id, _identifier(properties.get("triggerEventId") or properties.get("trigger_event_id")),
-    )
-    # A definition link is checked as of the execution start. When a delayed
-    # start moves ``started_at`` earlier, the cached link was checked at the
-    # wrong instant (possibly against a later revision), so check it again.
-    existing_link = existing.get("workflow_definition_link")
-    if isinstance(existing_link, dict) and _instant(existing_link.get("reference_checked_at")) == started_at:
-        link = existing_link
-    else:
-        link = await _definition_link(
-            tenant_id, workflow_run_id,
-            _identifier(properties.get("workflowId") or properties.get("workflow_id"))
-            or (_identifier(existing_link.get("workflow_id")) if isinstance(existing_link, dict) else None),
-            properties.get("workflowRevision") or properties.get("workflow_revision"),
-            agent_id, started_at,
+        trigger = existing.get("triggered_by_event_id") or await _verified_trigger_event(
+            tenant_id, _identifier(properties.get("triggerEventId") or properties.get("trigger_event_id")),
         )
-    error = None
-    # Only the failure event itself carries failure evidence. A delayed start
-    # after a failure keeps the reported reason and its source event, and a
-    # repeated failure report keeps the first one.
-    if reported_status == "failed" and current_status != "failed":
-        error = {"reason_code": _identifier(properties.get("errorCode") or properties.get("error_code"))
-                 or "agent_execution_failed_reported", "source_event_id": row.get("source_event_id")}
-    record = await repo.record(
-        execution_id=execution_id,
-        agent_id=agent_id,
-        tenant_id=tenant_id,
-        delegation_id=_identifier(row.get("delegation_id")) or existing.get("delegation_id"),
-        triggered_by_event_id=trigger,
-        status=status,
-        started_at=started_at.isoformat(),
-        ended_at=ended_at,
-        error=error or existing.get("error"),
-        output=existing.get("output"),
-        input_snapshot=existing.get("input_snapshot") or {},
-        workflow_run_id=workflow_run_id,
-        workflow_run_invocation_ids=await _linked_invocation_ids(
-            tenant_id, workflow_run_id, execution_id, agent_id,
-        ),
-        workflow_definition_link=link,
-        initiating_principal_user_id=existing.get("initiating_principal_user_id"),
-        **_preserved_evidence(existing),
-    )
-    metrics.increment("run_linked_execution_recorded", labels={"status": status})
-    return record
+        # A definition link is checked as of the execution start. When a delayed
+        # start moves ``started_at`` earlier, the cached link was checked at the
+        # wrong instant (possibly against a later revision), so check it again.
+        existing_link = existing.get("workflow_definition_link")
+        if isinstance(existing_link, dict) and _instant(existing_link.get("reference_checked_at")) == started_at:
+            link = existing_link
+        else:
+            link = await _definition_link(
+                tenant_id, workflow_run_id,
+                _identifier(properties.get("workflowId") or properties.get("workflow_id"))
+                or (_identifier(existing_link.get("workflow_id")) if isinstance(existing_link, dict) else None),
+                properties.get("workflowRevision") or properties.get("workflow_revision"),
+                agent_id, started_at,
+            )
+        error = None
+        # Only the failure event itself carries failure evidence. A delayed start
+        # after a failure keeps the reported reason and its source event, and a
+        # repeated failure report keeps the first one.
+        if reported_status == "failed" and current_status != "failed":
+            error = {"reason_code": _identifier(properties.get("errorCode") or properties.get("error_code"))
+                     or "agent_execution_failed_reported", "source_event_id": row.get("source_event_id")}
+        record = await repo.record_if_unchanged(
+            stored,
+            execution_id=execution_id,
+            agent_id=agent_id,
+            tenant_id=tenant_id,
+            delegation_id=_identifier(row.get("delegation_id")) or existing.get("delegation_id"),
+            triggered_by_event_id=trigger,
+            status=status,
+            started_at=started_at.isoformat(),
+            ended_at=ended_at,
+            error=error or existing.get("error"),
+            output=existing.get("output"),
+            input_snapshot=existing.get("input_snapshot") or {},
+            workflow_run_id=workflow_run_id,
+            workflow_run_invocation_ids=await _linked_invocation_ids(
+                tenant_id, workflow_run_id, execution_id, agent_id,
+            ),
+            workflow_definition_link=link,
+            initiating_principal_user_id=existing.get("initiating_principal_user_id"),
+            **_preserved_evidence(existing),
+        )
+        if record is not None:
+            metrics.increment("run_linked_execution_recorded", labels={"status": status})
+            return record
+        # Another worker changed the execution since this read: re-read it
+        # and recompute, so its status, end time and evidence are kept.
+        metrics.increment("run_linked_execution_write_conflict")
+    metrics.increment("run_linked_execution_skipped", labels={"reason": "write_contention"})
+    return None
 
 
 def _preserved_evidence(existing: dict[str, Any]) -> dict[str, Any]:
@@ -310,30 +325,36 @@ async def link_invocation_fact(fact: dict[str, Any]) -> Optional[dict]:
     if tenant_id is None or execution_id is None or workflow_run_id is None or agent_id is None:
         return None
     repo = AgentExecutionRepository()
-    existing = await repo.find_by_id(execution_id)
-    if (
-        not isinstance(existing, dict)
-        or existing.get("tenant_id") != tenant_id
-        or existing.get("agent_id") != agent_id
-        or existing.get("workflow_run_id") != workflow_run_id
-    ):
-        return None
-    linked = await _linked_invocation_ids(tenant_id, workflow_run_id, execution_id, agent_id)
-    if linked == list(existing.get("workflow_run_invocation_ids") or []):
-        return existing
-    return await repo.record(
-        execution_id=execution_id, agent_id=agent_id, tenant_id=tenant_id,
-        delegation_id=existing.get("delegation_id"),
-        triggered_by_event_id=existing.get("triggered_by_event_id"),
-        status=existing.get("status") or "running",
-        started_at=existing.get("started_at"), ended_at=existing.get("ended_at"),
-        error=existing.get("error"), output=existing.get("output"),
-        input_snapshot=existing.get("input_snapshot") or {},
-        workflow_run_id=workflow_run_id, workflow_run_invocation_ids=linked,
-        workflow_definition_link=existing.get("workflow_definition_link"),
-        initiating_principal_user_id=existing.get("initiating_principal_user_id"),
-        **_preserved_evidence(existing),
-    )
+    for _attempt in range(_WRITE_ATTEMPTS):
+        existing = await repo.find_by_id(execution_id)
+        if (
+            not isinstance(existing, dict)
+            or existing.get("tenant_id") != tenant_id
+            or existing.get("agent_id") != agent_id
+            or existing.get("workflow_run_id") != workflow_run_id
+        ):
+            return None
+        linked = await _linked_invocation_ids(tenant_id, workflow_run_id, execution_id, agent_id)
+        if linked == list(existing.get("workflow_run_invocation_ids") or []):
+            return existing
+        record = await repo.record_if_unchanged(
+            existing, execution_id=execution_id, agent_id=agent_id, tenant_id=tenant_id,
+            delegation_id=existing.get("delegation_id"),
+            triggered_by_event_id=existing.get("triggered_by_event_id"),
+            status=existing.get("status") or "running",
+            started_at=existing.get("started_at"), ended_at=existing.get("ended_at"),
+            error=existing.get("error"), output=existing.get("output"),
+            input_snapshot=existing.get("input_snapshot") or {},
+            workflow_run_id=workflow_run_id, workflow_run_invocation_ids=linked,
+            workflow_definition_link=existing.get("workflow_definition_link"),
+            initiating_principal_user_id=existing.get("initiating_principal_user_id"),
+            **_preserved_evidence(existing),
+        )
+        if record is not None:
+            return record
+        metrics.increment("run_linked_execution_write_conflict")
+    metrics.increment("run_linked_execution_skipped", labels={"reason": "write_contention"})
+    return None
 
 
 TOOL_CALL_EVENTS = frozenset({"agent_tool_invocation_observed", "agent_tool_called"})

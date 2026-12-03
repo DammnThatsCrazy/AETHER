@@ -2800,8 +2800,8 @@ class AgentExecutionRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("agent_executions")
 
-    async def record(
-        self,
+    @staticmethod
+    def _document(
         execution_id: str,
         agent_id: str,
         tenant_id: str,
@@ -2823,7 +2823,6 @@ class AgentExecutionRepository(BaseRepository):
         approval_id: Optional[str] = None,
         approval_decision_id: Optional[str] = None,
         action_association: Optional[dict] = None,
-        create_only: bool = False,
     ) -> dict:
         now = utc_now().isoformat()
         record = {
@@ -2851,9 +2850,78 @@ class AgentExecutionRepository(BaseRepository):
             "started_at": started_at or now,
             "ended_at": ended_at,
         }
+        return record
+
+    async def record(
+        self,
+        execution_id: str,
+        agent_id: str,
+        tenant_id: str,
+        delegation_id: Optional[str],
+        triggered_by_event_id: Optional[str],
+        status: str,
+        reasoning: str = "",
+        confidence: float = 0.0,
+        policy_log: Optional[dict] = None,
+        input_snapshot: Optional[dict] = None,
+        output: Optional[dict] = None,
+        error: Optional[dict] = None,
+        started_at: Optional[str] = None,
+        ended_at: Optional[str] = None,
+        initiating_principal_user_id: Optional[str] = None,
+        workflow_run_id: Optional[str] = None,
+        workflow_run_invocation_ids: Optional[list[str]] = None,
+        workflow_definition_link: Optional[dict] = None,
+        approval_id: Optional[str] = None,
+        approval_decision_id: Optional[str] = None,
+        action_association: Optional[dict] = None,
+        create_only: bool = False,
+    ) -> dict:
+        record = self._document(
+            execution_id=execution_id, agent_id=agent_id, tenant_id=tenant_id,
+            delegation_id=delegation_id, triggered_by_event_id=triggered_by_event_id,
+            status=status, reasoning=reasoning, confidence=confidence,
+            policy_log=policy_log, input_snapshot=input_snapshot, output=output,
+            error=error, started_at=started_at, ended_at=ended_at,
+            initiating_principal_user_id=initiating_principal_user_id,
+            workflow_run_id=workflow_run_id,
+            workflow_run_invocation_ids=workflow_run_invocation_ids,
+            workflow_definition_link=workflow_definition_link,
+            approval_id=approval_id, approval_decision_id=approval_decision_id,
+            action_association=action_association,
+        )
         if create_only:
             return await self._insert_once(execution_id, record)
         return await self.insert(execution_id, record)
+
+    async def record_if_unchanged(self, existing: Optional[dict], **fields: Any) -> Optional[dict]:
+        """Write the execution only if it is still the row ``existing`` was read as.
+
+        ``existing`` is the row the caller read (``None`` when there was none).
+        Returns the stored record, or ``None`` when another writer created or
+        changed the row since that read; the caller then re-reads and
+        recomputes. Each write bumps ``revision``; a row written before
+        revisions existed is matched on its ``updated_at``. Lifecycle and
+        invocation-link writers use this so a stale snapshot can never
+        overwrite a newer status, end time or failure evidence.
+        """
+        record = self._document(**fields)
+        execution_id = fields["execution_id"]
+        revision = existing.get("revision") if isinstance(existing, dict) else None
+        has_revision = isinstance(revision, int) and not isinstance(revision, bool)
+        record["revision"] = (revision if has_revision else 0) + 1
+        if not isinstance(existing, dict):
+            try:
+                return await self._insert_once(execution_id, record)
+            except ConflictError:
+                return None
+        expected = {"revision": revision} if has_revision else {"updated_at": existing.get("updated_at")}
+        if None in expected.values():
+            return None
+        record["created_at"] = existing.get("created_at") or record.get("created_at")
+        if not await self.replace_if_matches(execution_id, record, fields["tenant_id"], expected):
+            return None
+        return record
 
     async def _insert_once(self, record_id: str, data: dict) -> dict:
         """Atomically claim an approved execution ID without overwriting it."""

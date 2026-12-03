@@ -80,9 +80,13 @@ def _joined_sdk_record(
         or payload.get("tenant_id") not in (None, tenant_id)
     ):
         return None
-    occurred_at = raw.get("event_timestamp")
-    if _instant(occurred_at) is None or _instant(payload.get("timestamp")) != _instant(occurred_at):
+    stored_at = raw.get("event_timestamp")
+    instant = _instant(stored_at)
+    if instant is None or _instant(payload.get("timestamp")) != instant:
         return None
+    # PostgreSQL returns the TIMESTAMPTZ column as a datetime; evidence and the
+    # returned record carry an ISO-8601 string either way.
+    occurred_at = stored_at if isinstance(stored_at, str) else instant.isoformat()
     evidence = EvidenceRef(
         id=event_id,
         type="event",

@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:3d67793ee243b037d95f3c2d413eaab26172974e598eabd5353c9046bfcadf6e"
+  "CHANGELOG.md": "sha256:4ea096ccd0bc07b5edecd0cdb77e8f6864bde41de6b96ed255b7a0d262d779ee"
 ---
 # Changelog
 
@@ -59,6 +59,8 @@ source_hashes:
 
 ### Fixed
 
+- Run-linked AgentExecutions: lifecycle and invocation-link updates are now conditional writes (`AgentExecutionRepository.record_if_unchanged`, guarded by a per-row `revision`). Before, a start event that had read the run before a failure landed could overwrite `failed` with `running` and drop the end time and failure evidence; now the losing writer re-reads and recomputes.
+- Execution360 source provenance: an SDK event joined without an observation envelope now yields provenance on PostgreSQL. Its `TIMESTAMPTZ` event time is returned as a `datetime`, which `EvidenceRef.observedAt` rejected; it is now serialized as ISO-8601.
 - Episodes: concurrent writes to one episode no longer lose evidence. Appends, journey and touchpoint links, close and reopen now go through `EpisodeStore.update`, an atomic read-modify-write that retries on conflict, instead of writing back a snapshot read earlier. Each person's session activity is merged into its session episode in one atomic update (create, reopen or extend), so two workers handling events for the same session keep both events.
 - Sign-in rate limits and emailed codes now use the platform's shared cache (`CacheClient`, Redis or DynamoDB) instead of reading a `_redis` attribute the client never had, which left them in per-process memory. Every API process now counts against the same budget; each throttle window gets its own counter key, so concurrent hits never reset each other; and an emailed code is compared in constant time and accepted only once, even for overlapping requests. A non-ASCII code (for example fullwidth digits) is now a wrong code instead of a server error, for emailed codes and authenticator codes alike. Shared throttle windows, emailed codes and two-step challenges are read with strongly consistent reads (`CacheClient.get(..., consistent=True)`; DynamoDB `ConsistentRead`), and each emailed code has its own issuance id, so a resend during verification is never removed. A login refused by the address-wide limit gives its attempt back to the throttle window that counted it, never to a newer one, so a delayed refund cannot leave a window below its real count.
 - Feed ingestion: revoking or expiring a source's data-rights grant now stops `/v1/ingest/feed` (and Dune ingestion) for that source. The tenant-only legacy fallback applies only to sources that have never had a grant and only counts feed rows written before grants were required; a lake-denying grant or an unreadable rights authority denies.
