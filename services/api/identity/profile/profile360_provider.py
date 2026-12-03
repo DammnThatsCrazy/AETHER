@@ -45,7 +45,7 @@ from shared.intelligence_projections.generated_registry import (
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
-from shared.temporal.instant import parse_instant_strict, to_iso_utc
+from shared.temporal.instant import assume_utc, parse_instant_strict, to_iso_utc
 from graph.operational_intelligence.models import EvidenceRef
 from graph.temporal360.history_replay import GraphHistoryReplay, SubjectHistory
 from journeys.communication360.contracts import CommunicationMessage
@@ -1604,7 +1604,7 @@ async def canonical_activity_dimension(
         try:
             until = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
             if until.tzinfo is None:
-                until = until.replace(tzinfo=timezone.utc)
+                until = assume_utc(until)
         except ValueError:
             return {**base, "state": "unknown", "reason": "invalid_as_of"}
     try:

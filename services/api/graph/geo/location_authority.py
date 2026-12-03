@@ -163,6 +163,8 @@ def freshness_state(row: dict, *, now: Any = None) -> str:
     """``fresh`` / ``stale`` from when a stored fact was last seen (read-time)."""
     from datetime import datetime, timedelta, timezone
 
+    from shared.temporal.instant import assume_utc
+
     raw = row.get("last_recorded_at") or row.get("observed_at") or row.get("first_recorded_at")
     if not raw:
         return "unknown"
@@ -171,7 +173,7 @@ def freshness_state(row: dict, *, now: Any = None) -> str:
     except ValueError:
         return "unknown"
     if seen.tzinfo is None:
-        seen = seen.replace(tzinfo=timezone.utc)
+        seen = assume_utc(seen)
     now = now or datetime.now(timezone.utc)
     window = FRESHNESS_DAYS.get(str(row.get("role") or ""), DEFAULT_FRESHNESS_DAYS)
     return "fresh" if now - seen <= timedelta(days=window) else "stale"

@@ -45,7 +45,7 @@ from typing import Any, Optional
 
 from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
 from shared.common.common import BadRequestError
-from shared.temporal.instant import TemporalError, parse_instant_strict
+from shared.temporal.instant import TemporalError, coerce_utc_lenient, parse_instant_strict
 from shared.graph.graph import Edge, Vertex
 from shared.graph.mutation_gateway import GraphReplayState, _digest_state, replay_state
 
@@ -58,15 +58,11 @@ def _instant(value: Any) -> Optional[datetime]:
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return coerce_utc_lenient(value)
     try:
         return parse_instant_strict(str(value))
     except TemporalError:
-        try:
-            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return coerce_utc_lenient(value)
 
 
 # Operations that assert a fact (as opposed to revoking or annotating one).

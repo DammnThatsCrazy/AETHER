@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
 from graph.geo.location_authority import freshness_state
@@ -46,11 +47,7 @@ def _seen_at(row: dict) -> Optional[datetime]:
     raw = row.get("last_recorded_at") or row.get("observed_at") or row.get("first_recorded_at")
     if not raw:
         return None
-    try:
-        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(raw)
 
 
 def _region_chain(region: dict) -> dict[str, Optional[str]]:
