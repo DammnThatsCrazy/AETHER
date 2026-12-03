@@ -21,6 +21,8 @@ Gated by the episode engine flag; failures never fail ingestion.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Iterable, Optional
 
 from repositories.repos import BaseRepository
@@ -39,11 +41,18 @@ class EpisodeSessionIndex(BaseRepository):
 
     @staticmethod
     def _key(tenant_id: str, profile_id: str, session_id: str) -> str:
-        return f"{tenant_id}:{profile_id}:{session_id}"
+        # An unambiguous tuple encoding: ids may contain any delimiter, so
+        # ("a:b", "c") and ("a", "b:c") must never share a key.
+        encoded = json.dumps([tenant_id, profile_id, session_id], separators=(",", ":"))
+        return "session:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     async def episode_for(self, tenant_id: str, profile_id: str, session_id: str) -> Optional[str]:
         row = await self.find_by_id(self._key(tenant_id, profile_id, session_id))
-        if isinstance(row, dict) and row.get("tenant_id") == tenant_id and isinstance(row.get("episode_id"), str):
+        if (
+            isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("profile_id") == profile_id and row.get("session_id") == session_id
+            and isinstance(row.get("episode_id"), str)
+        ):
             return row["episode_id"]
         return None
 
@@ -98,7 +107,13 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
     episode_id = await index.episode_for(tenant_id, profile_id, session_id)
     if episode_id is not None:
         record = await engine.store.get(tenant_id, episode_id)
-        if record is None or record.tenant_id != tenant_id:
+        if (
+            record is None or record.tenant_id != tenant_id
+            or record.kind != SESSION_EPISODE_KIND
+            or record.subject.kind != subject.kind or record.subject.id != profile_id
+            or record.session_id not in (None, session_id)
+        ):
+            # The indexed episode is not this person's episode for this session.
             return None
         if record.status != "open":
             await _close_open_session_episodes(engine, tenant_id, subject, keep=episode_id)

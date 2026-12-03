@@ -40,9 +40,12 @@ SOCIAL_RECORD_EVENT_TYPES: dict[str, str] = {
 }
 MAX_RECORDS_PER_REQUEST = 500
 #: Fields a caller may not set: provenance and tenancy are stamped here.
+#: ``records`` is reserved too: the Silver projectors read a ``records`` array
+#: in place of the record itself, which would bypass the binding checks and the
+#: provenance stamps below. A request batches through ``body.records`` instead.
 _RESERVED_FIELDS = frozenset({
     "tenant_id", "source_scope", "evidence_basis", "acquisition_mode",
-    "provider_identity", "rights_ref", "consent_ref",
+    "provider_identity", "rights_ref", "consent_ref", "records",
 })
 
 

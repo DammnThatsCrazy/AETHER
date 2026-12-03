@@ -103,3 +103,34 @@ async def test_a_follow_between_bare_account_ids_promotes_through_same_request_b
     assert counts["follows_promoted"] == 1
     [assertion] = projected
     assert (assertion.source_entity_id, assertion.target_entity_id) == ("person-a", "person-b")
+
+
+@pytest.mark.asyncio
+async def test_a_nested_records_array_cannot_smuggle_an_unchecked_binding_or_provenance(monkeypatch):
+    from ingestion.silver.projectors.social_identity_projector import SocialIdentityProjector
+    from repositories import lake
+
+    written: list[dict] = []
+
+    async def capture(self, **kwargs):
+        written.append(kwargs["payload"])
+
+    monkeypatch.setattr(lake.BronzeRepository, "ingest", capture)
+    body = SocialRecordsBody.model_validate({"platform": "x", "records": [
+        {"kind": "identity", "provider_record_id": "acct-1",
+         "fields": {"provider_account_id": "acct-1", "records": [
+             {"provider_account_id": "acct-1", "canonical_entity_ref": "forged-person",
+              "source_scope": "olympus_corpus"},
+         ]}},
+    ]})
+    counts = await ingest_social_records("t-social-5", body, signature_verified=False,
+                                         server_credential=False)
+    assert counts["identity_bindings_kept"] == 0
+    payload = written[0]
+    assert "records" not in payload["properties"]
+    event = {"type": payload["event_type"], **payload}
+    result = SocialIdentityProjector().project(event)
+    assert result is not None and result.rows
+    for row in result.rows:
+        assert row.get("canonical_entity_ref") in (None, "")
+        assert row.get("source_scope") != "olympus_corpus"

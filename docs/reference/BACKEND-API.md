@@ -43,10 +43,10 @@ source_hashes:
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
-  "services/api/journeys/": "sha256:ef9b96b0403680f5769fbb965b3cee0fea3d44c4992ed7981310ba147ee21e23"
+  "services/api/journeys/": "sha256:25779ce4e81751a2940e229bfaf08db358e6da209f72deec1c2b49f202b25a18"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:5596a021199584e8484cf6e96fe750a883bfe44525e228fa793fa432d7bd4b40"
-  "services/api/value/": "sha256:95e97a340c0a45d7b6e1d588fd92e75c9fb70b11bd7615cd43114737e644feb2"
+  "services/api/value/": "sha256:18f2828ab35f66ce6c384a14d34843324926cbc9e77ed5c98b895b0cb96c8432"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2128,7 +2128,7 @@ authenticated tenant and actor rather than caller-supplied identity:
 | GET | `/v1/workflows/definitions/{workflow_id}` | Read the latest exact-tenant revision; incomplete or unavailable authority reads return 503 |
 | POST | `/v1/social360/evidence/trust-edges` | Record an operator trust assertion against exact canonical entity and event evidence; admin permission required |
 | POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals; write permission required |
-| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people (a bare account id is read as `<platform>:<id>`, the same canonical social identity the Silver projector stores) is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
+| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`, and a nested `records` array in `fields` is dropped so every projected record passes the same checks; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people (a bare account id is read as `<platform>:<id>`, the same canonical social identity the Silver projector stores) is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
 
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain
@@ -2473,14 +2473,14 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
-Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its latest source revision, and refunds count whether the ledger records them as refunds or other adjustments. It writes only complete, all-USD reads, and nothing when the ledger flags a conflict or an order's current revision is ambiguous; journey economics still come only from the operator gold backfill. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
+Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its latest source revision, and refunds count whether the ledger records them as refunds or other adjustments. It writes only complete, all-USD reads, and nothing when the ledger flags a conflict or an order's current revision is ambiguous; journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
 previous one; anonymous activity forms none), and the reference linker links it
 to the touchpoint and current journey its event produced. The episode records
-its one `session_id`, so Episode360 reports its participant (the person) and
+its one `session_id`; the `(person, session)` index is keyed by an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. So Episode360 reports its participant (the person) and
 session inventories as complete with an exact claim. When a journey
 version compiles, the linker records a per-version link scan; Journey360
 `episodes` is complete for the current version only when that scan covered

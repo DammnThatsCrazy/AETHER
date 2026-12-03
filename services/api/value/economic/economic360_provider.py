@@ -2190,7 +2190,9 @@ class RepositoryEconomicSourceReader:
             definition_id = str(row.get("definition_id") or "")
             result_id = str(row.get("result_id") or row.get("context_hash") or "")
             metric_name = "campaign_spend" if subject.kind == "campaign" else "economic_value"
-            if "gross_revenue" in definition_id or "revenue" in definition_id:
+            if definition_id in _COMMERCE_COMPONENT_METRICS:
+                metric_name = _COMMERCE_COMPONENT_METRICS[definition_id]
+            elif "gross_revenue" in definition_id or "revenue" in definition_id:
                 metric_name = "gross_value"
             currency = str(row.get("currency") or "").strip()
             explicit_usd_raw = next(
@@ -2245,6 +2247,27 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except (TypeError, ValueError, ArithmeticError):
         return None
+
+
+#: Computed commerce value (value/economic/commerce_value_producer.py) is one
+#: measurement in three components. Each keeps its own metric; only net value
+#: is a value contribution, since gross and refunds are already inside it.
+_COMMERCE_COMPONENT_METRICS = {
+    "measurement.gross_value": "gross_value",
+    "measurement.refunds": "refund_value",
+    "measurement.net_value": "net_value",
+}
+_NON_ADDITIVE_COMMERCE_COMPONENTS = frozenset({
+    "computed_results:measurement.gross_value",
+    "computed_results:measurement.refunds",
+})
+
+
+def _counts_as_value(record: dict[str, Any]) -> bool:
+    """Whether a record contributes to the subject's value total."""
+    return not _is_ai_execution_cost(record) and (
+        record.get("_source") not in _NON_ADDITIVE_COMMERCE_COMPONENTS
+    )
 
 
 def _is_ai_execution_cost(record: dict[str, Any]) -> bool:
@@ -3448,7 +3471,7 @@ class Economic360Provider:
         # AI execution costs are costs of operating the agent, not positive
         # business value. Keep them observable in their dedicated metric while
         # excluding them from the generic value rollup and its claims.
-        value_records = [record for record in tenant_filtered if not _is_ai_execution_cost(record)]
+        value_records = [record for record in tenant_filtered if _counts_as_value(record)]
 
         # Canonical safe rollup + value diagnostics over business-value records.
         rollup = self._safe_rollup(value_records)
@@ -3702,7 +3725,7 @@ class Economic360Provider:
         gross_amounts = [_monetary_from_record(record) for record in gross_value_records]
         spend_usd, _ = safe_usd_total(spend_amounts)
         gross_usd, _ = safe_usd_total(gross_amounts)
-        value_records = [record for record in records if not _is_ai_execution_cost(record)]
+        value_records = [record for record in records if _counts_as_value(record)]
         value_usd_records = [
             record
             for record in value_records
@@ -4237,7 +4260,7 @@ class Economic360Provider:
         value_evidence = [
             ref
             for record in records
-            if not _is_ai_execution_cost(record)
+            if _counts_as_value(record)
             for ref in [_evidence_from_record(record)]
             if ref is not None
         ]
@@ -4271,7 +4294,7 @@ class Economic360Provider:
             unpriced_refs = [
                 ref
                 for record in records
-                if not _is_ai_execution_cost(record)
+                if _counts_as_value(record)
                 for ref in [_evidence_from_record(record)]
                 if ref is not None
             ][:5]

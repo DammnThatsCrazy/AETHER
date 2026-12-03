@@ -188,3 +188,41 @@ async def test_two_sessions_starting_at_the_same_instant_are_two_episodes() -> N
     store = EpisodeEngine().store
     assert {ref.id for ref in (await store.get(TENANT, first)).evidence_refs} == {"evt-8a"}
     assert (await store.get(TENANT, first)).session_id == "s1"
+
+
+@pytest.mark.asyncio
+async def test_ids_containing_the_delimiter_never_share_a_session_episode() -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    at = "2026-11-20T10:00:00+00:00"
+    first = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "a:b", "session_id": "c", "source_event_id": "evt-9a", "occurred_at": at})
+    second = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "a", "session_id": "b:c", "source_event_id": "evt-9b", "occurred_at": at})
+
+    assert first and second and first != second
+    store = EpisodeEngine().store
+    assert (await store.get(TENANT, first)).subject.id == "a:b"
+    assert {ref.id for ref in (await store.get(TENANT, first)).evidence_refs} == {"evt-9a"}
+    assert (await store.get(TENANT, second)).subject.id == "a"
+
+
+@pytest.mark.asyncio
+async def test_an_index_row_naming_another_persons_episode_is_never_reused() -> None:
+    from journeys.measurement.episodes import session_producer
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    at = "2026-11-20T10:00:00+00:00"
+    theirs = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "person-ten", "session_id": "s1", "source_event_id": "evt-10a", "occurred_at": at})
+    index = session_producer.EpisodeSessionIndex()
+    # A corrupt or stale row that points this person's session at another person's episode.
+    await index.record(TENANT, "person-eleven", "s1", theirs)
+
+    result = await session_producer.record_session_activity(
+        {"tenant_id": TENANT, "profile_id": "person-eleven", "session_id": "s1", "source_event_id": "evt-10b", "occurred_at": at})
+
+    assert result is None
+    record = await EpisodeEngine().store.get(TENANT, theirs)
+    assert {ref.id for ref in record.evidence_refs} == {"evt-10a"}
