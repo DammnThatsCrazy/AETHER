@@ -389,3 +389,26 @@ async def test_an_unreadable_touchpoint_inventory_leaves_completeness_unknown(st
     assert await reference_linker.link_journey_version_episodes(TENANT, version) == 0
     assert await reference_linker.JourneyEpisodeLinkScan().complete_for(
         TENANT, "journey-13", "journey-13-v1") is False
+
+
+@pytest.mark.asyncio
+async def test_an_outcome_link_and_a_concurrent_append_both_survive(monkeypatch) -> None:
+    """link_outcome merges into the stored episode; neither write drops the other."""
+    import asyncio
+
+    from graph.operational_intelligence.models import EvidenceRef
+
+    engine = EpisodeEngine()
+    episode_id = await _episode(engine, "evt-outcome-a")
+    snapshot = await engine.store.get(TENANT, episode_id)
+    store = engine.store
+    _hold_reads_until_both_workers_read(monkeypatch, store._store, store._key(TENANT, episode_id))
+
+    await asyncio.gather(
+        engine.link_outcome(TENANT, episode_id, "conversion:c-1:episode:" + episode_id),
+        engine.append(snapshot, evidence=EvidenceRef(id="evt-outcome-b", type="event", source="sdk")),
+    )
+
+    record = await engine.store.get(TENANT, episode_id)
+    assert record.outcome_ids == ["conversion:c-1:episode:" + episode_id]
+    assert "evt-outcome-b" in {ref.id for ref in record.evidence_refs}

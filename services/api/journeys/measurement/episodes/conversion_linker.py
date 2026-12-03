@@ -100,9 +100,11 @@ async def link_conversion_episodes(
             metrics.increment("episode_conversion_link_skipped", labels={"reason": "source_events"})
             return []
         for event_id in unique_events:
-            episode_id = await index.episode_for(tenant_id, str(event_id))
-            if episode_id and episode_id not in episodes:
-                episodes.append(episode_id)
+            # Every episode the event produced (a session episode and, for an
+            # identified event, its semantic observation stream).
+            for episode_id in await index.episodes_for(tenant_id, str(event_id)):
+                if episode_id not in episodes:
+                    episodes.append(episode_id)
         if not episodes or len(episodes) > _MAX_EPISODES:
             return []
         engine = _engine(engine)

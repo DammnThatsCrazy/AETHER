@@ -235,13 +235,17 @@ class EpisodeEngine:
     async def link_outcome(
         self, tenant_id: str, episode_id: str, outcome_id: str
     ) -> EpisodeRecord:
-        record = await self._store.get(tenant_id, episode_id)
-        if record is None:
-            raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
-        if outcome_id not in record.outcome_ids:
-            record.outcome_ids.append(outcome_id)
-            await self._store.upsert(record)
-        return record
+        # Merged into the stored episode, never written back from a snapshot: a
+        # concurrent session write must not drop the outcome link (or the link
+        # drop that write's evidence).
+        def add_outcome(record: Optional[EpisodeRecord]) -> EpisodeRecord:
+            if record is None:
+                raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
+            if outcome_id not in record.outcome_ids:
+                record.outcome_ids.append(outcome_id)
+            return record
+
+        return await self._store.update(tenant_id, episode_id, add_outcome)
 
     async def link_journey_touchpoint(
         self, tenant_id: str, episode_id: str, touchpoint_id: str
