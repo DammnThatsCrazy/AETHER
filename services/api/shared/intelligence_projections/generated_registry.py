@@ -7013,8 +7013,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "id": "failures",
                 "requirement": "required",
-                "description": "Observed AI invocation failure status only; workflow failure state is unknown.",
-                "canonicalAuthorityRefs": ("ai_execution_facts",),
+                "description": "Observed failures of the run's exact-linked AI invocations and canonical agent executions; external workflow engine failure state is unknown.",
+                "canonicalAuthorityRefs": ("agent_executions", "ai_execution_facts"),
                 "projectionBindings": [
                     {
                         "projectionId": "workflow360",

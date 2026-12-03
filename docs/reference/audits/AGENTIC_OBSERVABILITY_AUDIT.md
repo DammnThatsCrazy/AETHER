@@ -21,7 +21,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:70ea10cd9d1e11a9d065a1d68bb591c1e730f53e7358c67b8a872a34078ee1cc"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:51af785395c7ae43a570e31f1862fa54ed6a3d429b1d5717275752d8f2ab1910"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:838d3241b0fbf11cdf9f305933ee11f1ea7030de16a742682c9ce1a776b20148"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -43,7 +43,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:1231dcb7463a0e8cfae0bf8aa2963b5c857df7741eaeaa4f4a95184cb6c119af"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:5281efce418c0602a9808789f8c34f69d1c41737760140d8454829bb501b1d1c"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
@@ -386,7 +386,9 @@ run-linked AgentExecution `triggered_by_event_id` references when the event
 source reports an available read. It suppresses any supplied rows when the
 source reports unavailable or not-read. The output proves the stored reference,
 not event causation or complete trigger coverage; temporal requests suppress
-this current-state read. Account360 adds bounded member
+this current-state read. Workflow360 `failures` lists the run's failed AI
+invocations and failed or timed-out AgentExecutions once both exact-run reads
+are complete; external workflow-engine failures remain unknown. Account360 adds bounded member
 Risk360 frames only after the `MEMBER_OF` candidate resolves to a live exact
 tenant graph-mutation-ledger aggregate and canonical tenant entity, followed by
 account-slot and per-member policy checks. Roster completeness, temporal reads,

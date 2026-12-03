@@ -27,8 +27,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
         # evidence_trace: the run's AI invocation facts and its canonical
         # AgentExecution, each read completely and linked by exact run id.
-        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "runs", "triggers",
-                        "workflow_summary"),
+        # failures: those same complete run-linked reads list every observed
+        # invocation and execution failure (external engines stay disclosed).
+        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "failures", "runs",
+                        "triggers", "workflow_summary"),
         # authority_check: the run's start names its requested action, and
         # AETHER records its own delegation-engine decision for the bound Agent.
         "execution360": ("authority_check",),
@@ -181,7 +183,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'revenue_events',
     ),
     "workflow360": (
-        'approvals', 'failures', 'risk',
+        'approvals', 'risk',
     ),
 }
 
