@@ -10,8 +10,9 @@ source_files: [services/api/journeys/comms/contracts.py, services/api/journeys/c
 reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR dispatcher diff: CommerceFlowProjector handles cart and checkout events only. Communication projector fan-out and canonical activity ownership described by these ADRs are unchanged."
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Comms projection and campaign resolution for communication rows are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/silver/dispatcher.py": "sha256:f1ac1e82dd95a777fdc182b5f5c1451548c9cf3208b5bd0651d99f299910a4fb"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
   "services/api/journeys/comms/projector.py": "sha256:e6ebefb5b7e4926236a9b24bf032ae28a4144a895b319e527683757b45b2aef5"
 ---

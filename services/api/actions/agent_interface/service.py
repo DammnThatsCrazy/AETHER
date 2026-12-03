@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Iterable, Optional
 
 EVENT_TYPE = "access.interaction"
@@ -25,11 +26,7 @@ UNREPORTED = "unreported"
 def _parse(ts: Any) -> Optional[datetime]:
     if not ts:
         return None
-    try:
-        value = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(ts)
 
 
 def _row(record: dict[str, Any]) -> dict[str, Any]:

@@ -54,7 +54,22 @@ REQUIRED_OFF = {
     "KYBER_LEGACY_OPERATOR_IDENTITY_ALLOWED",
     "KYBER_BOOTSTRAP_ENABLED",
     "AETHER_MOBILE_ENABLED",
+}
+
+#: Off in production until staging certifies the plane end to end; staging may
+#: run it (PAYMENT-RAILS-ACTIVATION.md).
+PRODUCTION_REQUIRED_OFF = {"AETHER_PAYMENT_RAILS_ENABLED"}
+
+#: Flags that do nothing useful without provisioned credentials. A manifest that
+#: turns one on must name, under runtime.flags.credential_gated, the credentials
+#: it waits for, so "on" is never mistaken for "working".
+CREDENTIAL_GATED = {
     "AETHER_PAYMENT_RAILS_ENABLED",
+    "AETHER_PROVIDER_STRIPE_ENABLED",
+    "AETHER_PROVIDER_COINBASE_ENABLED",
+    "AETHER_PROVIDER_MOONPAY_ENABLED",
+    "AETHER_PROVIDER_BRIDGE_ENABLED",
+    "AETHER_PROVIDER_PRIVY_ENABLED",
 }
 
 
@@ -202,6 +217,21 @@ def validate(path: Path) -> list[str]:
         errors.append(f"{label}: required release flags not ON: {sorted(REQUIRED_ON - on)}")
     if not REQUIRED_OFF <= off:
         errors.append(f"{label}: required release flags not OFF: {sorted(REQUIRED_OFF - off)}")
+    if environment == "production" and not PRODUCTION_REQUIRED_OFF <= off:
+        errors.append(
+            f"{label}: production-only required-off flags not OFF: {sorted(PRODUCTION_REQUIRED_OFF - off)}")
+    gated = flags.get("credential_gated") or {}
+    if not isinstance(gated, dict):
+        errors.append(f"{label}: runtime.flags.credential_gated must be a mapping")
+        gated = {}
+    uncited = sorted(
+        flag for flag in (CREDENTIAL_GATED & on)
+        if not isinstance(gated.get(flag), str) or not gated.get(flag).strip()
+    )
+    if uncited:
+        errors.append(
+            f"{label}: credential-gated flags are ON without naming their credentials "
+            f"under runtime.flags.credential_gated: {uncited}")
     if "task_environment" in flags:
         try:
             task_environment = set(_list(flags.get("task_environment"), label + ".runtime.flags.task_environment"))

@@ -318,3 +318,143 @@ test('keyring adapter requires Linux Secret Service and validates opaque session
   await store.remove('https://api.example.test');
   assert.equal(saved, null);
 });
+
+const SESSION = {
+  session_id: 'session-after-code',
+  token: 'aether-session-after-code',
+  credential_class: 'human_session',
+  absolute_expires_at: '2026-10-12T00:00:00Z',
+};
+const CHALLENGE = 'challenge_0123456789abcdefghij';
+
+function codeFlowFetch(routes) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === '/v1/auth/sso/providers') return response({ data: { session_auth_enabled: true } });
+    if (parsed.pathname === '/oauth/device/code') return response({
+      device_code: 'device-only', user_code: 'ABCD',
+      verification_uri: 'https://tenant.example.auth0.com/device',
+      expires_in: 30, interval: 1,
+    });
+    if (parsed.pathname === '/oauth/token') return response({ access_token: 'auth0-only' });
+    const body = JSON.parse(init.body);
+    calls.push({ path: parsed.pathname, body });
+    const route = routes[parsed.pathname];
+    if (!route) assert.fail(`Unexpected URL ${parsed}`);
+    return route(body);
+  };
+  return { calls, fetchImpl };
+}
+
+function promptsFrom(answers) {
+  const asked = [];
+  return {
+    asked,
+    promptCode: async (request) => { asked.push(request); return answers.shift(); },
+  };
+}
+
+test('A first-time sign-up asks for the emailed code and resends the same Auth0 token with it', async () => {
+  const store = fakeStore();
+  const { calls, fetchImpl } = codeFlowFetch({
+    '/v1/auth/sso/callback': (body) => {
+      if (!body.signup_code) return response({ data: { signup_verification_required: true, email: 'new@example.test' } });
+      if (body.signup_code === '111111') return response({ error: { code: 400, message: 'Invalid or expired code.' } }, { status: 400 });
+      return response({ data: { session: SESSION } });
+    },
+  });
+  const { asked, promptCode } = promptsFrom(['111111', ' 222222 ']);
+  const result = await loginWithAuth0Device({
+    env, fetchImpl, store, promptCode, waitImpl: async () => {}, openBrowser: async () => {},
+  });
+  assert.equal(result.session_id, 'session-after-code');
+  assert.deepEqual(asked.map(({ kind, email, attempt }) => ({ kind, email, attempt })), [
+    { kind: 'signup_email_code', email: 'new@example.test', attempt: 1 },
+    { kind: 'signup_email_code', email: 'new@example.test', attempt: 2 },
+  ]);
+  assert.deepEqual(calls.map(({ body }) => [body.token, body.session_required, body.signup_code]), [
+    ['auth0-only', true, undefined],
+    ['auth0-only', true, '111111'],
+    ['auth0-only', true, '222222'],
+  ]);
+  assert.equal(store.saved.session_id, 'session-after-code');
+});
+
+test('Two-step verification answers the challenge with a code before any session is stored', async () => {
+  const store = fakeStore();
+  const { calls, fetchImpl } = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { mfa_required: true, mfa_challenge: CHALLENGE, mfa_methods: ['totp', 'recovery_code'] } }),
+    '/v1/auth/mfa/verify': (body) => (body.code === 'abcd-efgh'
+      ? response({ data: { session: SESSION, recovery_codes_remaining: 9 } })
+      : response({ error: { code: 400, message: 'Incorrect code.' } }, { status: 400 })),
+  });
+  const { asked, promptCode } = promptsFrom(['000000', 'abcd-efgh']);
+  const result = await loginWithAuth0Device({
+    env, fetchImpl, store, promptCode, waitImpl: async () => {}, openBrowser: async () => {},
+  });
+  assert.equal(result.session_id, 'session-after-code');
+  assert.deepEqual(asked.map(({ kind }) => kind), ['two_step_code', 'two_step_code']);
+  assert.deepEqual(calls.slice(1).map(({ path, body }) => [path, body.challenge, body.code]), [
+    ['/v1/auth/mfa/verify', CHALLENGE, '000000'],
+    ['/v1/auth/mfa/verify', CHALLENGE, 'abcd-efgh'],
+  ]);
+  assert.equal(store.writes, 1);
+});
+
+test('Code entry stops after three refused codes and stores nothing', async () => {
+  const store = fakeStore();
+  const { calls, fetchImpl } = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { mfa_required: true, mfa_challenge: CHALLENGE } }),
+    '/v1/auth/mfa/verify': () => response({ error: { code: 400, message: 'Incorrect code.' } }, { status: 400 }),
+  });
+  const { promptCode } = promptsFrom(['000000', '111111', '222222', '333333']);
+  await assert.rejects(loginWithAuth0Device({
+    env, fetchImpl, store, promptCode, waitImpl: async () => {}, openBrowser: async () => {},
+  }), /two-step verification failed: the code was not accepted after 3 attempts/);
+  assert.equal(calls.length, 4);
+  assert.equal(store.writes, 0);
+});
+
+test('A non-400 refusal of a code ends the sign-in without another prompt', async () => {
+  const store = fakeStore();
+  const { fetchImpl } = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { mfa_required: true, mfa_challenge: CHALLENGE } }),
+    '/v1/auth/mfa/verify': () => response({ error: { code: 503 } }, { status: 503 }),
+  });
+  const { asked, promptCode } = promptsFrom(['000000', '111111']);
+  await assert.rejects(loginWithAuth0Device({
+    env, fetchImpl, store, promptCode, waitImpl: async () => {}, openBrowser: async () => {},
+  }), /HTTP 503/);
+  assert.equal(asked.length, 1);
+  assert.equal(store.writes, 0);
+});
+
+test('Without a terminal prompt a code-gated sign-in explains itself and stores nothing', async () => {
+  const store = fakeStore();
+  const { fetchImpl } = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { signup_verification_required: true, email: 'new@example.test' } }),
+  });
+  await assert.rejects(loginWithAuth0Device({
+    env, fetchImpl, store, waitImpl: async () => {}, openBrowser: async () => {},
+  }), /interactive terminal/);
+  assert.equal(store.writes, 0);
+});
+
+test('A malformed code or challenge is refused locally', async () => {
+  const store = fakeStore();
+  const empty = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { mfa_required: true, mfa_challenge: CHALLENGE } }),
+  });
+  await assert.rejects(loginWithAuth0Device({
+    env, fetchImpl: empty.fetchImpl, store, promptCode: async () => '', waitImpl: async () => {}, openBrowser: async () => {},
+  }), /No usable code/);
+  assert.equal(empty.calls.length, 1);
+  const bad = codeFlowFetch({
+    '/v1/auth/sso/callback': () => response({ data: { mfa_required: true, mfa_challenge: '../x' } }),
+  });
+  await assert.rejects(loginWithAuth0Device({
+    env, fetchImpl: bad.fetchImpl, store, promptCode: async () => '123456', waitImpl: async () => {}, openBrowser: async () => {},
+  }), /without a usable challenge/);
+  assert.equal(store.writes, 0);
+});

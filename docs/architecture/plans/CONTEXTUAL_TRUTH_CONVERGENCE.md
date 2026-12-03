@@ -157,8 +157,10 @@ sub-agent ids; and the end-to-end proof through `/v1/batch`, Bronze, the outbox
 relay, Silver, reconcile, checkpoint restore and concurrent readers. The proof
 found and fixed four production gaps: the `delegations` table collision, Silver
 dropping `risk_level` and `provider`, `/v1/batch` rejecting the lineage context
-blocks, and sub-agents collapsing into their deployment's agent. 500k and 1M,
-with the real broker, remain for staging. Root revocations as resumable bulk
+blocks, and sub-agents collapsing into their deployment's agent. The supported
+fleet is capped at 250k agents per tenant for this release (decision
+2026-11-26); 250k with the real broker runs on staging, and 500k / 1M follow
+after staging. Root revocations as resumable bulk
 corrections are not built yet.
 - Persist the lineage fold with per-tenant, per-branch checkpoints; update
   rollups and clusters incrementally; run root revocations as resumable bulk
@@ -169,7 +171,7 @@ corrections are not built yet.
   child's actions, with evidence strength (verified / inferred / unresolved) on
   each link. Expose it under Agent 360 and the principal tree.
 - Prove end to end through the API, Bronze, graph and concurrent readers at
-  250k / 500k / 1M agents for one principal, with one legitimate fleet and one
+  250k agents for one principal (500k / 1M after staging), with one legitimate fleet and one
   abusive fleet. Risk comes from behaviour (denied actions, out-of-scope
   actions, activity after revocation), never from fleet size. Attributable
   agents and simultaneously executing agents are separate capacity targets.

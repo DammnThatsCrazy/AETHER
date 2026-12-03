@@ -383,7 +383,7 @@ class RepositorySignal360Source:
         complete = len(rows) <= min(max(int(limit), 1), _MAX_SIGNAL_RECORDS)
         scoped: list[dict[str, Any]] = []
         scope_invalid = False
-        for row in rows:
+        for row in map(_normalize_signal_row, rows):
             if (
                 not isinstance(row, dict)
                 or row.get("tenant_id") != tenant_id
@@ -433,6 +433,18 @@ class RepositorySignal360Source:
                 },
                 limit=2,
             )
+            if isinstance(rows, list) and not rows:
+                # The /v1/batch V2 writer (``bronze_bulk``) stores the typed row
+                # under its exact SDK ``event_id`` (unique per tenant and schema
+                # version) and has no ``provider_record_id`` column. Read it by
+                # that exact id; the row is then addressed by the same id.
+                rows = [
+                    _typed_sdk_row(row, observation_id)
+                    for row in await self._bronze.find_many(
+                        filters={"tenant_id": tenant_id, "event_id": observation_id},
+                        limit=2,
+                    )
+                ]
         except Exception:  # noqa: BLE001 - storage diagnostics stay private
             return ObservationQualityRead(None, False, False, "sdk_observation_bronze_unavailable")
 
@@ -1460,7 +1472,8 @@ class Signals360Provider(IntelligenceProjectionProvider):
             "tenantId": tenant_id,
             "subject": {"kind": request.subject.kind, "id": request.subject.id},
             "authority": _SUMMARY_SOURCE,
-            "signalKind": "translator_derived_behavioral_signal",
+            "signalKind": _TRANSLATOR_SIGNAL_KIND,
+            "signalKinds": sorted({record["signalKind"] for record in records}),
             "scopeState": "complete" if read_complete else "partial_or_unknown",
             "signals": records,
             "evidenceRefs": [ref.model_dump(mode="json") for ref in valid_refs],
@@ -1484,7 +1497,9 @@ class Signals360Provider(IntelligenceProjectionProvider):
                         subject=request.subject,
                         evidenceRefs=[evidence],
                         claims=[
-                            "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
+                            "A behavioral-engine observation is stored for this entity; it is a derived model output and is not a source-event truth claim."
+                            if record["signalKind"] == _ENGINE_SIGNAL_KIND
+                            else "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
                         ],
                         confidence=_confidence(row.get("confidence")),
                         claimState=EpistemicStatus.OBSERVED,
@@ -1749,9 +1764,10 @@ def _risk_flags_section(
         state = "unknown"
         reason = "no_exact_subject_risk_signals_observed"
     else:
-        # The linked records are usable, but the lack of producer coverage,
-        # policy, history and freshness still makes the posture partial.
-        state = "degraded"
+        # A complete exact read of usable, evidence-backed records is an
+        # available record; producer coverage, policy, history and freshness
+        # stay disclosed as unknown on the slot.
+        state = "available"
 
     claims = [
         ClaimEnvelope(
@@ -2612,7 +2628,12 @@ def _quality_section(
     quality_evidence = [evidence, *([site_evidence] if site_evidence else [])]
     section = ProjectionSection(
         id="quality",
-        state="degraded",
+        # Both quality observations the slot names (the gateway's accepted
+        # validation of this exact event and its authenticated site's current
+        # install signal) are joined: the record is available, with source
+        # reliability, semantics and freshness SLA disclosed as unknown. An
+        # event with no site install join keeps only one dimension: degraded.
+        state="available" if site_evidence else "degraded",
         title="Observation ingestion quality",
         content={
             "tenantId": tenant_id,
@@ -2665,7 +2686,7 @@ def _normalization_section(
 
     The envelope proves that the gateway accepted one normalized event. It
     does not prove semantic correctness, complete source mapping, or producer
-    coverage, so the slot remains degraded even with a valid record.
+    coverage; those stay disclosed as unknown on an otherwise available record.
     """
     reason: Optional[str] = None
     row: Optional[dict[str, Any]] = None
@@ -2756,7 +2777,11 @@ def _normalization_section(
     )
     section = ProjectionSection(
         id="normalization",
-        state="degraded",
+        # The exact event's full normalization lineage (adapter, adapter
+        # version, envelope schema, registry-valid type and family, gateway
+        # acceptance) is verified above; semantic correctness, producer
+        # coverage and freshness stay disclosed as unknown in the content.
+        state="available",
         title="Canonical observation normalization",
         content={
             "tenantId": tenant_id,
@@ -3124,6 +3149,57 @@ def _evidence_trace_section(
     )
 
 
+_TRANSLATOR_SIGNAL_KIND = "translator_derived_behavioral_signal"
+_ENGINE_SIGNAL_KIND = "behavioral_engine_observation"
+#: Writers that share ``behavioral_signals`` with the translators but store the
+#: observation shape (``id``/``signal_family``/``outputs``): the behavioral
+#: engines (``POST /v1/behavioral/scan/{entity_id}``).
+_ENGINE_SOURCE_TAGS = frozenset({"behavioral_engine"})
+
+
+def _typed_sdk_row(row: Any, observation_id: str) -> Any:
+    """Address a typed V2 Bronze SDK row by its exact ``event_id``.
+
+    Only a row whose own ``event_id`` equals the requested id and that carries
+    no conflicting ``provider_record_id`` is addressed; anything else is
+    returned unchanged so the caller's exact-scope checks reject it.
+    """
+    if (
+        isinstance(row, dict)
+        and row.get("event_id") == observation_id
+        and row.get("provider_record_id") in (None, observation_id)
+    ):
+        return {**row, "provider_record_id": observation_id}
+    return row
+
+
+def _normalize_signal_row(row: Any) -> Any:
+    """Read an engine observation row in the translator row's terms.
+
+    Engine rows carry ``id`` and ``signal_family`` where translator rows carry
+    ``signal_id`` and ``signal_type``. Without this they were dropped as
+    invalid, which also marked the whole read incomplete. Only the identity,
+    family and time are mapped; ``outputs`` and ``explanation`` stay private
+    like translator features. Anything else is returned unchanged.
+    """
+    if (
+        not isinstance(row, dict)
+        or row.get("signal_id")
+        or row.get("source_tag") not in _ENGINE_SOURCE_TAGS
+        or not _safe_identifier(row.get("id"))
+        or not _safe_token(row.get("signal_family"))
+    ):
+        return row
+    return {
+        **row,
+        "signal_id": row["id"],
+        "signal_type": row["signal_family"],
+        "family": row["signal_family"],
+        "last_detected": row.get("created_at"),
+        "_signal_kind": _ENGINE_SIGNAL_KIND,
+    }
+
+
 def _scoped_rows(
     rows: tuple[dict[str, Any], ...] | list[dict[str, Any]],
     *,
@@ -3132,7 +3208,7 @@ def _scoped_rows(
 ) -> tuple[list[dict[str, Any]], bool]:
     scoped: list[dict[str, Any]] = []
     scope_mismatch = False
-    for row in rows:
+    for row in map(_normalize_signal_row, rows):
         if (
             not isinstance(row, dict)
             or row.get("tenant_id") != tenant_id
@@ -3161,7 +3237,7 @@ def _public_signal(row: dict[str, Any]) -> dict[str, Any]:
         "translatorStaleFlag": row.get("is_stale")
         if isinstance(row.get("is_stale"), bool)
         else None,
-        "signalKind": "translator_derived_behavioral_signal",
+        "signalKind": row.get("_signal_kind") or _TRANSLATOR_SIGNAL_KIND,
     }
 
 

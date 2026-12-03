@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from graph.operational_intelligence.models import EvidenceRef
 from repositories.repos import get_pool
+from shared.freshness.source_watermarks import advances_watermark
 
 
 CommerceCatalogLifecycle = Literal["draft", "active", "paused", "retired", "expired"]
@@ -152,6 +153,7 @@ class CommerceProductOfferCatalogRepository:
             return None
         return await get_pool()
 
+    @advances_watermark("commerce_product_offer_graph")
     async def record_product(self, product: CommerceProductRecord) -> CommerceProductRecord:
         if not product.tenant_id.strip():
             raise ValueError("tenant_id is required")
@@ -208,6 +210,7 @@ class CommerceProductOfferCatalogRepository:
             raise ValueError("product source revision id reused with different content")
         return CommerceProductRecord.model_validate(stored)
 
+    @advances_watermark("commerce_product_offer_graph")
     async def record_offer(self, offer: CommerceOfferRecord) -> CommerceOfferRecord:
         if not offer.tenant_id.strip():
             raise ValueError("tenant_id is required")

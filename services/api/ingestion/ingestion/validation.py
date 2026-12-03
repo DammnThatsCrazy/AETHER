@@ -60,6 +60,18 @@ REJECT_CONSENT_DENIED = "consent_denied"
 REJECT_CONSENT_REQUIRED = "consent_required"
 REJECT_EXECUTION_CLAIM = "execution_by_aether_must_be_false"
 REJECT_NON_SDK_EVENT = "event_not_sdk_emittable"
+
+#: Canonical event types a tenant's server-side credential may report although
+#: no SDK credential may: model invocation telemetry is observed by the
+#: tenant's own backend or agent runtime, never by a page. A publishable key or
+#: public ingest identifier ships to browsers, so it can never report these.
+SERVER_CREDENTIAL_EVENT_TYPES = frozenset({"ai_invocation_observed"})
+PUBLIC_INGEST_CREDENTIAL_CLASSES = frozenset({"publishable_key", "public_ingest_identifier"})
+
+
+def is_server_credential(tenant: Any) -> bool:
+    """Whether the request's credential is held server-side (not public)."""
+    return getattr(tenant, "credential_class", "legacy") not in PUBLIC_INGEST_CREDENTIAL_CLASSES
 REJECT_DEPLOYMENT_CONTEXT = "deployment_context_invalid"
 REJECT_ENVELOPE_MISSING = "envelope_missing"
 
@@ -435,8 +447,13 @@ async def validate_event(
     received_at: str,
     granted_consents: frozenset[str] = frozenset(),
     request_privacy: RequestPrivacySignals = RequestPrivacySignals(),
+    server_credential: bool = False,
 ) -> EventValidationResult:
-    """Run the canonical policy pipeline without persistence or publication."""
+    """Run the canonical policy pipeline without persistence or publication.
+
+    ``server_credential`` admits :data:`SERVER_CREDENTIAL_EVENT_TYPES` from a
+    server-held credential; every other non-SDK type stays rejected.
+    """
 
     required_purpose = EVENT_CONSENT_PURPOSE.get(sdk_event.type)
     decisions: list[dict[str, Any]] = []
@@ -467,7 +484,9 @@ async def validate_event(
     # events as well as public SDK observations. A tenant SDK credential may
     # emit only the explicitly declared subset; otherwise a client could claim
     # that a transaction settled or an agent execution completed.
-    if sdk_event.type not in SDK_EMITTABLE_EVENT_TYPES:
+    if sdk_event.type not in SDK_EMITTABLE_EVENT_TYPES and not (
+        server_credential and sdk_event.type in SERVER_CREDENTIAL_EVENT_TYPES
+    ):
         metrics.increment(
             "ingestion_validation_failed_total", labels={"reason": "not_sdk_emittable"}
         )

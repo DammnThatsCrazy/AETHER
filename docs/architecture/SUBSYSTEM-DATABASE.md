@@ -52,7 +52,7 @@ reviewed_source_commits:
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:5efa2423993f2817275da84fb25008ba2ba81d8b5e300ea76cd7313dae7e9a04"
+  "config/storage_policies.yaml": "sha256:aaf4336c68bec43259eaa5de75bc370f5a93fb91448ee06b3cb0878588ed8efa"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -79,10 +79,10 @@ source_hashes:
   "services/api/alembic/versions/20261205_agent_lineage_fleet_investigations.py": "sha256:48bac5ae22ee78641c75e12020add6784fa60b11658b35b4f3b6f73989597d73"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/lake.py": "sha256:ba4cb42e94ad7934f9063111efbe670be93c48181deaed45f058fc3343fe0109"
-  "services/api/repositories/repos.py": "sha256:fe2d94f66f7df1d52bc135c9021d1039fc39140378587b7ed2b24f123164a324"
+  "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
@@ -250,6 +250,11 @@ the authenticated server-side execution path so it remains distinct from the age
 actor claims. It persists `workflow_run_id` and `workflow_run_invocation_ids`
 when canonical tenant-scoped invocation facts with the same agent and an exact
 `action_id` equal to the stable execution ID resolve to one unambiguous run.
+The run-linked lifecycle and invocation-link writers update a row only through
+`AgentExecutionRepository.record_if_unchanged`, a conditional replace on the
+row's `revision` (or `updated_at` for a row written before revisions); a writer
+that loses re-reads and recomputes, so a stale write cannot overwrite a newer
+status, end time or failure evidence.
 Workflow360 revalidates the tenant, run, agent, action, and invocation IDs
 before exposing an execution as a workflow step; absent or ambiguous links stay
 unknown. An optional `workflow_definition_link` records a caller-reported

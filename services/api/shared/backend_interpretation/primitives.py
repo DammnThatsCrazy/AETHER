@@ -209,6 +209,9 @@ class EpisodeRecord(ContractSpineModel):
     # episode-to-journey association, not an inferred subject/time join and not
     # proof that the episode population is complete for the journey.
     journey_id: Optional[str] = None
+    # The one session an ``activity_session`` episode spans, set by its writer
+    # (journeys/measurement/episodes/session_producer.py); None elsewhere.
+    session_id: Optional[str] = None
     outcome_ids: list[str] = Field(default_factory=list)
     observation_ids: list[str] = Field(default_factory=list)
     evidence_refs: list[EvidenceRef] = Field(default_factory=list)

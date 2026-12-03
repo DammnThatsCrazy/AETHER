@@ -67,6 +67,11 @@ EVIDENCE = EvidenceRef(
 )
 
 
+
+def _limits(slot: dict) -> str:
+    """A slot's stated limits: its build gap and its disclosed limitations."""
+    return " ".join([slot.get("partialImplementationReason") or "", *(slot.get("disclosedLimitations") or ())]).strip()
+
 def test_explicitly_unbound_required_slot_remains_unknown_with_gap_reason() -> None:
     slot, reasons, missing = _compose_slot_content(
         slot_id="contracts",
@@ -189,7 +194,8 @@ async def test_value_financial_risk_frame_runs_both_claim_sources_after_slot_pol
         ("risk360", ["financial_risk"]),
     ]
     assert slot.id == "financial_risk"
-    assert slot.state == "degraded"
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert {claim.kind for claim in slot.claims} == {
         "economic_rollup",
         "risk_dimension_state",
@@ -199,7 +205,7 @@ async def test_value_financial_risk_frame_runs_both_claim_sources_after_slot_pol
         "risk-frame-fact",
     }
     assert slot.freshness.state == "unknown"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert "slot_disclosed_limitations" in slot.reasonCodes
 
 
 @pytest.mark.parametrize("missing_claim_projection", [None, "economic360", "risk360"])
@@ -309,8 +315,8 @@ def test_dispatch_actions_authority_is_bound_without_claiming_slot_completion(
     )
     assert "actions" in slot["canonicalAuthorityRefs"]
     assert "actions" not in slot.get("unboundCanonicalAuthorityRefs", [])
-    assert slot["partialImplementationReason"]
-    assert "Jira" in slot["partialImplementationReason"]
+    assert _limits(slot)
+    assert "Jira" in _limits(slot)
 
 
 @pytest.mark.parametrize(("surface_id", "slot_id"), [
@@ -322,7 +328,7 @@ def test_mcp_invocation_and_receipt_backed_resource_reads_remain_bounded(surface
     assert "resources" in slot["canonicalAuthorityRefs"]
     assert "resources" not in slot.get("unboundCanonicalAuthorityRefs", [])
     assert "actions" in slot["canonicalAuthorityRefs"]
-    reason = slot["partialImplementationReason"].lower()
+    reason = _limits(slot).lower()
     for bounded_limit in (
         "server-owned",
         "public https mcp",
@@ -354,7 +360,7 @@ def test_value360_confidence_binds_scoped_governance_without_calibration() -> No
     }
     assert not confidence.get("unboundCanonicalAuthorityRefs")
     assert not confidence.get("authorityGapReason")
-    reason = confidence["partialImplementationReason"]
+    reason = _limits(confidence)
     assert "authenticated administrator approval or rejection" in reason
     assert "value-credit-temporal-eligibility.v1" in reason
     assert "Confidence calibration remains unvalidated" in reason
@@ -390,7 +396,7 @@ def test_account360_communications_binding_is_exact_entity_and_partial() -> None
     assert binding["role"] == "primary"
     assert binding["sectionIds"] == ("evidence", "interactions", "timeline")
     assert binding["subjectKinds"] == ("entity",)
-    reason = communications["partialImplementationReason"]
+    reason = _limits(communications)
     assert "account/workspace aliases" in reason
     assert "member fanout" in reason
     assert "does not evaluate freshness" in reason
@@ -893,8 +899,8 @@ async def test_frame_runtime_routes_journey_communications_to_communication360()
     slot = frame.slots[0]
     assert frame.subject == ProjectionSubject(kind="journey", id="journey-1")
     assert slot.id == "communications"
-    assert slot.state == "degraded"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert [claim.id for claim in slot.claims] == [
         "communication360.journey-1.exact-fact"
     ]
@@ -1028,14 +1034,14 @@ async def test_agent360_risk_slot_routes_agent_subject_to_canonical_risk360() ->
         ("agent360", "agent", ("state",)),
         ("risk360", "agent", ("evidence", "findings")),
     ]
-    assert frame.slots[0].state == "degraded"
-    assert "slot_partial_implementation" in frame.slots[0].reasonCodes
+    assert frame.slots[0].state == "available"
+    assert "slot_disclosed_limitations" in frame.slots[0].reasonCodes
     agent_risk_slot = next(
         item
         for item in PRODUCT_360_SURFACE_DEFINITIONS["agent360"]["domainSlots"]
         if item["id"] == "risk_summary"
     )
-    assert agent_risk_slot["partialImplementationReason"] in frame.slots[0].reasonCodes
+    assert agent_risk_slot["disclosedLimitations"][0] in frame.slots[0].reasonCodes
     risk_payload = next(
         payload
         for payload in frame.slots[0].content["sections"]
@@ -1124,8 +1130,8 @@ async def test_support360_risk_slot_routes_exact_support_case_to_risk360_after_p
     assert events == [("policy", "support360"), ("projection", "risk360")]
     slot = frame.slots[0]
     assert slot.id == "risk"
-    assert slot.state == "degraded"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert [claim.id for claim in slot.claims] == [
         "risk360.support-case-assessment-1"
     ]
@@ -1214,8 +1220,8 @@ def test_partial_financial_contagion_claim_does_not_complete_risk_slot() -> None
         frame_policy=Experience360PolicyDisposition(state="allowed"),
     ).slots[0]
 
-    assert slot.state == "degraded"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert any(
         "Causal contagion, exposure, loss" in reason for reason in slot.reasonCodes
     )
@@ -1247,7 +1253,14 @@ def test_value_conversion_inventory_routes_exact_conversion_claim_with_partial_s
                 id="evidence",
                 state="available",
                 content={"conversion_inventory": {"evidenceRefs": [conversion_ref]}},
-            )
+            ),
+            # The slot binds the per-observation section, which carries only
+            # the conversion inventory's own state.
+            ProjectionSection(
+                id="conversion_inventory",
+                state="available",
+                content={"state": "available", "evidenceRefs": [conversion_ref]},
+            ),
         ],
         claims=[
             ClaimEnvelope(
@@ -1270,8 +1283,8 @@ def test_value_conversion_inventory_routes_exact_conversion_claim_with_partial_s
         frame_policy=Experience360PolicyDisposition(state="allowed"),
     ).slots[0]
 
-    assert slot.state == "degraded"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert any(
         "wallet-cluster crosswalks, historical replay" in reason
         for reason in slot.reasonCodes
@@ -1515,7 +1528,8 @@ async def test_identity360_scopes_direct_authority_reads_and_attaches_lineage() 
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             authority_calls.append(
                 (
                     tenant_id,
@@ -1633,7 +1647,8 @@ async def test_identity360_preserves_partial_direct_authority_slot_state() -> No
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             return Identity360Result(
                 tenant_id=tenant_id,
                 subject_kind=subject_kind,
@@ -1708,7 +1723,8 @@ async def test_identity360_source_subject_uses_identity_record_not_provider_sour
             )
 
     class IdentityProvider:
-        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None):
+        async def read(self, tenant_id, subject_kind, subject_id, *, requested_slot_ids=None,
+                       policy_decisions=None):
             authority_calls.append(
                 (
                     tenant_id,
@@ -2754,7 +2770,7 @@ async def test_profile_risk_summary_routes_exact_entity_to_risk360_after_policy(
     ]
     assert events[1] == ("projection", "risk360", entity_id)
     slot = frame.slots[0]
-    assert slot.state == "degraded"
+    assert slot.state == "available"
     assert slot.content is not None
     assert [claim.id for claim in slot.claims] == [
         "risk360.assessment.profile-risk-entity-1"
@@ -2766,7 +2782,7 @@ async def test_profile_risk_summary_routes_exact_entity_to_risk360_after_policy(
         "state",
         "summary",
     }
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert "slot_disclosed_limitations" in slot.reasonCodes
 
 
 @pytest.mark.asyncio
@@ -2882,7 +2898,7 @@ async def test_profile_value_summary_routes_exact_subject_to_economic360_after_p
     assert {
         item.sectionId for item in slot.provenance if item.sourceKind == "section"
     } == expected_sections
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert "slot_disclosed_limitations" in slot.reasonCodes
 
 
 @pytest.mark.asyncio
@@ -2974,7 +2990,7 @@ async def test_profile_relationships_routes_exact_entity_to_profile360_after_pol
     assert runtime.calls == [("profile360", entity_id, ("relationships",))]
     assert events[1] == ("projection", "profile360", entity_id)
     slot = frame.slots[0]
-    assert slot.state == "degraded"
+    assert slot.state == "available"
     assert slot.content is not None
     assert [claim.id for claim in slot.claims] == [
         "profile360.relationship-event.profile-relationship-1"
@@ -2983,7 +2999,7 @@ async def test_profile_relationships_routes_exact_entity_to_profile360_after_pol
     assert {item.sectionId for item in slot.provenance if item.sourceKind == "section"} == {
         "relationships",
     }
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert "slot_disclosed_limitations" in slot.reasonCodes
 
 
 @pytest.mark.asyncio
@@ -3115,7 +3131,7 @@ async def test_profile_location_temporal_routes_exact_entity_to_geographic360_af
     assert runtime.calls == [("geographic360", entity_id, ("evidence", "timeline"))]
     assert events[1] == ("projection", "geographic360", entity_id)
     slot = frame.slots[0]
-    assert slot.state == "degraded"
+    assert slot.state == "available"
     assert slot.content is not None
     assert [claim.id for claim in slot.claims] == [
         "profile_location_temporal.entity.profile-location-entity-1"
@@ -3125,4 +3141,43 @@ async def test_profile_location_temporal_routes_exact_entity_to_geographic360_af
         "evidence",
         "timeline",
     }
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert "slot_disclosed_limitations" in slot.reasonCodes
+
+
+def _slot_state_frame(state_section: ProjectionSection):
+    claim = ClaimEnvelope(
+        id="profile-claim-slot-state", kind="identity_observation", subject=SUBJECT,
+        evidenceRefs=[EVIDENCE], claims=["The entity has an observed profile record."],
+        domainSlotIds=[SLOT_ID],
+    )
+    return _compose(_result(
+        [
+            ProjectionSection(id="summary", state="available",
+                              content={"entityId": SUBJECT.id, "evidenceRefs": [EVIDENCE]}),
+            state_section,
+        ],
+        degradation=ProjectionDegradation(level="partial", reasons=["dependency_unavailable"]),
+        claims=[claim],
+    ))
+
+
+def test_a_shared_section_states_this_slots_own_state() -> None:
+    # The shared section is degraded for a sibling slot, but reports this slot
+    # complete: the slot is composed from its own state.
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="degraded", content={"evidenceRefs": [EVIDENCE]},
+        slotStates={SLOT_ID: "available"},
+    ))
+    slot = frame.slots[0]
+    assert slot.state == "available"
+    assert "slot_contains_partial_evidence" not in slot.reasonCodes
+
+
+def test_a_slot_state_can_hold_back_an_available_shared_section() -> None:
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="available", content={"evidenceRefs": [EVIDENCE]},
+        slotStates={SLOT_ID: "degraded"},
+    ))
+    slot = frame.slots[0]
+    assert slot.state == "degraded"
+    assert "bound_projection_section_degraded" in slot.reasonCodes

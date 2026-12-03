@@ -68,6 +68,7 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PROJECTION_SECTION_STATES,
 )
 from shared.intelligence_projections.registry import ProviderRegistry
 from shared.geo.generated_taxonomy import (
@@ -89,6 +90,12 @@ GEOGRAPHIC_SUBJECT_KINDS = ("entity", "population", "source")
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary",
     "state",
+    "activity_density",
+    "journeys",
+    "campaigns",
+    "profiles",
+    "value",
+    "risk",
     "timeline",
     "evidence",
     "findings",
@@ -109,6 +116,26 @@ LOCATION_REQUIRED_SLOT_IDS: tuple[str, ...] = (
     "risk",
     "normalization",
     "evidence_trace",
+)
+
+# Slots whose content comes from an authority beyond the shared location
+# authorities (Gold heatmap, journeys, campaigns, identity, economic and risk
+# facts) render in their own section. The shared ``state`` section is bound by
+# every location slot, so it may only cite the authorities they all share;
+# carrying another slot's authority there would put that authority's content
+# into slots that do not own it.
+SLOT_SCOPED_SECTION_IDS: tuple[str, ...] = (
+    "activity_density",
+    "journeys",
+    "campaigns",
+    "profiles",
+    "value",
+    "risk",
+)
+_SHARED_STATE_AUTHORITIES: tuple[str, ...] = (
+    "locations",
+    "context_capsules",
+    "geo_temporal_timezone_assertions",
 )
 
 _UNSUPPORTED_SLOT_REASONS = {
@@ -917,17 +944,19 @@ class Geographic360Provider:
             ),
         )
 
+        state_section, slot_sections = self._state_section(
+            request,
+            view,
+            rows,
+            activity_slot,
+            timezone_slot=timezone_slot,
+            normalization_slot=normalization_slot,
+            related_slots=related_slots,
+        )
         sections = [
             self._summary_section(request, view, rows, surface_mode),
-            self._state_section(
-                request,
-                view,
-                rows,
-                activity_slot,
-                timezone_slot=timezone_slot,
-                normalization_slot=normalization_slot,
-                related_slots=related_slots,
-            ),
+            state_section,
+            *slot_sections,
             self._timeline_section(request, view, rows),
             self._evidence_section(view),
             self._findings_section(request, view, rows),
@@ -1076,8 +1105,12 @@ class Geographic360Provider:
         timezone_slot: Optional[dict[str, Any]] = None,
         normalization_slot: Optional[dict[str, Any]] = None,
         related_slots: Optional[dict[str, dict[str, Any]]] = None,
-    ) -> ProjectionSection:
-        """state — typed per-dimension state (unknown != empty != 0 != missing)."""
+    ) -> tuple[ProjectionSection, list[ProjectionSection]]:
+        """state — typed per-dimension state (unknown != empty != 0 != missing).
+
+        Returns the shared state section and one section per slot-scoped slot
+        (``SLOT_SCOPED_SECTION_IDS``), each citing only its own authorities.
+        """
         posture = view.posture
         dims: list[dict[str, Any]] = []
 
@@ -1212,22 +1245,52 @@ class Geographic360Provider:
             normalization_slot=normalization_slot,
             related_slots=related_slots,
         )
-        authorities = ["locations", "context_capsules"]
-        if activity_density_slot.get("evidenceRefs"):
-            authorities.append("gold_temporal_heatmap")
-        authorities.append("geo_temporal_timezone_assertions")
-        for slot in (related_slots or {}).values():
-            for authority in slot.get("canonicalAuthorities", []):
+        slot_sections: list[ProjectionSection] = []
+        for slot_id in SLOT_SCOPED_SECTION_IDS:
+            slot = required_slots.get(slot_id)
+            if slot is None:
+                continue
+            authorities = list(_SHARED_STATE_AUTHORITIES)
+            if slot_id == "activity_density" and slot.get("evidenceRefs"):
+                authorities.append("gold_temporal_heatmap")
+            for authority in slot.get("canonicalAuthorities", []) or []:
                 if isinstance(authority, str) and authority not in authorities:
                     authorities.append(authority)
-        return ProjectionSection(
+            slot_state = slot.get("state")
+            slot_sections.append(
+                ProjectionSection(
+                    id=slot_id,
+                    state=(  # type: ignore[arg-type]
+                        slot_state
+                        if slot_state in PROJECTION_SECTION_STATES
+                        else "degraded"
+                        if slot_state == "partial"
+                        else "unknown"
+                    ),
+                    title=f"Location {slot_id.replace('_', ' ')}",
+                    content=slot,
+                    warnings=[str(slot["reasonCode"])] if slot.get("reasonCode") else None,
+                    canonicalAuthorityRefs=authorities,
+                )
+            )
+        shared_slots = {
+            slot_id: slot
+            for slot_id, slot in required_slots.items()
+            if slot_id not in SLOT_SCOPED_SECTION_IDS
+        }
+        state_section = ProjectionSection(
             id="state",
             state=worst,  # type: ignore[arg-type]
             title="Geographic state",
-            content={"dimensions": dims, "requiredSlots": required_slots},
+            content={
+                "dimensions": dims,
+                "requiredSlots": shared_slots,
+                "slotScopedSections": list(SLOT_SCOPED_SECTION_IDS),
+            },
             warnings=[d["reason"] for d in dims if d["reason"] is not None] or None,
-            canonicalAuthorityRefs=authorities,
+            canonicalAuthorityRefs=list(_SHARED_STATE_AUTHORITIES),
         )
+        return state_section, slot_sections
 
     def _timeline_section(
         self,

@@ -396,7 +396,42 @@ export function MembersHub() {
     onSuccess: () => queryCache.invalidatePrefix(MEMBERS),
     onError: (message, input) => setFailure(`Could not remove ${input.who}. ${message}`),
   });
+  const resetTwoStep = useMutation({
+    mutationFn: (input: { memberId: string; who: string }) => api.organization.resetMemberTwoStep(input.memberId),
+    onSuccess: () => queryCache.invalidatePrefix(MEMBERS),
+    onError: (message, input) => setFailure(`Could not reset ${input.who}'s two-step verification. ${message}`),
+  });
+  const signOut = useMutation({
+    mutationFn: (input: { memberId: string; who: string }) => api.organization.signOutMember(input.memberId),
+    onError: (message, input) => setFailure(`Could not sign ${input.who} out. ${message}`),
+  });
+  const { user } = useAuth();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function resetMemberTwoStep(memberId: string, who: string): Promise<boolean> {
+    setFailure(null);
+    setNotice(null);
+    setPendingId(memberId);
+    const result = await resetTwoStep.mutate({ memberId, who });
+    setPendingId(null);
+    if (result) setNotice(`Two-step verification is off for ${who}. They can sign in with their password and set it up again.`);
+    return result !== null;
+  }
+
+  async function signOutMember(memberId: string, who: string): Promise<boolean> {
+    setFailure(null);
+    setNotice(null);
+    setPendingId(memberId);
+    const result = await signOut.mutate({ memberId, who });
+    setPendingId(null);
+    if (result) {
+      setNotice(result.revoked_count === 0
+        ? `${who} had no active sessions.`
+        : `Signed ${who} out of ${result.revoked_count} session${result.revoked_count === 1 ? '' : 's'}.`);
+    }
+    return result !== null;
+  }
 
   async function setRole(memberId: string, who: string, role: Exclude<MemberRole, 'owner'>) {
     setFailure(null);
@@ -428,6 +463,10 @@ export function MembersHub() {
           people.map(m => {
             const who = m.display_name ?? m.email ?? m.user_id;
             const busy = pendingId === m.member_id;
+            // The two-step status only comes back for owners and admins, so it
+            // doubles as "you may manage this person's sign-in". Never your own
+            // row: that is handled in your personal settings.
+            const canManageSignIn = typeof m.two_step_enabled === 'boolean' && m.role !== 'owner' && m.user_id !== user?.id;
             return (
               <SettingsRow
                 key={m.member_id}
@@ -454,8 +493,31 @@ export function MembersHub() {
                   </span>
                 )}
                 {m.status !== 'active' && <TonePill tone="amber">{m.status}</TonePill>}
+                {typeof m.two_step_enabled === 'boolean' && (
+                  <span data-testid={`two-step-${m.member_id}`}>
+                    <TonePill tone={m.two_step_enabled ? 'sage' : 'amber'}>{m.two_step_enabled ? 'Two-step on' : 'No two-step'}</TonePill>
+                  </span>
+                )}
                 {m.role !== 'owner' && (
-                  <span className="ml-auto">
+                  <span className="ml-auto flex flex-wrap items-center gap-2">
+                    {canManageSignIn && m.two_step_enabled && (
+                      <ConfirmAction
+                        label="Reset two-step"
+                        question={`Turn off two-step for ${who}?`}
+                        busy={busy}
+                        onConfirm={() => resetMemberTwoStep(m.member_id, who)}
+                        testId={`reset-two-step-${m.member_id}`}
+                      />
+                    )}
+                    {canManageSignIn && (
+                      <ConfirmAction
+                        label="Sign out everywhere"
+                        question={`Sign ${who} out of every session?`}
+                        busy={busy}
+                        onConfirm={() => signOutMember(m.member_id, who)}
+                        testId={`sign-out-${m.member_id}`}
+                      />
+                    )}
                     <ConfirmAction
                       label="Remove"
                       question={`Remove ${who}?`}
@@ -470,6 +532,9 @@ export function MembersHub() {
           })
         )}
         {failure && <WriteError>{failure}</WriteError>}
+        {notice && (
+          <div className="pb-1 pt-2" data-testid="members-notice"><InlineNotice tone="sage">{notice}</InlineNotice></div>
+        )}
       </SettingsBlock>
       <SettingsBlock title="Access">
         <LinkRow label="Your permissions" description="The permissions resolved for your account." to="/security" />
@@ -649,8 +714,13 @@ export function SecurityHub() {
         <LinkRow label="Policy decisions" description="Recent policy decisions and their outcomes." to="/security" />
         <LinkRow label="Audit exports" description="Export recommendation and decision audit trails." to="/audit-exports" />
       </SettingsBlock>
+      <SettingsBlock title="Your sign-in" sub="Each person manages their own, whatever their role." testId="settings-security-sign-in">
+        <LinkRow label="Two-step verification" description="Require an authenticator code when you sign in." to="/settings?section=personal" />
+        <LinkRow label="Sessions" description="Where you are signed in, and signing out other devices." to="/settings?section=sessions" />
+        <LinkRow label="Who has two-step on" description="Owners and admins see each member's status." to="/settings?section=members" />
+      </SettingsBlock>
       <SettingsBlock title="Not available yet" sub="These controls are part of the design but have no backend setting yet.">
-        <UnavailableRow label="Authentication" description="Single sign-on, two-step verification and allowed email domains." />
+        <UnavailableRow label="Workspace authentication" description="Single sign-on, requiring two-step for everyone, and allowed email domains." />
         <UnavailableRow label="Approvals" description="Which actions need a person to approve them." />
         <UnavailableRow label="Privacy defaults and consent handling" description="Identifier masking, reveal reasons and consent rules." />
       </SettingsBlock>
@@ -789,7 +859,7 @@ export function SessionsHub() {
       {sessions.isLoading || sessions.error ? (
         <ReadState loading={sessions.isLoading} error={sessions.error} label="sessions" />
       ) : rows.length === 0 ? (
-        <EmptyRow>No sign-in sessions are recorded for this workspace.</EmptyRow>
+        <EmptyRow>No sign-in sessions are recorded for you.</EmptyRow>
       ) : (
         rows.map(s => (
           <SettingsRow

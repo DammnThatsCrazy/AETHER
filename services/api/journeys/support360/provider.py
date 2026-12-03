@@ -2269,7 +2269,11 @@ class Support360Provider(IntelligenceProjectionProvider):
                         ClaimEnvelope(
                             id=f"support360.callback.{callback['callbackId']}.{callback['lastSourceEventId']}",
                             kind="support_callback_schedule_execution_observation",
-                            subject=ProjectionSubject(kind="callback", id=callback["callbackId"]),
+                            # A claim is about the subject being read (the
+                            # case); the callback stays identified by the claim
+                            # id and its evidence. A callback-kind subject here
+                            # failed every case frame that had a callback.
+                            subject=request.subject,
                             evidenceRefs=callback_refs,
                             claims=[
                                 "The tenant-authorized ingress accepted this source-asserted callback schedule or execution event for the exact canonical support case under the verified provider connection."

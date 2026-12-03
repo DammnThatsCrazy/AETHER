@@ -22,6 +22,7 @@ set by billing or an operator, not by the tenant.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import sys
 import time
@@ -34,7 +35,8 @@ from seeded_agentic_journey import _apply_staging_flags  # noqa: E402
 
 TENANT = "local-development"
 ANONYMOUS = "seed-campaign-anon-1"
-USER = "seed-campaign-user-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-campaign-user-1")
 SESSION = "seed-campaign-session-1"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
 UTM = {
@@ -156,10 +158,14 @@ def _journey() -> dict:
                 break
             time.sleep(0.5)
 
-        for surface, kind in SURFACES:
+        # Signals360 describes the exact landing event, linked to the campaign
+        # by its tenant-scoped touchpoint.
+        reads = [(surface, kind, campaign_id, surface) for surface, kind in SURFACES]
+        reads.append(("signals360", "event", "seed-campaign-evt-0", "signals360:event"))
+        for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
-                         {"surfaceId": surface, "subject": {"kind": kind, "id": campaign_id}})
-            frames[surface] = [
+                         {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
+            frames[key] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
                 for slot in frame["slots"]

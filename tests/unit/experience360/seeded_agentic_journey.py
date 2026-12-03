@@ -58,6 +58,10 @@ def _apply_staging_flags() -> None:
     )
     for flag in manifest["runtime"]["flags"]["on"]:
         os.environ[flag] = "true"
+    # Named settings staging's task definitions carry (graph mutation gateway
+    # and rights rollouts in shadow), so journeys see staging's behaviour.
+    for name, value in (manifest["runtime"]["flags"].get("task_settings") or {}).items():
+        os.environ[name] = str(value)
     # Staging runs on AWS; the fixture keeps local in-memory storage.
     os.environ["AETHER_ENV"] = "local"
     os.environ.setdefault("JWT_SECRET", "seeded-journey-secret")

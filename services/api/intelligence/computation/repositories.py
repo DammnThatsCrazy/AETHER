@@ -446,6 +446,59 @@ class ComputedResultsRepository:
         got = await pool.fetch(q, tenant_id, subject_type, subject_id, limit)
         return [json.loads(row["data"]) for row in got]
 
+    async def delete_for_subject(
+        self, tenant_id: str, subject_type: str, subject_id: str,
+    ) -> dict[str, int]:
+        """Hard-delete every result for an exact tenant subject (a data-subject erasure).
+
+        Active and superseded results both go, with the restatement rows that
+        name them, so no historical value for the subject survives.
+        """
+        if not tenant_id or not subject_type or not subject_id:
+            raise ValueError("tenant_id, subject_type, and subject_id are required")
+        pool = await self._backend()
+        if pool is None:
+            ids = {
+                result_id for result_id, row in self._results.items()
+                if row.get("tenant_id") == tenant_id
+                and isinstance(row.get("dimensions"), dict)
+                and row["dimensions"].get("subject_type") == subject_type
+                and row["dimensions"].get("subject_id") == subject_id
+            }
+            for result_id in ids:
+                del self._results[result_id]
+            restatements = [
+                key for key, row in self._restatements.items()
+                if row.get("tenant_id") == tenant_id
+                and (row.get("prior_result_id") in ids or row.get("new_result_id") in ids)
+            ]
+            for key in restatements:
+                del self._restatements[key]
+            return {"computed_results": len(ids), "computation_restatements": len(restatements)}
+        async with pool.transaction():  # pragma: no cover - requires real PG
+            rows = await pool.fetch(
+                "SELECT result_id FROM computed_results WHERE tenant_id=$1 "
+                "AND data->'dimensions'->>'subject_type'=$2 "
+                "AND data->'dimensions'->>'subject_id'=$3",
+                tenant_id, subject_type, subject_id,
+            )
+            ids = [row["result_id"] for row in rows]
+            if not ids:
+                return {"computed_results": 0, "computation_restatements": 0}
+            restated = await pool.execute(
+                "DELETE FROM computation_restatements WHERE tenant_id=$1 "
+                "AND (prior_result_id = ANY($2::text[]) OR new_result_id = ANY($2::text[]))",
+                tenant_id, ids,
+            )
+            deleted = await pool.execute(
+                "DELETE FROM computed_results WHERE tenant_id=$1 AND result_id = ANY($2::text[])",
+                tenant_id, ids,
+            )
+        return {
+            "computed_results": _affected(deleted),
+            "computation_restatements": _affected(restated),
+        }
+
     async def restatement_chain(self, tenant_id: str, result_id: str) -> list[dict]:
         """Walk the supersession chain (both directions) for ``result_id``."""
         pool = await self._backend()
@@ -470,6 +523,14 @@ class ComputedResultsRepository:
                 cur = r["new_result_id"]
             return chain
         return chain  # pragma: no cover - requires real PG
+
+
+def _affected(status: Any) -> int:
+    """Row count from an asyncpg command status such as ``DELETE 3``."""
+    try:
+        return int(str(status).rsplit(" ", 1)[-1])
+    except (TypeError, ValueError):
+        return 0
 
 
 _repo_singleton: Optional[ComputedResultsRepository] = None

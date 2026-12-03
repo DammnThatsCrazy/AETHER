@@ -69,6 +69,7 @@ from ingestion.ingestion.validation import (
     build_normalized_payload as _validated_normalized_payload,
     format_rejection,
     get_event_family as _validated_event_family,
+    is_server_credential,
     validate_event,
 )
 # Capability-family metering seam (§7): durable evidence + meter for
@@ -472,6 +473,7 @@ async def ingest_sdk_batch(
         declared_site=declared_site,
         request_id=request_id,
         credential_platform=getattr(tenant, "credential_platform", None),
+        server_credential=is_server_credential(tenant),
     )
     return response_model.model_dump()
 
@@ -547,6 +549,7 @@ async def ingest_events(
     declared_site: str | None = None,
     request_id: str | None = None,
     credential_platform: Optional[str] = None,
+    server_credential: bool = False,
 ) -> BatchResponse:
     """Canonical V1 ingestion spine over a sequence of SDK events.
 
@@ -595,6 +598,7 @@ async def ingest_events(
             received_at=received_at,
             granted_consents=granted_consents,
             request_privacy=request_privacy,
+            server_credential=server_credential,
         )
         result = await _process_single_event(
             sdk_event=sdk_event,
@@ -896,6 +900,7 @@ async def _ingest_batch_v2(
             received_at=received_at,
             granted_consents=granted_consents,
             request_privacy=request_privacy,
+            server_credential=is_server_credential(tenant),
         )
         if not validation.allowed:
             results.append(EventResult(
@@ -1003,6 +1008,17 @@ async def _ingest_batch_v2(
             for candidate, status in zip(candidates, bulk.statuses)
             if status == "accepted"
         ]
+        if accepted_payloads:
+            # A failed, emulated or forged device attestation is risk evidence
+            # on that exact event (never fails ingestion).
+            try:
+                from intelligence.risk360.assessment_producer import assess_event_device_integrity
+
+                await assess_event_device_integrity(
+                    tenant_id=str(tenant.tenant_id), payloads=accepted_payloads
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("event device integrity assessment failed: %s", type(exc).__name__)
         if accepted_payloads:
             from ingestion.sdk_distribution.install_verifier import (
                 schedule_install_projection,

@@ -48,6 +48,7 @@ IDENTITY_KEY = "tiktok.shop.orders_read"
 ORDER_ID = "5770001"
 COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
 PRODUCT_ID = "seed-product-1"
+SUPPORT_CASE, SUPPORT_AGENT = "ticket-1001", "seed-support-agent"
 # A product the provider owns: synced from TikTok Shop's product search (served
 # locally, no network), then also viewed through the SDK, which must not
 # displace the provider revision.
@@ -66,7 +67,8 @@ PRODUCT_SEARCH_RESPONSE = {
                   "inventory": [{"quantity": 3}]}],
     }]},
 }
-USER = "seed-buyer-1"
+# WORLD_USER (world_probe.py) makes every journey act for one shared person.
+USER = os.environ.get("WORLD_USER", "seed-buyer-1")
 ANONYMOUS = "seed-buyer-anon-1"
 ORDER = {
     "order_id": ORDER_ID,
@@ -208,6 +210,16 @@ def _journey() -> dict:
              {"productId": PRODUCT_ID, "name": "Seed Mug", "price": 50, "currency": "USD"}),
             ("product_viewed", "2026-11-22T10:00:30.000Z",
              {"productId": PROVIDER_PRODUCT_ID, "name": "SDK Kettle Name", "price": 41, "currency": "USD"}),
+            # The storefront's recommendation module shows the mug, and the
+            # shopper adds it to the cart and starts checkout: exact
+            # catalog-keyed exposure and cart/checkout observations.
+            ("recommendation_exposed", "2026-11-22T10:00:10.000Z",
+             {"contentType": "product", "contentId": PRODUCT_ID, "recommendationId": "seed-reco-1",
+              "position": 1}),
+            ("cart_item_added", "2026-11-22T10:00:40.000Z",
+             {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "quantity": 1}),
+            ("checkout_started", "2026-11-22T10:00:50.000Z",
+             {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "checkoutId": "seed-checkout-1"}),
             ("order_completed", "2026-11-22T10:01:00.000Z",
              {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
               "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),
@@ -247,6 +259,41 @@ def _journey() -> dict:
         provider_product = client.portal.call(
             lambda: CommerceProductOfferCatalogRepository().get_product(TENANT, CATALOG_PROVIDER_PRODUCT_ID)
         )
+        # A customer-service ticket from the same verified TikTok Shop
+        # connection: opened, assigned to the tenant's support agent, a
+        # callback scheduled and completed, then resolved.
+        call("POST", "/v1/entities", {"entity_id": SUPPORT_AGENT, "entity_type": "agent",
+                                      "display_name": "Seed support agent"})
+        case = call("POST", "/v1/support/cases/ingest", {
+            "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
+            "source_event_id": "ticket-evt-1", "event_type": "support_case_created",
+            "occurred_at": "2026-11-22T11:00:00Z"})["data"]
+        case_id = case["case_id"]
+        call("POST", f"/v1/support/cases/{case_id}/assignments/ingest", {
+            "connection_id": products_connection, "source_assignment_id": "assign-1",
+            "source_revision_id": "assign-1-r1", "source_event_id": "ticket-evt-2",
+            "event_type": "support_agent_assigned", "agent_entity_id": SUPPORT_AGENT,
+            "source_observed_at": "2026-11-22T11:01:00Z", "effective_at": "2026-11-22T11:01:00Z"})
+        call("POST", "/v1/support/cases/callbacks/ingest", {
+            "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
+            "source_event_id": "ticket-evt-3", "event_type": "support_callback_scheduled",
+            "occurred_at": "2026-11-22T11:02:00Z", "scheduled_for": "2026-11-22T12:00:00Z"})
+        call("POST", "/v1/support/cases/callbacks/ingest", {
+            "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
+            "source_event_id": "ticket-evt-4", "event_type": "support_callback_completed",
+            "occurred_at": "2026-11-22T12:00:00Z"})
+        call("POST", "/v1/support/cases/ingest", {
+            "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
+            "source_event_id": "ticket-evt-5", "event_type": "support_case_resolved",
+            "occurred_at": "2026-11-22T12:05:00Z"})
+        frame = call("POST", "/v1/experience360/frames",
+                     {"surfaceId": "support360", "subject": {"kind": "support_case", "id": case_id}})
+        frames["support360"] = [
+            {"id": slot["id"], "state": slot["state"],
+             "reasonCodes": slot.get("reasonCodes", []),
+             "evidenceRefs": len(slot.get("evidenceRefs") or [])}
+            for slot in frame["slots"]
+        ]
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",

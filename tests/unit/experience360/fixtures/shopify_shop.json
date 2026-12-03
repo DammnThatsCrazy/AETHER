@@ -1,0 +1,10 @@
+{
+  "shop": {
+    "id": 83837288518,
+    "name": "Seed Commerce",
+    "domain": "seed-commerce.myshopify.com",
+    "myshopify_domain": "seed-commerce.myshopify.com",
+    "currency": "USD",
+    "iana_timezone": "America/New_York"
+  }
+}

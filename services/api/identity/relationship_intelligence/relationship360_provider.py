@@ -822,12 +822,30 @@ def _section_state(
 ) -> str:
     if read_error:
         return "degraded"
-    if history is None or not (history.present or history.event_count):
+    if history is None:
         return "unknown"
+    if _ledger_complete(history) and not (history.present or history.event_count):
+        # A complete ledger read that never mentions the subject proves it has
+        # no recorded relationships.
+        return "empty"
+    if not (history.present or history.event_count):
+        return "unknown"
+    if _ledger_complete(history):
+        # The replay read the tenant's whole ledger prefix: what it shows is
+        # complete through that ledger offset (an empty read proves absence).
+        return "available" if has_data else "empty"
     if not has_data:
         return "unknown"
-    # The canonical replay APIs do not expose a completeness watermark.
+    # Without the replay's completeness watermark the prefix may be partial.
     return "degraded"
+
+
+def _ledger_complete(history: Optional[SubjectHistory]) -> bool:
+    return history is not None and getattr(history, "ledger_complete", None) is True
+
+
+def _coverage(history: Optional[SubjectHistory]) -> str:
+    return "complete_through_mutation_ledger" if _ledger_complete(history) else "unknown"
 
 
 def _evidence_section(
@@ -927,7 +945,9 @@ def _interactions_section(
 ) -> ProjectionSection:
     rendered_edges = live_edges[:_MAX_INTERACTION_EDGES]
     warnings = (
-        ["edge_state_is_limited_to_the_replayed_ledger_prefix"] if history is not None else []
+        ["edge_state_is_limited_to_the_replayed_ledger_prefix"]
+        if history is not None and not _ledger_complete(history)
+        else []
     )
     if len(live_edges) > _MAX_INTERACTION_EDGES:
         warnings.append("live_relationship_edge_cap_applied")
@@ -941,7 +961,7 @@ def _interactions_section(
             "renderedCount": len(rendered_edges),
             "truncated": len(rendered_edges) < len(live_edges),
             "stateBasis": "GraphHistoryReplay over the tenant graph mutation ledger",
-            "coverage": "unknown",
+            "coverage": _coverage(history),
         },
         warnings=warnings or None,
     )
@@ -1004,7 +1024,15 @@ def _summary_section(
     source_scope: Optional[SourceSubjectScopeRead] = None,
 ) -> ProjectionSection:
     has_subject = bool(history and (history.present or history.event_count))
-    state = "degraded" if read_error or history is not None else "unknown"
+    if read_error:
+        state = "degraded"
+    elif history is None:
+        state = "unknown"
+    elif _ledger_complete(history):
+        # Complete through the mutation ledger: the summary is a whole read.
+        state = "available" if has_subject else "empty"
+    else:
+        state = "degraded"
     return ProjectionSection(
         id="summary",
         state=state,  # type: ignore[arg-type]
@@ -1015,7 +1043,7 @@ def _summary_section(
             "knowledgeAnchor": anchor or "known_now",
             "relationshipEventCount": len(edge_events),
             "replayedLiveEdgeCount": len(live_edges),
-            "coverage": "unknown",
+            "coverage": _coverage(history),
             "freshness": {
                 "state": "unknown",
                 "latestRecordedAt": _latest_recorded_at(edge_events),
@@ -1058,7 +1086,7 @@ def _summary_section(
             ),
         },
         warnings=(
-            ["ledger_replay_completeness_is_unknown"]
+            (None if _ledger_complete(history) else ["ledger_replay_completeness_is_unknown"])
             if history is not None
             else ([read_error] if read_error else None)
         ),
@@ -1108,7 +1136,9 @@ def _timeline_section(
             "coverage": "unknown",
             "temporalBasis": "recordedAt is knowledge time; validFrom is valid time",
         },
-        warnings=page_warnings or (["ledger_replay_completeness_is_unknown"] if history else None),
+        warnings=page_warnings or (
+            ["ledger_replay_completeness_is_unknown"] if history and not _ledger_complete(history) else None
+        ),
     )
 
 
@@ -1241,11 +1271,7 @@ def _anchor_lineage(lineage: dict[str, Any], anchor: str) -> dict[str, Any]:
 def _parse_instant(value: Any) -> Optional[datetime]:
     if not value:
         return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value)
 
 
 def _agent_spawned_agents_section(

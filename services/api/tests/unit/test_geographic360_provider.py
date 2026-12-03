@@ -46,6 +46,7 @@ from graph.geographic360.provider import (
     GeographicPosture,
     GeographicView,
     LOCATION_REQUIRED_SLOT_IDS,
+    SLOT_SCOPED_SECTION_IDS,
     LocationRow,
     OUTPUT_SECTIONS,
     RepositoryGeographicActivityDensityReader,
@@ -328,8 +329,18 @@ async def test_entity_projection_is_a_valid_typed_result():
     ids = {e["id"] for e in evidence.content["evidence"]}
     assert ids == {"location:loc-primary", "location:loc-egress"}
     assert all(e["source"] == "location_facts" for e in evidence.content["evidence"])
-    required_slots = state.content["requiredSlots"]
-    assert list(required_slots) == list(LOCATION_REQUIRED_SLOT_IDS)
+    sections = _sections(result)
+    # Slot-scoped slots render in their own sections; the shared state section
+    # carries the rest and cites only the shared location authorities.
+    required_slots = {
+        **state.content["requiredSlots"],
+        **{slot_id: sections[slot_id].content for slot_id in SLOT_SCOPED_SECTION_IDS},
+    }
+    assert set(required_slots) == set(LOCATION_REQUIRED_SLOT_IDS)
+    assert not set(state.content["requiredSlots"]) & set(SLOT_SCOPED_SECTION_IDS)
+    assert state.canonicalAuthorityRefs == [
+        "locations", "context_capsules", "geo_temporal_timezone_assertions",
+    ]
     assert required_slots["place_summary"]["state"] == "available"
     assert required_slots["geo_hierarchy"]["state"] == "available"
     assert required_slots["evidence_trace"]["state"] == "available"
@@ -559,7 +570,7 @@ async def test_activity_density_without_exact_location_fact_reference_stays_unkn
     request = _request()
     result = await provider.project(request, await _context(request))
 
-    slot = _sections(result)["state"].content["requiredSlots"]["activity_density"]
+    slot = _sections(result)["activity_density"].content
     assert activity_reader.calls == [(TENANT, "ent-portland", 200)]
     assert slot["state"] == "unknown"
     assert slot["reasonCode"] == (
@@ -623,7 +634,7 @@ async def test_activity_density_drops_foreign_rows_and_marks_partial_coverage():
 
     result = await provider.project(request, await _context(request))
 
-    slot = _sections(result)["state"].content["requiredSlots"]["activity_density"]
+    slot = _sections(result)["activity_density"].content
     assert slot["state"] == "degraded"
     assert slot["reasonCode"] == "temporal_activity_density_read_incomplete"
     assert slot["content"]["pointCountComplete"] is False

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 
@@ -28,6 +29,7 @@ class JourneyRepository:
     async def _pool(self):
         return await get_pool()
 
+    @advances_watermark("journeys")
     async def create_version(
         self,
         journey: dict[str, Any],
@@ -349,6 +351,36 @@ class JourneyRepository:
                 {"LIMIT $3" if limit is not None else ""}
                 """,
                 *([tenant_id, profile_id, limit] if limit is not None else [tenant_id, profile_id]),
+            )
+            return [dict(r) for r in rows]
+
+    async def find_current_by_touchpoint_id(
+        self, tenant_id: str, touchpoint_id: str, *, limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Current journey versions whose recorded ``touchpoint_ids`` hold this id.
+
+        An exact containment read: callers needing one canonical journey pass a
+        small ``limit`` and treat more than one match as ambiguous.
+        """
+        if not tenant_id or not touchpoint_id or limit <= 0:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [
+                v for v in _local_store.values()
+                if v.get("tenant_id") == tenant_id
+                and v.get("is_current")
+                and touchpoint_id in [str(t) for t in (v.get("touchpoint_ids") or [])]
+            ]
+            return rows[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM journey_versions
+                WHERE tenant_id=$1 AND is_current=TRUE AND touchpoint_ids @> $2::jsonb
+                LIMIT $3
+                """,
+                tenant_id, json.dumps([touchpoint_id]), limit,
             )
             return [dict(r) for r in rows]
 

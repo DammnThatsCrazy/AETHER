@@ -74,6 +74,7 @@ from value.economic.revenue_adjustment_observations import (
 # Sections the registry declares for economic360 (must match outputSections).
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
+    "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
 )
 
 # Product-frame slots are explicit routing metadata. The composer deliberately
@@ -206,6 +207,57 @@ def _dependency_missing(dep_state: list[Any], projection_id: str) -> bool:
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+
+
+#: Per-observation sections. The combined ``evidence`` section degrades when
+#: ANY of its observations is partial (an LTV that cannot prove lifetime
+#: coverage degraded conversions, revenue and attribution with it). Each
+#: observation is also emitted as its own section carrying only its own state,
+#: so a slot binds to exactly the observation it reads.
+_OBSERVATION_SECTIONS = (
+    ("conversion_inventory", "Conversion inventory"),
+    ("revenue_events", "Revenue events"),
+    ("ltv", "Lifetime value evidence"),
+    ("attribution_credits", "Attribution credits"),
+    ("value_reconciliation", "Value reconciliation"),
+)
+_SECTION_STATES = {"available", "degraded", "empty", "missing", "unknown", "stale", "suppressed"}
+
+
+def _observation_sections(
+    *,
+    conversion_inventory: Optional[dict[str, Any]],
+    revenue_adjustments: Optional[dict[str, Any]],
+    ltv_observation: Optional[dict[str, Any]],
+    attribution_credits: Optional[dict[str, Any]],
+    value_reconciliation: Optional[dict[str, Any]],
+) -> list[ProjectionSection]:
+    observations = {
+        "conversion_inventory": conversion_inventory,
+        "revenue_events": revenue_adjustments,
+        "ltv": ltv_observation,
+        "attribution_credits": attribution_credits,
+        "value_reconciliation": value_reconciliation,
+    }
+    sections: list[ProjectionSection] = []
+    for section_id, title in _OBSERVATION_SECTIONS:
+        observation = observations[section_id]
+        if not isinstance(observation, dict) or not observation:
+            sections.append(ProjectionSection(
+                id=section_id, state="unknown", title=title,
+                content={"reasonCode": f"{section_id}_not_observed_for_subject"},
+                warnings=[f"{section_id}_not_observed_for_subject"],
+            ))
+            continue
+        state = str(observation.get("state") or "unknown")
+        if state not in _SECTION_STATES:
+            state = "unknown"
+        reason = observation.get("reason")
+        sections.append(ProjectionSection(
+            id=section_id, state=state, title=title, content=observation,
+            warnings=[str(reason)] if state != "available" and reason else None,
+        ))
+    return sections
 
 class EconomicSourceReader(Protocol):
     """Canonical economic read seam for the provider.
@@ -2138,7 +2190,9 @@ class RepositoryEconomicSourceReader:
             definition_id = str(row.get("definition_id") or "")
             result_id = str(row.get("result_id") or row.get("context_hash") or "")
             metric_name = "campaign_spend" if subject.kind == "campaign" else "economic_value"
-            if "gross_revenue" in definition_id or "revenue" in definition_id:
+            if definition_id in _COMMERCE_COMPONENT_METRICS:
+                metric_name = _COMMERCE_COMPONENT_METRICS[definition_id]
+            elif "gross_revenue" in definition_id or "revenue" in definition_id:
                 metric_name = "gross_value"
             currency = str(row.get("currency") or "").strip()
             explicit_usd_raw = next(
@@ -2193,6 +2247,27 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except (TypeError, ValueError, ArithmeticError):
         return None
+
+
+#: Computed commerce value (value/economic/commerce_value_producer.py) is one
+#: measurement in three components. Each keeps its own metric; only net value
+#: is a value contribution, since gross and refunds are already inside it.
+_COMMERCE_COMPONENT_METRICS = {
+    "measurement.gross_value": "gross_value",
+    "measurement.refunds": "refund_value",
+    "measurement.net_value": "net_value",
+}
+_NON_ADDITIVE_COMMERCE_COMPONENTS = frozenset({
+    "computed_results:measurement.gross_value",
+    "computed_results:measurement.refunds",
+})
+
+
+def _counts_as_value(record: dict[str, Any]) -> bool:
+    """Whether a record contributes to the subject's value total."""
+    return not _is_ai_execution_cost(record) and (
+        record.get("_source") not in _NON_ADDITIVE_COMMERCE_COMPONENTS
+    )
 
 
 def _is_ai_execution_cost(record: dict[str, Any]) -> bool:
@@ -3396,7 +3471,7 @@ class Economic360Provider:
         # AI execution costs are costs of operating the agent, not positive
         # business value. Keep them observable in their dedicated metric while
         # excluding them from the generic value rollup and its claims.
-        value_records = [record for record in tenant_filtered if not _is_ai_execution_cost(record)]
+        value_records = [record for record in tenant_filtered if _counts_as_value(record)]
 
         # Canonical safe rollup + value diagnostics over business-value records.
         rollup = self._safe_rollup(value_records)
@@ -3512,6 +3587,13 @@ class Economic360Provider:
             self._outcomes_section(tenant_filtered, dep_state, source_partial),
             self._findings_section(warnings, evidence, source_partial),
             await self._agent_mediated_activity_section(request),
+            *_observation_sections(
+                conversion_inventory=conversion_inventory,
+                revenue_adjustments=revenue_adjustments,
+                ltv_observation=ltv_observation,
+                attribution_credits=attribution_credits,
+                value_reconciliation=value_reconciliation,
+            ),
         ]
         claims = self._build_claims(
             request,
@@ -3552,6 +3634,18 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # A slot whose own read is complete but produced no exact claim (no
+        # qualifying Web2/Web3 payment, no model-reported confidence) is empty,
+        # not available.
+        claimed_slots = {slot for claim in claims for slot in (claim.domainSlotIds or [])}
+        sections = [
+            section.model_copy(update={"slotStates": {
+                slot: ("empty" if state == "available" and slot not in claimed_slots else state)
+                for slot, state in section.slotStates.items()
+            }})
+            if section.slotStates else section
+            for section in sections
+        ]
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,
@@ -3631,7 +3725,7 @@ class Economic360Provider:
         gross_amounts = [_monetary_from_record(record) for record in gross_value_records]
         spend_usd, _ = safe_usd_total(spend_amounts)
         gross_usd, _ = safe_usd_total(gross_amounts)
-        value_records = [record for record in records if not _is_ai_execution_cost(record)]
+        value_records = [record for record in records if _counts_as_value(record)]
         value_usd_records = [
             record
             for record in value_records
@@ -3902,8 +3996,24 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # Several Value360 slots bind this one section. Each slot's own read
+        # decides its state, so an unrelated incomplete source (for example AI
+        # execution cost, which has no journey or campaign scope) does not cap
+        # payment value or confidence. Composition still requires each slot's
+        # exact evidence-backed claim.
+        slot_states: dict[str, str] = {}
+        if operation_evidence is not None:
+            operations_complete = (
+                not operation_evidence_partial
+                and operation_evidence.get("completeness") != "unknown"
+            )
+            for slot in (VALUE_WEB2_SLOT_ID, VALUE_WEB3_SLOT_ID):
+                slot_states[slot] = "available" if operations_complete else "degraded"
+        if attribution_credits.get("state") in {"available", "degraded"}:
+            slot_states[VALUE_CONFIDENCE_SLOT_ID] = str(attribution_credits["state"])
         return ProjectionSection(
             id="evidence",
+            slotStates=slot_states or None,
             state=(
                 "degraded"
                 if source_partial
@@ -4150,7 +4260,7 @@ class Economic360Provider:
         value_evidence = [
             ref
             for record in records
-            if not _is_ai_execution_cost(record)
+            if _counts_as_value(record)
             for ref in [_evidence_from_record(record)]
             if ref is not None
         ]
@@ -4184,7 +4294,7 @@ class Economic360Provider:
             unpriced_refs = [
                 ref
                 for record in records
-                if not _is_ai_execution_cost(record)
+                if _counts_as_value(record)
                 for ref in [_evidence_from_record(record)]
                 if ref is not None
             ][:5]

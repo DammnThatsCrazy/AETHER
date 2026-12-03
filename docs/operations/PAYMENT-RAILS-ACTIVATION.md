@@ -260,6 +260,27 @@ paged on a degrading delivery plane instead of discovering it during an incident
 | `AETHER_PAYMENT_LEGACY_WEBHOOK_ROUTE_ENABLED` | off | Local-dev-only header route (404 elsewhere) |
 | `CREDENTIAL_CIPHER` / `CREDENTIAL_KMS_KEY_ID` | `local` / — | KMS cipher (aws_kms required outside local) |
 
+## Staging posture (2026-11-27)
+
+Staging turns on `AETHER_PAYMENT_RAILS_ENABLED` and every per-provider flag
+(Stripe, Coinbase, MoonPay, Bridge, Privy); production keeps the master switch
+required-off until staging certifies the plane. The plane works but is
+credential-gated: with no active `webhook_signing_secret` a provider webhook is
+rejected (4xx) and nothing is ingested. The staging manifest names each flag's
+credentials under `runtime.flags.credential_gated`, and
+`scripts/release/check_resolved_feature_flags.py` refuses a manifest that turns
+one of these flags on without naming them. Required credentials per provider:
+Stripe and Privy `webhook_signing_secret`; Coinbase `webhook_signing_secret` and
+`onramp_api_key`; MoonPay `webhook_signing_secret` and `server_api_key`; Bridge
+`webhook_signing_secret` and `api_key`. The provider-control and webhook paths
+(`/v1/integrations/providers`, `/v1/integrations/webhooks/payment-rails`) are
+classified in `config/route_registry.yaml` (audited; the webhook is public and
+signature-verified); bare `/v1/integrations` stays unclassified. A completed
+payment naming a commerce order reference reaches the commerce payment ledger
+(Stripe `payment_intent.succeeded` with `aether_order_ref` on a card rail is
+Value360 Web2 value; a completed onramp session with a transaction hash is Web3
+value). The seeded commerce journey exercises this end to end.
+
 ## Activation checklist
 
 1. Apply database migrations (`alembic upgrade head`).

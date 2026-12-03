@@ -6,8 +6,9 @@ proves (frame key = surface, or ``surface:<subject>`` for journeys that read
 several subjects); every journey test asserts its own entries through
 :func:`assert_proofs`, so a proof that stops holding fails CI.
 
-* A proven slot must not keep a ``partialImplementationReason``: closing a
-  partial slot is removing its reason together with adding its proof.
+* A proven slot must not keep a ``partialImplementationReason`` (a remaining
+  build gap). Its ``disclosedLimitations`` stay: they are shown on every read
+  and bound what the evidence claims, without blocking ``available``.
 * Every required slot with no partial reason must be proven here, or be listed
   in ``AWAITING_PROOF`` (unmarked in the registry but not yet shown available
   by any scenario). That list may only shrink.
@@ -22,42 +23,131 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "agent360": ("execution_history", "tool_usage"),
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),
     },
+    "agent_identity": {
+        "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
+        "workflow360": ("actions", "actors", "agent_steps", "runs", "triggers", "workflow_summary"),
+    },
+    "agentic_slots": {
+        "episode360": ("episode_summary", "evidence_trace", "timeline"),
+        "execution360": ("failures",),
+        "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
+    },
+    # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
+    # surface read over the public frames route for the seeded journeys' subjects.
+    "catalog": {
+        "agent360": ("capabilities", "delegation_chain", "evidence_trace", "owner_delegator"),
+        "campaign360": ("signal_sources", "source_classification"),
+        "commerce360": ("cart_checkout", "catalog_links", "exposures", "product_offer_summary"),
+        "communications360": ("thread_summary",),
+        "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
+                         "risk_events", "tool_calls"),
+        "journey360": ("agent_interventions", "journey_summary"),
+        "profile360": ("agent_delegations", "location_temporal"),
+        # quality: the onboarding web page view's gateway validation joined to
+        # its install heartbeat; risk_flags: the onboarding Android event's
+        # forged device attestation, assessed on that exact event.
+        "signals360": ("quality", "risk_flags"),
+    },
     "campaign": {
         "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
+        "signals360": ("campaign_links",),
+        "value360": ("attribution_credits", "conversion_inventory"),
+    },
+    "comms": {
+        "campaign360": ("evidence_trace", "touchpoints"),
+        # profile_links: the recipient's resolved canonical profile, carried from
+        # the Silver fact onto its canonical thread observation.
+        "communications360": ("campaign_links", "evidence_trace", "message_inventory", "profile_links"),
+    },
+    "commerce_slots": {
+        "account360": ("account_summary", "agents", "members", "relationships"),
+        "campaign360": ("evidence_trace", "journeys"),
+        "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
+        # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
+        # session for the Shopify order, by its exact commerce order reference.
+        # Tenant-side computed commerce value for the person (gross, refunds, net).
+        "value360": ("evidence_trace", "value_summary", "web2_value", "web3_value"),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
         "execution360": ("actor_attribution", "plan_steps"),
         "profile360": ("evidence_trace",),
     },
+    "people_slots": {
+        "identity360": ("conflicts",),
+        "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
+        "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
+    },
     "profile": {
-        "identity360": ("aliases", "confidence", "evidence_trace", "identifier_inventory", "match_evidence"),
-        "profile360": ("evidence_trace", "journey_participation"),
+        # The person's session episode, linked to the touchpoints and journey
+        # its own events produced (reference linker + per-version link scan).
+        "episode360": ("episode_summary", "evidence_trace", "participants", "sessions", "timeline", "touchpoints"),
+        "identity360": ("aliases", "confidence", "devices_sessions", "evidence_trace", "identifier_inventory",
+                        "match_evidence", "namespace_map", "policy_redactions"),
+        "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
+        "journey360": ("episodes", "evidence_trace", "touchpoints"),
+        "risk360": ("evidence_trace", "risk_summary"),
+        "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
+                       "source_inventory"),
+    },
+    "social": {
+        # Imported follows between bound people promoted to governed FOLLOWS
+        # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
+        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map"),
     },
     "provider": {
         "account360": ("evidence_trace",),
+        "support360": ("agents", "callbacks", "case_summary", "evidence_trace", "resolution"),
     },
 }
 
-#: Unmarked required slots no scenario proves yet (may only shrink).
+#: Unmarked required slots no scenario proves yet (may only shrink). The
+#: gap/disclosure split moved disclosure-only slots here: their limits are now
+#: disclosed rather than blocking, so each waits for a seeded proof like any
+#: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('account_summary', 'agents', 'relationships', 'value'),
-    "agent360": ('authority_envelope', 'identity'),
-    "campaign360": ('journeys', 'touchpoints'),
-    "commerce360": ('campaign_links', 'evidence_trace', 'purchase', 'value'),
-    "communications360": ('campaign_links', 'evidence_trace', 'message_inventory'),
-    "episode360": ('episode_summary', 'evidence_trace', 'participants', 'sessions'),
-    "execution360": ('failures',),
-    "identity360": ('conflicts', 'devices_sessions', 'policy_redactions'),
-    "journey360": ('evidence_trace', 'touchpoints'),
-    "location360": ('evidence_trace', 'geo_hierarchy', 'place_summary'),
-    "memory360": ('conflicts', 'decay', 'evidence_trace', 'semantic_summary', 'source_links', 'topics'),
-    "profile360": ('identity_spine', 'known_unknown_resolution'),
-    "risk360": ('agent_amplification', 'evidence_trace', 'risk_summary', 'source_trust'),
-    "signals360": ('evidence_trace', 'freshness', 'signal_summary'),
-    "social360": ('communities', 'evidence_trace', 'relationship_map'),
-    "value360": ('evidence_trace', 'value_summary'),
-    "workflow360": ('evidence_trace', 'failures', 'runs'),
+    "account360": ('contracts', 'journeys', 'profiles', 'risk'),
+    "agent360": ('policy_boundary', 'risk_summary'),
+    "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
+    "commerce360": ('risk',),
+    "communications360": (
+        'agent_authorship', 'journey_links', 'participants', 'policy_state',
+        'response_events', 'risk_flags',
+    ),
+    "episode360": (
+        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'risk_flags',
+    ),
+    "execution360": ('authority_check',),
+    "identity360": ('wallets',),
+    "journey360": (
+        'attribution', 'communications', 'conversions', 'dropoffs', 'recommended_actions',
+    ),
+    "location360": (
+        'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
+        'value',
+    ),
+    "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
+    "profile360": (
+        'communications', 'likely_next_states', 'session_history',
+        'syndicates', 'value_summary',
+    ),
+    "risk360": (
+        'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
+        'policy_flags', 'propagation_paths', 'social_contagion',
+    ),
+    "social360": (
+        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+    ),
+    "support360": (
+        'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
+    ),
+    "value360": (
+        'confidence', 'financial_risk', 'ltv',
+        'revenue_events',
+    ),
+    "workflow360": (
+        'approvals', 'evidence_trace', 'failures', 'outcomes', 'risk',
+    ),
 }
 
 

@@ -517,7 +517,7 @@ async def test_exact_episode_subject_uses_tenant_scoped_episode_key() -> None:
     assert required_slots["attribution_links"]["state"] == "unknown"
     assert required_slots["risk_flags"]["state"] == "unknown"
     assert required_slots["evidence_trace"]["state"] == "degraded"
-    assert _section(result, "timeline").state == "degraded"
+    assert _section(result, "timeline").state == "available"
     assert _section(result, "interactions").state == "degraded"
     assert _section(result, "outcomes").state == "degraded"
     assert {slot for claim in result.claims for slot in claim.domainSlotIds} == {

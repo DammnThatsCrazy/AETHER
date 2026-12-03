@@ -262,6 +262,17 @@ def _run_commit_job(client, tenant_id: str, import_id: str) -> dict:
     return {"status": record.get("status"), "error": record.get("failure_reason") or record.get("error")}
 
 
+
+def _with_forged_attestation(context: dict, sdk_id: str, index: int) -> dict:
+    """The Android install's screen view carries a forged device-integrity
+    token, as a tampered client would send; ingestion keeps only the server
+    verdict (invalid_token), which is risk evidence on that exact event."""
+    if sdk_id == "android" and index == 1:
+        device = dict(context.get("device") or {})
+        device["integrity"] = {"token": "forged-attestation-token"}
+        context = {**context, "device": device}
+    return context
+
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
@@ -339,6 +350,12 @@ def _journey() -> dict:
                 (view, "2026-11-23T10:00:05.000Z",
                  {"name": "Pricing"} if option["native"] else {"path": "/pricing", "title": "Pricing"}),
             ]
+            if sdk_id == "web":
+                # The web loader's own install heartbeat (heartbeat.ts), which
+                # the install verifier reads back for the site's health.
+                beat = {"siteId": site_id, "installMode": "snippet"}
+                events += [("sdk_loaded", "2026-11-23T09:59:58.000Z", beat),
+                           ("sdk_initialized", "2026-11-23T09:59:59.000Z", beat)]
             response = sdk.request("POST", "/v1/batch", json={
                 "sentAt": "2026-11-23T10:00:06.000Z",
                 "batch": [
@@ -346,7 +363,7 @@ def _journey() -> dict:
                      "sessionId": f"{SESSION}-{sdk_id}", "anonymousId": anonymous, "userId": user,
                      "properties": properties,
                      "traits": {"plan": "trial"} if kind == "identify" else {},
-                     "context": option["context"](index, purposes)}
+                     "context": _with_forged_attestation(option["context"](index, purposes), sdk_id, index)}
                     for index, (kind, at, properties) in enumerate(events)
                 ],
             }, headers=auth)
@@ -382,6 +399,20 @@ def _journey() -> dict:
         frame = call(client, "POST", "/v1/experience360/frames",
                      {"surfaceId": "profile360", "subject": {"kind": "entity", "id": profile_id}})
         out["profile360"] = [
+            {"id": slot["id"], "state": slot["state"], "reasonCodes": slot.get("reasonCodes", [])}
+            for slot in frame["slots"]
+        ]
+        # Signals360 describes one exact SDK event: the web site's page view,
+        # with its gateway validation and the site's install health.
+        frame = call(client, "POST", "/v1/experience360/frames",
+                     {"surfaceId": "signals360", "subject": {"kind": "event", "id": "seed-onboard-android-1"}})
+        out["signals360_attested_event"] = [
+            {"id": slot["id"], "state": slot["state"], "reasonCodes": slot.get("reasonCodes", [])}
+            for slot in frame["slots"]
+        ]
+        frame = call(client, "POST", "/v1/experience360/frames",
+                     {"surfaceId": "signals360", "subject": {"kind": "event", "id": "seed-onboard-web-1"}})
+        out["signals360_event"] = [
             {"id": slot["id"], "state": slot["state"], "reasonCodes": slot.get("reasonCodes", [])}
             for slot in frame["slots"]
         ]

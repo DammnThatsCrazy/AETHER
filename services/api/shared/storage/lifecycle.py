@@ -311,6 +311,8 @@ class StorageLifecycle:
                 report["held"] += 1
                 metrics.increment("storage_lifecycle_legal_hold_blocked_total")
                 continue
+            if not await self._retention_authority_allows(tenant_id, resource_type, report):
+                continue
             await self._remove_descriptor_scope(
                 descriptor_row, policy.delete_behavior, resource_type, report
             )
@@ -339,6 +341,8 @@ class StorageLifecycle:
                     report["held"] += 1
                     metrics.increment("storage_lifecycle_legal_hold_blocked_total")
                     continue
+                if not await self._retention_authority_allows(tenant_id, resource_type, report):
+                    continue
                 if policy.delete_behavior == "hard_delete":
                     deleted = await self.rows.delete_rows(row_ids)
                     report["rows_deleted"] += deleted
@@ -353,6 +357,45 @@ class StorageLifecycle:
                     )
 
         return report
+
+    async def _retention_authority_allows(
+        self, tenant_id: str, resource_type: str, report: dict,
+    ) -> bool:
+        """WO-01: the retention authority's decision beside the sweep.
+
+        ``RIGHTS_RETENTION_ROLLOUT``: ``off`` (default) consults nothing;
+        ``shadow`` records each decision in ``report["retention_authority"]``
+        and never changes the sweep; ``enforce`` also skips a removal the
+        decision does not allow. An unavailable decision blocks only in
+        ``enforce`` (fail closed) and is counted either way.
+        """
+        from tenancy.rights_authority.retention_authority import resolve_retention, rollout_mode
+
+        mode = rollout_mode()
+        if mode == "off":
+            return True
+        stats = report.setdefault("retention_authority", {
+            "mode": mode, "decisions": 0, "would_block": 0, "blocked": 0, "unavailable": 0, "bases": {},
+        })
+        try:
+            decision = await resolve_retention(tenant_id, resource_type, lifecycle=self)
+        except Exception as exc:  # noqa: BLE001 - counted; enforce fails closed
+            logger.warning(f"retention authority unavailable for {resource_type!r}: {type(exc).__name__}")
+            stats["unavailable"] += 1
+            if mode == "enforce":
+                stats["blocked"] += 1
+                return False
+            return True
+        stats["decisions"] += 1
+        stats["bases"][decision.basis] = stats["bases"].get(decision.basis, 0) + 1
+        if decision.allows_removal:
+            return True
+        stats["would_block"] += 1
+        metrics.increment("storage_lifecycle_retention_authority_would_block_total")
+        if mode == "enforce":
+            stats["blocked"] += 1
+            return False
+        return True
 
     async def _all_descriptors(
         self, resource_type: Optional[str] = None, tenant_id: Optional[str] = None,

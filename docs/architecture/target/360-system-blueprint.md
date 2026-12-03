@@ -7,8 +7,10 @@ audience: [dev-senior, architect]
 status: experimental
 since_version: "0.1.0"
 source_files: [packages/shared/contracts/intelligence-projection-registry.json]
+reviewed_source_commits:
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:b3e899938d6f57bf6654d0957ce97ef40fee4d6e541d574c569b138faac9c039"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a37ad3ac5a1b15422ad5cd5ee269eb98e205039e2bf8641b5a78eff875a3a25"
 ---
 
 # 360 System Blueprint
@@ -55,8 +57,12 @@ grants (`agent_access`), Silver comms facts, the graph mutation ledger
 (`relationship_facts`), location facts, computed economic results
 (`economic_facts`), AI execution facts (`ai_execution_facts`), Risk360
 assessments, observed agent runs (`execution_facts`, advanced by the Silver
-writer for `silver_agent_execution_facts`), and campaign touchpoints
-(`campaign_touchpoints`). The value slots depend on both economic sources, matching what
+writer for `silver_agent_execution_facts`), campaign touchpoints
+(`campaign_touchpoints`), Commerce360 product and offer catalog revisions
+(`commerce_product_offer_graph`), and journey versions (`journeys`). The catalog
+and journey watermarks let Commerce360 `product_offer_summary` and
+`catalog_links` and Journey360 `journey_summary` evaluate freshness instead of
+reading it as unconfigured. The value slots depend on both economic sources, matching what
 Economic360 reads for entity and Agent subjects; a tenant with no AI execution
 facts therefore reads `unknown`, never fresh. A surface's `freshnessPolicy.slots` names each slot's
 `maxAgeSeconds` and the watermarked authorities it depends on; the oldest of
@@ -107,8 +113,8 @@ invocation results after exact execution, agent, principal, tool, resource,
 grant, operation-time policy and time validation. The receipt path does not
 depend on a `CALLED_TOOL` lifecycle edge. Both claim and evidence output retain
 the canonical receipt reference; general external effects, mutations, freshness,
-historical policy replay and producer coverage remain unknown. The slot and
-projection remain partial.
+historical policy replay and producer coverage remain unknown. These are
+disclosed limitations of the slot, not a build gap.
 
 Episode360 `timeline` now has a live validated-event semantic producer. Qualifying
 classified observations with supported resolved subject types, authenticated
@@ -116,7 +122,24 @@ source namespaces, aware occurrence times, and evidence reach tenant/subject-sco
 `semantic_observation_stream` episodes through exact canonical typed links.
 Unclassified, untyped, or unsupported observations remain unlinked. Complete
 activity/session coverage, policy, freshness, historical completeness, and
-continuity remain unknown; the slot and projection remain partial.
+continuity remain unknown; these are disclosed limitations of the slot. The
+timeline section follows the episode read (available when the episode records
+are read completely) instead of being fixed at degraded. Episode subject graph
+context uses the ledger replay's completeness watermark: when the replay read
+the tenant's whole mutation ledger, observed relationships are complete through
+that ledger offset. With the episode engine on in staging, the seeded agentic
+journey proves Episode360 `episode_summary`, `evidence_trace` and `timeline`.
+
+The same ledger completeness watermark now reaches Relationship360 and
+Account360. Relationship360 sections report `complete_through_mutation_ledger`
+coverage (and read available, or empty when nothing is recorded) when the
+replay read the tenant's whole ledger, and Profile360 accepts that coverage on
+its nested relationship read. Account360's member roster is complete when the
+tenant MEMBER_OF graph scan is not truncated, the whole ledger is read, and
+every membership live in the ledger is a verified member; the members and
+agents slots then read available, and a slot with a build gap is never lifted.
+Account360 `agents` and `relationships` lose their build gaps (roster and
+replay completeness are now provable through the ledger).
 
 ## Full product catalog and current partial slots
 
@@ -129,32 +152,42 @@ mapped-subject Risk routing or full Support360 completion; upstream history,
 freshness, conversation-exclusive membership, and business outcomes remain
 unverified.
 
-The count below is from required slots with `partialImplementationReason` in
-the registry on this branch. The other 69 required slots have no partial flag;
-that fact alone is **not** a runtime completion finding. Every surface has at
-least one explicitly partial required slot, so **0 of 18 surfaces** meet the
-full backend contract today.
+Each required slot's stated limits are split in the registry. A
+`partialImplementationReason` names a **build gap**: something not yet built,
+connected or configured, without which the slot cannot render its core claim;
+the frame runtime caps that slot at degraded (`slot_partial_implementation`).
+`disclosedLimitations` bound evidence the slot does render correctly
+(completeness, history, causality, coverage); they are returned on every read
+(`slot_disclosed_limitations`) and never cap the slot, whose state then follows
+its real data, evidence and policy. Freshness is reported per slot and does not
+cap it either.
 
-| Surface | Required | Explicitly partial | Partial required slots |
-|---|---:|---:|---|
-| Agent360 | 11 | 6 | owner_delegator, delegation_chain, capabilities, policy_boundary, risk_summary, evidence_trace |
-| Execution360 | 11 | 7 | execution_summary, tool_calls, approval_chain, authority_check, latency_cost, risk_events, evidence_trace |
-| Episode360 | 11 | 7 | timeline, touchpoints, communications, agent_handoffs, conversion_events, attribution_links, risk_flags |
-| Profile360 | 13 | 9 | session_history, agent_delegations, communications, syndicates, relationships, value_summary, risk_summary, location_temporal, likely_next_states |
-| Identity360 | 10 | 2 | namespace_map, wallets |
-| Journey360 | 11 | 9 | journey_summary, stages, episodes, agent_interventions, communications, dropoffs, conversions, attribution, recommended_actions |
-| Communications360 | 11 | 7 | participants, profile_links, journey_links, response_events, agent_authorship, policy_state, risk_flags |
-| Risk360 | 12 | 8 | anomaly_events, policy_flags, poisoning_evidence, propagation_paths, financial_contagion, social_contagion, interventions, audit_history |
-| Value360 | 11 | 9 | web2_value, web3_value, conversion_inventory, attribution_credits, revenue_events, ltv, reconciliation, financial_risk, confidence |
-| Social360 | 10 | 7 | multi_hop_paths, syndicates, influence_paths, propagation, social_contagion, trust_edges, risk_edges |
-| Campaign360 | 11 | 6 | source_classification, signal_sources, conversions, cohorts_syndicates, performance, anomalies |
-| Signals360 | 10 | 7 | source_inventory, classification, quality, normalization, linked_entities, campaign_links, risk_flags |
-| Account360 | 11 | 6 | members, profiles, journeys, communications, risk, contracts |
-| Location360 | 11 | 8 | timezone, activity_density, journeys, campaigns, profiles, value, risk, normalization |
-| Workflow360 | 11 | 8 | workflow_summary, triggers, actors, approvals, agent_steps, actions, outcomes, risk |
-| Memory360 | 10 | 4 | memories, cards, embeddings_meta, policy_state |
-| Commerce360 | 11 | 7 | product_offer_summary, catalog_links, exposures, intent, cart_checkout, availability_price, risk |
-| Support360 | 10 | 10 | case_summary, conversation_history, callbacks, participants, sla, journey_links, agents, risk, resolution, evidence_trace |
+Of 196 required slots, 11 carry a build gap and 129 carry only
+disclosed limitations. A slot without a build gap is not thereby complete: it
+counts as accepted only when a seeded public-route scenario reads it available
+with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
+have no build gap today.
+
+| Surface | Required | Build gaps | Slots with a build gap | Disclosure only |
+|---|---:|---:|---|---:|
+| Agent360 | 11 | 0 | none | 6 |
+| Execution360 | 11 | 0 | none | 7 |
+| Episode360 | 11 | 0 | none | 7 |
+| Profile360 | 13 | 0 | none | 9 |
+| Identity360 | 10 | 0 | none | 2 |
+| Journey360 | 11 | 1 | stages | 8 |
+| Communications360 | 11 | 0 | none | 8 |
+| Risk360 | 12 | 2 | agent_amplification, source_trust | 10 |
+| Value360 | 11 | 1 | reconciliation | 10 |
+| Social360 | 10 | 0 | none | 7 |
+| Campaign360 | 11 | 1 | performance | 5 |
+| Signals360 | 10 | 2 | evidence_trace, freshness | 8 |
+| Account360 | 11 | 2 | communications, value | 7 |
+| Location360 | 11 | 0 | none | 8 |
+| Workflow360 | 11 | 0 | none | 8 |
+| Memory360 | 10 | 0 | none | 4 |
+| Commerce360 | 11 | 2 | availability_price, intent | 5 |
+| Support360 | 10 | 0 | none | 10 |
 
 Communications360 response events also expose explicit `In-Reply-To` associations
 through bounded exact tenant/provider/account/thread Silver target reads. Only
@@ -224,8 +257,8 @@ current effective authority. Separately joined server-owned invocation receipts
 prove only the exact supported invocation and provider-reported result, not a
 resource operation or independent external effect. Credentialed/private MCP
 endpoints, standing authorization, freshness and full producer coverage remain
-unsupported or unknown. The slot
-remains partial. Support360 `sla` now joins an operator-registered source policy revision
+unsupported or unknown; the slot discloses these limits rather than carrying a
+build gap. Support360 `sla` now joins an operator-registered source policy revision
 to an exact case timer and target. `active_elapsed_v1` compares explicit complete
 start/pause/resume/stop sequences with that target, excluding pauses and retaining
 sequence evidence. This is locally measured timer semantics, not an authenticated

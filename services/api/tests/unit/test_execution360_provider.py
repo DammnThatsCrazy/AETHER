@@ -987,6 +987,27 @@ async def test_source_failure_without_execution_id_is_unlinked_context_only() ->
     assert all(c.claimState == EpistemicStatus.OBSERVED for c in failure_claims)
 
 
+async def test_failure_lifecycle_event_without_status_is_listed_like_its_claim() -> None:
+    # An ``agent_execution_failed`` event with no status field still claims the
+    # failure; the failures inventory must list the same event.
+    observed = {**_observed_row(), "eventName": "agent_execution_failed", "reportedStatus": None}
+    source = FakeSource(
+        server=ExecutionRead([], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead([observed], available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    failures = next(s for s in result.sections if s.id == "state").content["failures"]
+    assert failures["unlinkedSourceReportedCount"] == 1
+    [unlinked] = failures["unlinkedSourceReportedFailures"]
+    assert unlinked["eventName"] == "agent_execution_failed"
+    assert failures["reason"] == "source_reported_failure_unlinked_to_execution"
+    assert {c.kind for c in result.claims if "failures" in c.domainSlotIds} == {
+        "source_reported_run_failure"
+    }
+
+
 async def test_plan_steps_join_exact_task_decomposition_without_lifecycle_pollution() -> None:
     source = FakeSource(
         server=ExecutionRead(

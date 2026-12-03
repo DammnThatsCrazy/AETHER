@@ -405,9 +405,9 @@ class RepositoryWorkflow360Source:
             )
 
         try:
-            from shared.graph.graph import EdgeType, GraphClient
+            from shared.graph.graph import EdgeType, get_graph_client
 
-            graph = GraphClient()
+            graph = get_graph_client()
             edges, truncated = await graph.get_edges_for_tenant(
                 tenant_id,
                 limit=_MAX_WORKFLOW_ACTION_EDGE_SCAN,
@@ -2073,8 +2073,12 @@ async def _workflow_run_definition_summary(
 
     evidence_refs = _dedupe_evidence_refs([definition_ref, *refs])
     content = {
-        "state": "degraded",
-        "coverage": "partial",
+        # Every run-linked execution carries the same caller-reported reference
+        # and it matches the registered revision as of each execution start:
+        # the association is fully validated. Trigger and step execution stay
+        # disclosed as unknown.
+        "state": "available",
+        "coverage": "complete_for_admitted_run_linked_executions",
         "reason": "caller_reported_exact_definition_reference_validated",
         "associationKind": "caller_reported_exact_definition_reference",
         "workflowId": definition.workflow_id,
@@ -2096,12 +2100,13 @@ async def _workflow_run_definition_summary(
     }
     section = ProjectionSection(
         id="workflow_summary",
-        state="degraded",
+        state="available",
         title="Reported workflow definition association",
         content=content,
-        canonicalAuthorityRefs=[
-            "workflow_definition_revisions", "agent_executions", "ai_execution_facts"
-        ],
+        # Slot-aligned authority names: execution records are this slot's
+        # ``execution_facts`` authority (AgentExecution rows and their linked
+        # AI invocation facts).
+        canonicalAuthorityRefs=["workflow_definition_revisions", "execution_facts"],
         warnings=[
             "The caller-reported association references a registered definition; trigger and step execution remain unknown."
         ],
@@ -3039,6 +3044,16 @@ def _actors_section(
     if human_actors and not actor_by_canonical:
         state = "degraded"
         warning = "Only canonical human principals explicitly linked through workflow execution and identity evidence are shown; workflow actor coverage remains incomplete."
+    elif (
+        actor_items
+        and identity_complete
+        and principal_identity_complete
+        and not unresolved_principal_link
+    ):
+        # Every actor reference the run's exact records report resolved to a
+        # canonical identity: the actor record is complete for those records.
+        # Workflow-wide actor coverage and authority stay disclosed as unknown.
+        state = "available"
 
     content = {
         "tenantId": tenant_id,
@@ -4415,7 +4430,10 @@ def _triggers_section(
         state = "unknown"
         reason_code = "workflow_trigger_time_window_invalid"
     elif records:
-        state = "degraded"
+        # Every run-linked execution's trigger reference resolved to exactly one
+        # tenant event: the reference record is complete (causality, trigger
+        # coverage and freshness stay disclosed as unknown on the slot).
+        state = "available" if exact_source_complete else "degraded"
         reason_code = (
             _safe_reason(read.reason)
             or "execution_event_references_do_not_establish_workflow_causation_or_complete_trigger_coverage"

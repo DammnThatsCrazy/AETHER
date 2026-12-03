@@ -74,6 +74,7 @@ class EpisodeEngine:
         source_event_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
         completion_hint: bool = False,
+        genesis: Optional[str] = None,
     ) -> EpisodeRecord:
         """Open-or-append an episode for one observation.
 
@@ -90,8 +91,11 @@ class EpisodeEngine:
         """
         open_id = await self._open_episode_id(tenant_id, subject, kind)
         if open_id is None:
+            # ``genesis`` lets a caller that knows what makes an episode distinct
+            # (a session) say so; otherwise two episodes whose first events share
+            # a timestamp would get the same id and overwrite each other.
             genesis = _first_str(
-                observation_id, event_time, source_event_id,
+                genesis, observation_id, event_time, source_event_id,
                 evidence.id if evidence is not None else None,
             )
             record = EpisodeRecord(
@@ -137,6 +141,7 @@ class EpisodeEngine:
                 source_event_id=source_event_id,
                 correlation_id=correlation_id,
                 completion_hint=completion_hint,
+                genesis=genesis,
             )
         return await self.append(
             record,
@@ -165,23 +170,40 @@ class EpisodeEngine:
             raise ValueError(
                 f"episode {record.episode_id!r} is {record.status!r}, not open"
             )
-        if observation_id and observation_id not in record.observation_ids:
-            record.observation_ids.append(observation_id)
-        if outcome_id and outcome_id not in record.outcome_ids:
-            record.outcome_ids.append(outcome_id)
-        if journey_touchpoint_ids is not None:
-            existing_touchpoint_ids = record.journey_touchpoint_ids or []
-            record.journey_touchpoint_ids = _unique_ids(
-                [*existing_touchpoint_ids, *journey_touchpoint_ids]
-            )
-        if evidence and evidence.id not in {r.id for r in record.evidence_refs}:
-            record.evidence_refs.append(evidence)
-        if event_time is not None:
-            if record.occurred_from is None or event_time < record.occurred_from:
-                record.occurred_from = event_time
-            if record.occurred_to is None or event_time > record.occurred_to:
-                record.occurred_to = event_time
-        await self._store.upsert(record)
+        added_touchpoints = (
+            list(journey_touchpoint_ids) if journey_touchpoint_ids is not None else None
+        )
+
+        def merge(current: Optional[EpisodeRecord]) -> EpisodeRecord:
+            # Applied to the stored episode inside an atomic update (retried
+            # on conflict), not to the caller's snapshot: writing a stale
+            # snapshot back would drop evidence another worker appended.
+            if current is None:
+                raise KeyError(
+                    f"episode {record.episode_id!r} not found for tenant {record.tenant_id!r}"
+                )
+            if current.status != "open":
+                raise ValueError(
+                    f"episode {current.episode_id!r} is {current.status!r}, not open"
+                )
+            if observation_id and observation_id not in current.observation_ids:
+                current.observation_ids.append(observation_id)
+            if outcome_id and outcome_id not in current.outcome_ids:
+                current.outcome_ids.append(outcome_id)
+            if added_touchpoints is not None:
+                current.journey_touchpoint_ids = _unique_ids(
+                    [*(current.journey_touchpoint_ids or []), *added_touchpoints]
+                )
+            if evidence and evidence.id not in {r.id for r in current.evidence_refs}:
+                current.evidence_refs.append(evidence)
+            if event_time is not None:
+                if current.occurred_from is None or event_time < current.occurred_from:
+                    current.occurred_from = event_time
+                if current.occurred_to is None or event_time > current.occurred_to:
+                    current.occurred_to = event_time
+            return current
+
+        record = await self._store.update(record.tenant_id, record.episode_id, merge)
         await self._link_semantic_observation_reference(
             record, observation_id, observation_authority
         )
@@ -235,14 +257,15 @@ class EpisodeEngine:
         normalized_touchpoint_id = _first_str(touchpoint_id)
         if normalized_touchpoint_id is None:
             raise ValueError("link_journey_touchpoint requires a non-empty touchpoint_id")
-        record = await self._store.get(tenant_id, episode_id)
-        if record is None:
-            raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
-        record.journey_touchpoint_ids = _unique_ids(
-            [*(record.journey_touchpoint_ids or []), normalized_touchpoint_id]
-        )
-        await self._store.upsert(record)
-        return record
+        def add_touchpoint(record: Optional[EpisodeRecord]) -> EpisodeRecord:
+            if record is None:
+                raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
+            record.journey_touchpoint_ids = _unique_ids(
+                [*(record.journey_touchpoint_ids or []), normalized_touchpoint_id]
+            )
+            return record
+
+        return await self._store.update(tenant_id, episode_id, add_touchpoint)
 
     async def link_journey(
         self,
@@ -286,14 +309,23 @@ class EpisodeEngine:
             raise KeyError(
                 f"current journey {normalized_journey_id!r} not found for tenant {tenant_id!r}"
             )
-        record.journey_id = normalized_journey_id
         evidence_key = (evidence.id, evidence.type, evidence.source)
-        if evidence_key not in {
-            (ref.id, ref.type, ref.source) for ref in record.evidence_refs
-        }:
-            record.evidence_refs.append(evidence)
-        await self._store.upsert(record)
-        return record
+
+        def attach(current: Optional[EpisodeRecord]) -> EpisodeRecord:
+            # Re-checked on the record being written: another writer may have
+            # linked a different journey after the read above.
+            if current is None:
+                raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
+            if current.journey_id not in (None, normalized_journey_id):
+                raise ValueError("episode is already linked to a different canonical journey")
+            current.journey_id = normalized_journey_id
+            if evidence_key not in {
+                (ref.id, ref.type, ref.source) for ref in current.evidence_refs
+            }:
+                current.evidence_refs.append(evidence)
+            return current
+
+        return await self._store.update(tenant_id, episode_id, attach)
 
     async def link_agent_handoff(
         self,
@@ -368,12 +400,14 @@ class EpisodeEngine:
         )
 
     async def close(self, tenant_id: str, episode_id: str) -> EpisodeRecord:
-        record = await self._store.get(tenant_id, episode_id)
-        if record is None:
-            raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
-        if record.status == "open":
-            record.status = "closed"
-        await self._store.upsert(record)
+        def mark_closed(record: Optional[EpisodeRecord]) -> EpisodeRecord:
+            if record is None:
+                raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
+            if record.status == "open":
+                record.status = "closed"
+            return record
+
+        record = await self._store.update(tenant_id, episode_id, mark_closed)
         # Drop the open-cache entry so a NEW episode may open for the key.
         self._open_cache.pop(
             self._cache_key(record.tenant_id, record.subject, record.kind), None
@@ -381,13 +415,14 @@ class EpisodeEngine:
         return record
 
     async def reopen(self, tenant_id: str, episode_id: str) -> EpisodeRecord:
-        record = await self._store.get(tenant_id, episode_id)
-        if record is None:
-            raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
-        if record.status in ("closed", "unknown"):
-            record.status = "open"
-            await self._store.upsert(record)
-        return record
+        def mark_open(record: Optional[EpisodeRecord]) -> EpisodeRecord:
+            if record is None:
+                raise KeyError(f"episode {episode_id!r} not found for tenant {tenant_id!r}")
+            if record.status in ("closed", "unknown"):
+                record.status = "open"
+            return record
+
+        return await self._store.update(tenant_id, episode_id, mark_open)
 
     async def _open_episode_id(
         self, tenant_id: str, subject: EntityRef, kind: str

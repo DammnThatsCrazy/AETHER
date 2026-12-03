@@ -266,6 +266,12 @@ _MEASUREMENT_OR_RISK_KINDS = frozenset({"measurement_360", "risk_360"})
 
 _OUTPUT_SECTIONS = frozenset(
     {
+        # Economic360 per-observation sections (each carries only its own state).
+        "conversion_inventory",
+        "revenue_events",
+        "ltv",
+        "attribution_credits",
+        "value_reconciliation",
         "summary",
         "state",
         "financial_risk",
@@ -336,6 +342,12 @@ _OUTPUT_SECTIONS = frozenset(
         "availability_price",
         "value",
         "risk",
+        # Location 360 slot-scoped Geographic 360 sections: content from an
+        # authority beyond the shared location authorities renders apart from
+        # the shared state section (with "journeys", "value" and "risk").
+        "activity_density",
+        "campaigns",
+        "profiles",
         "workflow_summary",
         "journey_attribution",
         "likely_next_states",
@@ -1882,10 +1894,12 @@ WATERMARKED_AUTHORITIES = frozenset(
         "ai_execution_facts",
         "analytics_events",
         "campaign_touchpoints",
+        "commerce_product_offer_graph",
         "communication_facts",
         "economic_facts",
         "execution_facts",
         "geo_observations",
+        "journeys",
         "relationship_facts",
         "risk_outputs",
     }
@@ -2141,6 +2155,21 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                         "product_surface_catalog",
                         "error",
                         "partialImplementationReason requires a bound slot and non-empty reason",
+                        sid,
+                    )
+                )
+            disclosed = slot.get("disclosedLimitations")
+            if disclosed is not None and (
+                not isinstance(disclosed, list)
+                or not disclosed
+                or not all(isinstance(item, str) and item.strip() for item in disclosed)
+                or not (bindings or direct_authorities)
+            ):
+                violations.append(
+                    Violation(
+                        "product_surface_catalog",
+                        "error",
+                        "disclosedLimitations requires a bound slot and a non-empty list of non-empty strings",
                         sid,
                     )
                 )

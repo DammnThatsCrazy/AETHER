@@ -116,14 +116,31 @@ async def write_execution_fact(
         "ai_execution_fact_written_total",
         labels={"provider": observed.provider, "cost_basis": selection.cost_basis},
     )
+    try:
+        # Link the fact to its exact run-linked AgentExecution when one exists.
+        from actions.agent.run_linked_execution_writer import link_invocation_fact
+
+        await link_invocation_fact(fact.model_dump(mode="json"))
+    except Exception as exc:  # noqa: BLE001 - linking never fails the fact write
+        logger.warning("ai_execution_fact execution link failed: %s", type(exc).__name__)
     return DISPOSITION_WRITTEN, fact
 
 
 def _payload_from_event(event: dict[str, Any]) -> dict[str, Any]:
-    """Extract the canonical snake_case payload from a Bronze event envelope."""
+    """Extract the canonical snake_case payload from a Bronze event envelope.
+
+    The tenant is the envelope's server-bound ``context.tenantId`` (set from the
+    authenticated ingestion context). A ``tenant_id`` property is a claim: it
+    must match, or the payload is rejected, so a tenant credential can never
+    write another tenant's execution facts.
+    """
     payload = dict(event.get("properties") or {})
     ctx = event.get("context") or {}
-    payload.setdefault("tenant_id", ctx.get("tenantId") or event.get("tenantId") or "")
+    tenant = ctx.get("tenantId") or event.get("tenantId") or ""
+    claimed = payload.get("tenant_id")
+    if claimed not in (None, "", tenant):
+        raise ValueError("ai_invocation_observed tenant_id does not match the authenticated tenant")
+    payload["tenant_id"] = tenant
     payload.setdefault("observed_at", event.get("timestamp") or _utc_now_iso())
     return payload
 
@@ -159,8 +176,8 @@ class AIInvocationProjector(BaseProjector):
                 skipped=True, skip_reason="ai_execution_facts_disabled",
             )
 
-        payload = _payload_from_event(event)
         try:
+            payload = _payload_from_event(event)
             observed = AIInvocationObserved.model_validate(payload)
         except (ValidationError, ValueError) as exc:
             metrics.increment(

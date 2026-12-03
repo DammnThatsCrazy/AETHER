@@ -330,7 +330,8 @@ async def test_signals360_projects_exact_subject_risk_signal_records(
 
     assert source.calls == [(TENANT_A, subject_kind, subject_id, 100)]
     section = _sections(result)["risk_flags"]
-    assert section.state == "degraded"
+    # A complete exact read of usable records: available, unknowns disclosed.
+    assert section.state == "available"
     assert section.canonicalAuthorityRefs == ["risk_outputs"]
     assert section.content["coverage"] == "exact_tenant_typed_subject_risk_signal_records"
     signal = section.content["signals"][0]
@@ -791,7 +792,8 @@ async def test_signals360_quality_joins_only_exact_authenticated_site_install_he
     )
     result = await Signals360Provider(source=source).project(request, _context())
     quality = _sections(result)["quality"]
-    assert quality.state == "degraded"
+    # Both named quality observations joined: available; gateway-only: degraded.
+    assert quality.state == ("available" if expected_state == "observed" else "degraded")
     assert quality.content["siteInstallHealth"]["state"] == expected_state
     assert "must-not-be-projected" not in str(result.model_dump())
     if expected_state == "observed":
@@ -1356,6 +1358,55 @@ async def test_repository_signals360_source_reads_only_exact_tenant_event_bronze
 
 
 @pytest.mark.asyncio
+async def test_repository_signals360_source_reads_a_typed_v2_bronze_row_by_exact_event_id() -> None:
+    """The /v1/batch V2 writer stores the typed row under its SDK event_id."""
+    observation_id = "evt-signals-typed-v2"
+    envelope = {
+        "tenancy": {"tenant_id": TENANT_A},
+        "observation": {"observation_id": observation_id},
+        "quality": {"validation_state": "gateway:accepted"},
+    }
+    bronze = FakeBronzeRepository(
+        [
+            {"tenant_id": TENANT_A, "event_id": observation_id, "source": "sdk",
+             "payload": {"observation_envelope": envelope}},
+            {"tenant_id": "tenant-signals-b", "event_id": observation_id, "source": "sdk",
+             "payload": {}},
+            # A different event's row is never addressed under this id.
+            {"tenant_id": TENANT_A, "event_id": "evt-other", "source": "sdk", "payload": {}},
+        ]
+    )
+
+    read = await RepositorySignal360Source(bronze=bronze).observation_quality(
+        tenant_id=TENANT_A, observation_id=observation_id,
+    )
+
+    assert [call["filters"] for call in bronze.calls] == [
+        {"tenant_id": TENANT_A, "provider_record_id": observation_id},
+        {"tenant_id": TENANT_A, "event_id": observation_id},
+    ]
+    assert read.available is True and read.complete is True
+    assert read.record["provider_record_id"] == observation_id
+    assert read.record["event_id"] == observation_id
+
+
+@pytest.mark.asyncio
+async def test_repository_signals360_source_rejects_a_typed_row_with_a_conflicting_record_id() -> None:
+    observation_id = "evt-signals-typed-conflict"
+    bronze = FakeBronzeRepository(
+        [{"tenant_id": TENANT_A, "event_id": observation_id, "provider_record_id": "other",
+          "source": "sdk", "payload": {}}]
+    )
+
+    read = await RepositorySignal360Source(bronze=bronze).observation_quality(
+        tenant_id=TENANT_A, observation_id=observation_id,
+    )
+
+    assert read.record is None
+    assert read.reason == "sdk_observation_scope_mismatch"
+
+
+@pytest.mark.asyncio
 async def test_signals360_reports_empty_only_for_a_complete_exact_entity_read() -> None:
     source = FakeSignalSource(SignalSummaryRead((), available=True, complete=True))
 
@@ -1625,7 +1676,8 @@ async def test_signals360_normalization_discloses_only_exact_gateway_adapter_lin
     result = await Signals360Provider(source=source).project(request, _context())
     section = _sections(result)["normalization"]
     assert source.quality_calls == [(TENANT_A, event_id)]
-    assert section.state == "degraded"
+    # The full lineage verifies: available, with the unknowns kept in content.
+    assert section.state == "available"
     assert section.content["adapterVersion"] == "1.0.0"
     assert section.content["envelopeSchemaVersion"] == "1.0.0"
     assert section.content["semanticCorrectness"] == "unknown"
@@ -1671,3 +1723,55 @@ async def test_signals360_default_campaign_authority_resolves_registry_campaigns
     assert read.reason != "canonical_campaign_authority_unavailable"
     assert read.available is True
     assert [link.campaign_id for link in read.links] == [campaign_id]
+
+
+@pytest.mark.asyncio
+async def test_signals360_reads_behavioral_engine_observations_with_translator_records() -> None:
+    from intelligence.signals.signals360_provider import RepositorySignal360Source
+
+    engine_row = {
+        "id": "4f0c1d1e-engine-row", "entity_id": ENTITY_ID, "tenant_id": TENANT_A,
+        "signal_family": "intent_residue", "outputs": {"private-feature": 1},
+        "explanation": "private explanation", "confidence": 0.6,
+        "source_events": ["private-event-id"], "source_tag": "behavioral_engine",
+        "created_at": "2026-11-26T10:00:00+00:00",
+    }
+
+    class Repo:
+        async def list_for_entity(self, entity_id, tenant_id, **_kwargs):
+            return [engine_row, _row("AT_RISK_OF_CHURN:entity-a:1")]
+
+    import repositories.repos as repos
+
+    original = repos.SignalRepository
+    repos.SignalRepository = Repo  # type: ignore[assignment]
+    try:
+        read = await RepositorySignal360Source().entity_signals(
+            tenant_id=TENANT_A, entity_id=ENTITY_ID, limit=100)
+    finally:
+        repos.SignalRepository = original  # type: ignore[assignment]
+    # Engine rows used to be dropped as invalid, marking the whole read incomplete.
+    assert read.available and read.complete and read.reason is None
+    assert len(read.rows) == 2
+
+    result = await Signals360Provider(source=FakeSignalSource(read)).project(_request(), _context())
+    summary = _sections(result)["signal_summary"]
+    assert summary.state == "available"
+    assert summary.content["signalKinds"] == [
+        "behavioral_engine_observation", "translator_derived_behavioral_signal"]
+    engine = next(s for s in summary.content["signals"] if s["signalKind"] == "behavioral_engine_observation")
+    assert engine["signalId"] == "4f0c1d1e-engine-row" and engine["signalType"] == "intent_residue"
+    assert engine["lastDetected"] is not None
+    for private in ("private-feature", "private explanation", "private-event-id"):
+        assert private not in str(summary.content)
+    claim = next(c for c in result.claims if c.id.endswith("4f0c1d1e-engine-row"))
+    assert "behavioral-engine observation" in claim.claims[0]
+
+
+def test_engine_rows_from_other_writers_are_not_reinterpreted() -> None:
+    from intelligence.signals.signals360_provider import _normalize_signal_row
+
+    other = {"id": "x-1", "signal_family": "intent_residue", "source_tag": "expectation_engine"}
+    assert _normalize_signal_row(other) is other
+    translator = {"signal_id": "T:1", "id": "x-2", "signal_family": "f", "source_tag": "behavioral_engine"}
+    assert _normalize_signal_row(translator) is translator

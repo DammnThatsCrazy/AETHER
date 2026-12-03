@@ -9,15 +9,15 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:5efa2423993f2817275da84fb25008ba2ba81d8b5e300ea76cd7313dae7e9a04"
+  "config/storage_policies.yaml": "sha256:aaf4336c68bec43259eaa5de75bc370f5a93fb91448ee06b3cb0878588ed8efa"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:48c1663ad19c44589f1d6f8f9efae58283293bbf3c00f9edb1a22187871b5fbc"
-  "services/api/governance/consent/erasure_planes.py": "sha256:f050c2fd767a21619d6141551cea3467fa3fa63b47f423db76039575287dea4f"
-  "services/api/governance/dsr_propagation/models.py": "sha256:dc637c93dfb5223b5f45ce3f82e03a25fc0bc92cb0efcc60e415e1fa6c63a619"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:dca5e1a76dc44abe532e93e2ac07b187501e65ceb0656db440c033fdb5c548d8"
+  "services/api/governance/consent/erasure_planes.py": "sha256:fee1fa377c14e2fbc1a9fa49346e76a413e32950dfd574eabd06aef07cb745b6"
+  "services/api/governance/dsr_propagation/models.py": "sha256:5e78f6101a549e69099bc4539b01cf0f9b2cbb6b5f902faec134c8478b24dc64"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
-  "services/api/shared/storage/lifecycle.py": "sha256:f5446beb697cab99031cf464d9dcdb95310ad83870036fe0e5f1baf09d16d712"
+  "services/api/shared/storage/lifecycle.py": "sha256:f3b29c33d13c88baff4ab2049cd5fd3df16ac8d889704cecf7733614bbe5fb31"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
 ---
 
@@ -66,9 +66,16 @@ and database cascade do not create a separate user-subject DSR erasure receipt
 or prove that a DSR request resolved and erased the mapped case.
 
 The DSR names `user_id` (and optionally the SDK `anonymous_id`). Before any
-store is touched, `resolve_subject` reads `identity_aliases` (the `user_id` and
-`anonymous_id` signals are stored un-hashed) for the canonical entity ids that
-represent the subject, plus merge tombstones folded into them. An entity that
+store is touched, `resolve_subject` reads `identity_aliases` for the canonical
+entity ids that represent the subject, plus merge tombstones folded into them.
+It matches every key the resolver stores an alias under
+(`subject_alias_keys`): a `user_id` alias is a tenant-scoped hash of
+`<namespace>:<user_id>` for the tenant namespace, each site namespace the id was
+seen under, and the bare id; an `anonymous_id` alias is the namespaced raw value;
+older rows hold the raw value. (Matching only the raw value found nothing for
+current rows and left an erased person resolvable while the step reported
+`completed`; the seeded release scenario now proves the person answers `404`
+after erasure.) An entity that
 owns the `anonymous_id` alias is included only when it carries no `user_id`
 alias for a different person (a shared device is never erased as this subject).
 The identity planes — which destroy that mapping — run **last**, and only when
@@ -79,7 +86,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 
 | Component | Store(s) | Action | Evidence |
 |---|---|---|---|
-| `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + raw `user_id`/`anonymous_id` signals) | rows deleted |
+| `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + the subject's `user_id` alias keys + unlinked `anonymous_id` aliases; a shared device's alias owned by another person stays) | rows deleted |
 | `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`; `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
 | `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
@@ -111,6 +118,8 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `financial_holdings_records` | `cd_accounts` owned by the subject and their `cd_positions`, `cd_orders`, `cd_executions`, `cd_balances`, `cd_cash_movements`; `cd_business_events`, `cd_identity_links`, `rwa_holders` | hard delete; `cd_compliance_actions` are legal retention and stay | rows deleted per table; `requires_recompute` when any |
 | `agent_correlation_records` | `agent_correlation_observations` naming the subject anywhere in the stored observation, and their `agent_correlation_keys` | hard delete; `agent_correlation_verdicts` are legal retention and stay | rows deleted per table |
 | `intelligence_subject_findings` | `risk_assessments`, `risk_signals` (every source, not only fan-out), `recommendations` with their `recommendation_feedback`, `outcome_observations`; `fraud_hypotheses`, `fleet_hypotheses`, `exploration_result_snapshots`, `external_outcome_events` naming the subject anywhere | hard delete; an aggregate record naming the subject is deleted whole, because it was computed with that subject | rows deleted per table; `requires_recompute` when any |
+| `activity_session_episodes` | episode store (`activity_session` episodes with subject `user:<id>`), `episode_session_index`, `episode_source_event_index` | hard delete the subject's person-session episodes (found through the session index and by subject, so an unindexed one still goes), their `(person, session)` index rows, and the source-event index rows pointing at them; other subjects' and other kinds' episodes stay. An active legal hold on `episode_session_index` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted per store |
+| `subject_computed_results` | `computed_results`, `computation_restatements` | hard delete every computed result whose subject is `entity:<id>` for one of the subject's entity refs (active and superseded, such as the commerce value producer's gross, refunds and net), and the restatement rows naming them; other subjects and other tenants stay. An active legal hold on `computed_results` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted per table |
 
 Matching in exports is exact-value (a short id never matches as a substring);
 an artifact that cannot be decoded is purged conservatively because it is a
@@ -180,6 +189,11 @@ relay never publishes it. The outbox chain still verifies.
   vertex's personal properties are blanked to null by name. The keys remain.
 - `reward_action_payloads`, ClickHouse Bronze projections, and Data Exchange
   ingress import files are not yet covered.
+- Time-based retention (the storage lifecycle sweep, not DSR erasure) can be
+  checked against the retention authority under `RIGHTS_RETENTION_ROLLOUT`
+  (`off` default, staging `shadow`): the decision is recorded beside each
+  sweep scope and, only in `enforce`, a removal it does not allow is skipped.
+  DSR erasure is unaffected by this gate; legal holds block it as before.
 - The ML training pipeline does not yet record artifacts in
   `dsr_artifact_index`. Until it does, `training_datasets` and `model_artifacts`
   complete on the Gold training-eligibility evidence alone.

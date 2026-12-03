@@ -2916,6 +2916,7 @@ def gen_intelligence_projection_ts(reg: dict) -> str:
     lines.append("  implementationCrosswalk?: readonly string[];")
     lines.append("  authorityGapReason?: string;")
     lines.append("  partialImplementationReason?: string;")
+    lines.append("  disclosedLimitations?: readonly string[];")
     lines.append("}")
     lines.append("export interface Product360ProviderBinding {")
     lines.append("  projectionId: IntelligenceProjectionId;")
@@ -3250,6 +3251,9 @@ def gen_product_360_surface_catalog_md(reg: dict) -> str:
                 else "",
                 f"Partial: `{slot['partialImplementationReason']}`"
                 if slot.get("partialImplementationReason")
+                else "",
+                f"Disclosed: {len(slot['disclosedLimitations'])} limitation(s)"
+                if slot.get("disclosedLimitations")
                 else "",
             ]
             implementation_gap = "; ".join(part for part in gap_parts if part) or "—"

@@ -1509,15 +1509,15 @@ async def test_multi_hop_paths_has_exact_claim_evidence_and_composes_to_its_slot
         frame_policy=Experience360PolicyDisposition(state="allowed"),
     )
     slot = next(slot for slot in frame.slots if slot.id == "multi_hop_paths")
-    assert slot.state == "degraded"
-    assert "slot_partial_implementation" in slot.reasonCodes
+    assert slot.state == "available"
+    assert "slot_disclosed_limitations" in slot.reasonCodes
     assert slot.claims == [claim]
     assert {ref.id for ref in slot.evidenceRefs} == {ref.id for ref in claim.evidenceRefs}
     assert slot.freshness.state == "unknown"
     assert slot.policyDisposition.state == "allowed"
     assert frame.degradation is not None
     assert frame.degradation.level == "partial"
-    assert "multi_hop_paths:slot_partial_implementation" in frame.degradation.reasons
+    assert "multi_hop_paths:slot_disclosed_limitations" in frame.degradation.reasons
 
 
 @pytest.mark.asyncio

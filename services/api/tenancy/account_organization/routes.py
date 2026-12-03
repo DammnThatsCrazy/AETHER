@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from repositories.repos import asyncpg
 from shared.common.common import (
     APIResponse,
+    BadRequestError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
     PaginatedResponse,
     PaginationMeta,
+    ServiceUnavailableError,
     UnauthorizedError,
 )
 from shared.temporal import SYSTEM_CLOCK, parse_instant_strict, to_iso_utc
@@ -34,6 +37,8 @@ from .models import (
 )
 from .repository import OrganizationRepository
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/account/organization", tags=["Account Organization"])
 _repository = OrganizationRepository()
@@ -165,6 +170,20 @@ def _member_response(record: dict[str, Any]) -> dict[str, Any]:
     return OrganizationMemberResponse.model_validate(payload).model_dump(mode="json")
 
 
+async def _two_step_enabled(user_id: str, tenant_id: str) -> Optional[bool]:
+    """Whether this member's user has two-step on; None when it cannot be read."""
+    from repositories.repos import UserRepository
+    from tenancy.auth import mfa
+
+    try:
+        user = await UserRepository().find_by_id(user_id)
+    except Exception:  # noqa: BLE001 - unknown, not "off"
+        return None
+    if not user or user.get("tenant_id") not in (None, tenant_id):
+        return None
+    return mfa.is_enabled(user)
+
+
 def _invitation_response(record: dict[str, Any]) -> dict[str, Any]:
     payload = {**record}
     payload.setdefault("invitation_id", payload.get("id"))
@@ -226,12 +245,17 @@ async def list_organization_members(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> dict:
-    tenant, _, _ = await _authorize(request, get_organization_repository(), _READ_ROLES)
+    tenant, _, actor_role = await _authorize(request, get_organization_repository(), _READ_ROLES)
     repo = get_organization_repository()
     rows = await repo.list_members(tenant.tenant_id, limit=limit, offset=offset)
     total = await repo.count_members(tenant.tenant_id)
+    members = [_member_response(row) for row in rows]
+    if actor_role in _MANAGE_ROLES:
+        # Owners and admins can see who has two-step on, to follow up with the rest.
+        for member in members:
+            member["two_step_enabled"] = await _two_step_enabled(member["user_id"], tenant.tenant_id)
     return PaginatedResponse(
-        data=[_member_response(row) for row in rows],
+        data=members,
         pagination=PaginationMeta(
             total=total,
             limit=limit,
@@ -368,6 +392,108 @@ async def remove_organization_member(request: Request, member_id: str) -> dict:
     await sync_user_grants(tenant.tenant_id, member.get("user_id"), None)
     removed = await repo.remove_member(tenant.tenant_id, member_id)
     return APIResponse(data={"member_id": removed["member_id"], "removed": True}).to_dict()
+
+
+async def _member_for_admin_action(request: Request, member_id: str, what: str):
+    """The active member an owner or admin may act on: never the owner, never themselves."""
+    tenant, profile, actor_role = await _authorize(request, get_organization_repository(), _MANAGE_ROLES)
+    member = await get_organization_repository().get_member(tenant.tenant_id, member_id)
+    if member is None or member.get("status") != "active":
+        raise NotFoundError("Organization member")
+    if member.get("user_id") == profile.get("owner_user_id"):
+        raise ConflictError(f"The organization owner's {what} cannot be changed by another member")
+    if member.get("user_id") == getattr(tenant, "user_id", None):
+        raise ConflictError(f"Manage your own {what} from your personal settings")
+    return tenant, member, actor_role
+
+
+async def _audit_admin_action(request: Request, tenant, member: dict, event_type: str,
+                              action: str, metadata: dict) -> None:
+    """Record who acted on whom; a ledger failure is logged, never silently dropped."""
+    try:
+        from governance.security.audit_ledger import audit_ledger
+        from governance.security.request_context import tenant_actor
+
+        actor = tenant_actor(request)
+        await audit_ledger.record(
+            actor_id=actor.actor_id,
+            actor_type=actor.actor_type,
+            tenant_id=tenant.tenant_id,
+            event_type=event_type,
+            resource_type="organization_member",
+            resource_id=member["id"],
+            action=action,
+            outcome="allowed",
+            ip_address=actor.ip_address,
+            user_agent=actor.user_agent,
+            metadata={"target_user_id": member.get("user_id"), **metadata},
+        )
+    except Exception as exc:  # noqa: BLE001 - the action already happened; say so loudly
+        logger.error("organization admin action audit write failed (%s): %s", event_type, type(exc).__name__)
+
+
+@router.post("/members/{member_id}/two-step/reset")
+async def reset_organization_member_two_step(request: Request, member_id: str) -> dict:
+    """Turn off a member's two-step verification, for a member who lost their device and codes.
+
+    The member signs in with their first factor only and can set two-step up
+    again. Their existing sessions are left alone; sign them out separately if
+    the account may be compromised.
+    """
+    from repositories.repos import UserRepository
+    from tenancy.auth import mfa
+
+    tenant, member, actor_role = await _member_for_admin_action(request, member_id, "two-step verification")
+    user_id = member["user_id"]
+    cache = mfa.get_cache()
+    try:
+        # The same per-user lock as sign-in and self-service changes, so a
+        # verify in flight cannot interleave with the reset.
+        async with mfa.user_lock(cache, user_id):
+            users = UserRepository()
+            user = await users.find_by_id(user_id) or {}
+            if user.get("tenant_id") not in (None, tenant.tenant_id):
+                raise NotFoundError("Organization member")
+            if not mfa.is_enabled(user):
+                raise BadRequestError("This member does not have two-step verification on.")
+            await users.update(user_id, {
+                "mfa_enabled": False,
+                "mfa_totp_secret": None,
+                "mfa_last_counter": None,
+                "mfa_recovery_hashes": [],
+                "mfa_enrolled_at": None,
+            })
+            await mfa.clear_pending_enrolment(cache, user_id)
+    except mfa.UserLockTimeout as exc:
+        raise ServiceUnavailableError("Another two-step change for this member is in progress. Try again.") from exc
+    await _audit_admin_action(
+        request, tenant, member, "organization.member.two_step_reset", "reset",
+        {"actor_role": actor_role.value},
+    )
+    logger.warning("Two-step verification reset by an administrator: tenant=%s member=%s", tenant.tenant_id, member_id)
+    return APIResponse(data={"member_id": member["id"], "two_step_enabled": False}).to_dict()
+
+
+@router.post("/members/{member_id}/sessions/revoke")
+async def revoke_organization_member_sessions(request: Request, member_id: str) -> dict:
+    """Sign a member out everywhere: revoke every active session they hold in this workspace."""
+    from tenancy.auth.sessions import session_service
+
+    tenant, member, actor_role = await _member_for_admin_action(request, member_id, "sessions")
+    revoked = await session_service.revoke_all_for_principal(tenant.tenant_id, member["user_id"])
+    await _audit_admin_action(
+        request, tenant, member, "organization.member.sessions_revoked", "revoke",
+        {"actor_role": actor_role.value, "revoked_count": revoked},
+    )
+    if revoked:
+        from ingestion.client_sync.emitter import enqueue_sync_change
+
+        await enqueue_sync_change(
+            scope_key=f"t:{tenant.tenant_id}",
+            principal_id=member["user_id"],
+            change_type="session_revoked",
+        )
+    return APIResponse(data={"member_id": member["id"], "revoked_count": revoked}).to_dict()
 
 
 __all__ = ["get_organization_repository", "router"]

@@ -359,7 +359,7 @@ def test_command_transition_emits_command_receipt_changed(monkeypatch, handler, 
 # ── session_revoked ─────────────────────────────────────────────────────────
 
 def test_revoke_my_session_emits_session_revoked(monkeypatch):
-    issued = _run(SessionService().create_session("tenant-a", "user-a"))
+    issued = _run(SessionService().create_session("tenant-a", "user-1"))
     emit = _emit(monkeypatch, me_routes)
     _run(me_routes.revoke_my_session(issued.session_id, _req()))
     emit.assert_awaited_once()
@@ -371,8 +371,8 @@ def test_revoke_my_session_emits_session_revoked(monkeypatch):
 
 def test_revoke_other_sessions_emits_session_revoked(monkeypatch):
     svc = SessionService()
-    issued = _run(svc.create_session("tenant-a", "user-a"))
-    _run(svc.create_session("tenant-a", "user-a"))
+    issued = _run(svc.create_session("tenant-a", "user-1"))
+    _run(svc.create_session("tenant-a", "user-1"))
     req = _req()
     req.cookies = {"aether_session": issued.token}
     emit = _emit(monkeypatch, me_routes)

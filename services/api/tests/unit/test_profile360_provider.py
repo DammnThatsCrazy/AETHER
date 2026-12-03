@@ -289,6 +289,35 @@ def _communication_message(
 
 
 @pytest.mark.asyncio
+async def test_fresh_identity_records_make_the_state_section_available(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import identity.profile.profile360_provider as provider_module
+
+    recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    real_age = provider_module._age_seconds
+    monkeypatch.setattr(
+        provider_module,
+        "_age_seconds",
+        lambda observed_at: real_age(recent) if observed_at else None,
+    )
+    result = await _project(
+        Profile360Provider(_FakeProfileSource()),
+        _request(
+            mode="window",
+            time_range=TimeRangeFilter(**{"from": WINDOW_START, "to": WINDOW_END}),
+        ),
+    )
+    dimensions = {
+        item["id"]: item for item in _section(result, "state").content["dimensions"]
+    }
+    assert dimensions["identity"]["freshness"]["state"] == "fresh"
+    assert dimensions["known_unknown_resolution"]["freshness"]["state"] == "fresh"
+    assert dimensions["freshness"]["state"] == "fresh"
+    assert _section(result, "state").state == "available"
+
+
+@pytest.mark.asyncio
 async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads():
     source = _FakeProfileSource()
     result = await _project(
@@ -321,8 +350,11 @@ async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads()
         "updatedAt": "2026-05-29T00:00:00Z",
     }
     assert "private" not in str(canonical_entity)
-    assert canonical_entity["freshness"]["state"] == "unknown"
-    assert canonical_entity["freshness"]["policy"] == "not_evaluated"
+    # The fixture records were last updated months ago: past the Profile 360
+    # contract threshold, so they read stale (never silently fresh).
+    assert canonical_entity["freshness"]["state"] == "stale"
+    assert canonical_entity["freshness"]["policy"] == "profile360_contract_freshness_policy"
+    assert canonical_entity["freshness"]["maxAgeSeconds"] == 86400
     assert summary.canonicalAuthorityRefs == ["entity_registry", "identity"]
     timeline = _section(result, "timeline")
     assert timeline.content["items"][0]["id"] == "event-profile-1"
@@ -332,7 +364,8 @@ async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads()
     dimensions = {
         item["id"]: item for item in _section(result, "state").content["dimensions"]
     }
-    assert dimensions["freshness"]["state"] == "unknown"
+    assert dimensions["freshness"]["state"] == "stale"
+    assert _section(result, "state").state == "degraded"
     assert dimensions["known_unknown_resolution"]["state"] == "available"
     assert dimensions["session_history"]["state"] == "unknown"
     assert "entity_registry" in _section(result, "evidence").canonicalAuthorityRefs

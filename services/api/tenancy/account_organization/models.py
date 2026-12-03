@@ -83,6 +83,9 @@ class OrganizationMemberResponse(BaseModel):
     status: str = "active"
     created_at: str
     updated_at: str
+    # Whether the member has two-step verification on. Only owners and admins
+    # are told; null for everyone else, or when the user record is unreadable.
+    two_step_enabled: Optional[bool] = None
 
 
 class MemberRoleUpdate(BaseModel):

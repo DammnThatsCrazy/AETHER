@@ -1,0 +1,140 @@
+"""CI check: a Shopify merchant's campaign order reaches the commerce-group 360 slots.
+
+``seeded_commerce_slots_journey.py`` connects Shopify orders (``rest_webhook``)
+through the public provider routes, delivers a Shopify-signed order webhook
+replayed from a recorded test-store fixture, sends the storefront's SDK session
+(identify, campaign landing, ``order_completed`` with the same
+``commerceOrderRef`` and canonical campaign context), registers the merchant's
+storefront agent as a member of its organization, then reads Commerce 360,
+Value 360, Campaign 360 and Account 360 over HTTP. It runs in a subprocess so
+flags apply before settings import.
+
+What this pins:
+- the Shopify order reaches the commerce order/payment ledger with exact money
+  (``42.50`` USD, never a float);
+- the SDK order's canonical commerce activity carries the order reference, the
+  buyer's SDK user id and the dispatcher-validated canonical campaign id;
+- a canonical profile reads its commerce through the SDK user ids identity
+  resolution currently resolves to it;
+- the slots ``slot_acceptance.PROOFS["commerce_slots"]`` lists read
+  ``available`` with evidence.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+ORDER_REF = "shopify:shop:seed-commerce.myshopify.com:7128875728966"
+CATALOG_DEFECTS = {
+    "projection_section_authority_refs_invalid",
+    "invalid_projection_section_binding",
+    "section_binding_unresolved",
+    "freshness_threshold_not_configured",
+}
+MUST_HAVE_EVIDENCE = {
+    "commerce360:profile": {"purchase", "value", "evidence_trace"},
+    "commerce360:campaign": {"purchase", "value", "evidence_trace", "campaign_links"},
+    "campaign360": {"journeys", "evidence_trace"},
+    "account360": {"account_summary"},
+}
+
+
+@pytest.fixture(scope="module")
+def journey() -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-W", "ignore", str(HERE / "seeded_commerce_slots_journey.py")],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    marker = "SEEDED_JOURNEY_RESULT "
+    for line in completed.stdout.splitlines():
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    pytest.fail(
+        "seeded commerce journey produced no result\n"
+        f"exit={completed.returncode}\nstdout tail:\n{completed.stdout[-3000:]}\n"
+        f"stderr tail:\n{completed.stderr[-3000:]}"
+    )
+
+
+def _slots(journey: dict, key: str) -> dict[str, dict]:
+    return {slot["id"]: slot for slot in journey["frames"][key]}
+
+
+def test_every_journey_step_succeeds(journey):
+    assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
+    assert journey["accounts"] == ["shop:seed-commerce.myshopify.com"]
+    webhook = journey["webhook"]
+    assert webhook["accepted"] is True and webhook["verified"] is True
+    assert journey["batch_accepted"] == 3, journey["batch_events"]
+
+
+def test_sdk_order_activity_carries_order_ref_and_validated_campaign(journey):
+    commerce = [
+        row for row in journey["diagnostics"]["activities"]
+        if row["silver_table"] == "silver_revenue_facts"
+    ]
+    assert commerce == [{
+        "activity_family": "commerce", "profile_id": "seed-commerce-buyer-1",
+        "campaign_id": journey["campaign_id"], "commerce_order_ref": ORDER_REF,
+        "silver_table": "silver_revenue_facts",
+    }]
+
+
+def test_storefront_agent_membership_is_in_the_mutation_ledger(journey):
+    assert {
+        "aggregate_type": "edge",
+        "aggregate_id": "MEMBER_OF:seed-commerce-agent-1:seed-commerce-org-1",
+        "kind": "edge", "edge_type": "MEMBER_OF",
+    } in [{k: v for k, v in row.items() if k != "ledger_offset"}
+          for row in journey["diagnostics"]["member_ledger"]]
+
+
+def test_campaign_order_facts_keep_exact_money(journey):
+    purchase = journey["commerce_contents"]["purchase"]["sections"][0]["content"]
+    facts = purchase["purchaseFacts"]
+    # The Shopify order plus the two Stripe payments (card PaymentIntent and
+    # crypto onramp) that name it by its exact commerce order reference.
+    assert [(f["kind"], f["commerceOrderRef"], f["amount"], f["currency"], f["provider"]) for f in facts] == [
+        ("order", ORDER_REF, "42.50", "USD", "shopify"),
+        ("payment", ORDER_REF, "42.50", "USD", "stripe"),
+        ("payment", ORDER_REF, "42.50", "USD", "stripe"),
+    ]
+    links = journey["commerce_contents"]["campaign_links"]["sections"][0]["content"]["links"]
+    assert [link["commerceOrderRef"] for link in links] == [ORDER_REF]
+
+
+@pytest.mark.parametrize("key", sorted(MUST_HAVE_EVIDENCE))
+def test_proven_slots_carry_evidence(journey, key):
+    slots = _slots(journey, key)
+    no_evidence = sorted(
+        slot_id for slot_id in MUST_HAVE_EVIDENCE[key] if slots[slot_id]["evidenceRefs"] < 1
+    )
+    assert not no_evidence, f"{key} proven slots without evidence: {no_evidence}"
+
+
+@pytest.mark.parametrize("key", ["account360", "campaign360", "commerce360:campaign",
+                                 "commerce360:profile", "value360:profile"])
+def test_seeded_frames_have_no_catalog_defects(journey, key):
+    defects = {
+        slot["id"]: sorted(set(slot["reasonCodes"]) & CATALOG_DEFECTS)
+        for slot in journey["frames"][key]
+        if set(slot["reasonCodes"]) & CATALOG_DEFECTS
+    }
+    assert not defects, f"{key} catalog defects: {defects}"
+
+
+def test_slot_acceptance_proofs_hold(journey):
+    """WO-08: the slots this journey proves stay available (slot_acceptance.PROOFS)."""
+    sys.path.insert(0, str(HERE))
+    from slot_acceptance import assert_proofs
+
+    assert_proofs("commerce_slots", journey["frames"])

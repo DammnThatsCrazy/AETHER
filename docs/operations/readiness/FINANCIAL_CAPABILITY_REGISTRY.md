@@ -26,7 +26,7 @@ source_files:
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:a24f9fd1ea6185ed684b945fd6150e8a481b50f0495a68408c819c2597cf2e1c"
+  "config/route_registry.yaml": "sha256:cefaf2bc03bae567313befcbd6858c30317deceaddf43511839a3aeba7baef44"
   "config/service_classification.yaml": "sha256:2532d501c1bfac88ccef823ed852569bd2f827ddf8fbfa5d684f2baa6f64f2f2"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"
@@ -81,10 +81,14 @@ deployment surfaces that constrain it.
 - A classified route prefix must exist in the route registry; an intentionally
   gated prefix must remain absent from it.
   Connector surfaces under the payments-gated `/v1/integrations` prefix are
-  classified through `known_sub_prefixes`; payment-rails sub-paths are listed
-  in `gated_sub_prefixes` and stay unclassified (the longest match wins, and
-  `scripts/release/check_route_registry.py` rejects a classified sub-prefix
-  that equals a gated one).
+  classified through `known_sub_prefixes`; the bare prefix and unlisted
+  sub-paths stay unclassified. Payment-rail provider controls
+  (`/v1/integrations/providers`, audited) and their signed webhooks
+  (`/v1/integrations/webhooks/payment-rails`, public and signature-verified)
+  are classified so staging can run the plane; they are mounted only when
+  `AETHER_PAYMENT_RAILS_ENABLED` is on, which production keeps required-off.
+  `scripts/release/check_route_registry.py` still rejects a classified
+  sub-prefix that equals a gated one.
 - A financial domain with no records fails the gate.
 
 ## Current scope
