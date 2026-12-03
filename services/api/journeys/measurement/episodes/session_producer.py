@@ -75,6 +75,10 @@ def _session_genesis(tenant_id: str, profile_id: str, session_id: str) -> str:
     return "session:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+class _NotThisSession(Exception):
+    """The stored episode belongs to another person, kind or session."""
+
+
 def _text(value: Any) -> Optional[str]:
     if isinstance(value, str) and value.strip() and len(value) <= 512:
         return value.strip()
@@ -99,7 +103,9 @@ async def _close_open_session_episodes(engine: Any, tenant_id: str, subject: Any
 async def record_session_activity(activity: dict[str, Any], *, engine: Any = None) -> Optional[str]:
     """Add one canonical activity to its person's session episode; returns its id."""
     from graph.operational_intelligence.models import EntityRef, EvidenceRef
+    from journeys.measurement.episodes.engine import _episode_id
     from journeys.measurement.episodes.reference_linker import link_episode_source_event
+    from shared.backend_interpretation.primitives import EpisodeRecord
 
     tenant_id = _text(activity.get("tenant_id"))
     profile_id = _text(activity.get("profile_id"))
@@ -116,39 +122,52 @@ async def record_session_activity(activity: dict[str, Any], *, engine: Any = Non
     subject = EntityRef(kind="user", id=profile_id)
     evidence = EvidenceRef(id=event_id, type="event", source="canonical_activity")
     index = EpisodeSessionIndex()
-    episode_id = await index.episode_for(tenant_id, profile_id, session_id)
-    if episode_id is not None:
-        record = await engine.store.get(tenant_id, episode_id)
+    indexed_id = await index.episode_for(tenant_id, profile_id, session_id)
+    episode_id = indexed_id or _episode_id(
+        tenant_id, subject, SESSION_EPISODE_KIND,
+        _session_genesis(tenant_id, profile_id, session_id),
+    )
+    # A person has one open session episode: close the others before this
+    # one opens or reopens, so no later lookup can join the wrong session.
+    await _close_open_session_episodes(engine, tenant_id, subject, keep=episode_id)
+
+    def merge(record: Optional[EpisodeRecord]) -> EpisodeRecord:
+        # Runs inside the store's atomic update and is retried when another
+        # worker changed the episode first, so concurrent activity for one
+        # session is merged instead of one snapshot overwriting the other.
+        if record is None:
+            return EpisodeRecord(
+                episode_id=episode_id, tenant_id=tenant_id, subject=subject,
+                kind=SESSION_EPISODE_KIND,
+                title=f"{SESSION_EPISODE_KIND} episode for user:{profile_id}",
+                occurred_from=occurred, occurred_to=occurred,
+                journey_touchpoint_ids=[], session_id=session_id,
+                source_event_id=event_id, evidence_refs=[evidence],
+            )
         if (
-            record is None or record.tenant_id != tenant_id
-            or record.kind != SESSION_EPISODE_KIND
+            record.tenant_id != tenant_id or record.kind != SESSION_EPISODE_KIND
             or record.subject.kind != subject.kind or record.subject.id != profile_id
             or record.session_id not in (None, session_id)
         ):
-            # The indexed episode is not this person's episode for this session.
-            return None
-        if record.status != "open":
-            await _close_open_session_episodes(engine, tenant_id, subject, keep=episode_id)
-            record = await engine.reopen(tenant_id, episode_id)
-        await engine.append(record, evidence=evidence, event_time=occurred)
-    else:
-        # A different session for this person: close their open session episodes
-        # so the observation below opens a new one instead of joining another
-        # session's.
-        await _close_open_session_episodes(engine, tenant_id, subject)
-        record = await engine.ingest_observation(
-            tenant_id=tenant_id, subject=subject, kind=SESSION_EPISODE_KIND,
-            evidence=evidence, event_time=occurred, source_event_id=event_id,
-            journey_touchpoint_ids=[], genesis=_session_genesis(tenant_id, profile_id, session_id),
-        )
-        episode_id = record.episode_id
-        if record.session_id not in (None, session_id):
-            # Never index a session to an episode that belongs to another one.
-            logger.warning("session episode lookup returned another session's episode")
-            return None
-        if record.session_id is None:
-            record.session_id = session_id
-            await engine.store.upsert(record)
+            raise _NotThisSession()
+        record.status = "open"
+        record.closed_at = None
+        record.session_id = session_id
+        if evidence.id not in {ref.id for ref in record.evidence_refs}:
+            record.evidence_refs.append(evidence)
+        if record.occurred_from is None or occurred < record.occurred_from:
+            record.occurred_from = occurred
+        if record.occurred_to is None or occurred > record.occurred_to:
+            record.occurred_to = occurred
+        return record
+
+    try:
+        await engine.store.update(tenant_id, episode_id, merge)
+    except _NotThisSession:
+        # The episode at this id is not this person's episode for this session.
+        logger.warning("session episode lookup returned another session's episode")
+        return None
+    if indexed_id is None:
         await index.record(tenant_id, profile_id, session_id, episode_id)
     await link_episode_source_event(tenant_id, episode_id, event_id, engine=engine)
     return episode_id

@@ -43,7 +43,7 @@ source_hashes:
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:d8ecd5e60571fcacd5946da79f7890da4318c5f47402d9bd7114664d28c769d1"
   "services/api/intelligence/": "sha256:1d26a5bc9d6ec23e34b094b1281bf344c1832e47700ae32d97a9d65bcf949fb5"
-  "services/api/journeys/": "sha256:2875f442eb2fb6d0b28c460a21871471b34f9524630eca4ac661df51121266c5"
+  "services/api/journeys/": "sha256:b6573a5f39b718c60c23b91a2367ef255b090efe95ea87b13987cb439194cd97"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:194b2746f7c178a6857bf684cdde2e27a9bdf3dbbf4cb0223128bf5b99ed49bc"
@@ -2480,7 +2480,7 @@ naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
 previous one; anonymous activity forms none), and the reference linker links it
 to the touchpoint and current journey its event produced (every episode an event produced is linked, such as a session episode and a semantic stream from the same event). The episode records
-its one `session_id`; the `(person, session)` index and the episode's own id are both derived from an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. So Episode360 reports its participant (the person) and
+its one `session_id`; the `(person, session)` index and the episode's own id are both derived from an unambiguous encoding of the ids, and an indexed episode is reused only when it is that person's episode for that session. Each activity is merged into the episode with one atomic update, so concurrent activity for the same session keeps every event. So Episode360 reports its participant (the person) and
 session inventories as complete with an exact claim. When a journey
 version compiles, the linker records a per-version link scan; Journey360
 `episodes` is complete for the current version only when that scan covered

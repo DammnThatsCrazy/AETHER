@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from shared.backend_interpretation.primitives import (
     EpisodeRecord,
@@ -29,7 +29,7 @@ from shared.backend_interpretation.primitives import (
     RelationshipFact,
     OUTCOME_STATES,
 )
-from shared.store import DurableStore, get_store
+from shared.store import DurableStore, get_store, update_atomically
 
 logger = logging.getLogger("aether.backend_interpretation.stores")
 
@@ -133,6 +133,29 @@ class EpisodeStore(BaseTruthStore):
             record.model_dump(mode="json"),
         )
         return record
+
+    async def update(
+        self,
+        tenant_id: str,
+        episode_id: str,
+        mutate: Callable[[Optional[EpisodeRecord]], EpisodeRecord],
+    ) -> EpisodeRecord:
+        """Read-modify-write one episode without losing a concurrent update.
+
+        ``mutate`` receives the current record (``None`` when absent) and
+        returns the record to store. It must be pure and synchronous: it is
+        retried when another writer changes the episode between the read and
+        the write. Writes that merge into an episode go through here, because
+        a plain :meth:`upsert` of a stale snapshot drops another worker's
+        evidence.
+        """
+        key = self._key(tenant_id, episode_id)
+
+        def _apply(doc: Optional[dict[str, Any]]) -> dict[str, Any]:
+            current = EpisodeRecord.model_validate(doc) if doc else None
+            return mutate(current).model_dump(mode="json")
+
+        return EpisodeRecord.model_validate(await update_atomically(self._store, key, _apply))
 
     async def get(self, tenant_id: str, episode_id: str) -> Optional[EpisodeRecord]:
         doc = await self._get_doc(self._key(tenant_id, episode_id))

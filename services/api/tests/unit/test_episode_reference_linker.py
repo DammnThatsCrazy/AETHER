@@ -20,8 +20,10 @@ def _clean():
     touchpoint_repo._local_store.clear()
     journey_repo._local_store.clear()
     yield
-    touchpoint_repo._local_store.clear(); touchpoint_repo._local_store.update(saved_tp)
-    journey_repo._local_store.clear(); journey_repo._local_store.update(saved_jv)
+    touchpoint_repo._local_store.clear()
+    touchpoint_repo._local_store.update(saved_tp)
+    journey_repo._local_store.clear()
+    journey_repo._local_store.update(saved_jv)
 
 
 def _touchpoint(tp_id: str, event_id: str, tenant: str = TENANT) -> None:
@@ -277,6 +279,86 @@ async def test_ids_that_spell_the_same_episode_input_are_still_two_episodes() ->
     assert {ref.id for ref in (await store.get(TENANT, first)).evidence_refs} == {"evt-11a"}
     assert (await store.get(TENANT, first)).subject.id == "a"
     assert (await store.get(TENANT, second)).subject.id == "a:activity_session:session:b"
+
+
+def _hold_reads_until_both_workers_read(monkeypatch, store, key: str) -> None:
+    """Make the first two reads of ``key`` wait until both have happened.
+
+    This forces the interleaving a concurrent consumer produces: two workers
+    read the same episode snapshot before either one writes.
+    """
+    import asyncio
+
+    reads = {"n": 0}
+    both_read = asyncio.Event()
+
+    def held(original):
+        async def read(read_key, *args, **kwargs):
+            result = await original(read_key, *args, **kwargs)
+            if read_key == key and reads["n"] < 2:
+                reads["n"] += 1
+                if reads["n"] == 2:
+                    both_read.set()
+                await asyncio.wait_for(both_read.wait(), timeout=2)
+            return result
+        return read
+
+    monkeypatch.setattr(store, "get", held(store.get))
+    monkeypatch.setattr(store, "get_versioned", held(store.get_versioned))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [True, False], ids=["open-episode", "new-session"])
+async def test_concurrent_activity_for_one_session_keeps_every_event(monkeypatch, existing) -> None:
+    import asyncio
+
+    from journeys.measurement.episodes import session_producer
+    from journeys.measurement.episodes.engine import _episode_id
+
+    _IN_MEMORY_STORES.pop("episode_session_index", None)
+    profile, session = f"person-race-{existing}", "s1"
+
+    def activity(event_id: str, at: str) -> dict:
+        return {"tenant_id": TENANT, "profile_id": profile, "session_id": session,
+                "source_event_id": event_id, "occurred_at": at}
+
+    events = {"evt-race-b", "evt-race-c"}
+    if existing:
+        await session_producer.record_session_activity(activity("evt-race-a", "2026-11-20T10:00:00+00:00"))
+        events.add("evt-race-a")
+    store = EpisodeEngine().store
+    episode_id = _episode_id(TENANT, EntityRef(kind="user", id=profile), session_producer.SESSION_EPISODE_KIND,
+                             session_producer._session_genesis(TENANT, profile, session))
+    _hold_reads_until_both_workers_read(monkeypatch, store._store, store._key(TENANT, episode_id))
+
+    results = await asyncio.gather(
+        session_producer.record_session_activity(activity("evt-race-b", "2026-11-20T10:01:00+00:00")),
+        session_producer.record_session_activity(activity("evt-race-c", "2026-11-20T10:02:00+00:00")),
+    )
+
+    assert results == [episode_id, episode_id]
+    record = await store.get(TENANT, episode_id)
+    assert {ref.id for ref in record.evidence_refs} == events
+    assert record.occurred_to == "2026-11-20T10:02:00+00:00" and record.status == "open"
+    assert record.session_id == session
+
+
+@pytest.mark.asyncio
+async def test_appending_through_a_stale_snapshot_keeps_the_other_workers_evidence() -> None:
+    from graph.operational_intelligence.models import EvidenceRef
+
+    engine = EpisodeEngine()
+    episode_id = await _episode(engine, "evt-stale-a")
+    first_read = await engine.store.get(TENANT, episode_id)
+    second_read = await engine.store.get(TENANT, episode_id)
+
+    await engine.append(first_read, evidence=EvidenceRef(id="evt-stale-b", type="event", source="sdk"))
+    await engine.link_journey_touchpoint(TENANT, episode_id, "tp-stale")
+    await engine.append(second_read, evidence=EvidenceRef(id="evt-stale-c", type="event", source="sdk"))
+
+    record = await engine.store.get(TENANT, episode_id)
+    assert {"evt-stale-b", "evt-stale-c"} <= {ref.id for ref in record.evidence_refs}
+    assert record.journey_touchpoint_ids == ["tp-stale"]
 
 
 @pytest.mark.asyncio
