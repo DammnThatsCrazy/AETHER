@@ -322,3 +322,56 @@ async def test_a_late_step_keeps_its_invocations_in_a_long_run(monkeypatch) -> N
     })
 
     assert await writer._linked_invocation_ids(TENANT, "wf-run-1", "step-late", AGENT) == ["inv-late"]
+
+
+@pytest.mark.asyncio
+async def test_relinking_and_lifecycle_updates_keep_approval_and_policy_evidence(monkeypatch) -> None:
+    from repositories.repos import AgentExecutionRepository, reset_in_memory_stores
+
+    reset_in_memory_stores()
+    invocations = {"ids": ["inv-1"]}
+
+    async def linked(tenant_id, run_id, execution_id, agent_id):
+        return list(invocations["ids"])
+
+    async def agent_for(tenant_id, deployment_id):
+        return AGENT
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(writer, "_linked_invocation_ids", linked)
+    monkeypatch.setattr(writer, "canonical_agent_for_deployment", agent_for)
+    monkeypatch.setattr(writer, "_verified_trigger_event", nothing)
+    monkeypatch.setattr(writer, "_definition_link", nothing)
+    repo = AgentExecutionRepository()
+    evidence = {
+        "approval_id": "approval-1", "approval_decision_id": "decision-1",
+        "policy_log": {"rule": "spend_cap", "decision": "allow"},
+        "action_association": {"kind": "approval", "record_id": "approval-1"},
+        "reasoning": "approved spend", "confidence": 0.9,
+    }
+    await repo.record(
+        execution_id="run-1", agent_id=AGENT, tenant_id=TENANT, delegation_id=None,
+        triggered_by_event_id=None, status="running", started_at="2026-01-01T00:00:01+00:00",
+        workflow_run_id="wf-run-1", workflow_run_invocation_ids=[], **evidence,
+    )
+
+    def assert_evidence_kept(row: dict) -> None:
+        for key, value in evidence.items():
+            assert row[key] == value, key
+
+    fact = {"tenant_id": TENANT, "action_id": "run-1", "workflow_run_id": "wf-run-1", "agent_id": AGENT}
+    await writer.link_invocation_fact(fact)
+    row = await repo.find_by_id("run-1")
+    assert row["workflow_run_invocation_ids"] == ["inv-1"]
+    assert_evidence_kept(row)
+
+    invocations["ids"] = ["inv-1", "inv-2"]
+    await writer.record_lifecycle_execution(
+        _event("agent_execution_succeeded", "2026-01-01T00:00:05Z"), _row(),
+    )
+    row = await repo.find_by_id("run-1")
+    assert row["status"] == "succeeded"
+    assert row["workflow_run_invocation_ids"] == ["inv-1", "inv-2"]
+    assert_evidence_kept(row)

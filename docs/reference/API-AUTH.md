@@ -40,8 +40,9 @@ A signed-in person manages only their own sessions and two-step verification
 (`/v1/me/sessions`, `/v1/me/mfa`); a teammate's session reads as not found.
 From a human session these need only `read`, so viewers can secure their own
 account. An owner or admin can act for another member who cannot: revoke all
-of that member's sessions in the workspace, or reset their two-step
-verification so they can set it up again. Neither works on the organization
+of that member's sessions in the workspace (every active session, however
+long their session history), or reset their two-step verification so they
+can set it up again. Neither works on the organization
 owner or the caller's own membership, and both are written to the audit
 ledger. See [Access Control](../architecture/ACCESS-CONTROL.md).
 

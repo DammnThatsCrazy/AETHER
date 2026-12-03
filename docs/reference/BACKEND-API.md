@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:a91a91446cb5c0aee101f781e6adb1862a96631845d10cdd70bedb62aef07f02"
+  "services/api/actions/": "sha256:a95af3dd5c33c10afc759ac9ec5ed93bcb0984593aed44e4b1a92371f83d5ffd"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:e2eb11c60311004476c2b4ad15c1d4d47648120cb804ef1e91671faeaa6ad206"
@@ -45,8 +45,8 @@ source_hashes:
   "services/api/intelligence/": "sha256:73ed40a08d7b083fa22566851ef640c6ca89e39c1e9f925a95940fab5e42f5b0"
   "services/api/journeys/": "sha256:25779ce4e81751a2940e229bfaf08db358e6da209f72deec1c2b49f202b25a18"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:5596a021199584e8484cf6e96fe750a883bfe44525e228fa793fa432d7bd4b40"
-  "services/api/value/": "sha256:18f2828ab35f66ce6c384a14d34843324926cbc9e77ed5c98b895b0cb96c8432"
+  "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
+  "services/api/value/": "sha256:194b2746f7c178a6857bf684cdde2e27a9bdf3dbbf4cb0223128bf5b99ed49bc"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -340,7 +340,7 @@ event:
 | Path | Method | Description |
 |---|---|---|
 | `/v1/account/organization/members/{member_id}/two-step/reset` | POST | Turn the member's two-step verification off (secret, recovery codes and any pending enrolment cleared) so they sign in with their first factor and set it up again. `400` if it is already off. Audit event `organization.member.two_step_reset`. Their sessions are left alone |
-| `/v1/account/organization/members/{member_id}/sessions/revoke` | POST | Revoke every active session the member holds in this workspace and return `revoked_count`. Audit event `organization.member.sessions_revoked` |
+| `/v1/account/organization/members/{member_id}/sessions/revoke` | POST | Revoke every active session the member holds in this workspace, however much session history they have, and return `revoked_count`. Audit event `organization.member.sessions_revoked` |
 
 `GET /v1/me` includes `graph_scope` with `tenant_id`, `workspace_id`,
 `environment_id`, and `scope_model`. In the current
@@ -2473,7 +2473,7 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
-Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its latest source revision, and refunds count whether the ledger records them as refunds or other adjustments. It writes only complete, all-USD reads, and nothing when the ledger flags a conflict or an order's current revision is ambiguous; journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
+Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its latest source revision, and refunds count whether the ledger records them as refunds or other adjustments. It writes only complete, all-USD reads, and no total when the ledger flags a conflict or an order's current revision is ambiguous; then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
@@ -2571,7 +2571,7 @@ and the AI-invocation projector): lifecycle events with explicit `runId` and
 `workflowRunId`, an agent from exactly one active explicit identity binding,
 invocations whose `action_id` equals the execution id, a trigger only when it
 resolves to exactly one tenant event, and a workflow definition only for the
-revision in force at start; conflicting rows are never overwritten. A tool call
+revision in force at start; conflicting rows are never overwritten, and a status or invocation-link update keeps the approval, policy and reasoning evidence the execution already carries. A tool call
 inside such an execution writes one CALLED_TOOL edge through the graph mutation
 gateway. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow

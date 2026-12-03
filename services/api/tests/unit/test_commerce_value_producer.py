@@ -31,19 +31,48 @@ def test_totals_write_nothing_without_complete_usd_orders(facts) -> None:
 
 
 @pytest.mark.asyncio
-async def test_partial_evidence_writes_no_result(monkeypatch) -> None:
+async def test_partial_evidence_publishes_no_total(monkeypatch) -> None:
     async def partial(tenant_id, kind, subject_id):
         return {"payment_facts": [_fact("order", "10")], "evidence_truncated": True}
 
     written = []
 
-    async def persist(results, **kwargs):  # pragma: no cover - must not be called
-        written.append(results)
+    async def persist(results, **kwargs):
+        written.extend(results)
+        return {"recorded": len(results)}
 
     monkeypatch.setattr(producer, "_evidence", partial)
     monkeypatch.setattr("value.economic.computed_results.persist_computed_results", persist)
-    assert await producer.materialize_subject_commerce_value("t-1", "entity", "e-1") is None
-    assert written == []
+    await producer.materialize_subject_commerce_value("t-1", "entity", "e-1")
+    # Only unavailable results, which supersede any earlier total for the scope.
+    assert len(written) == 3
+    assert all(r.value is None and r.status.value == "unavailable" for r in written)
+    assert {r.lineage["unavailable_reason"] for r in written} == {"partial_evidence"}
+
+
+@pytest.mark.asyncio
+async def test_unusable_evidence_supersedes_an_earlier_total(monkeypatch) -> None:
+    from value.economic.economic360_provider import RepositoryEconomicSourceReader
+    from shared.intelligence_projections.contracts import ProjectionSubject
+
+    facts = [_fact("order", "100")]
+
+    async def evidence(tenant_id, kind, subject_id):
+        return {"payment_facts": list(facts)}
+
+    monkeypatch.setattr(producer, "_evidence", evidence)
+    tenant = "t-supersede"
+    subject = ProjectionSubject(kind="entity", id="e-supersede")
+    reader = RepositoryEconomicSourceReader()
+
+    await producer.materialize_subject_commerce_value(tenant, "entity", subject.id)
+    before = await reader._computed_metric_records(tenant, subject)
+    assert {r["_metric_name"]: r["amount"] for r in before}["net_value"] == 100.0
+
+    facts.append(_fact("order", "20", "EUR"))  # no FX rate: no total is supportable
+    await producer.materialize_subject_commerce_value(tenant, "entity", subject.id)
+    after = await reader._computed_metric_records(tenant, subject)
+    assert [r for r in after if r.get("amount") is not None] == []
 
 
 @pytest.mark.asyncio

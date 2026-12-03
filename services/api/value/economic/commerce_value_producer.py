@@ -20,8 +20,9 @@ the idempotent ``persist_computed_results`` writer (restatements supersede):
 
 Those definitions are USD-unit, so the producer writes only when every admitted
 amount is USD; any other currency, a partial or truncated read, a ledger error
-or an unresolved reference writes nothing (no FX rate is invented and a partial
-total is never published). Nothing is attributed: these are the subject's own
+or an unresolved reference publishes no total (no FX rate is invented and a
+partial total is never published), and supersedes any earlier totals for the
+subject with ``unavailable`` results so a past amount never reads as current. Nothing is attributed: these are the subject's own
 observed order values, not campaign-attributed revenue.
 """
 
@@ -153,23 +154,31 @@ async def materialize_subject_commerce_value(
     if not tenant_id or subject_kind not in {"campaign", "entity"} or not subject_id:
         return None
     evidence = await _evidence(tenant_id, subject_kind, subject_id)
-    if not isinstance(evidence, dict) or not _complete(evidence):
-        metrics.increment("commerce_value_producer_skipped", labels={"reason": "partial_evidence"})
-        return None
-    totals = commerce_value_totals(evidence.get("payment_facts") or [])
-    if totals is None:
-        metrics.increment("commerce_value_producer_skipped", labels={"reason": "no_complete_usd_orders"})
+    if not isinstance(evidence, dict):
         return None
     context = ComputationContext(
         tenant_id=tenant_id, subject_type=subject_kind, subject_id=subject_id, grain="lifetime",
         dimensions={"domain": "commerce", "subject_type": subject_kind, "subject_id": subject_id},
         native_currency="USD", reporting_currency="USD",
     )
-    lineage = {
+    lineage: dict[str, Any] = {
         "source": "commerce_order_payment_ledger",
         "join_basis": evidence.get("join_basis"),
-        "admitted_orders": totals["orders"],
     }
+    totals = commerce_value_totals(evidence.get("payment_facts") or []) if _complete(evidence) else None
+    if totals is None:
+        # The current evidence cannot support a total. Supersede any earlier
+        # totals for this scope with unavailable results, so a past amount is
+        # never presented as the subject's current lifetime value.
+        reason = "partial_evidence" if not _complete(evidence) else "no_complete_usd_orders"
+        metrics.increment("commerce_value_producer_skipped", labels={"reason": reason})
+        results = [
+            money_result(get_definition(definition), context, amount=None, currency="USD",
+                         lineage={**lineage, "unavailable_reason": reason})
+            for definition in _DEFINITIONS
+        ]
+        return await persist_computed_results(results, tenant_id=tenant_id)
+    lineage["admitted_orders"] = totals["orders"]
     results = [
         money_result(get_definition(definition), context, amount=format(value, "f"),
                      currency="USD", lineage=lineage)

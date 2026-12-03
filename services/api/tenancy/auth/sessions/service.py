@@ -30,6 +30,9 @@ from repositories.repos import BaseRepository
 
 # ── Credential classes ──────────────────────────────────────────────────────
 
+#: Sessions read per page when revoking every active session in a scope.
+_REVOKE_PAGE_SIZE = 500
+
 class CredentialClass:
     HUMAN_SESSION = "human_session"
     SERVICE_CREDENTIAL = "service_credential"
@@ -235,19 +238,9 @@ class SessionService:
         self, tenant_id: str, current_session_id: str, *, principal_id: Optional[str] = None,
     ) -> int:
         """Revoke the active sessions except the caller's (only ``principal_id``'s when given)."""
-        revoked = 0
-        sessions = await self._repo.find_many(filters=self._scope(tenant_id, principal_id), limit=1000)
-        for record in sessions:
-            session_id = record.get("id")
-            if (
-                session_id
-                and session_id != current_session_id
-                and record.get("status") == "active"
-                and (not principal_id or record.get("principal_id") == principal_id)
-                and await self.revoke_session(session_id)
-            ):
-                revoked += 1
-        return revoked
+        return await self._revoke_active(
+            self._scope(tenant_id, principal_id), keep=current_session_id,
+        )
 
     async def revoke_session(self, session_id: str) -> bool:
         try:
@@ -260,28 +253,38 @@ class SessionService:
 
     async def revoke_all_for_principal(self, tenant_id: str, principal_id: str) -> int:
         """Revoke every active session one person holds in this tenant (an admin action)."""
-        revoked = 0
-        sessions = await self._repo.find_many(filters=self._scope(tenant_id, principal_id), limit=1000)
-        for rec in sessions:
-            sid = rec.get("id")
-            if (
-                sid
-                and rec.get("status") == "active"
-                and rec.get("principal_id") == principal_id
-                and await self.revoke_session(sid)
-            ):
-                revoked += 1
-        return revoked
+        return await self._revoke_active(self._scope(tenant_id, principal_id))
 
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:
-        revoked = 0
-        sessions = await self._repo.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        for rec in sessions:
-            sid = rec.get("id")
-            if sid and rec.get("status") == "active":
-                if await self.revoke_session(sid):
+        return await self._revoke_active({"tenant_id": tenant_id})
+
+    async def _revoke_active(self, scope: dict, *, keep: Optional[str] = None) -> int:
+        """Revoke every active session in ``scope`` except ``keep``, across all pages.
+
+        Reads only active sessions, so revoked history never fills the page and
+        hides an active one. A revoked row leaves the result set; a row that is
+        kept or fails to revoke stays, so the offset advances past just those.
+        """
+        revoked = skipped = 0
+        filters = {**scope, "status": "active"}
+        while True:
+            page = await self._repo.find_many(
+                filters=filters, limit=_REVOKE_PAGE_SIZE, offset=skipped,
+            )
+            if not page:
+                return revoked
+            for record in page:
+                session_id = record.get("id")
+                if (
+                    session_id
+                    and session_id != keep
+                    and record.get("status") == "active"
+                    and all(record.get(key) == value for key, value in scope.items())
+                    and await self.revoke_session(session_id)
+                ):
                     revoked += 1
-        return revoked
+                else:
+                    skipped += 1
 
     async def _mark_expired(self, session_id: Optional[str]) -> None:
         if not session_id:

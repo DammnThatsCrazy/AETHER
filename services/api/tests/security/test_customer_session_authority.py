@@ -95,3 +95,21 @@ async def test_one_persons_session_actions_never_touch_a_teammates_sessions():
     assert await service.revoke_other_sessions("tenant-a", mine.session_id, principal_id="user-a") == 1
     statuses = {s["id"]: s["status"] for s in (await service.list_for_tenant("tenant-a"))[0]}
     assert statuses == {mine.session_id: "active", my_other.session_id: "revoked", teammate.session_id: "active"}
+
+
+@pytest.mark.asyncio
+async def test_signing_a_member_out_reaches_sessions_beyond_a_page_of_history():
+    service = SessionService()
+    issued = await service.create_session("tenant-a", "user-a")
+    # 1,000 newer, already-revoked sessions must not hide the older active one.
+    for index in range(1000):
+        await service._repo.insert(f"old-{index}", {
+            "tenant_id": "tenant-a", "principal_id": "user-a", "status": "revoked",
+            "created_at": f"2999-01-01T00:00:{index % 60:02d}+00:00",
+        })
+    second = await service.create_session("tenant-a", "user-a")
+
+    assert await service.revoke_all_for_principal("tenant-a", "user-a") == 2
+    for session in (issued, second):
+        record = await service._repo.find_by_id(session.session_id)
+        assert record["status"] == "revoked"

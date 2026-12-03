@@ -271,9 +271,28 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
         ),
         workflow_definition_link=link,
         initiating_principal_user_id=existing.get("initiating_principal_user_id"),
+        **_preserved_evidence(existing),
     )
     metrics.increment("run_linked_execution_recorded", labels={"status": status})
     return record
+
+
+def _preserved_evidence(existing: dict[str, Any]) -> dict[str, Any]:
+    """Approval, policy and reasoning evidence an execution row already carries.
+
+    ``AgentExecutionRepository.record`` replaces the whole row and defaults any
+    omitted field to empty, so a rewrite that only means to change status or
+    invocation links must carry these through or it erases them.
+    """
+    association = existing.get("action_association")
+    return {
+        "reasoning": existing.get("reasoning") or "",
+        "confidence": existing.get("confidence") or 0.0,
+        "policy_log": existing.get("policy_log") or {},
+        "approval_id": existing.get("approval_id"),
+        "approval_decision_id": existing.get("approval_decision_id"),
+        "action_association": association if isinstance(association, dict) else None,
+    }
 
 
 async def link_invocation_fact(fact: dict[str, Any]) -> Optional[dict]:
@@ -309,6 +328,7 @@ async def link_invocation_fact(fact: dict[str, Any]) -> Optional[dict]:
         workflow_run_id=workflow_run_id, workflow_run_invocation_ids=linked,
         workflow_definition_link=existing.get("workflow_definition_link"),
         initiating_principal_user_id=existing.get("initiating_principal_user_id"),
+        **_preserved_evidence(existing),
     )
 
 
