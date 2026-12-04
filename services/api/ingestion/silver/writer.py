@@ -85,6 +85,12 @@ _WATERMARK_BY_TABLE = {"silver_agent_execution_facts": "execution_facts"}
 class SilverFactWriter:
     """Persists projector output rows idempotently."""
 
+    def __init__(self) -> None:
+        # The canonical stored ``silver_comms_facts`` rows from the last
+        # ``persist``: on a replay this is the row already stored (its own
+        # ``fact_id``), never the projector input; failed writes are absent.
+        self.persisted_comms_facts: list[dict[str, Any]] = []
+
     async def persist(self, results: list[ProjectionResult]) -> int:
         written = 0
         for result in results:
@@ -118,7 +124,8 @@ class SilverFactWriter:
             from journeys.comms.repository import CommsFactsRepository
             repo = CommsFactsRepository()
             for row in result.rows:
-                await repo.upsert(row)
+                stored = await repo.upsert(row)
+                self.persisted_comms_facts.append(dict(stored))
             return len(result.rows)
 
         if result.table == "silver_campaign_touchpoint_facts":

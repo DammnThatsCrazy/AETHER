@@ -71,6 +71,7 @@ source_hashes:
 
 ### Fixed
 
+- A replayed provider hard bounce no longer adds a duplicate Risk360 signal citing a nonexistent comms fact: the recipient risk hook reads the canonical stored `silver_comms_facts` row, and a failed Silver write is never assessed.
 - Conversions: a privacy-tombstoned conversion can no longer be revived by replaying a winning source record (status, eligibility and erased identity fields stay as erasure left them, in PostgreSQL and the local store).
 - Commerce conversions: when an order's campaign scope widens or changes, the campaign-scoped purchase outcome written earlier is superseded rather than left active with stale revenue.
 - Commerce purchase conversions: when the order ledger stops confirming a purchase it confirmed earlier (for example an order revision puts it in `amount_conflict`), the producer now marks its own conversion `unconfirmed` (`ConversionRepository.mark_unconfirmed`, attribution-ineligible), deactivates its active attribution runs so campaign credit stops counting it, and marks its buyer, campaign and session-episode outcome-truth rows `superseded`, instead of leaving the old confirmed purchase in place; a later confirming pass restores it (the PostgreSQL merge now moves `attribution_eligible` with the winning source, never for a privacy-tombstoned row), and client or webhook reports are never withdrawn.

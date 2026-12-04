@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from intelligence.risk360 import assessment_producer
@@ -49,7 +47,7 @@ def test_only_a_persisted_hard_bounce_on_a_bound_recipient_counts(overrides):
 
 
 @pytest.mark.asyncio
-async def test_silver_results_assess_only_comms_hard_bounces(monkeypatch):
+async def test_persisted_facts_assess_only_hard_bounces(monkeypatch):
     calls = []
 
     async def fake_assess(**kwargs):
@@ -57,11 +55,8 @@ async def test_silver_results_assess_only_comms_hard_bounces(monkeypatch):
         return {"assessment_id": "a"}
 
     monkeypatch.setattr(assessment_producer, "assess_subject_signals", fake_assess)
-    results = [
-        SimpleNamespace(table="silver_comms_facts", rows=[_fact(), _fact(fact_id="f2", bounce_type="soft")]),
-        SimpleNamespace(table="silver_revenue_facts", rows=[_fact(fact_id="f3")]),
-    ]
-    assert await assessment_producer.assess_recipients_for_silver_results(results) == 1
+    facts = [_fact(), _fact(fact_id="f2", bounce_type="soft")]
+    assert await assessment_producer.assess_recipients_for_persisted_comms_facts(facts) == 1
     [call] = calls
     assert (call["subject_kind"], call["subject_id"]) == ("entity", "ent-1")
 
@@ -72,5 +67,36 @@ async def test_a_risk_outage_never_raises(monkeypatch):
         raise RuntimeError("down")
 
     monkeypatch.setattr(assessment_producer, "assess_subject_signals", broken)
-    results = [SimpleNamespace(table="silver_comms_facts", rows=[_fact()])]
-    assert await assessment_producer.assess_recipients_for_silver_results(results) == 0
+    assert await assessment_producer.assess_recipients_for_persisted_comms_facts([_fact()]) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_replayed_bounce_cites_the_already_stored_fact(monkeypatch):
+    """A replay hands the writer a fresh projector ``fact_id``; the stored row wins."""
+    from ingestion.silver import writer as silver_writer
+    from journeys.comms import repository as comms_repository
+
+    monkeypatch.setattr(comms_repository.CommsFactsRepository, "_pool", _no_pool)
+    monkeypatch.setattr(comms_repository, "_local_facts", {})
+    cited: list[str] = []
+
+    async def fake_assess(**kwargs):
+        cited.extend(ref.uri for ref in kwargs["new_signals"][0].evidence_refs)
+        return {"assessment_id": "a"}
+
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", fake_assess)
+    for projector_fact_id in ("first", "replay"):
+        row = _fact(fact_id=projector_fact_id, idempotency_key="bounce-1")
+        writer = silver_writer.SilverFactWriter()
+        await writer.persist([
+            silver_writer.ProjectionResult(table="silver_comms_facts", rows=[row]),
+        ])
+        await assessment_producer.assess_recipients_for_persisted_comms_facts(
+            writer.persisted_comms_facts,
+        )
+    fact_uris = [uri for uri in cited if uri.startswith("store://silver_comms_facts/")]
+    assert fact_uris == ["store://silver_comms_facts/first"] * 2
+
+
+async def _no_pool(_self):
+    return None

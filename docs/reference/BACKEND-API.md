@@ -11,6 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 60
 toc_depth: 3
 reviewed_source_commits:
+  - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. The Risk360 producers paragraph names the renamed hook.'}
   - {'commit': 'c607780c', 'reason': "Reviewed c607780c (new services/api/journeys/measurement/connectors/ad_accounts.py account-identity/credential-probe module + its tests). It adds no HTTP surface — the doc's /v1/* endpoint tables are unaffected — so no body change was required."}
   - {'commit': '41e8356b', 'reason': "Reviewed 41e8356b (additive /v1/campaign-sources overview/ad-options/connect/test/account/disable/enable endpoints in services/api/journeys/campaign/routes.py, orchestrated by new ad_source_links.py). This spec's Campaign Management Service section documents the /v1/campaigns CRUD surface and does not enumerate the /v1/campaign-sources registry router (covered in docs/reference/api/CAMPAIGN_360_API.md), so the additions are additive to routes this doc does not describe; no body change was required."}
   - {'commit': 'cef18ae4', 'reason': "Reviewed cef18ae4 (new services/api/tenancy/rights_authority canonical package: rights resolver/decision core, generalization gateway, revocation & impact pipeline, durable rights repositories). It adds no HTTP surface on this lane — all seams are library/package-level, fail-closed, and tenant-scoped — so the doc's /v1/* endpoint tables are unaffected; no body change was required."}
@@ -47,8 +48,8 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a43ebd2843e2e1c2514bfabb24452d5927c07f88d385264e80183a596f979d14"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
-  "services/api/ingestion/": "sha256:834827999b0c6221cc7c603232eb8b6a8c9942b4c48b0d90b60d785db2bf55f2"
-  "services/api/intelligence/": "sha256:68e1cf7202a99a42b38d0f02abbcb499c55f76e93f17dead9a1e7c33eac09a93"
+  "services/api/ingestion/": "sha256:65f64b9e09c7c3cdc3c5603c711f21e8e9ffce8afb5e741867615e9280723d00"
+  "services/api/intelligence/": "sha256:a593286b6c90b25279693e5327fd167096794da67211924e58971f554e9b235c"
   "services/api/journeys/": "sha256:6177a8e44dfef2be7b70a00893209b3f69417f8677cfe3d421de03de4c6d7463"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2370,7 +2371,9 @@ the case ingest.
 A provider `email_bounced` webhook with `bounce_type` `hard`, once persisted as
 a `silver_comms_facts` row whose recipient resolved through a verified
 provider identity binding, is assessed after ingestion
-(`assess_recipients_for_silver_results`) as one observed, unscored
+(`assess_recipients_for_persisted_comms_facts`, fed only the canonical rows
+the Silver writer stored or found already stored, so a replay cites the
+original fact and a failed write is never assessed) as one observed, unscored
 `communication` RiskSignal (`provider.email_hard_bounce`) on
 `entity:<recipient_entity_id>`, citing the fact and the binding. Soft bounces
 and SDK-asserted recipients produce nothing; a risk outage never fails
