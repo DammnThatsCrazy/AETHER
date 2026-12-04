@@ -667,12 +667,16 @@ def signal_from_reported_chargeback(
     if not (adjustment_id and conversion_id):
         return []
     score = _disputed_share(adjustment.get("amount"), purchase_amount)
+    occurred_at = adjustment.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        # A persisted row carries a timestamp, not the reported ISO string.
+        occurred_at = occurred_at.isoformat()
     ref = EvidenceRef(
         id=adjustment_id,
         type="transaction",
         source=REPORTED_CHARGEBACK_SOURCE,
         uri=f"store://revenue_adjustments/{adjustment_id}",
-        observedAt=_as_observed_at(observed_at, adjustment.get("occurred_at")),
+        observedAt=_as_observed_at(observed_at, occurred_at),
     )
     return [
         RiskSignal(

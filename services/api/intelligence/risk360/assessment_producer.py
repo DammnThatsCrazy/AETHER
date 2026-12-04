@@ -189,31 +189,41 @@ async def assess_execution_delegation_denial(
 
 
 async def assess_reported_chargeback(
-    *, tenant_id: str, user_id: Optional[str], adjustment: dict[str, Any],
+    *,
+    tenant_id: str,
+    adjustment: dict[str, Any],
+    user_id: Optional[str] = None,
+    entity_id: Optional[str] = None,
+    reporter_user_id: Optional[str] = None,
     purchase_amount: Any = None,
 ) -> Optional[dict[str, Any]]:
-    """Assess the buyer when the tenant reported a chargeback on their purchase.
+    """Assess the buyer of a purchase the tenant reported a chargeback on.
 
-    The buyer is the one canonical entity that owns the event's SDK user id
-    (none or several resolve nothing). Failures are logged, never raised.
+    The buyer is the matched purchase's owner: its canonical ``entity_id``
+    (provider-confirmed purchase) or the single canonical entity owning its
+    SDK ``user_id``. When the report names a user, that user must resolve to
+    the same entity, or no one is assessed. Failures are logged, never raised.
     """
     from identity.identity.profile_identity import canonical_entity_for_sdk_user
     from intelligence.risk360.signals import signal_from_reported_chargeback
 
     try:
-        if not user_id:
+        if bool(user_id) == bool(entity_id):
             return None
-        entity_id = await canonical_entity_for_sdk_user(tenant_id, user_id)
-        if not entity_id:
+        buyer = entity_id or await canonical_entity_for_sdk_user(tenant_id, user_id)
+        if not buyer:
             metrics.increment("risk_assessment_producer_skipped", labels={"source": "chargeback_no_entity"})
             return None
+        if reporter_user_id and await canonical_entity_for_sdk_user(tenant_id, reporter_user_id) != buyer:
+            metrics.increment("risk_assessment_producer_skipped", labels={"source": "chargeback_reporter_mismatch"})
+            return None
         signals = signal_from_reported_chargeback(
-            adjustment, tenant_id=tenant_id, subject_id=entity_id, purchase_amount=purchase_amount,
+            adjustment, tenant_id=tenant_id, subject_id=buyer, purchase_amount=purchase_amount,
         )
         if not signals:
             return None
         return await assess_subject_signals(
-            tenant_id=tenant_id, subject_kind="entity", subject_id=entity_id, new_signals=signals,
+            tenant_id=tenant_id, subject_kind="entity", subject_id=buyer, new_signals=signals,
         )
     except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails Silver
         metrics.increment("risk_assessment_producer_failed", labels={"source": "reported_chargeback"})

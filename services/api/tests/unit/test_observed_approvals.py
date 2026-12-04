@@ -28,12 +28,23 @@ class FakeExecutions:
 class FakeStore:
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
+        self.versions: dict[str, int] = {}
 
     async def get(self, key: str):
         return self.rows.get(key)
 
     async def set(self, key: str, value: dict, ttl_seconds: int = 0):
         self.rows[key] = dict(value)
+        self.versions[key] = self.versions.get(key, 0) + 1
+
+    async def get_versioned(self, key: str):
+        return (dict(self.rows[key]) if key in self.rows else None), self.versions.get(key, 0)
+
+    async def set_if_unchanged(self, key: str, value: dict, token: Any, ttl_seconds: int = 0):
+        if self.versions.get(key, 0) != token:
+            return False
+        await self.set(key, value)
+        return True
 
 
 @pytest.fixture
@@ -98,3 +109,47 @@ async def test_a_reused_decision_id_for_another_execution_is_rejected(store: Fak
 
     assert await observed.record_observed_approval(_event(), tenant_id=TENANT) is None
     assert "approval_id" not in FakeExecutions.rows["run-1"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_reports_reusing_a_decision_id_link_only_one_execution(store: FakeStore) -> None:
+    import asyncio
+
+    FakeExecutions.rows["run-2"] = {"execution_id": "run-2", "tenant_id": TENANT, "agent_id": "agent-a",
+                                    "status": "succeeded", "workflow_run_id": "wf-run-2"}
+    first = _event()
+    second = _event()
+    second["properties"] = {**second["properties"], "runId": "run-2"}
+    # Both reports read an empty decision key before either writes it.
+    real_get = store.get_versioned
+    gate = asyncio.Event()
+    readers = 0
+
+    async def racing_get(key: str):
+        nonlocal readers
+        result = await real_get(key)
+        readers += 1
+        if readers == 2:
+            gate.set()
+        await gate.wait()
+        return result
+
+    store.get_versioned = racing_get
+    results = await asyncio.gather(
+        observed.record_observed_approval(first, tenant_id=TENANT),
+        observed.record_observed_approval(second, tenant_id=TENANT),
+    )
+    store.get_versioned = real_get
+    assert sum(result is not None for result in results) == 1
+    linked = [row["execution_id"] for row in FakeExecutions.rows.values() if row.get("approval_decision_id")]
+    assert linked == [store.rows[f"{TENANT}:dec-1"]["execution_id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_store_without_conditional_writes_links_nothing(store: FakeStore) -> None:
+    async def unsupported(key: str):
+        raise NotImplementedError
+
+    store.get_versioned = unsupported
+    assert await observed.record_observed_approval(_event(), tenant_id=TENANT) is None
+    assert not any(row.get("approval_decision_id") for row in FakeExecutions.rows.values())

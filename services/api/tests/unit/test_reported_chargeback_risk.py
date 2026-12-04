@@ -120,3 +120,36 @@ async def test_producer_never_raises(monkeypatch):
     assert await assessment_producer.assess_reported_chargeback(
         tenant_id=TENANT, user_id="buyer-1", adjustment=_adjustment(),
     ) is None
+
+
+@pytest.mark.asyncio
+async def test_a_provider_confirmed_purchase_assesses_its_own_entity(monkeypatch):
+    calls = []
+
+    async def owner(tenant_id, user_id):
+        return {"buyer-1": "ent-1", "other": "ent-2"}.get(user_id)
+
+    async def assess(**kwargs):
+        calls.append(kwargs["subject_id"])
+        return {"assessment_id": "a-1"}
+
+    monkeypatch.setattr("identity.identity.profile_identity.canonical_entity_for_sdk_user", owner)
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", assess)
+    assert await assessment_producer.assess_reported_chargeback(
+        tenant_id=TENANT, entity_id="ent-1", reporter_user_id="buyer-1", adjustment=_adjustment(),
+    ) == {"assessment_id": "a-1"}
+    # A report from a user who resolves to another person assesses no one.
+    assert await assessment_producer.assess_reported_chargeback(
+        tenant_id=TENANT, entity_id="ent-1", reporter_user_id="other", adjustment=_adjustment(),
+    ) is None
+    assert calls == ["ent-1"]
+
+
+@pytest.mark.asyncio
+async def test_exactly_one_buyer_reference_is_required():
+    assert await assessment_producer.assess_reported_chargeback(
+        tenant_id=TENANT, adjustment=_adjustment(),
+    ) is None
+    assert await assessment_producer.assess_reported_chargeback(
+        tenant_id=TENANT, user_id="buyer-1", entity_id="ent-1", adjustment=_adjustment(),
+    ) is None

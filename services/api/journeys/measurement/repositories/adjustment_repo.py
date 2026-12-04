@@ -28,7 +28,12 @@ class AdjustmentRepository:
         return await get_pool()
 
     async def append(self, row: dict[str, Any]) -> dict[str, Any]:
-        """Record a revenue adjustment. Idempotent on (tenant_id, idempotency_key)."""
+        """Record a revenue adjustment. Idempotent on (tenant_id, idempotency_key).
+
+        Returns the persisted row: on a replay that is the row first stored
+        under the idempotency key (with its original ``adjustment_id``), never
+        the incoming row the conflict discarded.
+        """
         row.setdefault("adjustment_id", str(uuid4()))
         row.setdefault("created_at", datetime.now(timezone.utc).isoformat())
         row.setdefault("currency", "USD")
@@ -43,10 +48,10 @@ class AdjustmentRepository:
             existing_key = f"{row.get('tenant_id')}:{key}"
             if existing_key not in _local_store:
                 _local_store[existing_key] = row
-            return row
+            return _local_store[existing_key]
 
         async with pool.acquire() as conn:
-            await conn.execute(
+            inserted = await conn.fetchrow(
                 """
                 INSERT INTO revenue_adjustments (
                     adjustment_id, tenant_id, conversion_id,
@@ -57,6 +62,7 @@ class AdjustmentRepository:
                     $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15
                 )
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                RETURNING *
                 """,
                 row.get("adjustment_id"), row.get("tenant_id"),
                 row.get("conversion_id"),
@@ -70,7 +76,13 @@ class AdjustmentRepository:
                 key, row.get("schema_version", 1),
                 _parse_ts(row.get("created_at")),
             )
-        return row
+            if inserted is not None:
+                return dict(inserted)
+            existing = await conn.fetchrow(
+                "SELECT * FROM revenue_adjustments WHERE tenant_id = $1 AND idempotency_key = $2",
+                row.get("tenant_id"), key,
+            )
+        return dict(existing) if existing is not None else row
 
     async def list_for_conversion(
         self,

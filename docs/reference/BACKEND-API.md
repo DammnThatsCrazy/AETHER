@@ -34,8 +34,9 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
   - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
+  - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "services/api/actions/": "sha256:77ed225695b8f1d25af9681c842cecc60a2915d4ae2d3a9f6d9c3c1ed18e6b12"
+  "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -43,11 +44,11 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
-  "services/api/intelligence/": "sha256:6c2580da8ce15e96eb342c2fd1a15c49fc9f50fd8848b68c66c7457f0e01b0e7"
-  "services/api/journeys/": "sha256:f1ff6ac93497e1bad09cdb0423b3e5caf5bc3ce9b0510ccd6c74a029133da4c8"
+  "services/api/intelligence/": "sha256:870ba5e67a98a96a42065441dbb158b1cca0fce37de2bd891c6c34cdd63ca744"
+  "services/api/journeys/": "sha256:aa54645a5d27e63a9b1099018739cc513608bc29ca9ef37ea8bf9c10647223b1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:2e74ec11425b8c629c2383663d8ef078a3df1e408f2231691956b74bfe83bb0d"
+  "services/api/value/": "sha256:22a31d2b5f6962264a421d9306f2affa0705e859d99d08d9cd1a0268de3169a5"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2332,8 +2333,14 @@ no order, has no canonical purchase, or reports another currency writes
 nothing; amounts are never converted. The row is an adjustment observation, not
 recognized revenue.
 A stored chargeback also has a Risk360 producer: `assess_reported_chargeback`
-resolves the buyer as the single canonical entity owning the event's SDK user id
-(none or several resolve nothing) and assesses one observed `payment` RiskSignal
+resolves the buyer from the matched purchase itself, never from the reporter: a
+provider-confirmed purchase names its canonical entity, and an SDK-reported
+purchase names the SDK user whose single canonical entity is the buyer (none or
+several resolve nothing). A report whose `userId` belongs to anyone else
+assesses no one. The writer assesses the persisted adjustment row, so a
+replayed report reuses its original `adjustment_id` (the adjustment repository
+returns the row first stored under the idempotency key). It assesses one
+observed `payment` RiskSignal
 (`tenant.reported_chargeback`) on `entity:<id>`, with evidence
 `store://revenue_adjustments/<adjustment_id>`. Its score is the measured disputed
 share of that purchase (disputed amount over purchase gross value, capped at 1),
@@ -2657,7 +2664,9 @@ and `decidedAt`. The Silver worker records it as an observed decision
 (`observed_approval_decisions`, basis `source_reported_approval_decision`) and
 links it to that execution only when the execution exists for the tenant and
 carries no other approval; a decision id reused for another execution is
-rejected. Workflow360 `approvals` reads those decisions alongside x402
+rejected. The decision id is reserved for one execution and approval with a
+conditional store write before any execution is linked, so concurrent reports
+reusing it cannot both link (a store without conditional writes links nothing). Workflow360 `approvals` reads those decisions alongside x402
 commerce decisions and is `available` when every run-linked execution was read,
 every referenced decision was observed and every decider resolved to one
 canonical person (a source-reported decider resolves through its SDK user id;

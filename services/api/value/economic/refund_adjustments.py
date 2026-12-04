@@ -8,7 +8,8 @@ order, or whose order has no canonical purchase, writes nothing. The amount is
 the reported refund, recorded as a negative adjustment in the conversion's own
 currency; a different currency is not converted and writes nothing. The row is
 an adjustment observation, not recognized revenue. A chargeback is also observed
-payment risk on the buyer's canonical entity (Risk360). Failures never fail
+payment risk on the canonical entity of the matched purchase's own buyer
+(Risk360); a report naming another user assesses no one. Failures never fail
 Silver.
 """
 
@@ -97,11 +98,29 @@ async def record_reported_adjustment(
     stored = await adjustments.append(row)
     metrics.increment("revenue_adjustment_recorded", labels={"type": adjustment_type})
     if adjustment_type == "chargeback" and assess:
-        # A disputed payment is observed payment risk on the buyer.
+        # A disputed payment is observed payment risk on the buyer: the SDK
+        # user who owns the matched purchase, never whoever sent the report.
         from intelligence.risk360.assessment_producer import assess_reported_chargeback
 
-        await assess_reported_chargeback(
-            tenant_id=str(tenant_id), user_id=event.get("userId"), adjustment=stored,
-            purchase_amount=conversion.get("gross_value"),
-        )
+        from value.economic.commerce_conversion_producer import COMMERCE_CONVERSION_SOURCE
+
+        owner = conversion.get("profile_id")
+        reporter = event.get("userId") if isinstance(event.get("userId"), str) else None
+        # A provider-confirmed purchase is owned by its canonical entity; an
+        # SDK-reported purchase by the SDK user that reported it.
+        provider_confirmed = conversion.get("conversion_source") == COMMERCE_CONVERSION_SOURCE
+        if (
+            not isinstance(owner, str) or not owner
+            or (not provider_confirmed and reporter and reporter != owner)
+        ):
+            metrics.increment("chargeback_assessment_skipped", labels={"reason": "buyer_not_exact"})
+        elif stored.get("tenant_id") == tenant_id and str(stored.get("conversion_id")) == row["conversion_id"]:
+            await assess_reported_chargeback(
+                tenant_id=str(tenant_id),
+                entity_id=owner if provider_confirmed else None,
+                user_id=None if provider_confirmed else owner,
+                reporter_user_id=reporter,
+                adjustment=stored,
+                purchase_amount=conversion.get("gross_value"),
+            )
     return stored

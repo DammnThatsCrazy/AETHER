@@ -19,6 +19,7 @@ source_hashes:
 ## [Unreleased]
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 - Value360 `financial_risk`: a reported chargeback on an exact canonical purchase is assessed as observed payment risk on the buyer, scored as the disputed share.
 
 - Value360 `revenue_events`: a reported `order_refunded` or `chargeback_observed` event naming an order records a negative revenue adjustment on that exact canonical purchase (same deduplication key as the conversion projector; same currency only) (WO-08).
@@ -123,6 +124,7 @@ Note: the earlier `pending` note for the Reconciled Control Plane is superseded 
 ## [0.1.0-alpha.0] - 2026-09-09
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - Canonical repository structure.
 - Version policy.
@@ -297,6 +299,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.11.0 — Noesis 5/5 Production Release (2026-06-26)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Evidence envelope** — All Noesis responses include `EvidenceEnvelope` with typed `EvidenceSource` provenance, `EvidenceClaim` classification (fact/computation/inference/recommendation), and `insufficient` flag.
 - **Atomic rate limiting and token budget** — Lua-based atomic Redis scripts replace non-atomic TOCTOU patterns; `release()` method rolls back reserved tokens on LLM failure.
@@ -319,6 +322,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.10.0 — Capture-to-Intelligence Foundation Phase 2 (2026-06-22)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Canonical JSON registries** — `event-registry.json` and `consent-registry.json` as machine-readable source of truth; `generate_contracts.py` generates TS/Python artifacts with `--check` CI gate.
 - **Eight-purpose consent model** — `personalization`, `credit` (explicit opt-in), `location` (explicit opt-in) added to five existing purposes across all SDKs and backend.
@@ -336,6 +340,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.9.0 — Entity-Agnostic Profile360: Social, Financial, Business, Graph, Agentic Intelligence (2026-05-28)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Profile360 intelligence expansion** — 13 new TypeScript type packages, 12 new ClickHouse gold schemas, 4 new backend services (pnl, signals, social, recommendations), 15+ new profile API routes. Covers any entity type: human, organization, AI agent, onchain protocol.
 - **Social intelligence — 20+ platforms**: Reddit, YouTube, Snapchat, Pinterest, Telegram, Threads, Facebook, Twitch, Spotify, SoundCloud, Bluesky, Mastodon. Cross-platform follower deduplication and influence scoring via `gold_social_intelligence`.

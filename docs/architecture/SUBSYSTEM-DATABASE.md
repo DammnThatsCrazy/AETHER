@@ -51,8 +51,9 @@ reviewed_source_commits:
   - {'commit': 'fa28339e9', 'reason': 'Reviewed fa28339e9 and 9b7d55daa: Workflow360 rejects padded action-edge join identifiers and requires exact persisted Tool identity evidence; the database persistence model is unchanged. Added read and coverage behavior below.'}
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:a129c8fcf83abe7c5e33e1f4f55681372960d8c7987e001e5ba0d3b1c69ebf86"
+  "config/storage_policies.yaml": "sha256:6bfe327dc62701099be1cf853167533f2cffd4b3c036d31f261f23a02b61cd89"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -198,6 +199,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `operator_actions` | `OperatorActionRepository` | Operator approve/suppress/escalate/annotate audit |
 | `user_notification_channels` | `UserNotificationChannelRepository` | End-user Slack/Discord/Telegram/Webhook registrations |
 | `slack_oauth_states` | `SlackOAuthStateRepository` | Slack OAuth 2.0 CSRF state nonces (10-min TTL) |
+| `silver_journey_step_facts` | Silver writer (`JourneyLifecycleProjector`) | Journey lifecycle steps (started/paused/resumed/continued/completed/abandoned/checkpoint); `journey_abandoned` steps become Journey360 dropoffs. Storage policy: Postgres row, standard retention, hard delete, consent invalidation |
 | `agent_executions` | `AgentExecutionRepository` | Per-execution reasoning, policy and workflow references; optional validated caller associations to journey intents or risk decisions record a request without proving dispatch |
 | `commerce_approval_decisions` | `ApprovalDecisionsRepository` | Historical (pre-ADR-012) insert-once tenant-scoped x402 decision history with exact execution references and optional recorded human permission checks |
 | `observed_approval_decisions` | shared key-value store (`actions.agent.observed_approvals`) | Tenant-reported approval decisions (`approval_resolved`), keyed `tenant:decision_id`, each naming its exact execution and source event; observation only, never an Aether approval |

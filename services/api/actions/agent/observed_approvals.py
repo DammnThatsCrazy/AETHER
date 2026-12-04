@@ -8,7 +8,10 @@ approval. An execution's outcome is never read as an approval.
 
 The link is exact: the event must name the execution (``runId``), the approval
 and the decision, the execution must already exist for the same tenant, and an
-execution that already carries a different approval is left as it is.
+execution that already carries a different approval is left as it is. A
+decision ID is reserved for one execution and approval with a conditional
+write before any execution is linked, so concurrent reports reusing it for
+different executions cannot both link.
 """
 
 from __future__ import annotations
@@ -63,6 +66,36 @@ async def get_observed_decision(tenant_id: str, decision_id: str) -> Optional[di
     return row if isinstance(row, dict) and row.get("tenant_id") == tenant_id else None
 
 
+async def _reserve_decision(
+    tenant_id: str, decision_id: str, decision: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Atomically bind a decision ID to one execution and approval.
+
+    The first report to write the key owns it; a concurrent or later report
+    that reuses the decision ID for another execution or approval gets None
+    and links nothing. A report for the same binding reuses the stored row.
+    """
+    store = _store()
+    key = decision_key(tenant_id, decision_id)
+    for _attempt in range(_WRITE_ATTEMPTS):
+        try:
+            current, token = await store.get_versioned(key)
+        except NotImplementedError:
+            # No conditional write on this backend: never risk a shared
+            # decision key bound to two executions.
+            metrics.increment("observed_approval_skipped", labels={"reason": "store_not_conditional"})
+            return None
+        if isinstance(current, dict) and current.get("tenant_id") == tenant_id:
+            if (current.get("approval_id"), current.get("execution_id")) != (
+                decision["approval_id"], decision["execution_id"],
+            ):
+                return None
+            return current
+        if await store.set_if_unchanged(key, decision, token):
+            return decision
+    return None
+
+
 async def record_observed_approval(
     event: dict[str, Any], *, tenant_id: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
@@ -96,12 +129,6 @@ async def record_observed_approval(
         if linked not in ((None, None), (approval_id, decision_id)):
             metrics.increment("observed_approval_skipped", labels={"reason": "execution_links_other_approval"})
             return None
-        existing = await get_observed_decision(tenant_id, decision_id)
-        if existing is not None and (
-            existing.get("approval_id") != approval_id or existing.get("execution_id") != execution_id
-        ):
-            metrics.increment("observed_approval_skipped", labels={"reason": "decision_id_conflict"})
-            return None
         decision = {
             "tenant_id": tenant_id,
             "decision_id": decision_id,
@@ -113,7 +140,11 @@ async def record_observed_approval(
             "source_event_id": _identifier(event.get("messageId") or event.get("id") or event.get("event_id")),
             "evidence_basis": EVIDENCE_BASIS,
         }
-        await _store().set(decision_key(tenant_id, decision_id), decision)
+        reserved = await _reserve_decision(tenant_id, decision_id, decision)
+        if reserved is None:
+            metrics.increment("observed_approval_skipped", labels={"reason": "decision_id_conflict"})
+            return None
+        decision = reserved
         if linked == (approval_id, decision_id):
             return decision
         fields = {key: execution.get(key) for key in (
