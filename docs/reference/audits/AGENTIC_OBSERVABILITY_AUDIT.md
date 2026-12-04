@@ -23,7 +23,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:51af785395c7ae43a570e31f1862fa54ed6a3d429b1d5717275752d8f2ab1910"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:a1bcb6b158d7bc1f8eac2dc878bfdba883ed92d99285c3f1f240c849fac5949e"
+  "services/api/actions/agent/": "sha256:4e732cc7f8930a63f58173d8fe6baca42831d6229003139383992ccf7f13c3f7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -43,7 +43,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:b0e7bc3e3f483d2a656d9a4277849e6bd36237716ed34c9dc40639c1348d96c4"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
@@ -341,7 +341,11 @@ canonical event registry validation. It does not join tenant source attribution,
 semantic model output, policy, or freshness in that slice. Workflow360 resolves human
 execution initiators and approval deciders through unique active tenant
 USER_ID aliases and joins exact x402 approvals referenced by run-linked
-AgentExecutions. The writer stores workflow and invocation references only when
+AgentExecutions. Tenant-reported `approval_resolved` decisions are recorded as
+observed decisions linked to their exact execution; their deciders resolve
+through the tenant's SDK user id, and Workflow360 `approvals` is available when
+every referenced decision is observed and resolved (observation only; outcomes
+are never read as approvals). The writer stores workflow and invocation references only when
 a unique tenant-scoped AI invocation has `action_id` equal to the stable
 execution ID; Workflow360 rechecks tenant, run, agent, and action equality.
 An allowed approvals slot can join the human permission receipt and exact

@@ -35,8 +35,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # invocation and execution failure (external engines stay disclosed).
         # risk: a second step requests an undelegated refund; AETHER's denied
         # delegation check is observed risk assessed on that execution.
-        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "failures", "risk", "runs",
-                        "triggers", "workflow_summary"),
+        # approvals: the tenant's server reports the person's approval of the
+        # search step (approval_resolved); Aether observes it, never approves,
+        # and never reads an execution outcome as an approval.
+        "workflow360": ("actions", "actors", "agent_steps", "approvals", "evidence_trace", "failures",
+                        "risk", "runs", "triggers", "workflow_summary"),
         # authority_check: the run's start names its requested action, and
         # AETHER records its own delegation-engine decision for the bound Agent.
         "execution360": ("authority_check",),
@@ -186,9 +189,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "value360": (
         'confidence', 'financial_risk',
         'revenue_events',
-    ),
-    "workflow360": (
-        'approvals',
     ),
 }
 

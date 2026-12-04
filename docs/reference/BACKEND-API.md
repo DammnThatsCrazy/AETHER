@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:903576f9350632777659a30e9481ccf1c3483031d480d70a9442244e1a01b505"
+  "services/api/actions/": "sha256:72edbaff2470d7aecd42edcf6f0b13d3b9a6a9ce5d8c9be82cdac7db6ee1770c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -2606,7 +2606,24 @@ the run's linked executions; it records that the request was outside the
 delegation, not that the action ran or that the agent acted maliciously.
 The same observation is assessed on the canonical Agent (subject
 `agent:<id>`) for Agent360 `risk_summary`, and Agent360 `policy_boundary` is
-available on a complete exact read whose decision references all resolve. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+available on a complete exact read whose decision references all resolve.
+Approvals are observation only (ADR-012): Aether never approves anything, and
+an execution's outcome is never read as an approval. A tenant's server reports
+a person's decision as an `approval_resolved` event with `properties.runId`
+(the exact execution), `approvalId`, `decisionId`, `decision`
+(`approve`/`reject`/`escalate`/`revoke`), `decidedBy` (the tenant's SDK user id)
+and `decidedAt`. The Silver worker records it as an observed decision
+(`observed_approval_decisions`, basis `source_reported_approval_decision`) and
+links it to that execution only when the execution exists for the tenant and
+carries no other approval; a decision id reused for another execution is
+rejected. Workflow360 `approvals` reads those decisions alongside x402
+commerce decisions and is `available` when every run-linked execution was read,
+every referenced decision was observed and every decider resolved to one
+canonical person (a source-reported decider resolves through its SDK user id;
+an x402 decision also needs its recorded `commerce:approve` permission check).
+Each record carries `evidenceBasis`; a source-reported decision shows
+`approverPermissionCheck.state = not_applicable_source_reported`, and
+workflow-wide approval authority stays `unknown`. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted

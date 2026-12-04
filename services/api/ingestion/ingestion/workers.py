@@ -732,6 +732,16 @@ async def _silver_fact_projector(event: Event) -> bool:
     # the event.
     await _record_semantic_fact(envelope, tenant_id)
 
+    if event_type == "approval_resolved":
+        # A source-reported approval decision for one exact execution
+        # (observation only; Aether never approves). Never fails Silver.
+        try:
+            from actions.agent.observed_approvals import record_observed_approval
+
+            await record_observed_approval(envelope, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("observed approval write failed: %s", type(exc).__name__)
+
     dispatcher = SilverDispatcher()
     if not dispatcher.handles(event_type):
         return True

@@ -63,7 +63,7 @@ def _journey() -> dict:
         call("POST", "/v1/auth/development-session")
         client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
         call("POST", "/v1/consent/records", {
-            "anonymous_id": "ai-anon-1", "user_id": PERSON, "purposes": ["analytics", "agent"],
+            "anonymous_id": "ai-anon-1", "user_id": PERSON, "purposes": ["analytics", "agent", "commerce"],
             "granted": True, "source": "seeded_agent_identity", "mode": "opt_in",
             "idempotency_key": "ai-consent-1"})
         call("POST", "/v1/entities", {"entity_id": PERSON, "entity_type": "human", "display_name": "Person"})
@@ -110,6 +110,13 @@ def _journey() -> dict:
 
         time.sleep(1.0)  # every event time below is now in the past
         accepted = call("POST", "/v1/batch", {"sentAt": at_offset(900), "batch": [
+            # The tenant identifies the person (the approver below).
+            {"id": "ai-identify-1", "type": "identify", "timestamp": at_offset(20), "userId": PERSON,
+             "anonymousId": "ai-anon-1", "sessionId": "ai-session-1", "traits": {"name": "Person"},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"},
+                         "surface": "server", "schemaVersion": "1.0.0",
+                         "sequence": {"event": 0, "session": 0},
+                         "consent": {"purposes": ["analytics", "agent", "commerce"]}}},
             # The person's request that the tenant's workflow run reacts to; the
             # run names it as its trigger by exact event id.
             {"id": "ai-trigger-1", "type": "track", "timestamp": at_offset(50), "userId": PERSON,
@@ -158,6 +165,18 @@ def _journey() -> dict:
                  "output_tokens": 80, "latency_ms": 310.0,
                  "provenance": {"source": "sdk", "raw_event_hash": "seed-hash-ai-invocation-2",
                                 "schema_version": "ai.execution.v1"}},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
+        ]})
+        _wait_for_outbox()
+        time.sleep(1.0)
+        # The person approved the search step in the tenant's own approval
+        # tool; the tenant's server reports that decision (Aether observes it,
+        # it never approves). It names the exact execution it resolved.
+        call("POST", "/v1/batch", {"sentAt": at_offset(1200), "batch": [
+            {"id": "ai-approval-1", "type": "approval_resolved", "timestamp": at_offset(1100),
+             "userId": PERSON, "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
+             "properties": {"runId": RUN, "approvalId": "ai-approval-1", "decisionId": "ai-decision-1",
+                            "decision": "approve", "decidedBy": PERSON, "decidedAt": at_offset(1100)},
              "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
         ]})
         _wait_for_outbox()
