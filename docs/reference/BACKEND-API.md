@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:72edbaff2470d7aecd42edcf6f0b13d3b9a6a9ce5d8c9be82cdac7db6ee1770c"
+  "services/api/actions/": "sha256:b1b8c9062566cf74de14272a8f2070787fd745fc6f848ba0998b614f2631be6c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -2623,7 +2623,12 @@ canonical person (a source-reported decider resolves through its SDK user id;
 an x402 decision also needs its recorded `commerce:approve` permission check).
 Each record carries `evidenceBasis`; a source-reported decision shows
 `approverPermissionCheck.state = not_applicable_source_reported`, and
-workflow-wide approval authority stays `unknown`. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+workflow-wide approval authority stays `unknown`. Execution360 `approval_chain`
+joins the same observed decision to the exact run that names it (an observed
+`source_reported_approval_decision` claim with no x402 request and
+`authorizedExecutionDecision = false`); a decision whose tenant, run, approval,
+basis, action or timestamp disagrees with the run's reference is `degraded` and
+not claimed. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted

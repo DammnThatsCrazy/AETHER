@@ -42,7 +42,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                         "risk", "runs", "triggers", "workflow_summary"),
         # authority_check: the run's start names its requested action, and
         # AETHER records its own delegation-engine decision for the bound Agent.
-        "execution360": ("authority_check",),
+        # approval_chain: the same reported approval decision, joined to the
+        # exact run that names it (observed, never an x402 authorization).
+        "execution360": ("approval_chain", "authority_check"),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
