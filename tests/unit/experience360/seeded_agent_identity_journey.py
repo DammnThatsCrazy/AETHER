@@ -13,6 +13,7 @@ Prints one JSON document; ``test_seeded_agent_identity_journey.py`` asserts it.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import sys
 import time
@@ -136,8 +137,16 @@ def _journey() -> dict:
             # A second step of the same workflow run asks for an action the
             # person never delegated (a refund). AETHER's delegation engine
             # denies it, which is observed risk on that execution.
+            # The agent reports its own search (classified into an episode
+            # for the agent); the next step names it as its trigger, so the
+            # agent's episode and that execution share one exact event.
+            {"id": "ai-agent-search-1", "type": "search_reformulated", "timestamp": at_offset(620),
+             "userId": PERSON, "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
+             "properties": {"agent_id": AGENT, "query": "refund order ai-order-1",
+                            "content": "The customer asked the agent to refund the order"},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
             event(3, "agent_execution_started", at_offset(650), runId=RUN_DENIED,
-                  triggerEventId="ai-trigger-1", workflowRevision=1,
+                  triggerEventId="ai-agent-search-1", workflowRevision=1,
                   action="refund", resource="order:ai-order-1"),
             event(4, "agent_execution_failed", at_offset(700), runId=RUN_DENIED,
                   errorCode="delegation_denied"),
@@ -193,9 +202,21 @@ def _journey() -> dict:
                          {"surfaceId": "execution360", "subject": {"kind": "agent", "id": AGENT}})
         execution_slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
                            for s in execution["slots"]]
+        # Episode360 for the agent names the episode its search opened; read
+        # that episode as its own subject (agent_handoffs joins the execution).
+        listing = call("POST", "/v1/experience360/frames",
+                       {"surfaceId": "episode360", "subject": {"kind": "entity", "id": AGENT}})
+        episode_ids = sorted(set(re.findall(r"ep-[0-9a-f]{16}", json.dumps(listing))))
+        episode_slots: list[dict] = []
+        if episode_ids:
+            episode = call("POST", "/v1/experience360/frames",
+                           {"surfaceId": "episode360", "subject": {"kind": "episode", "id": episode_ids[0]}})
+            episode_slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
+                             for s in episode["slots"]]
     return {"steps": steps, "accepted": accepted.get("accepted"), "events": accepted.get("events"),
+            "episode_ids": episode_ids,
             "frames": {f"agent360:{AGENT}": slots, f"workflow360:{WORKFLOW_RUN}": workflow_slots,
-                       f"execution360:{AGENT}": execution_slots}}
+                       f"execution360:{AGENT}": execution_slots, "episode360": episode_slots}}
 
 
 if __name__ == "__main__":

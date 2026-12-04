@@ -45,6 +45,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # approval_chain: the same reported approval decision, joined to the
         # exact run that names it (observed, never an x402 authorization).
         "execution360": ("approval_chain", "authority_check"),
+        # agent_handoffs: the agent's reported search opened its episode and
+        # is the trigger the denied step names; the episode links that
+        # execution and the grant it ran under, by that exact event.
+        # risk_flags: the denied delegation check is a current RiskSignal on
+        # the agent, the episode's typed subject.
+        "episode360": ("agent_handoffs", "risk_flags"),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
@@ -177,7 +183,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
-    "episode360": ('agent_handoffs', 'risk_flags'),
     "journey360": ('recommended_actions',),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',

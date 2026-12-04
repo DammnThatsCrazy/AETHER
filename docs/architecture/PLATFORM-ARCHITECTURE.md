@@ -935,9 +935,16 @@ freshness remain unknown. Journey360's required `communications` slot now
 joins only tenant-scoped canonical communication facts whose typed journey ID
 exactly matches the request. Message endpoints and free-text references do not
 qualify; message-spine coverage, completeness, freshness, and historical replay
-remain unknown. Episode360 `agent_handoffs` also remains unknown because
-episode records and observations do not reference a canonical execution or
-handoff ID. Event labels and agent metadata are not used to invent those links.
+remain unknown. Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown.
 Journey360 `episodes` now joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
 or unlinked records, association completeness, store freshness, policy, and

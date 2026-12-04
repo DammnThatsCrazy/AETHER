@@ -345,6 +345,11 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
         )
         if record is not None:
             metrics.increment("run_linked_execution_recorded", labels={"status": status})
+            if trigger:
+                # The agent episode its trigger event opened, linked exactly.
+                from journeys.measurement.episodes.handoff_linker import link_execution_episodes
+
+                await link_execution_episodes(tenant_id, record)
             if checked is not None and not matched_grant:
                 # A denied request is observed risk on this execution (Risk360).
                 from intelligence.risk360.assessment_producer import (

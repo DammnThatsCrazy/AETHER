@@ -23,7 +23,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5a383a68f69d44d2e9b6169d0e961d9add0517540c355ab868d758b4ec5639fd"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:1e7005e3cd84d6c945603fea6781b3e1604b9f4c256d593e0cef0c74db97e4a9"
+  "services/api/actions/agent/": "sha256:c21f2b7d0ac6beac1b63968b3a7ee33bacf5169d812e8de8967cc2e109551dc2"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -430,9 +430,16 @@ exact typed-subject Gold alerts with a matching RiskSignal event reference and
 can verify one explicitly referenced tenant Bronze SDK event record without
 reading payload. A RiskSignal alone remains an assessment input, not an anomaly
 finding; detector coverage, cause, event completeness, and freshness are open.
-Episode360 `agent_handoffs` remains unknown because episode records and
-observations do not reference a canonical execution or handoff ID. Event labels
-and agent metadata do not establish that relationship.
+Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown.
 
 The next provider slice adds bounded Communications360 `policy_state`, Risk360
 `propagation_paths`, and Value360 `reconciliation` evidence. Communications360

@@ -7004,7 +7004,7 @@ def _episode_authority_read_for_as_of(
             if (
                 episode.subject.kind != "agent"
                 or record.agent_id != episode.subject.id
-                or record.source_event_id not in set(episode.observation_ids)
+                or not _handoff_names_episode_observation(record, episode)
             ):
                 invalid_records = True
                 continue
@@ -7042,6 +7042,15 @@ def _episode_authority_read_for_as_of(
     )
 
 
+def _handoff_names_episode_observation(record: Any, episode: EpisodeRecord) -> bool:
+    """A handoff's trigger is in the episode: as a recorded observation id, or
+    through the recorded semantic observation the writer matched to it."""
+    recorded = set(episode.observation_ids)
+    if record.observation_id is not None:
+        return record.observation_id in recorded
+    return record.source_event_id in recorded
+
+
 def _episode_authority_context(
     read: AuthorityFactRead,
     *,
@@ -7076,7 +7085,7 @@ def _episode_authority_context(
         if isinstance(record, EpisodeAgentHandoffRecord) and (
             episode.subject.kind != "agent"
             or record.agent_id != episode.subject.id
-            or record.source_event_id not in set(episode.observation_ids)
+            or not _handoff_names_episode_observation(record, episode)
         ):
             invalid = True
             continue

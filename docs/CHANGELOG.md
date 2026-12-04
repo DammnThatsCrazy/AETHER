@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 
+- Episode360 `agent_handoffs`: an agent episode links the run-linked AgentExecution whose verified trigger event is one of its semantic observations' source events, with the delegation grant re-checked at the execution start; Episode360 `risk_flags` is proven on the same agent episode (WO-08).
 - Journey lifecycle events (`journey_started` .. `journey_checkpoint`) now project to `silver_journey_step_facts` and canonical activities; an explicit `journey_abandoned` step on a compiled version is recorded as its Journey360 dropoff fact (WO-08).
 - Workflow360 approvals from observed decisions (observation only): a tenant-reported `approval_resolved` event that names its exact execution (`runId`, `approvalId`, `decisionId`, `decision`, `decidedBy`, `decidedAt`) is recorded as an observed decision and linked to that execution; `approvals` is `available` when every referenced decision is observed and every decider resolves to one canonical person. Execution outcomes are never read as approvals.
 - Execution360 `approval_chain` from observed decisions: a run that names an observed `approval_resolved` decision claims it as a source-reported observation (no x402 request, never an authorization); a decision that disagrees with the run's reference is `degraded` and not claimed.

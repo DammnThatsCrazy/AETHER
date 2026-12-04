@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:b1b8c9062566cf74de14272a8f2070787fd745fc6f848ba0998b614f2631be6c"
+  "services/api/actions/": "sha256:77ed225695b8f1d25af9681c842cecc60a2915d4ae2d3a9f6d9c3c1ed18e6b12"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -42,8 +42,8 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:eab31656685d3bfc3146b9c0b1a23439bfd58777d1b13c11cf7370a0867ab446"
-  "services/api/intelligence/": "sha256:fd3e3ff45601d9d0f9918a05ae0104da0757da2725da5f12fb868ce3344011ff"
-  "services/api/journeys/": "sha256:7304635c73f4c0ce2dd758ff40ff4a1ef728c71c31f494c59bb84365fa2fc82f"
+  "services/api/intelligence/": "sha256:9f05a81b2aa312322f27eecdd3ae71b093dde2c01cf1338727da6255f7bea018"
+  "services/api/journeys/": "sha256:f1ff6ac93497e1bad09cdb0423b3e5caf5bc3ce9b0510ccd6c74a029133da4c8"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:530bbdd3b744638eb496a997d682501901a3e9a7feb7d92a90737e4908660e96"
@@ -2657,9 +2657,16 @@ approval authority, policy, and freshness remain unknown. Workflow360 `triggers`
 event metadata only for exact tenant analytics events referenced by admitted
 run-linked AgentExecutions; event rows returned with an unavailable or unread
 source state are suppressed. The stored reference does not prove event
-causality or complete trigger coverage. Episode360 `agent_handoffs` remains
-unknown because episode records and observations have no canonical execution or
-handoff reference. The frame route preserves these slot limitations and adds
+causality or complete trigger coverage. Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown. The frame route preserves these slot limitations and adds
 no new endpoint.
 
 The next provider slice adds three partial required-slot paths without new

@@ -39,7 +39,7 @@ def journey() -> dict:
 
 def test_every_agent_event_is_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["accepted"] == 9
+    assert journey["accepted"] == 10
 
 
 def test_agent360_identity_and_authority_are_proven(journey):
@@ -49,3 +49,11 @@ def test_agent360_identity_and_authority_are_proven(journey):
 def test_the_run_records_the_delegation_decision_for_its_requested_action(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["execution360:ai-shopping-agent"]}
     assert slots["authority_check"]["state"] == "available"
+
+
+def test_the_agent_episode_links_the_execution_its_event_triggered(journey):
+    # The agent's own search opened its episode and is the denied step's
+    # trigger; the handoff is linked by that exact event and the grant.
+    assert journey["episode_ids"], "the agent search opened no episode"
+    slots = {slot["id"]: slot for slot in journey["frames"]["episode360"]}
+    assert slots["agent_handoffs"]["state"] == "available"
