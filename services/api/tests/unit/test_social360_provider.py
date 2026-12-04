@@ -2373,3 +2373,51 @@ async def test_agent_social_risk_reader_uses_social360_consent_and_shared_eviden
                                         risk_context_edge_reader=edge_reader, risk_signal_reader=signal_reader)
     denied = await read_agent_social_risk_context(tenant_id=TENANT, canonical_agent_id="entity-a", provider=denied_provider)
     assert denied == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("times, truncated, expected_state, expected_order", [
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False, "available", "ordered"),
+    (("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"), False, "degraded", "conflicted"),
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), True, "degraded", "ordered"),
+])
+async def test_an_exact_complete_ordered_propagation_read_is_available(
+    times, truncated, expected_state, expected_order
+):
+    """Missing component measurements are the slot's disclosed limitation; only
+    conflicted order, truncation or invalid paths keep the read degraded."""
+    edges = (
+        _observed_edge("entity-a", "entity-b", "observation-ab", observed_at=times[0]),
+        _observed_edge("entity-b", "entity-c", "observation-bc", observed_at=times[1]),
+    )
+    edge_refs = tuple(
+        (
+            EvidenceRef(id=f"follow:{a}:{b}", type="relationship", source="entity_graph"),
+            EvidenceRef(id=obs, type="event", source="relationship_facts"),
+        )
+        for a, b, obs in (("entity-a", "entity-b", "observation-ab"),
+                          ("entity-b", "entity-c", "observation-bc"))
+    )
+    path_reader = FakeSocialGraphPathReader(
+        SocialGraphPathRead(
+            TENANT,
+            "entity-a",
+            paths=(SocialObservedPath(
+                ("entity-a", "entity-b", "entity-c"), edge_refs, edges,
+                tuple(value.replace("Z", "+00:00") for value in times),
+            ),),
+            truncated=truncated,
+        )
+    )
+    result = await Social360Provider(
+        source=FakeSocialSource(),
+        consent_reader=_allow_consent,
+        social_graph_path_reader=path_reader,
+    ).project(_request(include_sections=["propagation"]), _context())
+    section = result.sections[0]
+    assert section.state == expected_state
+    assert "social_propagation_component_measurements_unavailable" in section.warnings
+    path = section.content["propagation"]["paths"][0]
+    assert path["timeOrderState"] == expected_order
+    assert section.content["propagation"]["componentValuesIncluded"] is False
+    assert section.content["propagation"]["causalContagionEstablished"] is False

@@ -431,7 +431,10 @@ def _journey() -> dict:
                          "event_outbox", "provider_accounts")
         }
         buyer = _seed_social_contagion(call, client)
+        # social360:origin reads from the friend-of-friend, where the observed
+        # FOLLOWS paths start (the buyer only has inbound follows).
         for surface, kind, subject_id in (("social360", "entity", buyer), ("risk360", "entity", buyer),
+                                          ("social360:origin", "entity", FRIEND_OF_FRIEND),
                                           ("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
                                           ("commerce360:product", "product", PRODUCT_ID),

@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:0486dd052a849dcb35cf2c92a2996b271351d5bf5d0513874f84220e740ddac2"
+  "CHANGELOG.md": "sha256:a26602fd0f15ba75409899969edfc6470ce2739638804ffbf304e6eec24c6c7e"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Social360 `propagation` seeded proof: an exact, complete, certified and chronologically ordered FOLLOWS path read is available (component measurements stay a disclosed limitation; conflicted, untimed, truncated or invalid reads stay degraded), proven from the friend-of-friend in the provider journey.
 - Social360 and Risk360 `social_contagion` seeded proof: the provider journey records the buyer's reported chargeback as source-asserted contagion evidence over an observed FOLLOWS path (friend-of-friend, friend, buyer), and both lenses render it as correlated, never causal. Three producer gaps closed on the way: chargeback RiskSignals take `observed_at` from the reported adjustment time, provider-runtime envelopes stamp `provenance.source_trust` with their credential class, and promoted FOLLOWS edges carry the latest source observation time.
 - Seeded journeys prove Social360 `trust_edges` (an authenticated operator trust assertion) and Risk360 `propagation_paths` (a person's reported X follows read beside their persisted assessment); the slot ledger is at 152/196.
 - Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.

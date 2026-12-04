@@ -2487,7 +2487,11 @@ Producer and snapshot history coverage, causality, and freshness remain
 unknown. Social360 `propagation` returns bounded tenant-scoped FOLLOWS paths
 only after endpoint consent, predicate eligibility, path timing, and evidence
 checks; it includes no component measurements and does not establish contagion
-or full path completeness. Episode360 `communications` binds only communication
+or full path completeness. An exact, untruncated read whose every path is valid,
+certified for propagation analysis and in source-time order is available, with
+the missing component measurements kept as the slot's disclosed limitation;
+conflicted order, missing edge times, truncation or an invalid path keep it
+degraded. Episode360 `communications` binds only communication
 facts carrying the exact episode ID; the complete message spine and conversation
 membership are not joined. These additions remain partial provider paths and do
 not complete their respective 360 surfaces.

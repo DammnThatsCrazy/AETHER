@@ -3205,7 +3205,21 @@ class Social360Provider(IntelligenceProjectionProvider):
             reasons.add("canonical_social_propagation_path_validation_failed")
         if path_items:
             reasons.add("social_propagation_component_measurements_unavailable")
-            state = "degraded"
+            # An exact, complete read (every path valid, certified for
+            # propagation analysis and chronologically ordered, nothing
+            # truncated) is available; the missing component measurements are
+            # the slot's disclosed limitation, not a defect of the read.
+            exact_and_complete = (
+                result.available
+                and not result.truncated
+                and not saw_invalid_path
+                and all(
+                    item["propagationAuthority"]["certifiedForPropagationAnalysis"]
+                    and item["timeOrderState"] == "ordered"
+                    for item in path_items
+                )
+            )
+            state = "available" if exact_and_complete else "degraded"
             content: Optional[dict[str, Any]] = {
                 "propagation": {
                     "state": state,

@@ -215,3 +215,13 @@ def test_the_buyers_chargeback_reads_as_correlated_social_contagion(journey):
         assert slot["state"] == "available", (surface, slot)
         assert slot["evidenceRefs"] >= 3, (surface, slot)
         assert any("correlated" in reason for reason in slot["reasonCodes"]), (surface, slot)
+
+
+def test_the_follow_path_reads_as_propagation_eligible_from_its_origin(journey):
+    """From the friend-of-friend, the observed FOLLOWS path is exact, complete,
+    certified for propagation analysis and chronologically ordered, so the
+    propagation slot is available; it carries no component values and never
+    claims that anything propagated."""
+    slot = _slots(journey, "social360:origin")["propagation"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 2, slot

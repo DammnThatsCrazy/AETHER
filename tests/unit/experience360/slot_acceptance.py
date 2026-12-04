@@ -203,8 +203,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # reached them over an observed FOLLOWS path (friend-of-friend ->
         # friend -> buyer), citing the provider source observation; both
         # lenses render it as correlated, never causal.
+        # propagation: read from the friend-of-friend, the observed FOLLOWS
+        # path is exact, untruncated, certified for propagation analysis and
+        # in source-time order; component measurements stay a disclosed limit.
         "risk360": ("social_contagion",),
-        "social360": ("social_contagion",),
+        "social360": ("propagation", "social_contagion"),
     },
 }
 
@@ -231,7 +234,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'policy_flags',
     ),
     "social360": (
-        'influence_paths', 'propagation', 'risk_edges', 'syndicates',
+        'influence_paths', 'risk_edges', 'syndicates',
     ),
     "support360": (
         'conversation_history', 'participants',
