@@ -83,6 +83,12 @@ _UPSERT_SQL = (
         f"            THEN EXCLUDED.{col} ELSE canonical_conversions.{col} END,\n"
         for col in _WINNER_OWNED_COLUMNS
     )
+    # Ownership follows the winning source when it names a profile: a
+    # provider-confirmed order resolves the canonical buyer, replacing the
+    # SDK user an earlier client report carried.
+    + f"""        profile_id = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND EXCLUDED.profile_id IS NOT NULL
+            THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END,
+"""
     + f"""        adjusted_at = CASE WHEN {_SQL_EXCLUDED_WINS}
             THEN now() ELSE canonical_conversions.adjusted_at END,
         -- Evidence from every source record is kept, winner or not.
@@ -251,6 +257,8 @@ class ConversionRepository:
                 # survives and the evidence of both records is kept.
                 row["conversion_id"] = existing.get("conversion_id") or row["conversion_id"]
                 row["evidence_ids"] = _merge_evidence(existing, row)
+                if row.get("profile_id") is None:
+                    row["profile_id"] = existing.get("profile_id")
                 _local_store[key] = row
             else:
                 existing["evidence_ids"] = _merge_evidence(existing, row)

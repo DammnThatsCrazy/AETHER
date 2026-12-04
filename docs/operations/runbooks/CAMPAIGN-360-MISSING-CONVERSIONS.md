@@ -12,7 +12,7 @@ toc_depth: 2
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/conversion_repo.py]
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:5f83e1a083a8ce58c8e948a7717200a88d61c1fc913e821219014520377cf079"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:fee721816e4d8994f7255231eadcd0eab927d9d38289da5312218d2bff3493b8"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -76,7 +76,7 @@ presence alone does not explain a missing Campaign360 conversion count.
 | Attribution run completed but `is_active=false` | Re-activate: `PATCH /v1/attribution/runs/{id}` with `{"is_active": true}` |
 | Time window mismatch | Check that conversion `occurred_at` timestamps fall within the campaign's active period |
 | Conversions counted but revenue is 0 / lower than expected | Foreign-currency conversions with no known FX rate are stored **unconverted** (`exchange_rate` NULL, `provenance.fx_conversion.priced = false`, native amount kept) and are excluded from USD revenue; the campaign summary reports them in `unconverted_credit_count` with `data_quality: partial`. Add a rate source for that currency; never backfill `1.0`. |
-| Duplicate / "wrong" value for one order | One canonical row per `(tenant_id, deduplication_key)`; the owner is the record with the greatest `(authority_rank, occurred_at, source_event_id)` (commerce webhook 90 > checkout 80 > …), independent of arrival order. Losing records stay in `evidence_ids`. |
+| Duplicate / "wrong" value for one order | One canonical row per `(tenant_id, deduplication_key)`; the owner is the record with the greatest `(authority_rank, occurred_at, source_event_id)` (commerce webhook 90 > checkout 80 > …), independent of arrival order. The winner's non-null `profile_id` replaces the row's owner. Losing records stay in `evidence_ids`. |
 
 ## Escalation
 

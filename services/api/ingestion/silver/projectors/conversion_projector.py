@@ -79,7 +79,10 @@ class ConversionProjector(BaseProjector):
         commerce_ref = commerce_order_reference(
             props.get("commerceOrderRef") or props.get("commerce_order_ref")
         )
-        natural_key = commerce_ref or order_id or payment_id or external_id or source_event_id
+        # Only a purchase is the order itself: payments keep their own identity,
+        # so two payments against one order stay two conversions.
+        order_key = commerce_ref if conversion_type == "purchase" else None
+        natural_key = order_key or order_id or payment_id or external_id or source_event_id
         dedup_key = hashlib.sha256(
             f"{tenant_id}:{conversion_type}:{natural_key}".encode()
         ).hexdigest()

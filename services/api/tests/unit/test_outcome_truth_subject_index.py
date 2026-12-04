@@ -97,3 +97,25 @@ async def test_truncated_reader_degrades_outcome360_sections(store, monkeypatch)
     summary = next(s for s in result.sections if s.id == "summary")
     assert summary.state == "degraded"
     assert "outcome_truth_subject_read_truncated" in (summary.warnings or [])
+
+
+async def test_records_written_before_the_index_are_backfilled_on_first_read(store, monkeypatch) -> None:
+    await store.upsert(_record("o-1", "person-1"))
+    await store.upsert(_record("o-2", "person-1"))
+    # Simulate rows persisted before the subject index existed.
+    await store._subject_index.delete(store._subject_key("tenant-a", "person-1"))
+
+    records, _ = await store.list_for_subject_id("tenant-a", "person-1")
+    assert [r.outcome_id for r in records] == ["o-1", "o-2"]
+
+    async def no_scan(*_a, **_k):
+        raise AssertionError("after backfill the index serves the read")
+
+    # A subject with no outcomes is indexed as empty, so it is not rescanned.
+    assert (await store.list_for_subject_id("tenant-a", "nobody"))[0] == []
+    assert await store._subject_index.get(store._subject_key("tenant-a", "nobody")) is not None
+
+    monkeypatch.setattr(store, "list_by_tenant", no_scan)
+    records, _ = await store.list_for_subject_id("tenant-a", "person-1")
+    assert [r.outcome_id for r in records] == ["o-1", "o-2"]
+    assert (await store.list_for_subject_id("tenant-a", "nobody"))[0] == []

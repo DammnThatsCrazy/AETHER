@@ -15,7 +15,7 @@ source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:5f83e1a083a8ce58c8e948a7717200a88d61c1fc913e821219014520377cf079"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:fee721816e4d8994f7255231eadcd0eab927d9d38289da5312218d2bff3493b8"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:3f4377cc33fa5bebe1e54c84e4652b877fad05be35744140623c950344cc3f25"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -167,7 +167,10 @@ credits are excluded and counted in `unconverted_credit_count` (the summary's
 `data_quality` becomes `partial`). The canonical row for a dedup key is owned
 by the greatest `(authority_rank, occurred_at, source_event_id)` source record,
 so it does not depend on arrival order (Silver conversions are written through
-`ConversionRepository`, not the generic first-write-wins insert).
+`ConversionRepository`, not the generic first-write-wins insert). The winner
+also carries ownership: when it names a `profile_id` (a provider-confirmed order
+resolves the canonical buyer), that replaces the profile an earlier client
+report carried; a winner with no profile keeps the existing one.
 
 **Money in spend totals.** `spend_records` follows the same rule as
 conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,

@@ -119,3 +119,11 @@ async def test_no_grounding_assessment_records_nothing(rows) -> None:
     with pytest.raises(InterventionDecisionRejected):
         await _call(_tenant(), Assessments(rows), store)
     assert store.rows == {}
+
+
+async def test_replay_with_surrounding_label_whitespace_returns_the_stored_decision() -> None:
+    store, assessments = Interventions(), Assessments([_assessment("ras_1", "2026-12-02T00:00:00+00:00")])
+    first, _ = await _call(_tenant(), assessments, store, label="  Review this person ")
+    again, replayed = await _call(_tenant(), assessments, store, label="  Review this person ")
+    assert replayed and again.record_id == first.record_id
+    assert first.label == "Review this person"

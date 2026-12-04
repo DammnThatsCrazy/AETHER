@@ -41,9 +41,9 @@ source_hashes:
   "services/api/governance/": "sha256:dc849fcc35f24f8b65eb7c4defc0ba014b3dbf0b6cda710cebbae91f40272c5d"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
-  "services/api/ingestion/": "sha256:ae52f506b5057c00328476c5fba29093111384f2a3c0639854de337c71290c0d"
-  "services/api/intelligence/": "sha256:73574b47d6b907f1995b312f84fa23bfe17daf866fdb3f42b7756e3a001be804"
-  "services/api/journeys/": "sha256:370ed9821f88ee806dddda36bf7ee9ac2aa48cfed9383b66750b6a2ae7262b23"
+  "services/api/ingestion/": "sha256:f35ea7464df4e8b90f79b8c4aa85c7ae75c2c68f7e708cffde1bbd5783117003"
+  "services/api/intelligence/": "sha256:c48a14c67e2f44389a1cfddd5d37981b68ffb4cbf448014a0a4f8ea0c32125da"
+  "services/api/journeys/": "sha256:aae9f366c6c656e72ac90b34c393b5877997e7ffdb00792167cdfd344739cb0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:6e2d0be48c4b4e4cf76818ed53ac0c34d5d696e40f80ca3d51e5c2e3ed5a2bba"
@@ -2259,7 +2259,9 @@ evidence only for exact tenant, subject-kind, and subject-ID matches on
 canonical entity and Agent subjects, and binds Outcome360 for entity subjects
 (same-id human outcome rows only). With the durable outcome-truth store enabled
 (staging), Outcome360 reads the subject's rows through the bounded subject index
-(at most 500, truncation degrades the section), so a reconciled order for the
+(at most 500, truncation degrades the section; a subject with no index entry,
+such as one whose outcomes predate the index, is indexed once from a tenant scan),
+so a reconciled order for the
 exact entity presents the slot available; without outcome rows it stays
 degraded or empty.
 Profile360's required `relationships` slot reads exact entity-subject graph
@@ -2373,6 +2375,7 @@ decision (`proposed`, `approved`, `rejected` or `withdrawn`) for an exact
 subject. It requires a persisted Risk360 assessment with findings for that
 subject and cites it; the actor is the authenticated principal; approving or
 rejecting needs `admin`; `idempotency_key` makes retries return the same record
+(the label is compared after trimming, as it is stored)
 (`replayed: true`) and a changed body under the same key is a 409. Risk360's
 `interventions` and `audit_history` read these records. A frame read without
 `asOf` (an unbounded window) reads current intervention and poisoning records;
@@ -2747,8 +2750,10 @@ zero. A complete exact read with every net value known is available (lifetime
 completeness stays disclosed). Paid commerce orders become canonical
 `purchase` conversions for the one canonical person whose activity names the
 order (`commerce_conversion_producer`, no new routes); the Silver conversion
-projector keys an SDK order event by its `commerceOrderRef` when present so
-the client report and the ledger conversion are one canonical row.
+projector keys an SDK purchase event by its `commerceOrderRef` when present so
+the client report and the ledger conversion are one canonical row; payment
+events keep their payment identity, so two payments for one order stay two
+conversions, and the merge moves `profile_id` to the winning source.
 Attribution and the campaign conversion join read a canonical profile's
 touchpoints under its canonical id and under every SDK user id verified to
 resolve to that entity alone (`TouchpointRepository.list_by_canonical_profile`,

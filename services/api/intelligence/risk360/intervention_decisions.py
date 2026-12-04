@@ -108,6 +108,8 @@ async def record_intervention_decision(
     if not all(isinstance(v, str) and v.strip()
                for v in (subject_kind, subject_id, label, idempotency_key)):
         raise InterventionDecisionRejected("subject, label and idempotency_key are required")
+    # The stored record keeps the stripped label; compare replays on the same value.
+    label = label.strip()
 
     assessments = assessments or RiskAssessmentRepository()
     interventions = interventions or RiskInterventionRepository()
@@ -145,7 +147,7 @@ async def record_intervention_decision(
         subject_kind=subject_kind,
         subject_id=subject_id,
         intervention_type=intervention_type,
-        label=label.strip(),
+        label=label,
         record_kind="decision",
         decision_state=decision_state,
         requires_confirmation=requires_confirmation,

@@ -285,6 +285,23 @@ class OutcomeTruthStore(BaseTruthStore):
             await self._index(record.tenant_id, subject_id, record.outcome_id, add=True)
         return record
 
+    async def _backfill_subject_index(self, tenant_id: str, subject_id: str) -> dict:
+        """Index a subject's pre-index records; writes an index doc even when empty."""
+        found = sorted({
+            record.outcome_id
+            for record in await self.list_by_tenant(tenant_id)
+            if record.tenant_id == tenant_id and self._subject_id(record) == subject_id
+        })
+
+        def mutate(current: Optional[dict]) -> dict:
+            ids = set((current or {}).get("outcome_ids") or ()) | set(found)
+            return {"tenant_id": tenant_id, "subject_id": subject_id, "outcome_ids": sorted(ids)}
+
+        await self._subject_index.atomic_update(self._subject_key(tenant_id, subject_id), mutate)
+        return await self._subject_index.get(self._subject_key(tenant_id, subject_id)) or {
+            "outcome_ids": found,
+        }
+
     async def list_for_subject_id(
         self,
         tenant_id: str,
@@ -300,7 +317,11 @@ class OutcomeTruthStore(BaseTruthStore):
         """
         if not tenant_id or not subject_id:
             return [], False
-        index = await self._subject_index.get(self._subject_key(tenant_id, subject_id)) or {}
+        index = await self._subject_index.get(self._subject_key(tenant_id, subject_id))
+        if index is None:
+            # Records written before the index existed have no entry: build
+            # this subject's index once from a tenant scan, then read it.
+            index = await self._backfill_subject_index(tenant_id, subject_id)
         ids = [i for i in (index.get("outcome_ids") or ()) if isinstance(i, str) and i]
         truncated = len(ids) > limit
         records: list[OutcomeTruthRecord] = []
