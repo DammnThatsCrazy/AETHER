@@ -11,12 +11,13 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR dispatcher diff: the added CommerceFlowProjector handles cart and checkout event types, outside this historical communications Phase 0 audit. The audit rows remain a dated snapshot, not current implementation status."
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. The comms capability matrix rows are unchanged; this document needs no other change.'}
+  - {'commit': '40402de1', 'reason': 'Reviewed 40402de1..journey lifecycle projector (WO-08 dropoffs): the dispatcher gains JourneyLifecycleProjector (journey_started..journey_checkpoint into silver_journey_step_facts) and the adapters map those rows to web2 activities. Communication projection is untouched; the audit rows stay a dated snapshot.'}
 source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "services/api/connectors/integrations/connectors/adapters.py": "sha256:f308f8c9b61fb9516998ec4859ab1c3879bda32d8a596d620544961e8f933b9a"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:d96abc8572ce94e5d39bd9916f6fe84bc66237795defa22b6621fb5aa0462f73"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
-  "services/api/journeys/measurement/silver_adapters.py": "sha256:f5324ea9f63c7ccff2d8a68271bbcca94cb3a2c1baf923c17cfb7278f05e2d4c"
+  "services/api/journeys/measurement/silver_adapters.py": "sha256:36f66d428285f2139f40ed8c3371edc5c211e134f494be985e6f4f50deecb6ae"
 ---
 
 # Communications Intelligence — Repository Truth Matrix (Phase 0)

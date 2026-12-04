@@ -147,7 +147,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "identity360": ("aliases", "confidence", "devices_sessions", "evidence_trace", "identifier_inventory",
                         "match_evidence", "namespace_map", "policy_redactions"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
-        "journey360": ("episodes", "evidence_trace", "touchpoints"),
+        # The site's explicit journey_abandoned event becomes a journey step
+        # (journey lifecycle projector) and the compiler records it as the
+        # current version's dropoff fact.
+        "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
         "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
@@ -175,7 +178,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
     "episode360": ('agent_handoffs', 'risk_flags'),
-    "journey360": ('dropoffs', 'recommended_actions'),
+    "journey360": ('recommended_actions',),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',

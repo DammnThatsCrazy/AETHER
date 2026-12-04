@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:22aaa39625da53a6234ce97082fe38229fe2893cc546f1e00334cfb9739dd419"
+  "packages/shared/": "sha256:b3262b802f39ffb65b36cb3b813203066b5029e93dc05e1c0aea8c9ff84c6f40"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -942,6 +942,14 @@ Journey360 `episodes` now joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
 or unlinked records, association completeness, store freshness, policy, and
 historical replay remain unknown; a missing link does not establish absence.
+Journey360 `dropoffs` is fed by the client's own lifecycle events: the Silver
+`JourneyLifecycleProjector` writes `journey_started` .. `journey_checkpoint`
+to `silver_journey_step_facts` and the adapter turns each row into a web2
+canonical activity of the same type, so the compiler sees the step. After a
+version compiles, each explicit `journey_abandoned` step on it is recorded as
+that version's dropoff fact (`EpisodeJourneyAuthorityWriter.record_journey_dropoff`,
+which re-reads the current version and step; at most 100 per version). The
+cause, permanence and absence of later activity are not inferred.
 Journey360 and Risk360 additionally bind their actions authorities through the
 credential-bound Jira issue read-back path. Verification matches the exact
 dispatch, subject, policy, receipt, provider site, and requested payload; receipt

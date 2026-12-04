@@ -46,6 +46,9 @@ EVENTS = [
      {"event": "product_viewed", "sku": "sku-1"}),
     ("page", "2026-11-21T10:02:00.000Z",
      {"url": "https://shop.example/checkout", "path": "/checkout", "title": "Checkout"}),
+    # The site reports that the person left checkout: an explicit abandonment.
+    ("journey_abandoned", "2026-11-21T10:03:00.000Z",
+     {"journeyName": "checkout", "step": "checkout", "reason": "left_page"}),
 ]
 
 

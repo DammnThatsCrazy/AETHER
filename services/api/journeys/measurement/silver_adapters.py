@@ -37,6 +37,7 @@ def adapt_from_silver(
         "silver_revenue_facts": adapt_revenue,
         "silver_exposure_facts": adapt_exposure,
         "silver_account_activity_facts": adapt_account_activity,
+        "silver_journey_step_facts": adapt_journey_step,
         "silver_comms_facts": adapt_comms,
         "canonical_conversions": adapt_canonical_conversion,
     }
@@ -277,6 +278,26 @@ def adapt_account_activity(row: dict[str, Any]) -> dict[str, Any]:
         "silver_fact_id": _uuid(row.get("fact_id")),
         "silver_table": "silver_account_activity_facts",
         "idempotency_key": f"acct:{row.get('fact_id') or row.get('idempotency_key')}:{row.get('tenant_id')}",
+    }
+
+
+def adapt_journey_step(row: dict[str, Any]) -> dict[str, Any]:
+    """silver_journey_step_facts → canonical_activity (family=web2).
+
+    The activity type is the client's own lifecycle event, so a
+    ``journey_abandoned`` step stays exactly that; no cause is inferred.
+    """
+    return _base(row, silver_table="silver_journey_step_facts") | {
+        "activity_family": "web2",
+        "activity_type": row.get("activity_type"),
+        "actor_type": row.get("actor_type") or "unknown",
+        "profile_id": row.get("user_id") or row.get("actor_id"),
+        "anonymous_id": row.get("anonymous_id"),
+        "session_id": row.get("session_id"),
+        "privacy_class": row.get("privacy_class", "behavioral"),
+        "silver_fact_id": _uuid(row.get("fact_id")),
+        "silver_table": "silver_journey_step_facts",
+        "idempotency_key": f"jstep:{row.get('fact_id') or row.get('idempotency_key')}:{row.get('tenant_id')}",
     }
 
 

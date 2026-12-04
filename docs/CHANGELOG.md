@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 
+- Journey lifecycle events (`journey_started` .. `journey_checkpoint`) now project to `silver_journey_step_facts` and canonical activities; an explicit `journey_abandoned` step on a compiled version is recorded as its Journey360 dropoff fact (WO-08).
 - Workflow360 approvals from observed decisions (observation only): a tenant-reported `approval_resolved` event that names its exact execution (`runId`, `approvalId`, `decisionId`, `decision`, `decidedBy`, `decidedAt`) is recorded as an observed decision and linked to that execution; `approvals` is `available` when every referenced decision is observed and every decider resolves to one canonical person. Execution outcomes are never read as approvals.
 - Execution360 `approval_chain` from observed decisions: a run that names an observed `approval_resolved` decision claims it as a source-reported observation (no x402 request, never an authorization); a decision that disagrees with the run's reference is `degraded` and not claimed.
 - Identity360 `wallets` is `available` on a complete exact read of the entity's canonical wallet links; current control and complete ownership stay unknown.

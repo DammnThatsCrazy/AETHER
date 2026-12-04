@@ -377,6 +377,32 @@
       ]
     },
     {
+      "name": "JourneyLifecycleProjector",
+      "table": "silver_journey_step_facts",
+      "activityRole": "fact_emitter",
+      "eventFamilies": [
+        "journey"
+      ],
+      "eventTypes": [
+        "journey_abandoned",
+        "journey_checkpoint",
+        "journey_completed",
+        "journey_continued",
+        "journey_paused",
+        "journey_resumed",
+        "journey_started"
+      ],
+      "ownedActivityEventTypes": [
+        "journey_abandoned",
+        "journey_checkpoint",
+        "journey_completed",
+        "journey_continued",
+        "journey_paused",
+        "journey_resumed",
+        "journey_started"
+      ]
+    },
+    {
       "name": "ServerOperationProjector",
       "table": "silver_server_operation_facts",
       "activityRole": "no_activity",

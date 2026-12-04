@@ -41,9 +41,9 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
-  "services/api/ingestion/": "sha256:7cd8c94475760e0c06403f62612c870268533319a48f36f31437eea98a621928"
+  "services/api/ingestion/": "sha256:eab31656685d3bfc3146b9c0b1a23439bfd58777d1b13c11cf7370a0867ab446"
   "services/api/intelligence/": "sha256:fd3e3ff45601d9d0f9918a05ae0104da0757da2725da5f12fb868ce3344011ff"
-  "services/api/journeys/": "sha256:8657b9bff7c5c6a3b07aefcff3c90b0844fda70899005c586f9cb0242a8aa103"
+  "services/api/journeys/": "sha256:7304635c73f4c0ce2dd758ff40ff4a1ef728c71c31f494c59bb84365fa2fc82f"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:530bbdd3b744638eb496a997d682501901a3e9a7feb7d92a90737e4908660e96"
@@ -2518,6 +2518,14 @@ Journey360 `episodes` also joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
 or unlinked records, association completeness, store freshness, policy, and
 historical replay remain unknown; a missing link does not establish absence.
+Journey360 `dropoffs` is fed by the client's own lifecycle events: the Silver
+`JourneyLifecycleProjector` writes `journey_started` .. `journey_checkpoint`
+to `silver_journey_step_facts` and the adapter turns each row into a web2
+canonical activity of the same type, so the compiler sees the step. After a
+version compiles, each explicit `journey_abandoned` step on it is recorded as
+that version's dropoff fact (`EpisodeJourneyAuthorityWriter.record_journey_dropoff`,
+which re-reads the current version and step; at most 100 per version). The
+cause, permanence and absence of later activity are not inferred.
 Risk360 `anomaly_events` remains partial: an exact Gold alert with matching
 RiskSignal evidence can resolve one explicitly referenced Bronze SDK record,
 but generic signals and assessment dimensions are not typed anomaly events or

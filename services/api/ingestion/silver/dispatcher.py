@@ -39,6 +39,7 @@ from .projectors import (
     RevenueProjector,
     FrictionProjector,
     AccountActivityProjector,
+    JourneyLifecycleProjector,
     ServerOperationProjector,
     IdentityEvidenceProjector,
     AgentExecutionProjector,
@@ -87,6 +88,7 @@ _ALL_PROJECTORS: list[BaseProjector] = [
     RevenueProjector(),
     FrictionProjector(),
     AccountActivityProjector(),
+    JourneyLifecycleProjector(),  # source-asserted journey lifecycle steps
     ServerOperationProjector(),
     AgentExecutionProjector(),
     AIInvocationProjector(),
