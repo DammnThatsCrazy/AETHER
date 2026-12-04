@@ -38,6 +38,10 @@ _SQL_EXCLUDED_WINS = (
     "COALESCE(canonical_conversions.source_event_id, '')))"
 )
 
+_SQL_NOT_TOMBSTONED = "canonical_conversions.conversion_status <> 'privacy_tombstoned'"
+# Identity fields privacy erasure clears; a tombstoned row keeps them cleared.
+_ERASED_IDENTITY_FIELDS = ("profile_id", "cluster_id", "account_id", "wallet_id", "agent_id")
+
 # Columns owned by the winning source record (moved together, so the monetary
 # values never drift apart from their currency/rate/provenance).
 _WINNER_OWNED_COLUMNS = (
@@ -81,19 +85,25 @@ _UPSERT_SQL = (
     + "".join(
         f"        {col} = CASE WHEN {_SQL_EXCLUDED_WINS}\n"
         f"            THEN EXCLUDED.{col} ELSE canonical_conversions.{col} END,\n"
-        for col in _WINNER_OWNED_COLUMNS
+        for col in _WINNER_OWNED_COLUMNS if col != "conversion_status"
     )
+    # A privacy tombstone is terminal: no later delivery, however often it is
+    # replayed, can restore the status (and with it eligibility or identity).
+    + f"""        conversion_status = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND {_SQL_NOT_TOMBSTONED}
+            THEN EXCLUDED.conversion_status ELSE canonical_conversions.conversion_status END,
+"""
     # Ownership follows the winning source when it names a profile: a
     # provider-confirmed order resolves the canonical buyer, replacing the
     # SDK user an earlier client report carried.
     + f"""        profile_id = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND EXCLUDED.profile_id IS NOT NULL
+            AND {_SQL_NOT_TOMBSTONED}
             THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END,
 """
     # Attribution eligibility follows the winning source too, so a purchase
     # withdrawn and later reconfirmed by its ledger is attributable again; a
     # privacy-tombstoned row never regains it.
     + f"""        attribution_eligible = CASE WHEN ({_SQL_EXCLUDED_WINS})
-            AND canonical_conversions.conversion_status <> 'privacy_tombstoned'
+            AND {_SQL_NOT_TOMBSTONED}
             THEN EXCLUDED.attribution_eligible ELSE canonical_conversions.attribution_eligible END,
 """
     + f"""        adjusted_at = CASE WHEN {_SQL_EXCLUDED_WINS}
@@ -267,7 +277,12 @@ class ConversionRepository:
                 if row.get("profile_id") is None:
                     row["profile_id"] = existing.get("profile_id")
                 if existing.get("conversion_status") == "privacy_tombstoned":
+                    # Terminal, as in the Postgres merge: status, eligibility
+                    # and the erased identity fields stay as erasure left them.
+                    row["conversion_status"] = "privacy_tombstoned"
                     row["attribution_eligible"] = existing.get("attribution_eligible", False)
+                    for field in _ERASED_IDENTITY_FIELDS:
+                        row[field] = existing.get(field)
                 _local_store[key] = row
             else:
                 existing["evidence_ids"] = _merge_evidence(existing, row)

@@ -138,8 +138,9 @@ def test_postgres_merge_moves_ownership_with_the_winning_source() -> None:
     sql = " ".join(conversion_repo._UPSERT_SQL.split())
     assert (
         f"profile_id = CASE WHEN ({' '.join(conversion_repo._SQL_EXCLUDED_WINS.split())}) "
-        "AND EXCLUDED.profile_id IS NOT NULL THEN EXCLUDED.profile_id "
-        "ELSE canonical_conversions.profile_id END"
+        "AND EXCLUDED.profile_id IS NOT NULL "
+        "AND canonical_conversions.conversion_status <> 'privacy_tombstoned' "
+        "THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END"
     ) in sql
 
 
@@ -183,3 +184,41 @@ async def test_local_merge_never_revives_a_tombstoned_row(monkeypatch) -> None:
     await repo.upsert({**base, "conversion_id": "c-2", "profile_id": None, "authority_rank": 90})
     (row,) = conversion_repo._local_store.values()
     assert row["attribution_eligible"] is False
+
+
+def test_postgres_merge_keeps_a_tombstone_terminal() -> None:
+    """Replaying a winning record never lifts the tombstone or refills the erased profile."""
+    sql = " ".join(conversion_repo._UPSERT_SQL.split())
+    wins = " ".join(conversion_repo._SQL_EXCLUDED_WINS.split())
+    assert (
+        f"conversion_status = CASE WHEN ({wins}) "
+        "AND canonical_conversions.conversion_status <> 'privacy_tombstoned' "
+        "THEN EXCLUDED.conversion_status ELSE canonical_conversions.conversion_status END"
+    ) in sql
+    assert (
+        f"profile_id = CASE WHEN ({wins}) AND EXCLUDED.profile_id IS NOT NULL "
+        "AND canonical_conversions.conversion_status <> 'privacy_tombstoned' "
+        "THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END"
+    ) in sql
+    assert sql.count("conversion_status = CASE") == 1
+
+
+async def test_local_repeated_replay_never_undoes_privacy_erasure(monkeypatch) -> None:
+    async def no_pool(_self):
+        return None
+
+    monkeypatch.setattr(conversion_repo.ConversionRepository, "_pool", no_pool)
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    repo = conversion_repo.ConversionRepository()
+    base = {"tenant_id": "tenant-a", "conversion_type": "purchase", "deduplication_key": "k-1",
+            "occurred_at": "2026-10-01T10:00:00Z", "currency": "USD", "gross_value": "10",
+            "conversion_status": "confirmed"}
+    await repo.upsert({**base, "conversion_id": "c-1", "profile_id": "person-1", "authority_rank": 50})
+    assert await repo.tombstone_for_profile("tenant-a", "person-1") == 1
+    for attempt in range(2):
+        await repo.upsert({**base, "conversion_id": f"c-r{attempt}", "profile_id": "person-1",
+                           "account_id": "acct-1", "attribution_eligible": True, "authority_rank": 90})
+    (row,) = conversion_repo._local_store.values()
+    assert row["conversion_status"] == "privacy_tombstoned"
+    assert row["attribution_eligible"] is False
+    assert row["profile_id"] is None and row["account_id"] is None

@@ -110,7 +110,7 @@ class _FakeRepo:
         return next((r for r in self.rows if r["deduplication_key"] == key), None)
 
 
-async def _materialize(monkeypatch, *, evidence, owner):
+async def _materialize(monkeypatch, *, evidence, owner, campaigns=frozenset()):
     from journeys.measurement.repositories import conversion_repo
     from value.economic import journey_operation_evidence
 
@@ -120,7 +120,7 @@ async def _materialize(monkeypatch, *, evidence, owner):
         return evidence
 
     async def fake_scope(tenant_id, ref):
-        return owner, set(), {"sdk-user-1"}
+        return owner, set(campaigns), {"sdk-user-1"}
 
     events: list[tuple] = []
 
@@ -329,3 +329,53 @@ async def test_a_conflicted_order_triggers_withdrawal(monkeypatch) -> None:
     ]}
     written, rows = await _materialize(monkeypatch, evidence=conflicted, owner=ENTITY)
     assert (written, rows, withdrawn) == (0, [], [REF])
+
+
+async def test_campaign_outcomes_are_superseded_when_the_order_scope_widens(monkeypatch) -> None:
+    """An order first tied to one campaign, then to two, keeps no campaign row active."""
+    from journeys.measurement.outcome import truth_recorder
+    from shared.backend_interpretation.stores import OutcomeTruthStore
+
+    monkeypatch.setattr(truth_recorder, "outcome_truth_store_enabled", lambda: True)
+    row = _row([_order(), _payment()])
+    store = OutcomeTruthStore()
+    for record in producer.outcome_truth_records(row, "campaign-1"):
+        await store.upsert(record)
+
+    superseded: list[set] = []
+    real = producer._supersede_campaign_outcomes
+
+    async def spy(tenant_id, conversion_id, campaigns):
+        superseded.append(set(campaigns))
+        return await real(tenant_id, conversion_id, campaigns)
+
+    async def ambiguous(tenant_id, campaigns):
+        return None
+
+    monkeypatch.setattr(producer, "_supersede_campaign_outcomes", spy)
+    monkeypatch.setattr(producer, "_canonical_campaign", ambiguous)
+    written, rows = await _materialize(monkeypatch, evidence=_COMPLETE, owner=ENTITY,
+                                       campaigns={"campaign-1", "campaign-2"})
+    assert written == 1
+    assert superseded == [{"campaign-1", "campaign-2"}]
+    assert rows[0]["conversion_id"] == row["conversion_id"]
+    campaign_row = await store.get(TENANT, f"conversion:{row['conversion_id']}:campaign:campaign-1")
+    assert campaign_row.state == "superseded"
+
+
+async def test_superseding_campaign_outcomes_touches_only_named_campaign_rows(monkeypatch) -> None:
+    from journeys.measurement.outcome import truth_recorder
+    from shared.backend_interpretation.stores import OutcomeTruthStore
+
+    monkeypatch.setattr(truth_recorder, "outcome_truth_store_enabled", lambda: True)
+    row = {**_row([_order(), _payment()]), "conversion_id": "conv-scope-1"}
+    store = OutcomeTruthStore()
+    for record in producer.outcome_truth_records(row, "campaign-1"):
+        await store.upsert(record)
+
+    assert await producer._supersede_campaign_outcomes(TENANT, "conv-scope-1", {"campaign-1", "campaign-2"}) == 1
+    assert (await store.get(TENANT, "conversion:conv-scope-1:campaign:campaign-1")).state == "superseded"
+    # The buyer's purchase row is not a campaign row and stays as observed.
+    assert (await store.get(TENANT, "conversion:conv-scope-1")).state == "reversible"
+    # Idempotent.
+    assert await producer._supersede_campaign_outcomes(TENANT, "conv-scope-1", {"campaign-1"}) == 0

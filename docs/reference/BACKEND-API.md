@@ -41,12 +41,12 @@ source_hashes:
   "services/api/governance/": "sha256:919740b41a1e8a5dc971c1f287ac7a3be4a7e3259adb067ab4f82059512c809e"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
-  "services/api/ingestion/": "sha256:f35ea7464df4e8b90f79b8c4aa85c7ae75c2c68f7e708cffde1bbd5783117003"
-  "services/api/intelligence/": "sha256:c48a14c67e2f44389a1cfddd5d37981b68ffb4cbf448014a0a4f8ea0c32125da"
-  "services/api/journeys/": "sha256:aee432e5021f6a2fc1324b20a2adb966a7e03209ace99327f045d0a247f8757c"
+  "services/api/ingestion/": "sha256:7cd8c94475760e0c06403f62612c870268533319a48f36f31437eea98a621928"
+  "services/api/intelligence/": "sha256:73b7c3a7c333c82d62db602793fa3a77700c73ecb85fb926afd9fabf4bc4b823"
+  "services/api/journeys/": "sha256:8657b9bff7c5c6a3b07aefcff3c90b0844fda70899005c586f9cb0242a8aa103"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:32397386c89535b71a6420e1f448b14a0e5a6b3e42d00bd42ae2d21c6e702108"
+  "services/api/value/": "sha256:530bbdd3b744638eb496a997d682501901a3e9a7feb7d92a90737e4908660e96"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2787,7 +2787,14 @@ recompute ticket so a pass that read pre-refund evidence and wrote last is
 followed by a fresh pass. When the ledger stops confirming an order it
 confirmed earlier, the producer marks its own row `unconfirmed`, deactivates
 its attribution runs, and marks the outcome-truth rows it wrote `superseded`;
-reconfirmation restores eligibility through the winning-source merge.
+reconfirmation restores eligibility through the winning-source merge. A
+privacy tombstone is terminal in that merge: however often a winning record is
+replayed, the row keeps `conversion_status = 'privacy_tombstoned'`, stays
+attribution-ineligible and keeps its erased identity fields empty. A
+campaign-scoped purchase outcome is kept only while the order names exactly one
+canonical campaign; each pass supersedes the conversion's rows for every other
+campaign the order names, so an order that becomes ambiguous leaves no stale
+campaign outcome.
 Attribution and the campaign conversion join read a canonical profile's
 touchpoints under its canonical id and under every SDK user id verified to
 resolve to that entity alone (`TouchpointRepository.list_by_canonical_profile`,
