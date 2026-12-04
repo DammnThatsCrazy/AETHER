@@ -33,6 +33,7 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
+  - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
 source_hashes:
   "services/api/actions/": "sha256:77ed225695b8f1d25af9681c842cecc60a2915d4ae2d3a9f6d9c3c1ed18e6b12"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
@@ -42,11 +43,11 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
-  "services/api/intelligence/": "sha256:9f05a81b2aa312322f27eecdd3ae71b093dde2c01cf1338727da6255f7bea018"
+  "services/api/intelligence/": "sha256:6c2580da8ce15e96eb342c2fd1a15c49fc9f50fd8848b68c66c7457f0e01b0e7"
   "services/api/journeys/": "sha256:f1ff6ac93497e1bad09cdb0423b3e5caf5bc3ce9b0510ccd6c74a029133da4c8"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:6db4ae277ae5a10846fb52d00de6284e24ce107c3b3b5f6556240f065496097a"
+  "services/api/value/": "sha256:2e74ec11425b8c629c2383663d8ef078a3df1e408f2231691956b74bfe83bb0d"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2330,6 +2331,15 @@ from the Silver dispatcher after the revenue projection). An event that names
 no order, has no canonical purchase, or reports another currency writes
 nothing; amounts are never converted. The row is an adjustment observation, not
 recognized revenue.
+A stored chargeback also has a Risk360 producer: `assess_reported_chargeback`
+resolves the buyer as the single canonical entity owning the event's SDK user id
+(none or several resolve nothing) and assesses one observed `payment` RiskSignal
+(`tenant.reported_chargeback`) on `entity:<id>`, with evidence
+`store://revenue_adjustments/<adjustment_id>`. Its score is the measured disputed
+share of that purchase (disputed amount over purchase gross value, capped at 1),
+or `None` when either amount is unknown; it records a disputed payment, never a
+fraud finding. That assessed payment dimension is what Value360's
+`financial_risk` slot joins. Refunds are not risk.
 Value360's `confidence` slot receives Economic360 attribution evidence only
 when both a model confidence score and model type/version lineage are present.
 The score is identified as model-reported, with calibration and application to

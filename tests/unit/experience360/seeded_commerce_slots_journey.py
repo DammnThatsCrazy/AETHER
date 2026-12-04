@@ -318,6 +318,16 @@ def _journey() -> dict:
                                "refund": 5.0, "currency": ORDER["currency"],
                                "reason": "damaged_item"},
                 "context": _context(campaign_id, len(events) + 1, checkout),
+            }, {
+                # The tenant's processor reported a dispute on the same order:
+                # observed payment risk on the buyer (Value360 financial_risk).
+                "id": "seed-commerce-chargeback-1", "type": "chargeback_observed",
+                "timestamp": "2026-11-24T09:31:00.000Z", "sessionId": SESSION,
+                "anonymousId": ANONYMOUS, "userId": USER,
+                "properties": {"orderId": ORDER_ID, "commerceOrderRef": COMMERCE_ORDER_REF,
+                               "amount": 7.5, "currency": ORDER["currency"],
+                               "reason": "product_not_received"},
+                "context": _context(campaign_id, len(events) + 2, checkout),
             }],
         })
         diagnostics["refund_accepted"] = refund.get("accepted")

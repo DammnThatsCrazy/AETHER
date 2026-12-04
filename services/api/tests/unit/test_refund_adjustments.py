@@ -92,3 +92,36 @@ def test_dedup_key_matches_projector_output():
     row = _purchase(commerceOrderRef="shop:1")
     assert row["deduplication_key"] == conversion_deduplication_key(
         TENANT, "purchase", {"commerceOrderRef": "shop:1"}, None)
+
+
+@pytest.mark.asyncio
+async def test_a_stored_chargeback_is_assessed_with_the_purchase_value(monkeypatch):
+    calls = []
+
+    async def assess(**kwargs):
+        calls.append(kwargs)
+
+    monkeypatch.setattr(
+        "intelligence.risk360.assessment_producer.assess_reported_chargeback", assess,
+    )
+    event = {**_refund("chargeback_observed", orderId="order-1", refund=None, amount=7.5), "userId": "buyer-1"}
+    stored = await record_reported_adjustment(
+        event, conversions=_Conversions([_purchase(orderId="order-1")]), adjustments=_Adjustments(),
+    )
+    [call] = calls
+    assert call["user_id"] == "buyer-1" and call["adjustment"] is stored
+    assert float(call["purchase_amount"]) == 42.5
+
+
+@pytest.mark.asyncio
+async def test_refunds_are_not_assessed_as_payment_risk(monkeypatch):
+    async def assess(**kwargs):  # pragma: no cover - must not be reached
+        raise AssertionError("refund assessed")
+
+    monkeypatch.setattr(
+        "intelligence.risk360.assessment_producer.assess_reported_chargeback", assess,
+    )
+    event = {**_refund(orderId="order-1"), "userId": "buyer-1"}
+    assert await record_reported_adjustment(
+        event, conversions=_Conversions([_purchase(orderId="order-1")]), adjustments=_Adjustments(),
+    ) is not None

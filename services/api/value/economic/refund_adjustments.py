@@ -7,7 +7,9 @@ for that same order, found by the exact key the conversion projector stores
 order, or whose order has no canonical purchase, writes nothing. The amount is
 the reported refund, recorded as a negative adjustment in the conversion's own
 currency; a different currency is not converted and writes nothing. The row is
-an adjustment observation, not recognized revenue. Failures never fail Silver.
+an adjustment observation, not recognized revenue. A chargeback is also observed
+payment risk on the buyer's canonical entity (Risk360). Failures never fail
+Silver.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ def _amount(props: dict[str, Any]) -> Optional[Decimal]:
 
 
 async def record_reported_adjustment(
-    event: dict[str, Any], *, conversions: Any = None, adjustments: Any = None,
+    event: dict[str, Any], *, conversions: Any = None, adjustments: Any = None, assess: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Record one reported refund or chargeback against its exact purchase."""
     adjustment_type = ADJUSTMENT_EVENTS.get(str(event.get("type") or ""))
@@ -94,4 +96,12 @@ async def record_reported_adjustment(
     }
     stored = await adjustments.append(row)
     metrics.increment("revenue_adjustment_recorded", labels={"type": adjustment_type})
+    if adjustment_type == "chargeback" and assess:
+        # A disputed payment is observed payment risk on the buyer.
+        from intelligence.risk360.assessment_producer import assess_reported_chargeback
+
+        await assess_reported_chargeback(
+            tenant_id=str(tenant_id), user_id=event.get("userId"), adjustment=stored,
+            purchase_amount=conversion.get("gross_value"),
+        )
     return stored

@@ -122,7 +122,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # conversion (commerce_conversion_producer), read complete and exact.
         # revenue_events: the shop's reported partial refund names the same
         # order, so it is a revenue adjustment on that exact canonical purchase.
-        "value360": ("evidence_trace", "ltv", "revenue_events", "value_summary", "web2_value", "web3_value"),
+        # financial_risk: the reported chargeback on that purchase is observed
+        # payment risk on the buyer, scored as the disputed share and assessed.
+        "value360": ("evidence_trace", "financial_risk", "ltv", "revenue_events", "value_summary",
+                     "web2_value", "web3_value"),
         # The buyer's session episode: the paid order's own SDK event is an
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
@@ -205,7 +208,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "support360": (
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
     ),
-    "value360": ('confidence', 'financial_risk'),
+    "value360": ('confidence',),
 }
 
 

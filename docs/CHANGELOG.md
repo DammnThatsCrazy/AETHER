@@ -19,6 +19,7 @@ source_hashes:
 ## [Unreleased]
 
 ### Added
+- Value360 `financial_risk`: a reported chargeback on an exact canonical purchase is assessed as observed payment risk on the buyer, scored as the disputed share.
 
 - Value360 `revenue_events`: a reported `order_refunded` or `chargeback_observed` event naming an order records a negative revenue adjustment on that exact canonical purchase (same deduplication key as the conversion projector; same currency only) (WO-08).
 - Episode360 `agent_handoffs`: an agent episode links the run-linked AgentExecution whose verified trigger event is one of its semantic observations' source events, with the delegation grant re-checked at the execution start; Episode360 `risk_flags` is proven on the same agent episode (WO-08).

@@ -35,6 +35,8 @@ Signal ids are derived from CONTENT ONLY (no uuid/clock), so identical evidence
 
 from __future__ import annotations
 
+import math
+
 import hashlib
 import json
 from datetime import datetime
@@ -631,6 +633,79 @@ def signal_from_delegation_denial(
     ]
 
 
+REPORTED_CHARGEBACK_DIMENSION = "payment"
+REPORTED_CHARGEBACK_SOURCE = "tenant.reported_chargeback"
+
+
+def signal_from_reported_chargeback(
+    adjustment: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    subject_id: str,
+    purchase_amount: Any = None,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A chargeback the tenant reported on one of the subject's exact purchases.
+
+    The adjustment is the ``revenue_adjustments`` row recorded on the canonical
+    purchase the chargeback named. A disputed payment is observed ``payment``
+    risk on the person whose purchase it was (``entity:<id>``). Its score is the
+    measured disputed share of that purchase (disputed amount / purchase gross
+    value, capped at 1) when both amounts are positive numbers in the purchase's
+    own currency, else ``None``. It says a payment was disputed, never that the
+    person committed fraud. Anything but an exact chargeback row yields ``[]``.
+    """
+    if (
+        not isinstance(adjustment, Mapping)
+        or adjustment.get("adjustment_type") != "chargeback"
+        or adjustment.get("tenant_id") != tenant_id
+        or not (tenant_id and subject_id)
+    ):
+        return []
+    adjustment_id = str(adjustment.get("adjustment_id") or "")
+    conversion_id = str(adjustment.get("conversion_id") or "")
+    if not (adjustment_id and conversion_id):
+        return []
+    score = _disputed_share(adjustment.get("amount"), purchase_amount)
+    ref = EvidenceRef(
+        id=adjustment_id,
+        type="transaction",
+        source=REPORTED_CHARGEBACK_SOURCE,
+        uri=f"store://revenue_adjustments/{adjustment_id}",
+        observedAt=_as_observed_at(observed_at, adjustment.get("occurred_at")),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="reported_chargeback", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=subject_id, adjustment_id=adjustment_id, conversion_id=conversion_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=subject_id,
+            risk_dimension=REPORTED_CHARGEBACK_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=REPORTED_CHARGEBACK_SOURCE,
+            detector_version="reported_chargeback/1",
+            score=score,
+            observed_at=observed_at,
+        )
+    ]
+
+
+def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[float]:
+    """Disputed amount over purchase gross value, in [0, 1], or None."""
+    try:
+        disputed = abs(float(adjustment_amount))
+        purchase = float(purchase_amount)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(disputed) and math.isfinite(purchase)) or disputed <= 0 or purchase <= 0:
+        return None
+    return min(1.0, disputed / purchase)
+
+
 def signal_from_geo_lookup(
     artifact: Any,
     *,
@@ -1101,6 +1176,9 @@ def signals_from_evidence_bundle(
 
 __all__ = [
     "DELEGATION_DENIAL_DIMENSION",
+    "REPORTED_CHARGEBACK_DIMENSION",
+    "REPORTED_CHARGEBACK_SOURCE",
+    "signal_from_reported_chargeback",
     "DEVICE_RISK_DIMENSION",
     "GEO_DIMENSION",
     "FraudNetworkSignalEvidence",
