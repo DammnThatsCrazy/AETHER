@@ -31,7 +31,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:108e998a8b4bbfa021c6578f00642b486f58e3833aef7a39192fd595b318a518"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:122cb8d67ae307a026e1885cd118a71a929b710dc136660dd0356ea484d017c5"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:cb8f28f70a22344d26e6531fa59f67c50efc5c55f6bf08bf0252f4c77f3d9737"
+  "services/api/intelligence/risk360/": "sha256:2840ed9fec96656cd62b2c78d51e1a7de3ab8e3eb8586cf0b4b8ab15ced64a31"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
@@ -685,7 +685,9 @@ the latest decision pointer and supported decision history, but covers x402
 commerce only; effective authorization, other approval systems, historical run
 replay, and a source freshness timestamp remain unknown. Risk360 can read
 typed, tenant-scoped poisoning evidence with lifecycle and restatement history,
-but no production detector currently writes those records. These additions
+and one detector writes them: an SDK event claiming a canonical campaign id
+the tenant does not own records `campaign_spoofing` evidence on the resolved
+person. Other poisoning types have no detector yet. These additions
 close evidence-path pieces; they do not complete Agent360, Execution360,
 Risk360, or the full 18-surface contract.
 

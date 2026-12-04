@@ -4270,7 +4270,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("context_capsules", "geo_observations", "geo_temporal_timezone_assertions", "gold_temporal_heatmap", "locations"),
                 "description": "Tenant-scoped heatmap density bins only when an explicit location_id or source_observation_id names the exact canonical location fact.",
-                "disclosedLimitations": ("Exact-linked heatmap bins carry both Gold and location-fact evidence. Aggregate-only bins remain unknown; location-specific coverage, freshness, and privacy policy evaluation remain unestablished.",),
+                "disclosedLimitations": ("Exact-linked heatmap bins carry both Gold and location-fact evidence; a complete read where every bin names the exact location fact reads available. Counts are recorded place observations (at most one per person, place and hour), not raw event volume. Aggregate-only bins remain unknown; spatial density and privacy policy evaluation remain unestablished.",),
                 "id": "activity_density",
                 "projectionBindings": [
                     {

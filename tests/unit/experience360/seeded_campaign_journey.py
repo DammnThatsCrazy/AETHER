@@ -39,6 +39,8 @@ ANONYMOUS = "seed-campaign-anon-1"
 # WORLD_USER (world_probe.py) makes every journey act for one shared person.
 USER = os.environ.get("WORLD_USER", "seed-campaign-user-1")
 SESSION = "seed-campaign-session-1"
+#: A well-formed canonical campaign UUID the seeded tenant does not own.
+FORGED_CAMPAIGN_ID = "00000000-0000-4000-8000-00000000f0f0"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
 UTM = {
     "utm_source": "newsletter",
@@ -192,6 +194,27 @@ def _journey() -> dict:
             time.sleep(0.25)
         time.sleep(1)
 
+        # After the purchase, a forged link reaches the buyer: the landing claims
+        # a canonical campaign id this tenant does not own (another tenant's or
+        # a fabricated one). Campaign resolution rejects it, and the claim is
+        # campaign-spoofing poisoning evidence on the person (Risk360).
+        forged = client.post("/v1/batch", json={
+            "sentAt": "2026-11-21T10:05:05.000Z",
+            "batch": [{"id": "seed-campaign-forged-link", "type": "page",
+                       "timestamp": "2026-11-21T10:05:00.000Z", "sessionId": SESSION,
+                       "anonymousId": ANONYMOUS, "userId": USER,
+                       "properties": {"url": landing["url"]},
+                       "context": _context(FORGED_CAMPAIGN_ID, 9, landing)}],
+        })
+        steps.append({"step": "POST /v1/batch (forged campaign link)", "status": forged.status_code})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+            if outbox and all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+                break
+            time.sleep(0.25)
+        time.sleep(1)
+
         # Attribution runs automatically: writing a canonical conversion queues
         # attribution.conversion_run, which the jobs worker executes. Wait for a
         # run per conversion instead of triggering one.
@@ -217,6 +240,7 @@ def _journey() -> dict:
             if resolved.status_code == 200 else None
         if profile_id:
             reads.append(("location360", "entity", profile_id, "location360"))
+            reads.append(("risk360", "entity", profile_id, "risk360:entity"))
         for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})

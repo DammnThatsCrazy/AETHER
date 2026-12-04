@@ -26,7 +26,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Support360 callback authority and its slot reasons are unchanged; this document needs no other change.'}
   - {'commit': '3999e7b2', 'reason': 'Support case ingestion now assesses an observed operational Risk360 signal for escalated or reopened cases; callback authority, schedule and lifecycle semantics are unchanged, so this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:108e998a8b4bbfa021c6578f00642b486f58e3833aef7a39192fd595b318a518"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:122cb8d67ae307a026e1885cd118a71a929b710dc136660dd0356ea484d017c5"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
   "services/api/journeys/support360/callbacks.py": "sha256:839b7619b305ae54cf0b8f384adeab91ab7ffd28d1d1976e4d40fadd068b173b"
   "services/api/journeys/support360/cases.py": "sha256:6d1c04042fcb96e8f9649763243d59aceac9981a91847f79e82881927d48abf4"

@@ -49,10 +49,10 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:e787da056ce61acca539ca3a0dbb54fe42106436308e972ab579b1c7b2b86d44"
+  "services/api/graph/": "sha256:948a1a6f46301d1abc0d5a64fff57f25afc7f08e1ee44d5a6cb0b1cf806e19c6"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
-  "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
-  "services/api/intelligence/": "sha256:a8e748ac0bdf6469a1ea28df3190551715770a199ab3577e8cb38db3f9295f25"
+  "services/api/ingestion/": "sha256:0e6362d0779ade0346b89bd9f7f4faa0480c1017ec99971dc8f50d496e4b91e3"
+  "services/api/intelligence/": "sha256:471bb31a55c27a289176e36f0040b5daa61da03cedf0c6b9af980cc742c07113"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2498,8 +2498,14 @@ facts missing any lineage field stay degraded. Location360's
 network-egress place writes: one row per person, canonical location fact, UTC
 weekday and UTC hour, naming the exact `location_id` and the counted SDK
 events (a redelivered event is not counted twice). Counts are recorded place
-observations, not raw event volume, and the slot stays degraded. These
-bindings preserve partial or unknown states and do not promote the technical
+observations, not raw event volume; a complete read where every bin names
+the exact location fact reads available, otherwise degraded. Risk360's
+`poisoning_evidence` slot gains a producer: when an SDK event claims a
+well-formed canonical campaign id the tenant does not own, campaign
+resolution rejects it and the ownership detector records `campaign_spoofing`
+evidence (inferred, medium confidence) on the person the event's SDK user
+resolves to, citing the event; a redelivered event keeps the first version.
+These bindings preserve partial or unknown states and do not promote the technical
 providers' `in_flight` registry status.
 
 Additional partial paths expose Identity360 `devices_sessions` identifier-type

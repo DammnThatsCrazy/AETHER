@@ -2037,13 +2037,15 @@ def _activity_density_projection(
     if freshness_state == "stale":
         slot_state = "stale"
         reason_code = freshness_reason or "temporal_activity_density_stale"
-    else:
+    elif invalid_or_unscoped or location_link_missing or not read.complete:
         slot_state = "degraded"
-        reason_code = (
-            "temporal_activity_density_read_incomplete"
-            if invalid_or_unscoped or location_link_missing or not read.complete
-            else "temporal_activity_density_location_linked_coverage_partial"
-        )
+        reason_code = "temporal_activity_density_read_incomplete"
+    else:
+        # A complete exact read: every returned bin names the exact canonical
+        # location fact, and the place producer writes every recorded
+        # observation of that fact into its bin.
+        slot_state = "available"
+        reason_code = None
     slot = {
         "state": slot_state,
         "reasonCode": reason_code,

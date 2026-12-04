@@ -98,7 +98,13 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # source assertion for the exact place that event recorded.
         # normalization: the egress fact records its normalizer version, the
         # authority's validation version, the raw SDK event ref and timestamp.
+        # activity_density: the recorded place counts in its Gold UTC
+        # weekday/hour bin, naming the exact location fact.
         "location360": ("activity_density", "campaigns", "journeys", "normalization", "risk", "timezone"),
+        # poisoning_evidence: a forged link claims a canonical campaign id the
+        # tenant does not own; resolution rejects it and the claim is
+        # campaign-spoofing detector evidence on the person.
+        "risk360": ("poisoning_evidence",),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -259,7 +265,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'likely_next_states',
     ),
     "risk360": (
-        'financial_contagion', 'poisoning_evidence',
+        'financial_contagion',
     ),
     "social360": (
         'influence_paths', 'risk_edges',
