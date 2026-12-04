@@ -2401,13 +2401,16 @@ async def test_agent_social_risk_reader_uses_social360_consent_and_shared_eviden
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("times, truncated, expected_state, expected_order", [
-    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False, "available", "ordered"),
-    (("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"), False, "degraded", "conflicted"),
-    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), True, "degraded", "ordered"),
+@pytest.mark.parametrize("times, truncated, source_reasons, expected_state, expected_order", [
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False, (), "available", "ordered"),
+    (("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"), False, (), "degraded", "conflicted"),
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), True, (), "degraded", "ordered"),
+    # Another branch the reader skipped (missing edge evidence) is a partial read.
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False,
+     ("canonical_social_path_edge_evidence_unavailable",), "degraded", "ordered"),
 ])
 async def test_an_exact_complete_ordered_propagation_read_is_available(
-    times, truncated, expected_state, expected_order
+    times, truncated, source_reasons, expected_state, expected_order
 ):
     """Missing component measurements are the slot's disclosed limitation; only
     conflicted order, truncation or invalid paths keep the read degraded."""
@@ -2432,6 +2435,7 @@ async def test_an_exact_complete_ordered_propagation_read_is_available(
                 tuple(value.replace("Z", "+00:00") for value in times),
             ),),
             truncated=truncated,
+            reason_codes=source_reasons,
         )
     )
     result = await Social360Provider(

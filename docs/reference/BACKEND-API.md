@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:979a77049d10aced936a36a07cc80d0b353d32758f4c9f41e407f051bd6a11f9"
+  "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
   "services/api/identity/": "sha256:fc7a96838f8240bfd9961a7b20740c62b441c4302cb569403aeec086a8bccd16"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:02db80848e095def845fde12b376136869a0764332258ab1bbfe2d23d2912506"
@@ -2538,8 +2538,9 @@ checks; it includes no component measurements and does not establish contagion
 or full path completeness. An exact, untruncated read whose every path is valid,
 certified for propagation analysis and in source-time order is available, with
 the missing component measurements kept as the slot's disclosed limitation;
-conflicted order, missing edge times, truncation or an invalid path keep it
-degraded. Episode360 `communications` binds only communication
+conflicted order, missing edge times, truncation, an invalid path, or any
+edge, endpoint or scope the graph path reader had to skip (its reason codes)
+keep it degraded. Episode360 `communications` binds only communication
 facts carrying the exact episode ID; the complete message spine and conversation
 membership are not joined. These additions remain partial provider paths and do
 not complete their respective 360 surfaces.
@@ -2848,7 +2849,9 @@ assertions recorded for the exact canonical location fact. When the server's
 IP lookup that located a network-egress place also names that place's IANA
 zone (`server_context.time_zone`, from MaxMind `location.time_zone`), the zone
 is asserted for the place (provider `network_geo.<provider>`), effective from
-the event time and citing the event. The device's own zone
+the event time and citing the event. A repeat of a zone that source already
+asserts openly for the place is not recorded again, so continued activity
+never fills the place's bounded (100) assertion read. The device's own zone
 (`context.timezone`) is never asserted for the place, because behind a VPN or
 proxy the device and the egress place are in different zones. Configured or
 inferred zones, coordinates and place labels are never used to derive one,

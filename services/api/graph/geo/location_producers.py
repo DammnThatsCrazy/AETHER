@@ -157,7 +157,8 @@ async def record_egress_place_timezone(location_id: Optional[str], payload: dict
     IANA zone (``server_context.time_zone``, e.g. MaxMind
     ``location.time_zone``). That is the same source asserting a property of
     the same place, so it is recorded for the exact canonical location fact,
-    effective from the event's time and citing the event. The device's own
+    effective from the event's time and citing the event; a repeat of a zone
+    this source already asserts for the place is not recorded again. The device's own
     zone (``context.timezone``) is never asserted for the place: behind a VPN
     or proxy the device and the egress place are in different zones. Missing
     or invalid zones and authority errors record nothing; they never fail
@@ -186,11 +187,20 @@ async def record_egress_place_timezone(location_id: Optional[str], payload: dict
             geo_temporal_timezone_authority,
         )
 
+        source_provider = f"{EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX}.{provider.strip()}"
+        # A repeat of a zone this source already asserts for the place adds no
+        # fact; recording it again would only grow the location's assertions
+        # until the bounded read gives up.
+        covering = await geo_temporal_timezone_authority.open_assertion_covering(
+            location_id=location_id, timezone_id=zone.strip(), source_provider=source_provider,
+        )
+        if covering is not None:
+            return covering
         return await geo_temporal_timezone_authority.record_source_assertion(
             location_id=location_id,
             assertion=TimezoneSourceAssertion(
                 timezone_id=zone.strip(),
-                source_provider=f"{EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX}.{provider.strip()}",
+                source_provider=source_provider,
                 source_record_id=event_id.strip(),
                 evidence_refs=(event_id.strip(),),
                 observed_at=observed,

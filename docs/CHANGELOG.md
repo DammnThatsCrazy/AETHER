@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:f63eb93759cec6f3fd28faf56ca4a5871469c9bb73e1b2154203fe655f824c61"
+  "CHANGELOG.md": "sha256:58ed2930dac022fbbae19e1a4dcc5a94919103a13e0871c31867599b26085f80"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Social360 `propagation` stays degraded when the graph path reader skipped an edge, endpoint or scope; a repeated place timezone from the same source is not re-recorded, so continued activity never fills the bounded timezone assertion read.
 - Review fixes on the 360 slot wave: identity resolution projects a person vertex only for human subjects (agents and organizations keep their registered type); Location360 activity bins count each observation in one atomic Gold upsert; a failed Risk360 part read keeps the Location360 `risk` join degraded under its own reason; flow-trace cycles reached after a feeder prefix are cut to the closed cycle before assessment; the place timezone now comes from the IP lookup's own zone (`server_context.time_zone`), never the device zone.
 - Staging enables `FEATURE_FLOW_TRACE` (its `on` list and `task_environment`), so `/v1/flow-trace` mounts in staging and traced round trips reach Risk360 `financial_contagion`; production keeps it off.
 - Risk360 `financial_contagion` seeded proof: a traced closed transfer cycle records derived `transaction` risk on each entity and on the cycle path, citing the exact transfers (return-ratio score); unbounded-window contagion-path frames read the current state; `/v1/flow-trace` is classified in the route registry so `FEATURE_FLOW_TRACE` no longer fails startup. The social journey's Alice→Bob→Carol→Alice round trip proves the slot available.

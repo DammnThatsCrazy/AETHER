@@ -102,6 +102,9 @@ class _RecordingAuthority:
     def __init__(self) -> None:
         self.calls = []
 
+    async def open_assertion_covering(self, **_kwargs):
+        return None
+
     async def record_source_assertion(self, *, location_id, assertion):
         self.calls.append((location_id, assertion))
         return {"id": "geo-tz-1"}
@@ -184,3 +187,54 @@ async def test_the_egress_fact_records_its_transformation_lineage(wired, monkeyp
     assert fact.normalization_version == producers.NETWORK_EGRESS_NORMALIZATION_VERSION
     assert fact.raw_record_ref == "sdk_event:evt-9"
     assert fact.source_observation_id == "evt-9"
+
+
+@pytest.mark.asyncio
+async def test_continued_activity_never_fills_the_timezone_read(monkeypatch):
+    """Repeats of an asserted zone are not re-recorded, so the place stays readable
+    past the authority's bounded assertion read."""
+    from datetime import datetime, timedelta, timezone
+
+    import graph.geo.temporal_timezone as temporal
+    from graph.geo.location_facts import LocationFactRepository
+    from graph.geo.temporal_timezone import (
+        TIMEZONE_ASSERTION_READ_CAP,
+        GeoTemporalTimezoneAuthority,
+        TimezoneAssertionRepository,
+    )
+    from repositories.repos import reset_in_memory_stores
+    from shared.geo.models import LocationFact, Region
+
+    reset_in_memory_stores()
+    facts = LocationFactRepository()
+    assertions = TimezoneAssertionRepository()
+    authority = GeoTemporalTimezoneAuthority(assertions=assertions, location_facts=facts)
+    monkeypatch.setattr(temporal, "geo_temporal_timezone_authority", authority)
+    start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    await facts.record(LocationFact(
+        location_id="loc-busy", tenant_id="t-busy", subject_type="entity", subject_id="ent-busy",
+        role="network_egress", precision_class="city", region_type="city",
+        region=Region(region_id="region-busy", region_type="city", name="San Francisco",
+                      country_code="US"),
+        observed_at=start, valid_from=start, provider="deterministic_test",
+        evidence_refs=["evt-0"]))
+    try:
+        for i in range(TIMEZONE_ASSERTION_READ_CAP + 5):
+            payload = _zoned_payload()
+            payload["event_id"] = f"evt-busy-{i}"
+            payload["timestamp"] = (start + timedelta(hours=i + 1)).isoformat()
+            await producers.record_egress_place_timezone("loc-busy", payload)
+        rows = await assertions.for_location("t-busy", "loc-busy")
+        assert len(rows) == 1
+        read = await authority.timezone_for_location(
+            tenant_id="t-busy", subject_kind="entity", subject_id="ent-busy",
+            location_id="loc-busy", as_of=datetime.now(timezone.utc), historical=False)
+        assert read.content["timezoneId"] == "America/Los_Angeles"
+        # A different zone from the same source is a new fact and is recorded.
+        changed = _zoned_payload(time_zone="America/Denver")
+        changed["event_id"] = "evt-busy-zone"
+        changed["timestamp"] = (start + timedelta(days=10)).isoformat()
+        await producers.record_egress_place_timezone("loc-busy", changed)
+        assert len(await assertions.for_location("t-busy", "loc-busy")) == 2
+    finally:
+        reset_in_memory_stores()
