@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Location360 `normalization` seeded proof: network-egress location facts record their normalizer version, the authority's validation version and the raw SDK event reference; the normalization section no longer maps complete lineage to unknown, and the registry limitation text reflects the recorded lineage.
 - Location360 `timezone` seeded proof: the SDK event that records a network-egress place now asserts its device-reported IANA zone for that exact location fact (the timezone authority previously had no producer); the campaign buyer's landing proves the slot.
 - Location360 `risk` seeded proof: a recorded network-egress place on a datacenter network now becomes the person's inferred geographic RiskSignal and assessment citing the exact SDK event (`signal_from_geo_lookup` previously had no producer); the campaign buyer's hosted-VPN landing proves the slot.
 - Location360 `journeys` seeded proof: the journey compiler records each version's source event ids (`event_ids`, previously never written), and Location360 reads journeys through the entity's resolved SDK user ids, so the campaign buyer's journey joins the landing event's place.

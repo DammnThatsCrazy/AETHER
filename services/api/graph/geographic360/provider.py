@@ -1002,15 +1002,17 @@ class Geographic360Provider:
             self._findings_section(request, view, rows),
             ProjectionSection(
                 id="normalization",
+                # Complete recorded lineage is available; partial stays
+                # degraded; no lineage at all is unknown.
                 state=(
-                    "degraded"
-                    if normalization_slot.get("state") == "degraded"
+                    normalization_slot.get("state")
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else "unknown"
                 ),
                 title="Location normalization lineage",
                 content=(
                     normalization_slot
-                    if normalization_slot.get("state") == "degraded"
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else None
                 ),
                 warnings=(
@@ -2628,7 +2630,9 @@ def _normalization_lineage_projection(
             evidenceRefs=evidence_refs,
             claims=[
                 (
-                    "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
+                    "Canonical location facts expose their recorded transformation version, validation version, raw record reference and write timestamp."
+                    if lineage_complete
+                    else "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
                     if any("normalizationVersion" in entry for entry in entries)
                     else "Canonical location facts expose source observation or evidence links, but no transformation version or normalization timestamp; normalization coverage is partial."
                 )

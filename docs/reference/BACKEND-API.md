@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:5cd965e0c12be6586349646f97e0cd29929b15c80e3d63aa28a70eec6c9d974a"
+  "services/api/graph/": "sha256:36434131fb67a2ef9c9164acdbd50a69df9294f91bb1c3fc33de168df293bc7b"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:a8e748ac0bdf6469a1ea28df3190551715770a199ab3577e8cb38db3f9295f25"
@@ -2488,8 +2488,12 @@ location source observation. It keeps RiskSignals separate; cause, producer
 coverage, history, policy, and freshness remain unknown. Journey360's `stages`
 slot exposes only explicit `journey_role` markers from the exact current journey
 version's steps, with stage taxonomy and completeness unknown. Location360's
-`normalization` slot exposes canonical location-fact source/evidence links but
-leaves normalization version, transformation time, and timezone unknown. These
+`normalization` slot exposes canonical location-fact source/evidence links and
+recorded transformation lineage: a network-egress fact records its normalizer
+version (`network_egress_location_fact.v1`), the location authority's
+validation version, the raw SDK event reference and its materialization time,
+so complete lineage reads available (the bound section carries the same state);
+facts missing any lineage field stay degraded. These
 bindings preserve partial or unknown states and do not promote the technical
 providers' `in_flight` registry status.
 

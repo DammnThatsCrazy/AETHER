@@ -4505,7 +4505,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['locations'],
         description: 'Canonical location-fact source links, capsule transformation version, and materialization time; raw record and validation lineage are explicit unknowns.',
-        disclosedLimitations: ['Capsule transformation version and location-fact materialization timestamp are recorded separately from schema version. Validation version, raw record reference, complete lineage, and freshness remain unknown.'],
+        disclosedLimitations: ['Transformation version and location-fact materialization timestamp are recorded separately from schema version; network-egress facts also record the location authority\'s validation version and the raw SDK event reference. Facts from sources without full lineage stay partial, and freshness remains unknown.'],
         id: 'normalization',
         projectionBindings: [
           {

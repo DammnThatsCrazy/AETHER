@@ -61,6 +61,10 @@ def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider:
 
 # ── Network egress (stream consumer) ────────────────────────────────────────
 
+#: The coarse-address + finest-region normalizer that turns the enricher's
+#: lookup into a network-egress location fact.
+NETWORK_EGRESS_NORMALIZATION_VERSION = "network_egress_location_fact.v1"
+
 class _RecentSeen:
     """Bounded per-process memory of (tenant, subject, place) seen recently.
 
@@ -119,6 +123,13 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
                  source_record_id=payload.get("event_id"))
     if fact is None:
         return None
+    event_id = payload.get("event_id")
+    # Transformation lineage: which normalizer produced the fact, and the raw
+    # SDK event record it was normalized from.
+    fact = fact.model_copy(update={
+        "normalization_version": NETWORK_EGRESS_NORMALIZATION_VERSION,
+        "raw_record_ref": f"sdk_event:{event_id}" if isinstance(event_id, str) and event_id else None,
+    })
     outcome = await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
                                          consent_subject_ids=[user_id])
     if outcome is not None and outcome.recorded:

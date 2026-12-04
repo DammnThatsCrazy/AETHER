@@ -267,6 +267,9 @@ async def record_location_fact(
         "confidence": fact.confidence if fact.confidence is not None else SOURCE_CONFIDENCE.get(source),
         "observation_semantics": fact.observation_semantics or OBSERVATION_SEMANTICS.get(fact.role),
         "resolver_version": RESOLVER_VERSION,
+        # The authority's policy, consent and coarsening checks are the
+        # validation every admitted fact passed; a source's own validator wins.
+        "validation_version": fact.validation_version or f"{LOCATION_ACTOR}.{RESOLVER_VERSION}",
         "policy_version": policy.updated_at or "default",
         "rights_ref": rights_ref,
         "conflict_state": "none",

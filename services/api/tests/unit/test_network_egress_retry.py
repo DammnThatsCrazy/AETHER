@@ -148,3 +148,21 @@ async def test_an_invalid_zone_records_nothing_and_never_raises():
     assert await producers.record_device_timezone(
         "loc-1", _device_payload(timezone="Mars/Olympus_Mons"),
     ) is None
+
+
+
+@pytest.mark.asyncio
+async def test_the_egress_fact_records_its_transformation_lineage(wired, monkeypatch):
+    facts = []
+
+    async def _record(fact, *, source, consent_subject_ids):
+        facts.append(fact)
+        return SimpleNamespace(recorded=True, location_id="loc-1")
+
+    monkeypatch.setattr(producers, "record_location_fact", _record)
+    wired["entity"] = "entity-1"
+    await producers.record_network_egress(_payload("evt-9"), "t1")
+    (fact,) = facts
+    assert fact.normalization_version == producers.NETWORK_EGRESS_NORMALIZATION_VERSION
+    assert fact.raw_record_ref == "sdk_event:evt-9"
+    assert fact.source_observation_id == "evt-9"

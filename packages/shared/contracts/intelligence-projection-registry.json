@@ -11154,7 +11154,7 @@
             }
           ],
           "disclosedLimitations": [
-            "Capsule transformation version and location-fact materialization timestamp are recorded separately from schema version. Validation version, raw record reference, complete lineage, and freshness remain unknown."
+            "Transformation version and location-fact materialization timestamp are recorded separately from schema version; network-egress facts also record the location authority's validation version and the raw SDK event reference. Facts from sources without full lineage stay partial, and freshness remains unknown."
           ]
         },
         {

@@ -96,7 +96,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # is the person's geographic RiskSignal and assessment citing that event.
         # timezone: the device's reported IANA zone on the landing event is a
         # source assertion for the exact place that event recorded.
-        "location360": ("campaigns", "journeys", "risk", "timezone"),
+        # normalization: the egress fact records its normalizer version, the
+        # authority's validation version, the raw SDK event ref and timestamp.
+        "location360": ("campaigns", "journeys", "normalization", "risk", "timezone"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -250,7 +252,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'normalization', 'value',
+        'activity_density', 'value',
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (
