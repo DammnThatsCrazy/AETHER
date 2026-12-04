@@ -153,3 +153,95 @@ async def test_exactly_one_buyer_reference_is_required():
     assert await assessment_producer.assess_reported_chargeback(
         tenant_id=TENANT, user_id="buyer-1", entity_id="ent-1", adjustment=_adjustment(),
     ) is None
+
+
+# --- Commerce360 product risk: the same dispute on each named catalog product ---
+
+from types import SimpleNamespace  # noqa: E402
+
+from intelligence.risk360.signals import (  # noqa: E402
+    DISPUTED_PRODUCT_ORDER_SOURCE,
+    signal_from_disputed_product_order,
+)
+
+
+def _stored(**overrides):
+    row = _adjustment(**overrides)
+    return row
+
+
+def test_disputed_product_is_unscored_observed_payment_risk_on_the_product():
+    [signal] = signal_from_disputed_product_order(_stored(), tenant_id=TENANT, product_id="mug-1")
+    assert (signal.subject_kind, signal.subject_id) == ("product", "mug-1")
+    assert signal.risk_dimension == "payment"
+    assert signal.source == DISPUTED_PRODUCT_ORDER_SOURCE
+    assert signal.claim_state == EpistemicStatus.OBSERVED
+    assert signal.score is None
+    assert {ref.uri for ref in signal.evidence_refs} == {
+        "store://revenue_adjustments/adj-1", "store://conversions/conv-1",
+    }
+
+
+@pytest.mark.parametrize("overrides", [
+    {"adjustment_type": "refund"}, {"tenant_id": "other"}, {"adjustment_id": ""}, {"conversion_id": ""},
+])
+def test_only_an_exact_chargeback_row_names_a_product(overrides):
+    assert signal_from_disputed_product_order(
+        _stored(**overrides), tenant_id=TENANT, product_id="mug-1",
+    ) == []
+
+
+class _Catalog:
+    def __init__(self, ids):
+        self.ids = set(ids)
+        self.reads = []
+
+    async def get_product(self, tenant_id, product_id):
+        self.reads.append(product_id)
+        if product_id in self.ids:
+            return SimpleNamespace(tenant_id=tenant_id, product_id=product_id)
+        return None
+
+
+@pytest.mark.asyncio
+async def test_only_persisted_catalog_products_are_assessed(monkeypatch):
+    calls = []
+
+    async def fake_assess(**kwargs):
+        calls.append(kwargs)
+        return {"assessment_id": "a"}
+
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", fake_assess)
+    catalog = _Catalog({"mug-1"})
+    assessed = await assessment_producer.assess_disputed_products(
+        tenant_id=TENANT, adjustment=_stored(),
+        product_ids='["mug-1", "ghost", "mug-1"]', catalog=catalog,
+    )
+    assert assessed == 1
+    assert catalog.reads == ["mug-1", "ghost"]
+    assert [(c["subject_kind"], c["subject_id"]) for c in calls] == [("product", "mug-1")]
+
+
+@pytest.mark.asyncio
+async def test_product_reads_are_bounded(monkeypatch):
+    async def ok(**_):
+        return {"assessment_id": "a"}
+
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", ok)
+    many = [f"p{i}" for i in range(assessment_producer.MAX_DISPUTED_PRODUCTS + 5)]
+    catalog = _Catalog(many)
+    assessed = await assessment_producer.assess_disputed_products(
+        tenant_id=TENANT, adjustment=_stored(), product_ids=many, catalog=catalog,
+    )
+    assert assessed == len(catalog.reads) == assessment_producer.MAX_DISPUTED_PRODUCTS
+
+
+@pytest.mark.asyncio
+async def test_a_risk_outage_never_raises(monkeypatch):
+    async def broken(**_):
+        raise RuntimeError("risk store down")
+
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", broken)
+    assert await assessment_producer.assess_disputed_products(
+        tenant_id=TENANT, adjustment=_stored(), product_ids=["p1"], catalog=_Catalog({"p1"}),
+    ) == 0

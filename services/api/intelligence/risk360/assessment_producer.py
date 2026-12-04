@@ -19,7 +19,7 @@ signals keep ``score=None`` (the pipeline never promotes them to scores).
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from shared.logger.logger import get_logger, metrics
 
@@ -229,6 +229,65 @@ async def assess_reported_chargeback(
         metrics.increment("risk_assessment_producer_failed", labels={"source": "reported_chargeback"})
         logger.warning("chargeback assessment failed: %s", type(exc).__name__)
         return None
+
+#: Most catalog products one disputed purchase may name before the rest are skipped.
+MAX_DISPUTED_PRODUCTS = 20
+
+
+async def assess_disputed_products(
+    *,
+    tenant_id: str,
+    adjustment: Mapping[str, Any],
+    product_ids: Sequence[Any],
+    catalog: Any = None,
+) -> int:
+    """Assess each persisted catalog product a disputed purchase named.
+
+    ``product_ids`` are the ids the canonical purchase recorded. Only ids that
+    resolve to the tenant's persisted catalog product (same id) are assessed,
+    each with one observed, unscored ``payment`` signal citing the chargeback
+    row and the purchase. At most ``MAX_DISPUTED_PRODUCTS`` distinct ids are
+    read. Returns how many products were assessed; never raises.
+    """
+    from intelligence.risk360.signals import signal_from_disputed_product_order
+
+    assessed = 0
+    try:
+        if catalog is None:
+            from value.commerce.product_offer_catalog import CommerceProductOfferCatalogRepository
+
+            catalog = CommerceProductOfferCatalogRepository()
+        if isinstance(product_ids, str):
+            # A durable row stores the purchase's product ids as JSON text.
+            import json
+
+            product_ids = json.loads(product_ids)
+            if not isinstance(product_ids, list):
+                return 0
+        seen: list[str] = []
+        for raw in product_ids or ():
+            pid = str(raw).strip() if isinstance(raw, (str, int)) and not isinstance(raw, bool) else ""
+            if pid and pid not in seen:
+                seen.append(pid)
+        if len(seen) > MAX_DISPUTED_PRODUCTS:
+            metrics.increment("disputed_product_assessment_truncated")
+        for pid in seen[:MAX_DISPUTED_PRODUCTS]:
+            product = await catalog.get_product(tenant_id, pid)
+            if product is None or getattr(product, "product_id", None) != pid or getattr(
+                product, "tenant_id", tenant_id
+            ) != tenant_id:
+                metrics.increment("disputed_product_assessment_skipped", labels={"reason": "not_in_catalog"})
+                continue
+            signals = signal_from_disputed_product_order(adjustment, tenant_id=tenant_id, product_id=pid)
+            if signals and await assess_subject_signals(
+                tenant_id=tenant_id, subject_kind="product", subject_id=pid, new_signals=signals,
+            ):
+                assessed += 1
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails the adjustment
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "disputed_product"})
+        logger.warning("disputed product assessment failed: %s", type(exc).__name__)
+    return assessed
+
 
 #: Server-stamped device integrity verdicts that are risk evidence for the event.
 _RISKY_INTEGRITY_VERDICTS = frozenset({"failed", "virtual", "invalid_token"})

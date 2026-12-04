@@ -36,6 +36,7 @@ reviewed_source_commits:
   - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented next to the chargeback producer.'}
+  - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer on catalog products documented next to the chargeback producer.'}
 source_hashes:
   "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
@@ -45,11 +46,11 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
-  "services/api/intelligence/": "sha256:ed1e5e92aa053e82f9a4fca3f0b50b4e0bb8c0d81ee8dc3cf4dde850f729ced7"
+  "services/api/intelligence/": "sha256:e33f9e200d3ed7cab817f66d2be49ddb220ea69c2f67a5ae1436d92d6ff9c8fe"
   "services/api/journeys/": "sha256:6177a8e44dfef2be7b70a00893209b3f69417f8677cfe3d421de03de4c6d7463"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:22a31d2b5f6962264a421d9306f2affa0705e859d99d08d9cd1a0268de3169a5"
+  "services/api/value/": "sha256:958f7fe7c9fb341528f6804c13c10e0b6d912a67a948ad760a6b92e04c744d78"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2348,6 +2349,15 @@ share of that purchase (disputed amount over purchase gross value, capped at 1),
 or `None` when either amount is unknown; it records a disputed payment, never a
 fraud finding. That assessed payment dimension is what Value360's
 `financial_risk` slot joins. Refunds are not risk.
+The same stored chargeback is also observed `payment` risk on each catalog
+product the purchase named (`assess_disputed_products`): only ids in the
+purchase's `product_ids` that resolve to the tenant's persisted catalog product
+are assessed (at most 20), each with one unscored RiskSignal
+(`tenant.reported_chargeback.product`) on `product:<id>` citing the adjustment
+and the purchase. It says a payment for an order containing the product was
+disputed, never a product defect. Commerce360's product `risk` reads these
+records; that slot reports any exact product risk record as degraded because
+freshness, history and causality are unresolved.
 A support lifecycle event `support_case_escalated` or `support_case_reopened`
 ingested through `/v1/support/cases/ingest` on a verified provider connection
 also assesses one observed, unscored `operational` RiskSignal

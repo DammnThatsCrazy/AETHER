@@ -698,6 +698,76 @@ def signal_from_reported_chargeback(
     ]
 
 
+DISPUTED_PRODUCT_ORDER_SOURCE = "tenant.reported_chargeback.product"
+
+
+def signal_from_disputed_product_order(
+    adjustment: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    product_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A chargeback on a purchase whose exact order named this catalog product.
+
+    ``adjustment`` is the persisted ``revenue_adjustments`` chargeback row on
+    the canonical purchase; the caller has already resolved ``product_id`` to a
+    persisted tenant catalog product the purchase names. It becomes an
+    ``observed`` ``payment`` signal on ``product:<id>`` with ``score=None``: it
+    says a payment for an order containing the product was disputed, never
+    that the product is defective, misdescribed or fraudulent, and never how
+    much of the dispute concerned this product. Anything but an exact
+    chargeback row yields ``[]``.
+    """
+    if (
+        not isinstance(adjustment, Mapping)
+        or adjustment.get("adjustment_type") != "chargeback"
+        or adjustment.get("tenant_id") != tenant_id
+        or not (tenant_id and product_id)
+    ):
+        return []
+    adjustment_id = str(adjustment.get("adjustment_id") or "")
+    conversion_id = str(adjustment.get("conversion_id") or "")
+    if not (adjustment_id and conversion_id):
+        return []
+    occurred_at = adjustment.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        occurred_at = occurred_at.isoformat()
+    refs = [
+        EvidenceRef(
+            id=adjustment_id,
+            type="transaction",
+            source=REPORTED_CHARGEBACK_SOURCE,
+            uri=f"store://revenue_adjustments/{adjustment_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+        EvidenceRef(
+            id=conversion_id,
+            type="transaction",
+            source="conversions",
+            uri=f"store://conversions/{conversion_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+    ]
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="disputed_product_order", tenant_id=tenant_id, subject_kind="product",
+                subject_id=product_id, adjustment_id=adjustment_id, conversion_id=conversion_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="product",
+            subject_id=product_id,
+            risk_dimension=REPORTED_CHARGEBACK_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=DISPUTED_PRODUCT_ORDER_SOURCE,
+            detector_version="reported_chargeback_product/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
 def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[float]:
     """Disputed amount over purchase gross value, in [0, 1], or None."""
     try:
@@ -1240,6 +1310,8 @@ __all__ = [
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",
+    "DISPUTED_PRODUCT_ORDER_SOURCE",
+    "signal_from_disputed_product_order",
     "SUPPORT_CASE_ESCALATION_DIMENSION",
     "SUPPORT_CASE_ESCALATION_SOURCE",
     "signal_from_support_case_escalation",

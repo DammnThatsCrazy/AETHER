@@ -222,7 +222,8 @@ def _journey() -> dict:
              {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "checkoutId": "seed-checkout-1"}),
             ("order_completed", "2026-11-22T10:01:00.000Z",
              {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
-              "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),
+              "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID,
+              "products": [{"product_id": PRODUCT_ID, "quantity": 1, "price": 50}]}),
         ]
         sdk_batch = call("POST", "/v1/batch", {
             "sentAt": "2026-11-22T10:01:30.000Z",
@@ -244,6 +245,27 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
 
+        time.sleep(1.0)
+        # The tenant's processor then reports a dispute on the order: observed
+        # payment risk on the catalog product the purchase named (Commerce360
+        # risk), after the order and the catalog product are both recorded.
+        chargeback = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-24T09:31:30.000Z",
+            "batch": [{
+                "id": "seed-provider-chargeback-1", "type": "chargeback_observed",
+                "timestamp": "2026-11-24T09:31:00.000Z", "sessionId": "seed-provider-session",
+                "anonymousId": ANONYMOUS, "userId": USER,
+                "properties": {"orderId": ORDER_ID, "commerceOrderRef": COMMERCE_ORDER_REF,
+                               "amount": 58.0, "currency": "USD", "reason": "product_not_received"},
+                "context": {**_context(len(sdk_events)), "consent": {"purposes": purposes}},
+            }],
+        })
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = list(repos._IN_MEMORY_STORES.get("event_outbox", {}).values())
+            if outbox and all(row.get("status") == "published" for row in outbox):
+                break
+            time.sleep(0.25)
         time.sleep(1.0)
         revenue = [
             {"commerce_order_ref": row.get("commerce_order_ref"),
@@ -326,6 +348,7 @@ def _journey() -> dict:
                     "event_type": (row.get("payload") or {}).get("event_type")} for row in outbox],
         "stores": stores,
         "sdk_accepted": sdk_batch.get("accepted"),
+        "chargeback_accepted": chargeback.get("accepted"),
         "sdk_rejected": [e for e in sdk_batch.get("events", []) if e.get("status") != "accepted"],
         "revenue": revenue,
         "catalog_product": (

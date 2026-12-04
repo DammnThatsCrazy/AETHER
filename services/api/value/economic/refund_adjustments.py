@@ -123,4 +123,14 @@ async def record_reported_adjustment(
                 adjustment=stored,
                 purchase_amount=conversion.get("gross_value"),
             )
+        if stored.get("tenant_id") == tenant_id and str(stored.get("conversion_id")) == row["conversion_id"]:
+            # The same dispute is observed payment risk on each catalog product
+            # the purchase named (Commerce360 risk), never a product defect.
+            from intelligence.risk360.assessment_producer import assess_disputed_products
+
+            await assess_disputed_products(
+                tenant_id=str(tenant_id),
+                adjustment=stored,
+                product_ids=conversion.get("product_ids") or [],
+            )
     return stored
