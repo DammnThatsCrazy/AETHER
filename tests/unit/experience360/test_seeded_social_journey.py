@@ -44,3 +44,12 @@ def test_proven_slots_carry_evidence(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["social360"]}
     for slot_id in PROOFS["social"]["social360"]:
         assert slots[slot_id]["evidenceCount"] > 0, slot_id
+
+
+def test_the_operator_trust_assertion_is_a_directional_trust_edge(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["social360"]}
+    trust = slots["trust_edges"]
+    assert trust["state"] == "available"
+    assert trust["evidenceCount"] > 0
+    # Trust semantics, score, completeness and freshness stay disclosed.
+    assert "slot_disclosed_limitations" in trust["reasonCodes"]

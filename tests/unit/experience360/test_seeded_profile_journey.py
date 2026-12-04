@@ -169,3 +169,15 @@ def test_the_visits_network_place_is_recorded_for_the_person(journey):
     # longer report it missing.
     for slot_id in ("campaigns", "journeys", "value"):
         assert "location_source_observation_unavailable" not in slots[slot_id]["reasonCodes"]
+
+
+def test_the_persons_reported_follows_are_a_risk_propagation_path(journey):
+    """The tenant's reported X follows bind to the canonical person and two
+    friends; Risk360 reads the bounded observed path beside the person's
+    persisted assessment, without asserting that risk propagated."""
+    ingest = journey["diagnostics"]["social_ingest"]
+    assert (ingest["identity_bindings_kept"], ingest["follows_promoted"]) == (3, 2)
+    slots = {slot["id"]: slot for slot in journey["frames"]["risk360"]}
+    paths = slots["propagation_paths"]
+    assert paths["state"] == "available", paths
+    assert "slot_disclosed_limitations" in paths["reasonCodes"]

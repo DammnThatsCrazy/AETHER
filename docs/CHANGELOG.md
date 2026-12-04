@@ -19,6 +19,7 @@ source_hashes:
 ## [Unreleased]
 
 ### Added
+- Seeded journeys prove Social360 `trust_edges` (an authenticated operator trust assertion) and Risk360 `propagation_paths` (a person's reported X follows read beside their persisted assessment); the slot ledger is at 152/196.
 - Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 - Value360 `financial_risk`: a reported chargeback on an exact canonical purchase is assessed as observed payment risk on the buyer, scored as the disputed share.
 

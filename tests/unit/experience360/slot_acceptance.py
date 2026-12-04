@@ -169,14 +169,20 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
-        "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
+        # The person's reported X follows (person -> friend -> friend of
+        # friend) are a bounded observed FOLLOWS path beside the assessment.
+        "risk360": ("audit_history", "evidence_trace", "interventions", "propagation_paths",
+                    "risk_summary"),
         "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
                        "source_inventory"),
     },
     "social": {
         # Imported follows between bound people promoted to governed FOLLOWS
         # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
-        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map"),
+        # The tenant operator's authenticated assertion that Bob trusts Alice
+        # is the directional trust edge on Alice.
+        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map",
+                      "trust_edges"),
     },
     "provider": {
         "account360": ("evidence_trace",),
@@ -216,10 +222,10 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "risk360": (
         'anomaly_events', 'financial_contagion', 'poisoning_evidence',
-        'policy_flags', 'propagation_paths', 'social_contagion',
+        'policy_flags', 'social_contagion',
     ),
     "social360": (
-        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates',
     ),
     "support360": (
         'conversation_history', 'participants',

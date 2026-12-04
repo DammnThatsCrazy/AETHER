@@ -228,6 +228,11 @@ def _journey() -> dict:
             })
             diagnostics["intervention_decision"] = ((decision.get("data") or {}).get("record") or {}).get(
                 "decision_state")
+        if profile_id:
+            # The tenant reports the person's X follows from its own systems:
+            # person -> friend -> friend-of-friend is a bounded observed path
+            # Risk360 reads beside the person's persisted assessment.
+            diagnostics["social_ingest"] = _seed_follow_path(call, profile_id)
         # Signals360 is built around one exact SDK event: read it for the
         # tenant's own tracked product view as well as for the person.
         reads.append(("signals360", "event", "seed-web-evt-2"))
@@ -263,6 +268,50 @@ def _journey() -> dict:
         "frames": frames,
         "diagnostics": diagnostics,
     }
+
+
+FRIEND, FRIEND_OF_FRIEND = "seed-friend-1", "seed-friend-2"
+SOCIAL_AT = "2026-11-21T10:05:00Z"
+
+
+def _seed_follow_path(call, profile_id: str) -> dict:
+    """Bind the person and two friends to X identities and report follows.
+
+    The tenant registers the SDK-resolved person as a tenant entity too: a
+    social graph path is read from the person's canonical graph vertex.
+    """
+    for person, name in ((profile_id, "Seeded person"), (FRIEND, "Friend"), (FRIEND_OF_FRIEND, "Friend of friend")):
+        call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
+        call("POST", "/v1/consent/records", {
+            "user_id": person, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_profile_journey", "mode": "opt_in",
+            "idempotency_key": f"seed-social-consent-{person}"})
+    people = ((profile_id, "x:seed-person"), (FRIEND, "x:seed-friend"),
+              (FRIEND_OF_FRIEND, "x:seed-friend-of-friend"))
+    records = [
+        {"kind": "identity", "provider_record_id": f"acct-{handle}", "occurred_at": SOCIAL_AT,
+         "fields": {"social_identity_id": handle, "provider_account_id": f"acct-{handle}",
+                    "handle": handle.split(":", 1)[1], "account_type": "person",
+                    "verification_state": "self_asserted", "canonical_entity_ref": person}}
+        for person, handle in people
+    ] + [
+        {"kind": "connection", "provider_record_id": f"follow-{index}", "occurred_at": SOCIAL_AT,
+         "fields": {"source_social_identity_ref": source, "target_social_identity_ref": target,
+                    "connection_type": "follow", "observed_at": SOCIAL_AT}}
+        for index, (source, target) in enumerate((
+            ("x:seed-person", "x:seed-friend"), ("x:seed-friend", "x:seed-friend-of-friend")))
+    ]
+    ingest = call("POST", "/v1/social360/records", {"platform": "x", "records": records})
+    from repositories.repos import _IN_MEMORY_STORES
+
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+        if all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+            break
+        time.sleep(0.25)
+    time.sleep(2.0)
+    return ingest
 
 
 async def _section_ref_mismatches(journey_id: str) -> list[dict]:
@@ -353,3 +402,4 @@ if __name__ == "__main__":
     os.environ.setdefault("AETHER_CONTEXT_ENRICHMENT_ENABLED", "true")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))
+

@@ -114,11 +114,20 @@ def _journey() -> dict:
         ingest = call("POST", "/v1/social360/records", {"platform": "x", "records": _records()})
         _wait_for_outbox()
         time.sleep(2.0)
-        frame = call("POST", "/v1/experience360/frames",
-                     {"surfaceId": "social360", "subject": {"kind": "entity", "id": ALICE}})
-        slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
-                  "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
-    return {"steps": steps, "ingest": ingest, "frames": {"social360": slots}}
+        # The tenant operator asserts that Bob trusts Alice (an explicit,
+        # authenticated operator assertion on the exact entity pair).
+        call("POST", "/v1/social360/evidence/trust-edges", {
+            "source_observation_id": "trust-obs-1", "source_revision_id": "trust-rev-1",
+            "source_event_id": "trust-evt-1", "source_entity_id": BOB, "target_entity_id": ALICE,
+            "observed_at": AT, "effective_at": AT,
+            "assertion_note": "Bob vouched for Alice during community onboarding"})
+        frames: dict[str, list[dict]] = {}
+        for surface in ("social360", "risk360"):
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": "entity", "id": ALICE}})
+            frames[surface] = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
+                                "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
+    return {"steps": steps, "ingest": ingest, "frames": frames}
 
 
 if __name__ == "__main__":
