@@ -41,6 +41,7 @@ import hashlib
 import json
 from datetime import datetime
 from typing import Any, Mapping, Optional
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -837,6 +838,73 @@ def signal_from_support_case_escalation(
     ]
 
 
+RECIPIENT_HARD_BOUNCE_DIMENSION = "communication"
+RECIPIENT_HARD_BOUNCE_SOURCE = "provider.email_hard_bounce"
+
+
+def signal_from_recipient_hard_bounce(
+    fact: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A hard bounce the provider reported for a verified recipient binding.
+
+    ``fact`` is one persisted ``silver_comms_facts`` row. Only an
+    ``email_bounced`` fact with ``bounce_type == "hard"`` whose recipient the
+    server-built connector ingress bound (``recipient_identity_binding_id``
+    plus ``recipient_entity_id``) qualifies. It becomes an ``observed``,
+    unscored ``communication`` signal on ``entity:<recipient>``: the provider
+    could not deliver to that person's bound address. It never says why, that
+    the address is fake, or that the person did anything. Anything else
+    yields ``[]``.
+    """
+    if not isinstance(fact, Mapping) or fact.get("tenant_id") != tenant_id or not tenant_id:
+        return []
+    if fact.get("source_event_type") != "email_bounced" or fact.get("bounce_type") != "hard":
+        return []
+    fact_id = str(fact.get("fact_id") or "")
+    recipient = str(fact.get("recipient_entity_id") or "")
+    binding_id = str(fact.get("recipient_identity_binding_id") or "")
+    if not (fact_id and recipient and binding_id):
+        return []
+    occurred_at = fact.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        occurred_at = occurred_at.isoformat()
+    refs = [
+        EvidenceRef(
+            id=fact_id,
+            type="event",
+            source="services/api/journeys/comms/silver_comms_facts",
+            uri=f"store://silver_comms_facts/{fact_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+        EvidenceRef(
+            id=binding_id,
+            type="entity",
+            source="comms_provider_identities",
+            uri=f"store://comms_provider_identities/{quote(binding_id, safe='')}",
+        ),
+    ]
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="recipient_hard_bounce", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=recipient, fact_id=fact_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=recipient,
+            risk_dimension=RECIPIENT_HARD_BOUNCE_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=RECIPIENT_HARD_BOUNCE_SOURCE,
+            detector_version="email_hard_bounce/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
 def signal_from_geo_lookup(
     artifact: Any,
     *,
@@ -1310,6 +1378,9 @@ __all__ = [
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",
+    "RECIPIENT_HARD_BOUNCE_DIMENSION",
+    "RECIPIENT_HARD_BOUNCE_SOURCE",
+    "signal_from_recipient_hard_bounce",
     "DISPUTED_PRODUCT_ORDER_SOURCE",
     "signal_from_disputed_product_order",
     "SUPPORT_CASE_ESCALATION_DIMENSION",

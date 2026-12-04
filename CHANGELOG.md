@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Communications360 `risk_flags`: a provider hard email bounce on a verified-binding recipient is observed, unscored `communication` Risk360 risk on that entity; the seeded comms journey proves the slot available.
 - Commerce360 product risk: a reported chargeback is also observed, unscored `payment` Risk360 risk on each persisted catalog product the disputed purchase named; the seeded provider journey's chargeback makes the product's risk read evidence-backed (degraded by the provider's freshness rule).
 - Support360 `risk`: a provider-reported `support_case_escalated` or `support_case_reopened` event assesses an observed, unscored `operational` Risk360 signal on the exact support case; the seeded provider journey proves the slot available.
 

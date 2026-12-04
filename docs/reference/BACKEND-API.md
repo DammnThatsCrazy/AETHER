@@ -37,6 +37,7 @@ reviewed_source_commits:
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented next to the chargeback producer.'}
   - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer on catalog products documented next to the chargeback producer.'}
+  - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
 source_hashes:
   "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
@@ -45,8 +46,8 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
-  "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
-  "services/api/intelligence/": "sha256:e33f9e200d3ed7cab817f66d2be49ddb220ea69c2f67a5ae1436d92d6ff9c8fe"
+  "services/api/ingestion/": "sha256:834827999b0c6221cc7c603232eb8b6a8c9942b4c48b0d90b60d785db2bf55f2"
+  "services/api/intelligence/": "sha256:68e1cf7202a99a42b38d0f02abbcb499c55f76e93f17dead9a1e7c33eac09a93"
   "services/api/journeys/": "sha256:6177a8e44dfef2be7b70a00893209b3f69417f8677cfe3d421de03de4c6d7463"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2365,6 +2366,14 @@ also assesses one observed, unscored `operational` RiskSignal
 same provider event and connection; this is what Support360's `risk` slot
 reads. Other lifecycle events produce no risk, and a risk outage never fails
 the case ingest.
+A provider `email_bounced` webhook with `bounce_type` `hard`, once persisted as
+a `silver_comms_facts` row whose recipient resolved through a verified
+provider identity binding, is assessed after ingestion
+(`assess_recipients_for_silver_results`) as one observed, unscored
+`communication` RiskSignal (`provider.email_hard_bounce`) on
+`entity:<recipient_entity_id>`, citing the fact and the binding. Soft bounces
+and SDK-asserted recipients produce nothing; a risk outage never fails
+ingestion. This is what Communications360's `risk_flags` slot reads.
 Value360's `confidence` slot receives Economic360 attribution evidence only
 when both a model confidence score and model type/version lineage are present.
 The score is identified as model-reported, with calibration and application to

@@ -330,6 +330,35 @@ async def assess_event_device_integrity(*, tenant_id: str, payloads: Sequence[An
     return assessed
 
 
+async def assess_recipients_for_silver_results(results: Sequence[Any]) -> int:
+    """Assess each bound recipient a freshly persisted hard bounce names.
+
+    Reads only persisted ``silver_comms_facts`` rows (carrying their
+    ``fact_id``); see ``signal_from_recipient_hard_bounce``. Never raises.
+    """
+    from intelligence.risk360.signals import signal_from_recipient_hard_bounce
+
+    assessed = 0
+    for result in results or ():
+        if getattr(result, "table", None) != "silver_comms_facts":
+            continue
+        for row in getattr(result, "rows", None) or ():
+            if not isinstance(row, dict) or not row.get("tenant_id"):
+                continue
+            try:
+                tenant_id = str(row["tenant_id"])
+                signals = signal_from_recipient_hard_bounce(row, tenant_id=tenant_id)
+                if signals and await assess_subject_signals(
+                    tenant_id=tenant_id, subject_kind="entity",
+                    subject_id=signals[0].subject_id, new_signals=signals,
+                ):
+                    assessed += 1
+            except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails Silver
+                metrics.increment("risk_assessment_producer_failed", labels={"source": "hard_bounce"})
+                logger.warning("hard bounce assessment failed: %s", type(exc).__name__)
+    return assessed
+
+
 async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
     """Assess each agent named by freshly persisted agent execution facts."""
     agents: set[tuple[str, str]] = set()
@@ -347,6 +376,6 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
-           "assess_event_device_integrity",
+           "assess_event_device_integrity", "assess_recipients_for_silver_results",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]

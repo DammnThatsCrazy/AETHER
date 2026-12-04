@@ -21,6 +21,8 @@ reviewed_source_commits:
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented under Support360 risk.'}
   - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer documented after the support escalation producer.'}
+  - commit: "4aaaeb25"
+    reason: "Reviewed the Communications360 hard-bounce Risk360 producer and documented it beside the other provider risk producers."
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
@@ -46,7 +48,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:3e1cd11b1ac2f39c27d0c4136021c50e4fcedfdbd7ceb9ff71806665e6c53612"
+  "services/api/intelligence/risk360/": "sha256:1bde058455562e75e5583cf31206a0c1e9a8e1fe03d587e275e16f2d942e5746"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:99be299b9d4bc7cb20286e0a6c6999e255fae320d449c8032958a251824ad084"
@@ -779,6 +781,13 @@ purchase named, as observed, unscored `payment` risk on `product:<id>`
 (`tenant.reported_chargeback.product`), never as a product defect. Commerce360
 product `risk` then reads exact Risk360 records but stays degraded by its
 freshness/history rule.
+
+A provider-reported hard email bounce on a recipient resolved through a
+verified identity binding is observed, unscored `communication` risk on that
+recipient entity (`provider.email_hard_bounce`), citing the persisted comms
+fact and the binding. It says delivery to that address failed permanently,
+never why; soft bounces and SDK-asserted recipients produce nothing.
+Communications360 `risk_flags` reads it.
 
 The latest provider pass adds bounded standing-delegation observations to
 Agent360 only after exact canonical agent and party evidence; the provider

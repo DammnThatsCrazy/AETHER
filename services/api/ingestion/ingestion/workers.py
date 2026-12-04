@@ -771,6 +771,16 @@ async def _silver_fact_projector(event: Event) -> bool:
                 await assess_agents_for_silver_results(outcome.results)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("agent risk assessment hook failed: %s", type(exc).__name__)
+            # A provider-reported hard bounce on a verified recipient binding
+            # is observed communication risk on that person (never fails).
+            try:
+                from intelligence.risk360.assessment_producer import (
+                    assess_recipients_for_silver_results,
+                )
+
+                await assess_recipients_for_silver_results(outcome.results)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("recipient risk assessment hook failed: %s", type(exc).__name__)
         for failed in outcome.failed_projectors:
             metrics.increment(
                 "silver_projection_dead_letters_total",
