@@ -66,3 +66,29 @@ def test_producer_assesses_cycle_subjects_and_skips_ambiguous_edges():
         return first, ambiguous
 
     assert asyncio.run(run()) == (4, 0)
+
+
+def test_a_feeder_prefix_is_cut_from_the_closed_cycle():
+    from intelligence.risk360.assessment_producer import (
+        _closed_cycle_suffix,
+        assess_round_trip_flow_paths,
+    )
+    from repositories.repos import TransferRepository
+
+    assert _closed_cycle_suffix(["X", "A", "B", "A"]) == ["A", "B", "A"]
+    assert _closed_cycle_suffix(["A", "B", "A"]) == ["A", "B", "A"]
+    assert _closed_cycle_suffix(["A", "B", "C"]) is None
+    assert _closed_cycle_suffix(["A", "B", "B"]) is None
+
+    async def run():
+        repo = TransferRepository()
+        for tid, a, b, amt in (("fx-x", "FX", "FA", "200"), ("fx-a", "FA", "FB", "100"),
+                               ("fx-b", "FB", "FA", "90")):
+            await repo.record_transfer(transfer_id=tid, tenant_id="T-fx", from_entity_id=a,
+                                       to_entity_id=b, asset_id="USD", amount=amt)
+        path = {"id": "p-fx", "tenant_id": "T-fx", "path_nodes": ["FX", "FA", "FB", "FA"],
+                "contains_cycle": True}
+        return await assess_round_trip_flow_paths(tenant_id="T-fx", paths=[path])
+
+    # FA, FB and the path are assessed; the feeder FX is not on the cycle.
+    assert asyncio.run(run()) == 3

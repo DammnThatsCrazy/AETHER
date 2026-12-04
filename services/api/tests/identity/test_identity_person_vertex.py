@@ -11,6 +11,7 @@ import pytest
 
 from identity.identity.graph_writer import IdentityGraphWriter
 from identity.identity.metrics import IdentityMetrics
+from identity.identity.models import ConfidenceTier, IdentityResolutionDecision, MergeDecision
 from identity.identity.repository import IdentityResolutionRepository
 from shared.graph.graph import GraphClient, Vertex, VertexType
 from shared.graph.mutation_gateway import GraphMutationGateway
@@ -74,3 +75,22 @@ async def test_a_graph_outage_never_fails_resolution():
     writer = IdentityGraphWriter(IdentityResolutionRepository(), IdentityMetrics(),
                                  mutation_gateway=Broken())
     assert await writer.ensure_person_vertex(TENANT, "person-x") is False
+
+
+def _decision(entity_id: str, *, human: bool) -> IdentityResolutionDecision:
+    return IdentityResolutionDecision(
+        tenant_id=TENANT, canonical_entity_id=entity_id, decision=MergeDecision.CREATE,
+        confidence=1.0, confidence_tier=ConfidenceTier.DETERMINISTIC,
+        reason_codes=["deterministic_user_id"], subject_is_human=human)
+
+
+@pytest.mark.asyncio
+async def test_only_a_human_decision_projects_a_person_vertex():
+    graph = await _graph()
+    await _writer(graph).write_decision(_decision("person-h", human=True), ["evt-h"])
+    await _writer(graph).write_decision(_decision("agent-or-org", human=False), ["evt-a"])
+    assert (await graph.get_vertex_for_tenant(TENANT, "person-h")) is not None
+    # An agent or organization never gets an Entity vertex from resolution, so
+    # its own registration keeps the type it gives it.
+    assert (await graph.get_vertex_for_tenant(TENANT, "agent-or-org")) is None
+

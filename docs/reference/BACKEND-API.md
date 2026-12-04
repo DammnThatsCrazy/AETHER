@@ -49,10 +49,10 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:948a1a6f46301d1abc0d5a64fff57f25afc7f08e1ee44d5a6cb0b1cf806e19c6"
-  "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
-  "services/api/ingestion/": "sha256:0e6362d0779ade0346b89bd9f7f4faa0480c1017ec99971dc8f50d496e4b91e3"
-  "services/api/intelligence/": "sha256:a55f662fd3f818666a882d98ae3f70e19e454f5b05d8f866bb3de6a0743b01c9"
+  "services/api/graph/": "sha256:979a77049d10aced936a36a07cc80d0b353d32758f4c9f41e407f051bd6a11f9"
+  "services/api/identity/": "sha256:fc7a96838f8240bfd9961a7b20740c62b441c4302cb569403aeec086a8bccd16"
+  "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
+  "services/api/intelligence/": "sha256:02db80848e095def845fde12b376136869a0764332258ab1bbfe2d23d2912506"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2497,7 +2497,9 @@ facts missing any lineage field stay degraded. Location360's
 `activity_density` slot reads Gold `temporal_heatmap` rows that a recorded
 network-egress place writes: one row per person, canonical location fact, UTC
 weekday and UTC hour, naming the exact `location_id` and the counted SDK
-events (a redelivered event is not counted twice). Counts are recorded place
+events (a redelivered event is not counted twice). Each observation is counted
+in one atomic Gold upsert, so concurrent observations in a bin never overwrite
+each other's count or cited events. Counts are recorded place
 observations, not raw event volume; a complete read where every bin names
 the exact location fact reads available, otherwise degraded. Risk360's
 `poisoning_evidence` slot gains a producer: when an SDK event claims a
@@ -2507,7 +2509,9 @@ evidence (inferred, medium confidence) on the person the event's SDK user
 resolves to, citing the event; a redelivered event keeps the first version.
 Risk360's `financial_contagion` slot gains a producer: when a flow-of-funds
 trace (`POST /v1/flow-trace/trace`, behind `FEATURE_FLOW_TRACE`) finds a
-closed transfer cycle, each entity on the cycle and the cycle path itself
+closed transfer cycle (a path that ends by revisiting one of its nodes, cut to
+that cycle so a feeder prefix such as X in X→A→B→A is not assessed), each
+entity on the cycle and the cycle path itself
 (`contagion_path`) get a derived `transaction` RiskSignal citing the cycle's
 exact transfers, scored by the measured return ratio (amount returned to the
 origin over amount sent, same asset only), and a persisted assessment. An
@@ -2678,7 +2682,11 @@ shared location state section, and with it `place_summary`, `geo_hierarchy`
 and `evidence_trace`, is no longer rejected for citing authorities a slot does
 not declare. An exact, complete join reads available and still carries its limit
 reason as a disclosed limitation; only truncated, incomplete or invalid reads
-stay degraded. This applies to Location360's related slots (each emitting a
+stay degraded. Location360 `risk` joins signals and assessments: a part whose
+read failed (authority error, invalid or out-of-scope records) or was
+truncated keeps the join degraded under that part's own reason, even when the
+other part matched; only a successful read that found nothing citing the
+observation counts as clean. This applies to Location360's related slots (each emitting a
 `geographic.related.<slot>` claim routed to that slot), Support360
 `participants` and `conversation_history`, Commerce360 product `risk` and
 Account360 `risk` on directly evidenced assessments. Location360 `campaigns`
@@ -2836,12 +2844,15 @@ Commerce360
 `availability_price` exposes lifecycle and provenance for exact product/offer
 catalog revisions only. Inventory availability, current offer price, and
 freshness remain unknown. Location360 `timezone` reads only explicit source
-assertions recorded for the exact canonical location fact. The SDK event that
-records a network-egress place asserts its device-reported IANA zone
-(`context.timezone` with `timeZoneSource: device`, provider
-`sdk.device_timezone`), effective from the event time and citing the event;
-configured or inferred zones, coordinates and place labels are never used to
-derive one, and an invalid zone records nothing.
+assertions recorded for the exact canonical location fact. When the server's
+IP lookup that located a network-egress place also names that place's IANA
+zone (`server_context.time_zone`, from MaxMind `location.time_zone`), the zone
+is asserted for the place (provider `network_geo.<provider>`), effective from
+the event time and citing the event. The device's own zone
+(`context.timezone`) is never asserted for the place, because behind a VPN or
+proxy the device and the egress place are in different zones. Configured or
+inferred zones, coordinates and place labels are never used to derive one,
+and a missing or invalid zone records nothing.
 
 The current 2026-10-23 provider wave adds partial Identity360
 `identifier_inventory`, `namespace_map`, and `aliases` rows with record-level

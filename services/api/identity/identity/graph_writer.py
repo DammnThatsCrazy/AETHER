@@ -87,7 +87,8 @@ class IdentityGraphWriter:
 
         tenant_id = decision.tenant_id
         entity_id = decision.canonical_entity_id
-        await self.ensure_person_vertex(tenant_id, entity_id)
+        if decision.subject_is_human:
+            await self.ensure_person_vertex(tenant_id, entity_id)
 
         # ── same_as: deterministic / strong merge ─────────────────────────
         if decision.decision == MergeDecision.MERGE and decision.candidate_entity_ids:
@@ -125,6 +126,8 @@ class IdentityGraphWriter:
         """Make the resolved canonical person a graph vertex (governed write).
 
         A tenant never has to register a person identity resolution found.
+        Callers project only human subjects (``subject_is_human``); agents and
+        organizations keep the type their own registration gives them.
         The write merges only ``tenant_id`` and the ``identity_resolved``
         marker, so it never overwrites a tenant registration's
         ``tenant_registered`` marker, display name or type. Never raises.

@@ -465,6 +465,35 @@ async def test_location_risk_assessment_rejects_foreign_scope(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_failed_risk_part_keeps_the_location_join_degraded(monkeypatch):
+    from intelligence.risk360 import store as risk_store
+
+    class FakeRiskSignals:
+        async def list_by_subject(self, tenant_id, subject_kind, subject_id, *, limit):
+            return [{
+                "tenant_id": TENANT, "subject_kind": "entity", "subject_id": ENTITY,
+                "signal_id": "risk-linked", "risk_dimension": "geographic",
+                "claim_state": "inferred", "source": "risk.detector",
+                "observed_at": "2026-10-24T10:00:00+00:00",
+                "evidence_refs": [{"id": EVENT, "type": "event", "source": "canonical.events"}],
+            }]
+
+    class BrokenRiskAssessments:
+        async def list_by_subject(self, *_args, **_kwargs):
+            raise RuntimeError("assessment store down")
+
+    monkeypatch.setattr(risk_store, "RiskSignalRepository", FakeRiskSignals)
+    monkeypatch.setattr(risk_store, "RiskAssessmentRepository", BrokenRiskAssessments)
+    risk = await RepositoryGeographicRelatedAuthorityReader()._risk(TENANT, "entity", ENTITY, EVENT)
+
+    # Matching signals with a failed assessment read is an incomplete join.
+    assert risk["state"] == "degraded"
+    assert risk["reasonCode"] == "risk_assessment_authority_unavailable"
+    assert [row["signalId"] for row in risk["content"]["signals"]] == ["risk-linked"]
+    assert risk["content"]["dimensionStates"]["riskAssessments"] == "unknown"
+
+
+@pytest.mark.asyncio
 async def test_historical_related_reads_remain_unknown_without_bitemporal_sources():
     slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(
         **_scope(as_of=datetime(2026, 10, 1, tzinfo=timezone.utc))

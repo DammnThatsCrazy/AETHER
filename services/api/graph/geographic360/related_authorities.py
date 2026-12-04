@@ -70,6 +70,20 @@ def _slot(
     }
 
 
+#: Risk part reads that succeeded but found no output citing the observation.
+_RISK_PART_EMPTY_REASONS = frozenset({
+    "no_risk_signal_cites_exact_location_observation",
+    "no_risk_assessment_cites_exact_location_observation",
+})
+
+
+def _risk_part_complete(result: dict[str, Any]) -> bool:
+    """A risk part read is complete when available, or a successful empty read."""
+    if result.get("state") == "available":
+        return True
+    return result.get("state") == "unknown" and result.get("reasonCode") in _RISK_PART_EMPTY_REASONS
+
+
 def _unknown(slot_id: str, reason: str) -> dict[str, Any]:
     return _slot(
         state="unknown",
@@ -478,16 +492,23 @@ class RepositoryGeographicRelatedAuthorityReader:
             default="",
         ) or None
         # Exact, complete risk reads are available; producer coverage, history
-        # and freshness stay disclosed. A truncated part keeps it degraded.
-        combined_state = (
-            "available"
-            if signals["state"] in {"available", "unknown"}
-            and assessments["state"] in {"available", "unknown"}
-            else "degraded"
-        )
+        # and freshness stay disclosed. A part that failed (authority error,
+        # invalid or out-of-scope records) or was truncated keeps the join
+        # degraded under that part's own reason; only a successful read that
+        # found nothing citing the observation counts as clean.
+        failed_reasons = [
+            result["reasonCode"]
+            for result in (signals, assessments)
+            if not _risk_part_complete(result)
+        ]
+        combined_state = "degraded" if failed_reasons else "available"
         return _slot(
             state=combined_state,
-            reason="location_risk_producer_policy_history_or_freshness_unresolved",
+            reason=(
+                failed_reasons[0]
+                if failed_reasons
+                else "location_risk_producer_policy_history_or_freshness_unresolved"
+            ),
             content={
                 "locationSpecific": True,
                 "subject": {"kind": subject_kind, "id": subject_id},

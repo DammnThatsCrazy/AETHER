@@ -122,8 +122,10 @@ The anchor entity is excluded from source/sink identification.
 
 ## Risk360 handoff
 
-A persisted cycle path (funds returned to the origin) is read back edge by
-edge against the canonical transfers. With exactly one transfer per edge, each
+A persisted cycle path is cut to the closed cycle it ends in (the trace keeps
+the whole anchor-to-cycle path, so X→A→B→A is assessed as A→B→A and the
+feeder X is not on it), then read back edge by edge against the canonical
+transfers. With exactly one transfer per edge, each
 entity on the cycle and the cycle path itself get a derived `transaction`
 RiskSignal citing those transfers. The score is the measured return ratio
 (amount returned over amount sent, capped at 1) when every transfer moves the

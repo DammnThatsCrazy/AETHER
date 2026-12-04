@@ -37,7 +37,8 @@ Run a BFS traversal from the anchor entity and persist the result.
 The routes mount only when `FEATURE_FLOW_TRACE` is on (staging enables it in
 `config/release/feature_flags/staging.yaml`; production keeps it off); the `/v1/flow-trace`
 prefix is classified in `config/route_registry.yaml`. When a persisted path
-closes a cycle (`contains_cycle`), each entity on it and the cycle path itself
+closes a cycle (`contains_cycle`), the path is cut to that closed cycle (a
+feeder prefix is not assessed), and each entity on it and the cycle path itself
 (Risk360 subject `contagion_path:<path id>`) get a derived `transaction`
 RiskSignal citing the cycle's exact transfers and a persisted assessment
 (a cycle edge with more than one transfer is ambiguous and skipped). This is

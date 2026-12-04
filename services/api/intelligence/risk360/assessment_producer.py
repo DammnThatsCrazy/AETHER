@@ -269,8 +269,9 @@ async def assess_round_trip_flow_paths(
 ) -> int:
     """Assess every entity on a completed flow trace's closed transfer cycles.
 
-    A flow-trace path that returns to its origin (``contains_cycle``) is read
-    back edge by edge against the canonical transfers: each consecutive pair
+    A flow-trace path that ends by revisiting one of its nodes
+    (``contains_cycle``) is cut to that closed cycle (a feeder prefix is not
+    part of it) and read back edge by edge against the canonical transfers: each consecutive pair
     must have exactly one transfer, or the cycle is skipped (ambiguous). The
     cycle's entities and the cycle path itself each get a derived
     ``transaction`` signal citing all its transfers
@@ -292,12 +293,13 @@ async def assess_round_trip_flow_paths(
                 or path.get("tenant_id") != tenant_id
                 or not isinstance(path_id, str)
                 or not isinstance(nodes, list)
-                or len(nodes) < 3
-                or nodes[0] != nodes[-1]
             ):
                 continue
+            cycle = _closed_cycle_suffix(nodes)
+            if cycle is None:
+                continue
             transfers: list[Mapping[str, Any]] = []
-            for src, dst in zip(nodes, nodes[1:]):
+            for src, dst in zip(cycle, cycle[1:]):
                 rows = await transfers_repo.find_many(
                     filters={"tenant_id": tenant_id, "from_entity_id": src, "to_entity_id": dst},
                     limit=_MAX_ROUND_TRIP_EDGE_TRANSFERS,
@@ -310,7 +312,7 @@ async def assess_round_trip_flow_paths(
                 metrics.increment("risk_assessment_producer_skipped", labels={"source": "round_trip_edge_not_exact"})
                 continue
             signals = signals_from_round_trip_transfers(
-                list(nodes), transfers, tenant_id=tenant_id, path_id=path_id,
+                cycle, transfers, tenant_id=tenant_id, path_id=path_id,
             )
             for signal in signals:
                 if await assess_subject_signals(
@@ -322,6 +324,24 @@ async def assess_round_trip_flow_paths(
             metrics.increment("risk_assessment_producer_failed", labels={"source": "round_trip_transfers"})
             logger.warning("round trip transfer assessment failed: %s", type(exc).__name__)
     return assessed
+
+
+def _closed_cycle_suffix(nodes: list[Any]) -> Optional[list[Any]]:
+    """The closed cycle a cyclic trace path ends in, without its feeder prefix.
+
+    A trace keeps the whole anchor-to-cycle path, so X→A→B→A is
+    ``[X, A, B, A]``; the cycle is ``[A, B, A]``. Returns None when the path
+    does not end by revisiting an earlier node or the cycle has fewer than two
+    distinct entities.
+    """
+    if len(nodes) < 3:
+        return None
+    last = nodes[-1]
+    for index, node in enumerate(nodes[:-1]):
+        if node == last:
+            cycle = list(nodes[index:])
+            return cycle if len(cycle) >= 3 else None
+    return None
 
 
 def _parse_observed_at(value: Any) -> Optional[datetime]:

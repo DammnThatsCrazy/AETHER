@@ -659,6 +659,110 @@ class GoldRepository(BaseRepository):
 
         return result
 
+    async def increment_counted_event(
+        self,
+        *,
+        metric_name: str,
+        entity_id: str,
+        entity_type: str,
+        tenant_id: str,
+        event_id: str,
+        value: dict,
+        dimensions: dict,
+        source_tag: str = "",
+        count_field: str = "activity_count",
+        event_memory: int = 200,
+    ) -> Optional[dict]:
+        """Count ``event_id`` once in a tenant's Gold counter row, atomically.
+
+        One statement adds 1 to ``value[count_field]`` and appends the event to
+        ``dimensions.source_event_ids`` (kept to the last ``event_memory``),
+        unless that event is already remembered. Concurrent writers for the same
+        row never overwrite each other's count or evidence. ``value`` and
+        ``dimensions`` describe the row when it is first created; their counter
+        and event list are set by this method. Returns the stored row after the
+        write, or None when the event was already counted or another tenant
+        owns the row.
+        """
+        if not tenant_id or not event_id or event_memory < 1:
+            raise ValueError("counted Gold events need a tenant, an event and a memory")
+        record_id = self.compute_record_id(tenant_id, metric_name, entity_id, entity_type)
+        now = utc_now().isoformat()
+        initial = {
+            "metric_name": metric_name,
+            "entity_id": entity_id,
+            "entity_type": entity_type,
+            "value": {**value, count_field: 1},
+            "dimensions": {**dimensions, "source_event_ids": [event_id]},
+            "source_tag": source_tag,
+            "tenant_id": tenant_id,
+            "materialized_at": now,
+            "lineage_id": "",
+            "source_manifest_ids": [],
+            "model_training_eligible": False,
+        }
+        pool = await self._ensure_pool()
+        if pool is None:
+            # In-memory store: no await between the read and the write, so the
+            # event loop cannot interleave another increment.
+            existing = self._store.get(record_id)
+            if existing is None:
+                self._store[record_id] = {**initial, "id": record_id, "created_at": now, "updated_at": now}
+                return dict(self._store[record_id])
+            if existing.get("tenant_id") != tenant_id:
+                return None
+            dims = existing.get("dimensions") if isinstance(existing.get("dimensions"), dict) else {}
+            events = [e for e in dims.get("source_event_ids") or [] if isinstance(e, str)]
+            if event_id in events:
+                return None
+            prior = existing.get("value") if isinstance(existing.get("value"), dict) else {}
+            count = prior.get(count_field)
+            count = count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
+            existing["value"] = {**prior, count_field: count + 1}
+            existing["dimensions"] = {**dims, "source_event_ids": (events + [event_id])[-event_memory:]}
+            existing["materialized_at"] = now
+            existing["updated_at"] = now
+            metrics.increment("lake_gold_updated", labels={"metric": metric_name})
+            return dict(existing)
+
+        await self._ensure_table()
+        table = self.table_name
+        events_path = "'{dimensions,source_event_ids}'"
+        count_path = f"ARRAY['value', $6::text]"
+        row = await pool.fetchrow(
+            f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
+                VALUES ($1, $2::jsonb, $3, NOW(), NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                    data = jsonb_set(
+                        jsonb_set(
+                            jsonb_set({table}.data, {count_path}, to_jsonb(
+                                GREATEST(COALESCE(
+                                    CASE WHEN jsonb_typeof({table}.data #> {count_path}) = 'number'
+                                         THEN ({table}.data #>> {count_path})::bigint END, 0), 0) + 1)),
+                            {events_path},
+                            (SELECT COALESCE(jsonb_agg(e ORDER BY o), '[]'::jsonb)
+                               FROM jsonb_array_elements(
+                                    CASE WHEN jsonb_typeof({table}.data #> {events_path}) = 'array'
+                                         THEN {table}.data #> {events_path} ELSE '[]'::jsonb END
+                                    || to_jsonb($4::text)) WITH ORDINALITY AS t(e, o)
+                              WHERE o > (CASE WHEN jsonb_typeof({table}.data #> {events_path}) = 'array'
+                                              THEN jsonb_array_length({table}.data #> {events_path})
+                                              ELSE 0 END) + 1 - $5::int)),
+                        '{{materialized_at}}', to_jsonb($7::text)),
+                    updated_at = NOW()
+                WHERE {table}.tenant_id = EXCLUDED.tenant_id
+                  AND NOT (CASE WHEN jsonb_typeof({table}.data #> {events_path}) = 'array'
+                                THEN {table}.data #> {events_path} ELSE '[]'::jsonb END) @> jsonb_build_array($4::text)
+                RETURNING data""",
+            record_id, json.dumps({**initial, "id": record_id}), tenant_id, event_id,
+            int(event_memory), count_field, now,
+        )
+        if row is None:
+            return None
+        data = row["data"]
+        metrics.increment("lake_gold_updated", labels={"metric": metric_name})
+        return json.loads(data) if isinstance(data, str) else dict(data)
+
     @staticmethod
     def compute_record_id(tenant_id: str, metric_name: str, entity_id: str, entity_type: str) -> str:
         """Compute the tenant-inclusive Gold ``record_id`` — the exact formula

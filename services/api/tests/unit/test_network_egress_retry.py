@@ -92,29 +92,32 @@ async def test_a_refused_place_derives_no_network_risk(wired, monkeypatch):
     assert calls == []
 
 
-def _device_payload(**context) -> dict:
+def _zoned_payload(time_zone="America/Los_Angeles", **server) -> dict:
     payload = _payload("evt-tz")
-    payload["context"] = {"timezone": "America/Los_Angeles", "timeZoneSource": "device", **context}
+    payload["server_context"] = {**payload["server_context"], "time_zone": time_zone, **server}
     return payload
 
 
+class _RecordingAuthority:
+    def __init__(self) -> None:
+        self.calls = []
+
+    async def record_source_assertion(self, *, location_id, assertion):
+        self.calls.append((location_id, assertion))
+        return {"id": "geo-tz-1"}
+
+
 @pytest.mark.asyncio
-async def test_the_device_timezone_is_asserted_for_the_recorded_place(monkeypatch):
+async def test_the_geo_lookups_zone_is_asserted_for_the_place_it_located(monkeypatch):
     import graph.geo.temporal_timezone as temporal
 
-    calls = []
-
-    class _Authority:
-        async def record_source_assertion(self, *, location_id, assertion):
-            calls.append((location_id, assertion))
-            return {"id": "geo-tz-1"}
-
-    monkeypatch.setattr(temporal, "geo_temporal_timezone_authority", _Authority())
-    assert await producers.record_device_timezone("loc-1", _device_payload()) == {"id": "geo-tz-1"}
-    ((location_id, assertion),) = calls
+    authority = _RecordingAuthority()
+    monkeypatch.setattr(temporal, "geo_temporal_timezone_authority", authority)
+    assert await producers.record_egress_place_timezone("loc-1", _zoned_payload()) == {"id": "geo-tz-1"}
+    ((location_id, assertion),) = authority.calls
     assert location_id == "loc-1"
     assert assertion.timezone_id == "America/Los_Angeles"
-    assert assertion.source_provider == "sdk.device_timezone"
+    assert assertion.source_provider == "network_geo.deterministic_test"
     assert assertion.source_record_id == "evt-tz"
     assert assertion.evidence_refs == ("evt-tz",)
     assert assertion.observed_at == assertion.effective_from
@@ -122,16 +125,31 @@ async def test_the_device_timezone_is_asserted_for_the_recorded_place(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_the_device_zone_is_never_asserted_for_the_egress_place(monkeypatch):
+    """Behind a VPN the device (Los Angeles) and the egress place (London) differ."""
+    import graph.geo.temporal_timezone as temporal
+
+    authority = _RecordingAuthority()
+    monkeypatch.setattr(temporal, "geo_temporal_timezone_authority", authority)
+    payload = _payload("evt-vpn")
+    payload["server_context"] = {"country_code": "GB", "city": "London", "provider": "deterministic_test"}
+    payload["context"] = {"timezone": "America/Los_Angeles", "timeZoneSource": "device"}
+    assert await producers.record_egress_place_timezone("loc-london", payload) is None
+    assert authority.calls == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("location_id", "context"),
+    ("location_id", "server"),
     [
         (None, {}),  # nothing recorded
-        ("loc-1", {"timeZoneSource": "configured"}),  # not device-reported
-        ("loc-1", {"timeZoneSource": None}),
-        ("loc-1", {"timezone": 5}),
+        ("loc-1", {"time_zone": None}),
+        ("loc-1", {"time_zone": ""}),
+        ("loc-1", {"time_zone": 5}),
+        ("loc-1", {"provider": None}),  # a zone with no named source is no assertion
     ],
 )
-async def test_no_device_zone_assertion_without_a_device_reported_zone(monkeypatch, location_id, context):
+async def test_no_place_zone_assertion_without_a_provider_zone(monkeypatch, location_id, server):
     import graph.geo.temporal_timezone as temporal
 
     class _Authority:
@@ -139,16 +157,16 @@ async def test_no_device_zone_assertion_without_a_device_reported_zone(monkeypat
             raise AssertionError("must not assert")
 
     monkeypatch.setattr(temporal, "geo_temporal_timezone_authority", _Authority())
-    assert await producers.record_device_timezone(location_id, _device_payload(**context)) is None
+    payload = _zoned_payload(**({"time_zone": server.pop("time_zone")} if "time_zone" in server else {}), **server)
+    assert await producers.record_egress_place_timezone(location_id, payload) is None
 
 
 @pytest.mark.asyncio
 async def test_an_invalid_zone_records_nothing_and_never_raises():
     # The real authority validates the IANA zone before any store access.
-    assert await producers.record_device_timezone(
-        "loc-1", _device_payload(timezone="Mars/Olympus_Mons"),
+    assert await producers.record_egress_place_timezone(
+        "loc-1", _zoned_payload(time_zone="Mars/Olympus_Mons"),
     ) is None
-
 
 
 @pytest.mark.asyncio

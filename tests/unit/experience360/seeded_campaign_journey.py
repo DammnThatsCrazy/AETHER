@@ -85,7 +85,7 @@ def _install_vpn_egress_geo() -> None:
 
     geo = DeterministicTestGeoProvider({VISIT_IP: GeoLookup(
         state="ready", country_code="US", region_code="CA", city="San Francisco",
-        asn_class="datacenter", datacenter_likelihood=0.6, provider="deterministic_test")})
+        time_zone="America/Los_Angeles", asn_class="datacenter", datacenter_likelihood=0.6, provider="deterministic_test")})
     context_enricher.default_geo_provider = lambda: geo
 
 

@@ -140,34 +140,39 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         from intelligence.risk360.assessment_producer import assess_network_egress_risk
 
         await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
-        await record_device_timezone(outcome.location_id, payload)
+        await record_egress_place_timezone(outcome.location_id, payload)
         await record_location_activity(tenant_id, entity_id, outcome.location_id, payload)
     return outcome
 
 
-#: The SDK stamps ``context.timeZoneSource``; only the device's own reported
-#: IANA zone is a source assertion (a configured or inferred zone is not).
-DEVICE_TIMEZONE_SOURCE = "device"
-DEVICE_TIMEZONE_PROVIDER = "sdk.device_timezone"
+#: Prefix of the source provider for a place timezone the network geo lookup
+#: asserted (``network_geo.<provider>``, e.g. ``network_geo.maxmind_geolite2``).
+EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX = "network_geo"
 
 
-async def record_device_timezone(location_id: Optional[str], payload: dict) -> Optional[dict]:
-    """The device's reported timezone, asserted for the place this event recorded.
+async def record_egress_place_timezone(location_id: Optional[str], payload: dict) -> Optional[dict]:
+    """The geo provider's timezone for the network-egress place it located.
 
-    The SDK event that recorded the network-egress place also carries the
-    device's IANA zone (``context.timezone`` with ``timeZoneSource: device``).
-    That is an explicit source assertion for the exact canonical location fact,
-    effective from the event's time and citing the event. Zones that are not
-    device-reported, invalid zones and authority errors record nothing; they
-    never fail ingestion.
+    The server's IP lookup that produced the place can also name the place's
+    IANA zone (``server_context.time_zone``, e.g. MaxMind
+    ``location.time_zone``). That is the same source asserting a property of
+    the same place, so it is recorded for the exact canonical location fact,
+    effective from the event's time and citing the event. The device's own
+    zone (``context.timezone``) is never asserted for the place: behind a VPN
+    or proxy the device and the egress place are in different zones. Missing
+    or invalid zones and authority errors record nothing; they never fail
+    ingestion.
     """
-    context = payload.get("context") if isinstance(payload, dict) else None
+    server = payload.get("server_context") if isinstance(payload, dict) else None
     event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    zone = server.get("time_zone") if isinstance(server, dict) else None
+    provider = server.get("provider") if isinstance(server, dict) else None
     if (
         not location_id
-        or not isinstance(context, dict)
-        or context.get("timeZoneSource") != DEVICE_TIMEZONE_SOURCE
-        or not isinstance(context.get("timezone"), str)
+        or not isinstance(zone, str)
+        or not zone.strip()
+        or not isinstance(provider, str)
+        or not provider.strip()
         or not isinstance(event_id, str)
         or not event_id.strip()
     ):
@@ -184,8 +189,8 @@ async def record_device_timezone(location_id: Optional[str], payload: dict) -> O
         return await geo_temporal_timezone_authority.record_source_assertion(
             location_id=location_id,
             assertion=TimezoneSourceAssertion(
-                timezone_id=context["timezone"],
-                source_provider=DEVICE_TIMEZONE_PROVIDER,
+                timezone_id=zone.strip(),
+                source_provider=f"{EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX}.{provider.strip()}",
                 source_record_id=event_id.strip(),
                 evidence_refs=(event_id.strip(),),
                 observed_at=observed,
@@ -193,7 +198,7 @@ async def record_device_timezone(location_id: Optional[str], payload: dict) -> O
             ),
         )
     except Exception as exc:  # noqa: BLE001 - a timezone assertion never fails ingestion
-        logger.warning("device timezone assertion failed: %s", type(exc).__name__)
+        logger.warning("egress place timezone assertion failed: %s", type(exc).__name__)
         return None
 
 
@@ -236,42 +241,22 @@ async def record_location_activity(
     hour = observed.hour
     metric_name = f"{LOCATION_ACTIVITY_METRIC_PREFIX}:{location_id}:{day}:{hour:02d}"
     try:
-        from repositories.lake import GoldRepository, gold_temporal_heatmap
+        from repositories.lake import gold_temporal_heatmap
 
-        record_id = GoldRepository.compute_record_id(tenant_id, metric_name, entity_id, "entity")
-        existing = await gold_temporal_heatmap.find_by_id(record_id)
-        prior_count = 0
-        prior_events: list[str] = []
-        if isinstance(existing, dict) and existing.get("tenant_id") == tenant_id:
-            value = existing.get("value") if isinstance(existing.get("value"), dict) else {}
-            dims = existing.get("dimensions") if isinstance(existing.get("dimensions"), dict) else {}
-            if isinstance(value.get("activity_count"), int) and not isinstance(value.get("activity_count"), bool):
-                prior_count = max(value["activity_count"], 0)
-            events = dims.get("source_event_ids")
-            if isinstance(events, list):
-                prior_events = [e for e in events if isinstance(e, str)]
-        event_id = event_id.strip()
-        if event_id in prior_events:
-            return existing
-        events = (prior_events + [event_id])[-LOCATION_ACTIVITY_EVENT_MEMORY:]
-        return await gold_temporal_heatmap.materialize(
+        # One atomic statement counts the event and remembers it, so
+        # concurrent observations in the same bin never overwrite each other
+        # and a redelivered event is not counted again.
+        return await gold_temporal_heatmap.increment_counted_event(
             metric_name=metric_name,
             entity_id=entity_id,
             entity_type="entity",
-            value={
-                "location_id": location_id,
-                "day_of_week": day,
-                "hour_utc": hour,
-                "activity_count": prior_count + 1,
-            },
-            dimensions={
-                "location_id": location_id,
-                "day_of_week": day,
-                "hour_utc": hour,
-                "source_event_ids": events,
-            },
-            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
             tenant_id=tenant_id,
+            event_id=event_id.strip(),
+            value={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            dimensions={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
+            count_field="activity_count",
+            event_memory=LOCATION_ACTIVITY_EVENT_MEMORY,
         )
     except Exception:  # noqa: BLE001 - activity density is best-effort
         logger.warning("location activity materialization failed", exc_info=True)
