@@ -175,7 +175,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "provider": {
         "account360": ("evidence_trace",),
-        "support360": ("agents", "callbacks", "case_summary", "evidence_trace", "resolution"),
+        # risk: the provider escalated the ticket before resolving it, an
+        # observed operational Risk360 signal assessed on the exact case.
+        "support360": ("agents", "callbacks", "case_summary", "evidence_trace", "resolution", "risk"),
     },
 }
 
@@ -206,7 +208,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
     "support360": (
-        'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
+        'conversation_history', 'journey_links', 'participants', 'sla',
     ),
     "value360": ('confidence',),
 }

@@ -282,6 +282,12 @@ def _journey() -> dict:
             "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
             "source_event_id": "ticket-evt-4", "event_type": "support_callback_completed",
             "occurred_at": "2026-11-22T12:00:00Z"})
+        # The provider escalates the ticket before resolving it: an observed
+        # operational Risk360 signal on the exact case (support360 risk).
+        call("POST", "/v1/support/cases/ingest", {
+            "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
+            "source_event_id": "ticket-evt-4b", "event_type": "support_case_escalated",
+            "occurred_at": "2026-11-22T12:02:00Z"})
         call("POST", "/v1/support/cases/ingest", {
             "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
             "source_event_id": "ticket-evt-5", "event_type": "support_case_resolved",

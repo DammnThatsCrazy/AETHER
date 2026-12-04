@@ -35,6 +35,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
   - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
+  - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented next to the chargeback producer.'}
 source_hashes:
   "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
@@ -44,8 +45,8 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
-  "services/api/intelligence/": "sha256:870ba5e67a98a96a42065441dbb158b1cca0fce37de2bd891c6c34cdd63ca744"
-  "services/api/journeys/": "sha256:aa54645a5d27e63a9b1099018739cc513608bc29ca9ef37ea8bf9c10647223b1"
+  "services/api/intelligence/": "sha256:ed1e5e92aa053e82f9a4fca3f0b50b4e0bb8c0d81ee8dc3cf4dde850f729ced7"
+  "services/api/journeys/": "sha256:6177a8e44dfef2be7b70a00893209b3f69417f8677cfe3d421de03de4c6d7463"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:22a31d2b5f6962264a421d9306f2affa0705e859d99d08d9cd1a0268de3169a5"
@@ -2347,6 +2348,13 @@ share of that purchase (disputed amount over purchase gross value, capped at 1),
 or `None` when either amount is unknown; it records a disputed payment, never a
 fraud finding. That assessed payment dimension is what Value360's
 `financial_risk` slot joins. Refunds are not risk.
+A support lifecycle event `support_case_escalated` or `support_case_reopened`
+ingested through `/v1/support/cases/ingest` on a verified provider connection
+also assesses one observed, unscored `operational` RiskSignal
+(`provider.support_case_lifecycle`) on `support_case:<case_id>`, citing the
+same provider event and connection; this is what Support360's `risk` slot
+reads. Other lifecycle events produce no risk, and a risk outage never fails
+the case ingest.
 Value360's `confidence` slot receives Economic360 attribution evidence only
 when both a model confidence score and model type/version lineage are present.
 The score is identified as model-reported, with calibration and application to

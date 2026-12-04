@@ -710,6 +710,63 @@ def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[fl
     return min(1.0, disputed / purchase)
 
 
+SUPPORT_CASE_ESCALATION_DIMENSION = "operational"
+SUPPORT_CASE_ESCALATION_SOURCE = "provider.support_case_lifecycle"
+_SUPPORT_ESCALATION_EVENTS = frozenset({"support_case_escalated", "support_case_reopened"})
+
+
+def signal_from_support_case_escalation(
+    event: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    case_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A support case the tenant's verified provider reported escalated or reopened.
+
+    ``event`` is one ingested support lifecycle event (``source_event_id``,
+    ``event_type``, ``source_occurred_at``, ``evidence_refs``) on the exact
+    canonical case. An escalation or reopen is the provider's own observed
+    statement that the case needed more handling than first resolution, so it
+    becomes an ``observed`` ``operational`` signal on ``support_case:<id>``
+    with ``score=None``: it says the case escalated or reopened, never why, how
+    severe it is, or that anyone acted badly. Other lifecycle events, or an
+    event without its provider evidence, yield ``[]``.
+    """
+    if not isinstance(event, Mapping) or not (tenant_id and case_id):
+        return []
+    event_type = str(event.get("event_type") or "")
+    source_event_id = str(event.get("source_event_id") or "")
+    if event_type not in _SUPPORT_ESCALATION_EVENTS or not source_event_id:
+        return []
+    refs: list[EvidenceRef] = []
+    for raw in event.get("evidence_refs") or ():
+        try:
+            refs.append(raw if isinstance(raw, EvidenceRef) else EvidenceRef.model_validate(raw))
+        except (TypeError, ValueError):
+            return []
+    if not any(ref.type == "event" and ref.id == source_event_id for ref in refs):
+        return []
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="support_case_escalation", tenant_id=tenant_id,
+                subject_kind="support_case", subject_id=case_id,
+                source_event_id=source_event_id, event_type=event_type,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="support_case",
+            subject_id=case_id,
+            risk_dimension=SUPPORT_CASE_ESCALATION_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=SUPPORT_CASE_ESCALATION_SOURCE,
+            detector_version=f"{event_type}/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
 def signal_from_geo_lookup(
     artifact: Any,
     *,
@@ -1183,6 +1240,9 @@ __all__ = [
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",
+    "SUPPORT_CASE_ESCALATION_DIMENSION",
+    "SUPPORT_CASE_ESCALATION_SOURCE",
+    "signal_from_support_case_escalation",
     "DEVICE_RISK_DIMENSION",
     "GEO_DIMENSION",
     "FraudNetworkSignalEvidence",
