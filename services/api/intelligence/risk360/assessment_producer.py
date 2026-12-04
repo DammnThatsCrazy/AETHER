@@ -258,6 +258,72 @@ async def assess_network_egress_risk(
         return None
 
 
+#: Transfers read per cycle edge; more than one makes the edge ambiguous.
+_MAX_ROUND_TRIP_EDGE_TRANSFERS = 2
+
+
+async def assess_round_trip_flow_paths(
+    *,
+    tenant_id: str,
+    paths: Sequence[Mapping[str, Any]],
+) -> int:
+    """Assess every entity on a completed flow trace's closed transfer cycles.
+
+    A flow-trace path that returns to its origin (``contains_cycle``) is read
+    back edge by edge against the canonical transfers: each consecutive pair
+    must have exactly one transfer, or the cycle is skipped (ambiguous). The
+    cycle's entities and the cycle path itself each get a derived
+    ``transaction`` signal citing all its transfers
+    (``signals_from_round_trip_transfers``) and a persisted assessment.
+    Returns the number of subjects assessed; failures are logged,
+    never raised.
+    """
+    from intelligence.risk360.signals import signals_from_round_trip_transfers
+    from repositories.repos import TransferRepository
+
+    assessed = 0
+    transfers_repo = TransferRepository()
+    for path in paths:
+        try:
+            nodes = path.get("path_nodes") if isinstance(path, Mapping) else None
+            path_id = path.get("id") if isinstance(path, Mapping) else None
+            if (
+                not path.get("contains_cycle")
+                or path.get("tenant_id") != tenant_id
+                or not isinstance(path_id, str)
+                or not isinstance(nodes, list)
+                or len(nodes) < 3
+                or nodes[0] != nodes[-1]
+            ):
+                continue
+            transfers: list[Mapping[str, Any]] = []
+            for src, dst in zip(nodes, nodes[1:]):
+                rows = await transfers_repo.find_many(
+                    filters={"tenant_id": tenant_id, "from_entity_id": src, "to_entity_id": dst},
+                    limit=_MAX_ROUND_TRIP_EDGE_TRANSFERS,
+                )
+                if not isinstance(rows, list) or len(rows) != 1:
+                    transfers = []
+                    break
+                transfers.append(rows[0])
+            if not transfers:
+                metrics.increment("risk_assessment_producer_skipped", labels={"source": "round_trip_edge_not_exact"})
+                continue
+            signals = signals_from_round_trip_transfers(
+                list(nodes), transfers, tenant_id=tenant_id, path_id=path_id,
+            )
+            for signal in signals:
+                if await assess_subject_signals(
+                    tenant_id=tenant_id, subject_kind=signal.subject_kind,
+                    subject_id=signal.subject_id, new_signals=[signal],
+                ):
+                    assessed += 1
+        except Exception as exc:  # noqa: BLE001 - risk production never fails a trace
+            metrics.increment("risk_assessment_producer_failed", labels={"source": "round_trip_transfers"})
+            logger.warning("round trip transfer assessment failed: %s", type(exc).__name__)
+    return assessed
+
+
 def _parse_observed_at(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)

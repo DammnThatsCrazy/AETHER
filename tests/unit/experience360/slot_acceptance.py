@@ -220,6 +220,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # is the directional trust edge on Alice.
         "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map",
                       "trust_edges"),
+        # financial_contagion: Alice -> Bob -> Carol -> Alice transfers close
+        # a cycle; the traced cycle path and each person on it carry derived
+        # transaction risk citing the three exact transfers, after analytics
+        # consent for every path entity (correlated, never causal).
+        "risk360": ("financial_contagion",),
     },
     "provider": {
         "account360": ("evidence_trace",),
@@ -263,9 +268,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "memory360": ('embeddings_meta',),
     "profile360": (
         'likely_next_states',
-    ),
-    "risk360": (
-        'financial_contagion',
     ),
     "social360": (
         'influence_paths', 'risk_edges',

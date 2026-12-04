@@ -52,11 +52,11 @@ source_hashes:
   "services/api/graph/": "sha256:948a1a6f46301d1abc0d5a64fff57f25afc7f08e1ee44d5a6cb0b1cf806e19c6"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:0e6362d0779ade0346b89bd9f7f4faa0480c1017ec99971dc8f50d496e4b91e3"
-  "services/api/intelligence/": "sha256:471bb31a55c27a289176e36f0040b5daa61da03cedf0c6b9af980cc742c07113"
+  "services/api/intelligence/": "sha256:a55f662fd3f818666a882d98ae3f70e19e454f5b05d8f866bb3de6a0743b01c9"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:c78c0d19a8d4e719dea640a5adeebaddf82323f91f3b5188ac4de210330e1a7b"
+  "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2505,6 +2505,17 @@ well-formed canonical campaign id the tenant does not own, campaign
 resolution rejects it and the ownership detector records `campaign_spoofing`
 evidence (inferred, medium confidence) on the person the event's SDK user
 resolves to, citing the event; a redelivered event keeps the first version.
+Risk360's `financial_contagion` slot gains a producer: when a flow-of-funds
+trace (`POST /v1/flow-trace/trace`, behind `FEATURE_FLOW_TRACE`) finds a
+closed transfer cycle, each entity on the cycle and the cycle path itself
+(`contagion_path`) get a derived `transaction` RiskSignal citing the cycle's
+exact transfers, scored by the measured return ratio (amount returned to the
+origin over amount sent, same asset only), and a persisted assessment. An
+edge with more than one transfer is ambiguous and skipped. A contagion-path
+frame without `asOf` (an unbounded window) is now read as the current state;
+bounded, as-of, compare and relative reads stay unknown. The `/v1/flow-trace`
+prefix is now classified in the route registry, so enabling the flag no
+longer fails startup.
 These bindings preserve partial or unknown states and do not promote the technical
 providers' `in_flight` registry status.
 

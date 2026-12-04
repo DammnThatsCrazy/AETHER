@@ -26,7 +26,7 @@ source_files:
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:cefaf2bc03bae567313befcbd6858c30317deceaddf43511839a3aeba7baef44"
+  "config/route_registry.yaml": "sha256:b1e816ee419762d62fb08b9de7a665b0a41ac4c83ee1d3d37fe6a72652c592e9"
   "config/service_classification.yaml": "sha256:2532d501c1bfac88ccef823ed852569bd2f827ddf8fbfa5d684f2baa6f64f2f2"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"

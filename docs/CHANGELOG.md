@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:aea2d48adaf4f4650bb52a7be79930ca3058cf7937adff77bc3f2d0450850ce4"
+  "CHANGELOG.md": "sha256:c15c33e547b2850f0d0cc1d68f078ea6abb24349b75de8e2fc137f38d958348e"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Risk360 `financial_contagion` seeded proof: a traced closed transfer cycle records derived `transaction` risk on each entity and on the cycle path, citing the exact transfers (return-ratio score); unbounded-window contagion-path frames read the current state; `/v1/flow-trace` is classified in the route registry so `FEATURE_FLOW_TRACE` no longer fails startup. The social journey's Alice→Bob→Carol→Alice round trip proves the slot available.
 - Risk360 `poisoning_evidence` seeded proof: an SDK event claiming a canonical campaign id the tenant does not own records `campaign_spoofing` detector evidence on the person, citing the event; the campaign journey's forged link proves the slot available.
 - Location360 `activity_density` seeded proof: a recorded network-egress place materializes a Gold `temporal_heatmap` row per person, canonical location fact, UTC weekday and hour, naming the exact `location_id` and the counted events (redelivery is not double-counted); a complete exact read reads available, proven by the campaign journey.
 - Location360 `normalization` seeded proof: network-egress location facts record their normalizer version, the authority's validation version and the raw SDK event reference; the normalization section no longer maps complete lineage to unknown, and the registry limitation text reflects the recorded lineage.

@@ -3605,3 +3605,32 @@ async def test_policy_flags_read_only_on_a_current_subject_read(overrides, expec
     reported = [claim for claim in result.claims if claim.kind == "agent_policy_flags_reported"]
     assert bool(reported) is expected_read
     assert bool(reader.agent_policy_flag_calls) is expected_read
+
+
+@pytest.mark.asyncio
+async def test_financial_contagion_unbounded_window_is_the_current_read() -> None:
+    """A frame without asOf asks for the current state as an unbounded window."""
+    assessment_a, signal_a = _financial_risk_records(entity_id="entity-financial-a", index=1)
+    assessment_b, signal_b = _financial_risk_records(entity_id="entity-financial-b", index=2)
+    reader = _FakeReader(
+        assessments_by_subject={
+            ("entity", "entity-financial-a"): assessment_a,
+            ("entity", "entity-financial-b"): assessment_b,
+        },
+        signals_by_subject={
+            ("entity", "entity-financial-a"): [signal_a],
+            ("entity", "entity-financial-b"): [signal_b],
+        },
+        financial_flow_path=_financial_flow_path(),
+    )
+    request = _request(
+        subject=ProjectionSubject(kind="contagion_path", id="path-financial-1"),
+        temporalMode="window",
+    )
+
+    result = await Risk360Provider(
+        sources=reader, consent_reader=_allow_social_analytics_consent
+    ).project(request, await _context(_available_registry()))
+
+    findings = next(section for section in result.sections if section.id == "findings")
+    assert findings.content["requiredSlotCoverage"]["financial_contagion"]["state"] == "partial"

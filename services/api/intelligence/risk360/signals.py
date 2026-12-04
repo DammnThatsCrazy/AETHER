@@ -1485,3 +1485,110 @@ __all__ = [
     "signals_from_evidence_bundle",
     "signals_from_fraud_network_evidence",
 ]
+
+
+ROUND_TRIP_TRANSFER_DIMENSION = "transaction"
+ROUND_TRIP_TRANSFER_SOURCE = "flow_trace.round_trip"
+
+
+def signals_from_round_trip_transfers(
+    path_nodes: list[str],
+    transfers: list[Mapping[str, Any]],
+    *,
+    tenant_id: str,
+    path_id: str,
+) -> list[RiskSignal]:
+    """Each entity on a closed transfer cycle (funds returned to their origin).
+
+    ``path_nodes`` is a flow-trace cycle path (first node == last node) and
+    ``transfers`` is the one exact canonical transfer for each consecutive
+    pair, in order. Every distinct entity on the cycle, and the cycle path
+    itself (``contagion_path:<path_id>``), gets one ``derived``
+    ``transaction`` signal citing all the cycle's transfers. Its score is the
+    measured return ratio: the amount that came back to the origin over the
+    amount that left it (capped at 1), only when every transfer moves the same
+    asset; otherwise ``None``. A round trip is a pattern, never proof of
+    layering or wash activity. Anything but an exact, time-ordered cycle
+    yields ``[]``.
+    """
+    if (
+        not tenant_id
+        or not path_id
+        or len(path_nodes) < 3
+        or path_nodes[0] != path_nodes[-1]
+        or len(transfers) != len(path_nodes) - 1
+    ):
+        return []
+    refs: list[EvidenceRef] = []
+    times: list[datetime] = []
+    amounts: list[float] = []
+    assets: set[str] = set()
+    for (src, dst), transfer in zip(zip(path_nodes, path_nodes[1:]), transfers):
+        transfer_id = transfer.get("transfer_id")
+        occurred = transfer.get("occurred_at")
+        try:
+            occurred_at = datetime.fromisoformat(str(occurred).replace("Z", "+00:00"))
+            amount = float(transfer.get("amount"))
+        except (TypeError, ValueError):
+            return []
+        if (
+            transfer.get("tenant_id") != tenant_id
+            or transfer.get("from_entity_id") != src
+            or transfer.get("to_entity_id") != dst
+            or not isinstance(transfer_id, str)
+            or not transfer_id.strip()
+            or occurred_at.tzinfo is None
+            or not math.isfinite(amount)
+            or amount <= 0
+        ):
+            return []
+        assets.add(str(transfer.get("asset_id") or ""))
+        times.append(occurred_at)
+        amounts.append(amount)
+        refs.append(EvidenceRef(
+            id=transfer_id,
+            type="transaction",
+            source="transfers",
+            observedAt=occurred_at.isoformat(),
+            uri=f"store://transfers/{transfer_id}",
+        ))
+    if any(earlier > later for earlier, later in zip(times, times[1:])):
+        return []
+    score = min(1.0, amounts[-1] / amounts[0]) if len(assets) == 1 and "" not in assets else None
+    observed_at = max(times).isoformat()
+    signals: list[RiskSignal] = []
+    for entity_id in dict.fromkeys(path_nodes):
+        signals.append(RiskSignal(
+            signal_id=_signal_id(
+                producer="round_trip_transfers", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=entity_id, transfer_ids=[r.id for r in refs],
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=entity_id,
+            risk_dimension=ROUND_TRIP_TRANSFER_DIMENSION,
+            claim_state=EpistemicStatus.DERIVED,
+            evidence_refs=list(refs),
+            source=ROUND_TRIP_TRANSFER_SOURCE,
+            detector_version="round_trip_transfers/1",
+            score=score,
+            observed_at=observed_at,
+        ))
+    # The cycle itself is a contagion-path subject with the same evidence.
+    signals.append(RiskSignal(
+        signal_id=_signal_id(
+            producer="round_trip_transfers", tenant_id=tenant_id, subject_kind="contagion_path",
+            subject_id=path_id, transfer_ids=[r.id for r in refs],
+        ),
+        tenant_id=tenant_id,
+        subject_kind="contagion_path",
+        subject_id=path_id,
+        risk_dimension=ROUND_TRIP_TRANSFER_DIMENSION,
+        claim_state=EpistemicStatus.DERIVED,
+        evidence_refs=list(refs),
+        source=ROUND_TRIP_TRANSFER_SOURCE,
+        detector_version="round_trip_transfers/1",
+        score=score,
+        observed_at=observed_at,
+    ))
+    return signals

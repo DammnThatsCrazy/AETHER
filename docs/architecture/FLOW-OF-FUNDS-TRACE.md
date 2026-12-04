@@ -21,7 +21,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/value/flow_trace/": "sha256:e91b3edfb7d6e7a8a0f89951a87f01491a52a155fe5fca8911abc7b5aa94279f"
+  "services/api/value/flow_trace/": "sha256:a43f44890fade6c7101b80a3c20d7c011839d856fd7fda96a2b85d619c8ea230"
 ---
 
 # Flow of Funds Trace
@@ -119,6 +119,17 @@ Identification is **flow-amount based**, not degree based:
   with a received/sent ratio between 0.5 and 2.0 (pass-through consolidators)
 
 The anchor entity is excluded from source/sink identification.
+
+## Risk360 handoff
+
+A persisted cycle path (funds returned to the origin) is read back edge by
+edge against the canonical transfers. With exactly one transfer per edge, each
+entity on the cycle and the cycle path itself get a derived `transaction`
+RiskSignal citing those transfers. The score is the measured return ratio
+(amount returned over amount sent, capped at 1) when every transfer moves the
+same asset, else none. Risk360 `financial_contagion` reads the path, consent
+for every path entity and these assessments; a round trip is a pattern, never
+proof of layering or wash activity.
 
 ---
 

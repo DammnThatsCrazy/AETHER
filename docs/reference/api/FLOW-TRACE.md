@@ -8,7 +8,7 @@ status: stable
 since_version: "0.1.0"
 source_files: [services/api/value/flow_trace/routes.py, services/api/value/flow_trace/traversal.py]
 source_hashes:
-  "services/api/value/flow_trace/routes.py": "sha256:e8cfc7a55d383d52aa073ff34dc49d7d2a73b189153f23bf496e4469248a80d6"
+  "services/api/value/flow_trace/routes.py": "sha256:d8ade2e57f241b1da9175eb5b3434267163dc5efaab7d4ed1c7235c975a50655"
   "services/api/value/flow_trace/traversal.py": "sha256:3971c6abfae330d09e0a2e14dbc5e9fb7393b13deb458b3aaf951cfefc9d101f"
 ---
 
@@ -33,6 +33,15 @@ API call.
 ## POST /v1/flow-trace/trace
 
 Run a BFS traversal from the anchor entity and persist the result.
+
+The routes mount only when `FEATURE_FLOW_TRACE` is on; the `/v1/flow-trace`
+prefix is classified in `config/route_registry.yaml`. When a persisted path
+closes a cycle (`contains_cycle`), each entity on it and the cycle path itself
+(Risk360 subject `contagion_path:<path id>`) get a derived `transaction`
+RiskSignal citing the cycle's exact transfers and a persisted assessment
+(a cycle edge with more than one transfer is ambiguous and skipped). This is
+risk observability for Risk360 `financial_contagion`; a Risk360 write failure
+does not fail the trace.
 
 **Permission**: `fraud:evaluate`
 
