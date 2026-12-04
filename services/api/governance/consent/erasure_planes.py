@@ -111,6 +111,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
@@ -2084,6 +2085,14 @@ async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str
         subject, INTELLIGENCE_FINDINGS_COMPONENT, INTELLIGENCE_FINDINGS_SPECS, recompute=True)
 
 
+#: Every store the session-episode plane deletes from; a hold on any keeps all.
+_SESSION_EPISODE_HOLD_RESOURCES = (
+    "episode_session_index",
+    "episode_source_event_index",
+    "episode_conversion_outcome_index",
+)
+
+
 async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Hard-delete the subject's person-session episodes and the indexes naming them.
 
@@ -2094,8 +2103,10 @@ async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict
     ``conversion -> [(episode, outcome)]`` index row that links one of the
     erased episodes (the conversion linker's exact episode links). Episodes are
     found both through the index and by subject, so an episode whose index row
-    was never written is still erased. An active legal hold on
-    ``episode_session_index`` for any subject ref skips the plane.
+    was never written is still erased. An active legal hold on any of the
+    stores this plane deletes from (``episode_session_index``,
+    ``episode_source_event_index`` or ``episode_conversion_outcome_index``)
+    covering any subject ref, or resource-wide, skips the whole plane.
     """
     from journeys.measurement.episodes.reference_linker import EpisodeSourceEventIndex
     from journeys.measurement.episodes.session_producer import (
@@ -2108,8 +2119,8 @@ async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict
     tenant = subject.tenant_id
     ids = sorted(subject.entity_refs)
     lifecycle = StorageLifecycle()
-    for ref in ids:
-        hold = await lifecycle.active_hold(tenant, "episode_session_index", ref)
+    for resource_type, ref in itertools.product(_SESSION_EPISODE_HOLD_RESOURCES, ids):
+        hold = await lifecycle.active_hold(tenant, resource_type, ref)
         if hold is not None:
             return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
                 status="skipped_legal_hold",

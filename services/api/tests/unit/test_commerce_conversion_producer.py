@@ -260,3 +260,62 @@ async def test_a_pass_overtaken_by_a_newer_pass_recomputes(monkeypatch) -> None:
     passes.clear()
     await producer.materialize_entity_conversions(TENANT, "entity-overtaken")
     assert passes == [0]  # uncontended: one pass
+
+
+async def test_a_conversion_the_ledger_no_longer_confirms_is_withdrawn(monkeypatch) -> None:
+    """A paid order later revised into amount_conflict withdraws its purchase and outcomes."""
+    from journeys.measurement.outcome import truth_recorder
+    from journeys.measurement.repositories import conversion_repo
+    from shared.backend_interpretation.stores import OutcomeTruthStore
+
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    monkeypatch.setattr(truth_recorder, "outcome_truth_store_enabled", lambda: True)
+    repo = conversion_repo.ConversionRepository()
+    row = _row([_order(), _payment()])
+    await repo.upsert(dict(row))
+    store = OutcomeTruthStore()
+    for record in producer.outcome_truth_records(row, "campaign-1"):
+        await store.upsert(record)
+
+    assert await producer._withdraw_ledger_conversion(repo, TENANT, REF, {"campaign-1"}) is True
+    stored = await repo.get_by_dedup_key(TENANT, row["deduplication_key"])
+    assert stored["conversion_status"] == "unconfirmed"
+    assert stored["attribution_eligible"] is False
+    for outcome_id in (f"conversion:{row['conversion_id']}",
+                       f"conversion:{row['conversion_id']}:campaign:campaign-1"):
+        assert (await store.get(TENANT, outcome_id)).state == "superseded"
+    # Idempotent: a second conflicted pass changes nothing more.
+    assert await producer._withdraw_ledger_conversion(repo, TENANT, REF, {"campaign-1"}) is False
+
+    # A later confirming pass restores the purchase.
+    await repo.upsert(dict(row))
+    restored = await repo.get_by_dedup_key(TENANT, row["deduplication_key"])
+    assert restored["conversion_status"] == "confirmed"
+
+
+async def test_an_sdk_reported_purchase_is_never_withdrawn_by_the_ledger(monkeypatch) -> None:
+    from journeys.measurement.repositories import conversion_repo
+
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    repo = conversion_repo.ConversionRepository()
+    sdk_row = {**_row([_order(), _payment()]), "conversion_source": "sdk", "authority_rank": 90}
+    await repo.upsert(dict(sdk_row))
+    assert await producer._withdraw_ledger_conversion(repo, TENANT, REF, set()) is False
+    stored = await repo.get_by_dedup_key(TENANT, sdk_row["deduplication_key"])
+    assert stored["conversion_status"] == "confirmed"
+
+
+async def test_a_conflicted_order_triggers_withdrawal(monkeypatch) -> None:
+    withdrawn: list[str] = []
+
+    async def fake_withdraw(repository, tenant_id, ref, campaigns):
+        withdrawn.append(ref)
+        return True
+
+    monkeypatch.setattr(producer, "_withdraw_ledger_conversion", fake_withdraw)
+    conflicted = {**_COMPLETE, "payment_facts": [
+        {**_order(), "reconciliationState": "amount_conflict"},
+        {**_payment(), "reconciliationState": "amount_conflict"},
+    ]}
+    written, rows = await _materialize(monkeypatch, evidence=conflicted, owner=ENTITY)
+    assert (written, rows, withdrawn) == (0, [], [REF])

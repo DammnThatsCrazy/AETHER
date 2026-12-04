@@ -38,15 +38,15 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
-  "services/api/governance/": "sha256:dc849fcc35f24f8b65eb7c4defc0ba014b3dbf0b6cda710cebbae91f40272c5d"
+  "services/api/governance/": "sha256:919740b41a1e8a5dc971c1f287ac7a3be4a7e3259adb067ab4f82059512c809e"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
   "services/api/ingestion/": "sha256:f35ea7464df4e8b90f79b8c4aa85c7ae75c2c68f7e708cffde1bbd5783117003"
   "services/api/intelligence/": "sha256:c48a14c67e2f44389a1cfddd5d37981b68ffb4cbf448014a0a4f8ea0c32125da"
-  "services/api/journeys/": "sha256:aae9f366c6c656e72ac90b34c393b5877997e7ffdb00792167cdfd344739cb0c"
+  "services/api/journeys/": "sha256:13e1657b6356f64e6157be6cf41b0dd33e00fa22364eda3bba158671158dd6c6"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:63c002d0d7d2d46af6a4870757956cd591d01faacb7c57949b84b34a277cce64"
+  "services/api/value/": "sha256:f49712f3d4d4c0e74618c2039e4f778512ec5c11eb4ec004e44d642332fc4b31"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2758,7 +2758,9 @@ ledger `amount_conflict` (a completed payment whose amount or currency differs
 from the order) never confirms a purchase, refunds count once per
 `(provider, adjustmentId)`, and concurrent passes for one person claim a
 recompute ticket so a pass that read pre-refund evidence and wrote last is
-followed by a fresh pass.
+followed by a fresh pass. When the ledger stops confirming an order it
+confirmed earlier, the producer marks its own row `unconfirmed` and the
+outcome-truth rows it wrote `superseded`.
 Attribution and the campaign conversion join read a canonical profile's
 touchpoints under its canonical id and under every SDK user id verified to
 resolve to that entity alone (`TouchpointRepository.list_by_canonical_profile`,

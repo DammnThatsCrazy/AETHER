@@ -83,12 +83,16 @@ def session_producer_subject(profile: str):
 
 
 @pytest.mark.asyncio
-async def test_a_legal_hold_skips_the_plane(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "held_resource",
+    ["episode_session_index", "episode_source_event_index", "episode_conversion_outcome_index"],
+)
+async def test_a_legal_hold_skips_the_plane(monkeypatch, held_resource) -> None:
     episode = await session_producer.record_session_activity(activity("person-a", "s1", "evt-a1"))
     from shared.storage import lifecycle
 
     async def held(self, tenant_id, resource_type, ref):
-        return {"hold_id": "hold-1", "reason": "litigation"} if resource_type == "episode_session_index" else None
+        return {"hold_id": "hold-1", "reason": "litigation"} if resource_type == held_resource else None
 
     monkeypatch.setattr(lifecycle.StorageLifecycle, "active_hold", held)
     receipts = await planes.erase_activity_session_episodes_plane(

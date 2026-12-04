@@ -894,6 +894,38 @@ class ConversionRepository:
         except Exception:
             return 0
 
+    async def mark_unconfirmed(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
+        """Withdraw a conversion its authoritative evidence no longer confirms.
+
+        Readers count only ``confirmed``/``adjusted`` rows, so ``unconfirmed``
+        removes the purchase from value and conversion reads while keeping the
+        row (and its evidence) for audit; a later confirming write restores it.
+        """
+        pool = await self._pool()
+        if pool is None:
+            row = next(
+                (r for r in _local_store.values()
+                 if r.get("tenant_id") == tenant_id and r.get("conversion_id") == conversion_id),
+                None,
+            )
+            if row:
+                row["conversion_status"] = "unconfirmed"
+                row["attribution_eligible"] = False
+            return row
+
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE canonical_conversions
+                SET conversion_status = 'unconfirmed',
+                    attribution_eligible = FALSE
+                WHERE tenant_id = $1 AND conversion_id = $2
+                RETURNING *
+                """,
+                tenant_id, conversion_id,
+            )
+            return dict(row) if row else None
+
     async def mark_reversed(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
         """Mark a conversion as reversed (e.g., full refund/chargeback)."""
         pool = await self._pool()

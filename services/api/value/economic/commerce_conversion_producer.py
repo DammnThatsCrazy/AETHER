@@ -280,6 +280,65 @@ async def _canonical_campaign(tenant_id: str, campaigns: set[str]) -> Optional[s
     return campaign_id if canonical is True else None
 
 
+async def _withdraw_ledger_conversion(
+    repository: Any, tenant_id: str, commerce_order_ref: str, campaigns: set[str],
+) -> bool:
+    """Withdraw the ledger-confirmed purchase for an order the ledger no longer confirms.
+
+    Only a row this producer owns (``conversion_source`` is the ledger) is
+    touched; an SDK or webhook report of the purchase stays as reported. The
+    row becomes ``unconfirmed`` (out of every confirmed/adjusted read) and the
+    outcome-truth rows it produced (buyer, campaign and session-episode
+    scoped) become ``superseded``. A later confirming pass rewrites both.
+    """
+    existing = await repository.get_by_dedup_key(
+        tenant_id, conversion_dedup_key(tenant_id, commerce_order_ref)
+    )
+    if not isinstance(existing, dict) or existing.get("conversion_source") != COMMERCE_CONVERSION_SOURCE:
+        return False
+    if existing.get("conversion_status") == "unconfirmed":
+        return False
+    conversion_id = str(existing.get("conversion_id") or "")
+    if not conversion_id:
+        return False
+    await repository.mark_unconfirmed(tenant_id, conversion_id)
+    metrics.increment("commerce_conversion_producer_withdrawn")
+    await _supersede_conversion_outcomes(tenant_id, conversion_id, campaigns)
+    return True
+
+
+async def _supersede_conversion_outcomes(
+    tenant_id: str, conversion_id: str, campaigns: set[str],
+) -> int:
+    """Mark the outcome-truth rows recorded for the conversion ``superseded``.
+
+    Those are the buyer row, the campaign row for any campaign the order's own
+    activity names (the only campaign a row can have been written for), and
+    the session-episode rows the conversion linker indexed.
+    """
+    from journeys.measurement.episodes.conversion_linker import EpisodeConversionOutcomeIndex
+    from journeys.measurement.outcome.truth_recorder import persist_outcome_truth
+    from shared.backend_interpretation.stores import OutcomeTruthStore
+
+    store = OutcomeTruthStore()
+    prefix = f"conversion:{conversion_id}"
+    outcome_ids = {prefix}
+    outcome_ids.update(
+        str(link["outcome_id"])
+        for link in await EpisodeConversionOutcomeIndex().links_for(tenant_id, conversion_id)
+    )
+    outcome_ids.update(f"{prefix}:campaign:{campaign_id}" for campaign_id in campaigns)
+    superseded = 0
+    for outcome_id in sorted(outcome_ids):
+        record = await store.get(tenant_id, outcome_id)
+        if record is None or record.state == "superseded":
+            continue
+        await persist_outcome_truth(record.model_copy(update={"state": "superseded"}),
+                                    register_correlation=False)
+        superseded += 1
+    return superseded
+
+
 async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
     """Upsert purchase conversions for the person's paid orders; returns rows written.
 
@@ -347,6 +406,9 @@ async def _materialize_entity_conversions_once(tenant_id: str, entity_id: str) -
             continue
         row = purchase_conversion_row(tenant_id, entity_id, ref, facts, activities_by_ref.get(ref, []))
         if row is None:
+            # The ledger no longer confirms this order (a later revision put it
+            # in conflict, say): withdraw any purchase it confirmed earlier.
+            await _withdraw_ledger_conversion(repository, tenant_id, ref, campaigns)
             continue
         await repository.upsert(row)
         written += 1
