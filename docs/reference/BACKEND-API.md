@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
-  "services/api/identity/": "sha256:9e7b69ca60580a7e68431492366fc6c2c02ea4c1ca99df56c3f5258fb607065d"
+  "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
@@ -2791,8 +2791,11 @@ settlement finality remain unavailable.
 Profile360 `syndicates` verifies bounded exact tenant/entity membership
 candidates against tenant-owned populations explicitly opted in to Syndicates,
 then checks the exact current `MEMBER_OF` graph-ledger aggregate. Positive
-claims cite the live edge-add mutation ID. Historical or bounded reads return
-unknown; roster completeness and freshness remain unknown. Commerce360
+claims cite the live edge-add mutation ID. When every candidate verifies and
+the scan is not capped, the slot is available with roster completeness and
+freshness disclosed as unknown; a capped scan or an unrecognized membership
+state keeps it degraded. Historical or bounded reads return unknown.
+Commerce360
 `availability_price` exposes lifecycle and provenance for exact product/offer
 catalog revisions only. Inventory availability, current offer price, and
 freshness remain unknown. Location360 `timezone` remains unknown because no

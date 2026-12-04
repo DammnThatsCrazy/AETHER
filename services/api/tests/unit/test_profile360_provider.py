@@ -2432,7 +2432,39 @@ async def test_repository_syndicate_read_rejects_inactive_state_on_live_edge(mon
 
 
 @pytest.mark.asyncio
-async def test_profile_syndicates_exposes_verified_partial_membership_with_evidence():
+@pytest.mark.parametrize("truncated,reason", [(True, None), (False, "profile_syndicate_membership_state_unrecognized")])
+async def test_profile_syndicates_stay_degraded_when_the_scan_is_incomplete(truncated, reason):
+    source = _FakeProfileSource(
+        syndicates=SyndicateMembershipRead(
+            rows=[
+                SyndicateMembership(
+                    tenant_id=TENANT,
+                    entity_id=USER_ID,
+                    population_id="population-syndicate-1",
+                    population_type="community",
+                    joined_at="2026-05-21T12:00:00Z",
+                    evidence_ref=EvidenceRef(
+                        id="mutation-membership-1",
+                        type="relationship",
+                        source="graph_mutation_ledger",
+                        observedAt="2026-05-21T12:00:00Z",
+                    ),
+                )
+            ],
+            available=True,
+            scope_known=True,
+            truncated=truncated,
+            reason=reason,
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["syndicates"])
+    )
+    assert _section(result, "syndicates").state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_profile_syndicates_exposes_verified_membership_with_evidence():
     source = _FakeProfileSource(
         syndicates=SyndicateMembershipRead(
             rows=[
@@ -2460,7 +2492,9 @@ async def test_profile_syndicates_exposes_verified_partial_membership_with_evide
     )
 
     section = _section(result, "syndicates")
-    assert section.state == "degraded"
+    # Verified, uncapped membership is available; roster completeness stays a
+    # disclosed limitation.
+    assert section.state == "available"
     assert section.content["memberships"][0]["membershipState"] == "active"
     assert section.content["memberships"][0]["evidenceRef"]["id"] == (
         "mutation-membership-1"

@@ -191,6 +191,26 @@ def _journey() -> dict:
             # profile from its own events; Signals360 then reads them.
             scan = call("POST", f"/v1/behavioral/scan/{profile_id}")
             diagnostics["behavioral_signals_computed"] = (scan.get("data") or {}).get("signals_computed")
+            # The tenant opts a cohort into Syndicates and adds the person
+            # through the governed membership path: a consent-checked
+            # MEMBER_OF edge through the mutation gateway, then the row.
+            group = call("POST", "/v1/population/groups", {
+                "name": "Seeded early adopters", "population_type": "cohort",
+                "source_tag": "seeded_profile_journey", "consent_purpose": "analytics",
+                "metadata": {"syndicates_group": True,
+                             "syndicates_identity_merge_policy": "union"},
+            })
+            population_id = (group.get("data") or {}).get("id")
+            diagnostics["syndicate_population_created"] = bool(population_id)
+            if population_id:
+                # Membership is processed under the cohort's analytics purpose,
+                # granted by the canonical person.
+                call("POST", "/v1/consent/records", {
+                    "user_id": profile_id, "purposes": ["analytics"], "granted": True,
+                    "source": "seeded_profile_journey", "mode": "opt_in",
+                    "idempotency_key": "seed-syndicate-consent"})
+                call("POST", f"/v1/population/groups/{population_id}/members",
+                     {"entity_ids": [profile_id]})
             reads.append(("signals360", "entity", profile_id))
             # The scan's derived signals feed the person's Risk360 assessment.
             reads.append(("risk360", "entity", profile_id))

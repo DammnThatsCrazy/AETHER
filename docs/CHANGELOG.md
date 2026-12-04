@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:a049cdfd36649395a3bf52bc6ac7c1aa603f045edfff2db43fcb34e0c248e85a"
+  "CHANGELOG.md": "sha256:761d89be0451ea0df929133380857091fb31ab7ccd1e21c0465f734520a912a0"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Profile360 `syndicates` seeded proof: the profile journey's tenant opts a cohort into Syndicates and adds the person through the governed, consent-checked membership route; the live `MEMBER_OF` ledger edge makes the slot available, with roster completeness and freshness disclosed (a capped scan or unrecognized membership state stays degraded).
 - Profile360 `communications` seeded proof: when every message the exact read returns joins as a consent-bound recipient message (verified provider identity, recorded consent receipt) and nothing is truncated, the slot is available with the recipient-only spine disclosed; the comms journey's campaign recipient proves it.
 - Profile360 `session_history` seeded proof: an exact, complete session read (every resolved session link joins its canonical `analytics_sessions` rollup and identity-owned events, nothing capped or mismatched) is available with roster and timeline completeness kept as disclosed limits; the profile journey's resolved SDK session proves it.
 - Risk360 `policy_flags` seeded proof: in the agentic slots journey the tenant reports agent risk over `POST /v1/observability/agent/risk-signals`; the record becomes an observed, unscored agentic RiskSignal and Agent assessment, and an exact current read (`asOf` or an unbounded window) is available as a reported observation with its limits disclosed (policy evaluation unattested, no policy version, history and coverage unknown).

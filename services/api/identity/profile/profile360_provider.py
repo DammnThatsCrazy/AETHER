@@ -3236,7 +3236,10 @@ class Profile360Provider:
             state = "degraded"
             reason = read.reason
         elif memberships:
-            state = "degraded"
+            # Every candidate verified as a live MEMBER_OF edge of an opted-in
+            # population, with nothing capped: available, with roster
+            # completeness kept as a disclosed limitation.
+            state = "available"
             reason = "profile_syndicate_membership_completeness_unknown"
         else:
             state = "unknown"

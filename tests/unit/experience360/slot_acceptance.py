@@ -176,7 +176,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # session_history: the person's resolved SDK session joins its exact
         # canonical session rollup and events; roster and timeline
         # completeness stay disclosed limits.
-        "profile360": ("evidence_trace", "journey_participation", "risk_summary", "session_history"),
+        # syndicates: the tenant opts a cohort into Syndicates and adds the
+        # person through the governed, consent-checked membership path; the
+        # live MEMBER_OF ledger edge proves it (roster completeness disclosed).
+        "profile360": ("evidence_trace", "journey_participation", "risk_summary", "session_history",
+                       "syndicates"),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
         # current version's dropoff fact.
@@ -240,7 +244,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (
-        'likely_next_states', 'syndicates',
+        'likely_next_states',
     ),
     "risk360": (
         'financial_contagion', 'poisoning_evidence',
