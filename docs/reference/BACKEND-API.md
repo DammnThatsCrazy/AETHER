@@ -49,11 +49,11 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:4878fb20955f05894fe71c293a2df173233ebd7c6535c10f6efc09451fd16ad6"
+  "services/api/graph/": "sha256:604f2064743d6dae71e84e2382fbd077ef535bcc1fc9cf1ec21be7d63b64e60a"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
-  "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
+  "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:c78c0d19a8d4e719dea640a5adeebaddf82323f91f3b5188ac4de210330e1a7b"
@@ -2658,6 +2658,11 @@ stay degraded. This applies to Location360's related slots (each emitting a
 Account360 `risk` on directly evidenced assessments. Location360 `campaigns`
 skips organic touchpoints, whose `campaign_id` is unset until a canonical
 campaign resolves; a blank or malformed campaign id still reads invalid.
+Location360 `journeys` reads the entity's own current journey versions and
+those of the SDK user ids identity resolution currently resolves to that exact
+entity (journeys compile per SDK user id); a partial alias read keeps the join
+degraded (`journey_profile_alias_read_partial`). The journey compiler now
+records each version's ordered, unique source event ids (`event_ids`).
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and

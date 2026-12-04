@@ -219,6 +219,9 @@ def _journey() -> dict:
 
 if __name__ == "__main__":
     _apply_staging_flags()
+    # Journey rebuilds are debounced per identity (30 s by default); a short
+    # window lets the fixture observe the compiled journey without waiting.
+    os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
     # The landing's coarse network place is server-derived context enrichment.
     os.environ.setdefault("AETHER_CONTEXT_ENRICHMENT_ENABLED", "true")
     logging.disable(logging.WARNING)

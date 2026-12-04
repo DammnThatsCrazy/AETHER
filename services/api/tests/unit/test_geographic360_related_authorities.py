@@ -186,6 +186,82 @@ async def test_journey_slot_requires_explicit_event_membership(monkeypatch):
     assert journey["content"]["records"][0]["matchedEventId"] == EVENT
 
 
+def _journey_row(profile_id, journey_id, event_ids):
+    return {
+        "tenant_id": TENANT,
+        "profile_id": profile_id,
+        "journey_id": journey_id,
+        "journey_version_id": f"{journey_id}-v1",
+        "is_current": True,
+        "event_ids": event_ids,
+        "computed_at": "2026-10-24T10:00:00+00:00",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("alias_read", "state", "reason"),
+    [
+        ({"user_ids": ("sdk-user-1",)}, "available", None),
+        ({"user_ids": ("sdk-user-1",), "truncated": True}, "degraded",
+         "journey_profile_alias_read_partial"),
+        ({"available": False, "reason": "source_identities_Outage"}, "unknown",
+         "journey_profile_alias_read_partial"),
+    ],
+)
+async def test_journey_slot_reads_the_entitys_resolved_sdk_user_journeys(
+    monkeypatch, alias_read, state, reason
+):
+    """Journeys compile per SDK user id; the entity reads them through live aliases."""
+    from identity.identity import profile_identity
+    from journeys.measurement.repositories import journey_repo
+
+    async def resolved(tenant_id, entity_id):
+        assert (tenant_id, entity_id) == (TENANT, ENTITY)
+        return profile_identity.SdkUserIdsRead(**alias_read)
+
+    reads = []
+
+    class FakeJourneys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            reads.append(profile_id)
+            if profile_id == "sdk-user-1":
+                return [_journey_row("sdk-user-1", "journey-sdk", [EVENT])]
+            return []
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", resolved)
+    monkeypatch.setattr(journey_repo, "JourneyRepository", FakeJourneys)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+
+    journey = slots["journeys"]
+    assert journey["state"] == state
+    assert reads == [ENTITY, *alias_read.get("user_ids", ())]
+    if reason:
+        assert journey["reasonCode"] == reason
+    if state != "unknown":
+        assert [item["journeyId"] for item in journey["content"]["records"]] == ["journey-sdk"]
+
+
+@pytest.mark.asyncio
+async def test_journey_slot_rejects_rows_outside_the_scope_it_read(monkeypatch):
+    from identity.identity import profile_identity
+    from journeys.measurement.repositories import journey_repo
+
+    async def resolved(tenant_id, entity_id):
+        return profile_identity.SdkUserIdsRead(user_ids=("sdk-user-1",))
+
+    class FakeJourneys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            # A row for another person under the alias read must not join.
+            return [_journey_row("someone-else", "journey-x", [EVENT])] if profile_id == "sdk-user-1" else []
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", resolved)
+    monkeypatch.setattr(journey_repo, "JourneyRepository", FakeJourneys)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+    assert slots["journeys"]["state"] == "unknown"
+    assert slots["journeys"]["reasonCode"] == "journey_subject_scope_mismatch"
+
+
 @pytest.mark.asyncio
 async def test_profile_slot_uses_only_exact_entity_identity(monkeypatch):
     from identity.profile import profile360_provider

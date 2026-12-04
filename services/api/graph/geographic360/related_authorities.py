@@ -298,28 +298,49 @@ class RepositoryGeographicRelatedAuthorityReader:
             return _unknown("journey_versions", "journey_profile_subject_kind_unsupported")
         if not event_id:
             return _unknown("journey_versions", "location_source_observation_unavailable")
+        # Journeys compile per activity profile id, which canonical activity
+        # carries as the SDK user id; read the entity's own journeys and those
+        # of the SDK user ids identity resolution currently resolves to this
+        # exact entity (live alias ownership, as Profile360 journeys do). An
+        # unavailable or truncated alias read keeps the join partial.
+        scope_ids = [subject_id]
+        alias_partial = False
+        try:
+            from identity.identity import profile_identity
+
+            alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject_id)
+            scope_ids += [uid for uid in alias_read.user_ids if uid != subject_id]
+            alias_partial = bool(alias_read.truncated or not alias_read.available)
+        except Exception:  # noqa: BLE001 - alias outage keeps the join partial
+            alias_partial = True
+        rows: list[Any] = []
+        source_truncated = False
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
 
-            rows = await JourneyRepository().find_current_for_profile(
-                tenant_id,
-                subject_id,
-                identity_type="profile",
-                limit=RELATED_LOCATION_READ_CAP + 1,
-            )
+            repository = JourneyRepository()
+            for scope_id in scope_ids:
+                scope_rows = await repository.find_current_for_profile(
+                    tenant_id,
+                    scope_id,
+                    identity_type="profile",
+                    limit=RELATED_LOCATION_READ_CAP + 1,
+                )
+                if not isinstance(scope_rows, list):
+                    return _unknown("journey_versions", "journey_read_invalid")
+                if any(
+                    not isinstance(row, dict)
+                    or row.get("tenant_id") != tenant_id
+                    or str(row.get("profile_id") or "") != scope_id
+                    or row.get("is_current") is not True
+                    for row in scope_rows
+                ):
+                    return _unknown("journey_versions", "journey_subject_scope_mismatch")
+                source_truncated = source_truncated or len(scope_rows) > RELATED_LOCATION_READ_CAP
+                rows.extend(scope_rows[:RELATED_LOCATION_READ_CAP])
         except Exception:
             return _unknown("journey_versions", "journey_authority_unavailable")
-        if not isinstance(rows, list):
-            return _unknown("journey_versions", "journey_read_invalid")
-        if any(
-            not isinstance(row, dict)
-            or row.get("tenant_id") != tenant_id
-            or str(row.get("profile_id") or "") != subject_id
-            or row.get("is_current") is not True
-            for row in rows
-        ):
-            return _unknown("journey_versions", "journey_subject_scope_mismatch")
-        truncated = len(rows) > RELATED_LOCATION_READ_CAP
+        truncated = source_truncated or alias_partial or len(rows) > RELATED_LOCATION_READ_CAP
         linked: list[dict[str, Any]] = []
         evidence: dict[str, EvidenceRef] = {}
         invalid = False
@@ -348,6 +369,8 @@ class RepositoryGeographicRelatedAuthorityReader:
         if invalid:
             return _unknown("journey_versions", "journey_event_reference_invalid")
         if not linked:
+            if alias_partial:
+                return _unknown("journey_versions", "journey_profile_alias_read_partial")
             if truncated:
                 return _unknown("journey_versions", "journey_read_truncated")
             return _unknown("journey_versions", "no_journey_contains_exact_location_observation")
@@ -355,7 +378,11 @@ class RepositoryGeographicRelatedAuthorityReader:
         evidence[source_ref.id] = source_ref
         return _slot(
             state="degraded" if truncated else "available",
-            reason=("journey_read_truncated" if truncated else "journey_freshness_unconfigured"),
+            reason=(
+                "journey_profile_alias_read_partial" if alias_partial
+                else "journey_read_truncated" if truncated
+                else "journey_freshness_unconfigured"
+            ),
             content={
                 "joinBasis": "tenant_scoped_current_journey.event_ids_contains_location.source_observation_id",
                 "locationSpecific": True,
