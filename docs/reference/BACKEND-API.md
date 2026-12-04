@@ -38,13 +38,14 @@ reviewed_source_commits:
   - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented next to the chargeback producer.'}
   - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer on catalog products documented next to the chargeback producer.'}
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
+  - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
   "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
+  "services/api/graph/": "sha256:a43ebd2843e2e1c2514bfabb24452d5927c07f88d385264e80183a596f979d14"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:834827999b0c6221cc7c603232eb8b6a8c9942b4c48b0d90b60d785db2bf55f2"
   "services/api/intelligence/": "sha256:68e1cf7202a99a42b38d0f02abbcb499c55f76e93f17dead9a1e7c33eac09a93"
@@ -4248,6 +4249,10 @@ minimum group size reads `suppressed`, never zero, and its members are never
 listed. The threshold has a floor per role (network egress 5, commerce 10,
 residence or declared address 20). It rises with tenant size, by about 0.1% of
 the tenant's located subjects, up to 25. A tenant may raise it but never lower it.
+
+A network-egress place is remembered as already seen (and skipped for an hour)
+only after it is stored. An event that arrives before its person resolves, or
+is refused, does not hide the same place on that person's next event.
 
 | Method | Path | Notes |
 |---|---|---|

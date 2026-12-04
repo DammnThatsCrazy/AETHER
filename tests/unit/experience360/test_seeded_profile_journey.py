@@ -154,3 +154,18 @@ def test_an_operator_review_is_recorded_against_the_persisted_assessment(journey
     # The behavioral scan's signal cites a model output, not a source event,
     # so no anomaly alert can be bound to it (anomaly_events stays unproven).
     assert journey["diagnostics"].get("anomaly_alert_signal") is None
+
+
+def test_the_visits_network_place_is_recorded_for_the_person(journey):
+    """The visit arrived from one public address the fixture geo table places
+    in San Francisco. With network-egress places enabled and the person's
+    location consent, that coarse place is recorded at ingestion even though
+    the first event arrives before the person resolves, and Location360 reads
+    it for the canonical person."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["location360"]}
+    assert slots["place_summary"]["state"] == "available", slots["place_summary"]
+    assert slots["geographic_observations"]["state"] == "available"
+    # The related slots now receive the exact source observation; they no
+    # longer report it missing.
+    for slot_id in ("campaigns", "journeys", "value"):
+        assert "location_source_observation_unavailable" not in slots[slot_id]["reasonCodes"]
