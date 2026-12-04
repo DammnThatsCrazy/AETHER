@@ -180,7 +180,13 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "account360": ("evidence_trace",),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
-        "support360": ("agents", "callbacks", "case_summary", "evidence_trace", "resolution", "risk"),
+        # sla: a tenant-adopted provider policy binds the ticket's reported
+        # first-response timer; journey_links: the provider links the ticket
+        # to the buyer's compiled journey.
+        "support360": (
+            "agents", "callbacks", "case_summary", "evidence_trace", "journey_links",
+            "resolution", "risk", "sla",
+        ),
     },
 }
 
@@ -211,7 +217,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
     "support360": (
-        'conversation_history', 'journey_links', 'participants', 'sla',
+        'conversation_history', 'participants',
     ),
     "value360": ('confidence',),
 }
