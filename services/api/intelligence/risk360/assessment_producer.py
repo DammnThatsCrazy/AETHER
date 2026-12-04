@@ -150,7 +150,7 @@ async def assess_agent_behavior(*, tenant_id: str, agent_ref: str) -> bool:
 async def assess_execution_delegation_denial(
     *, tenant_id: str, execution: dict[str, Any],
 ) -> Optional[dict[str, Any]]:
-    """Assess one run-linked execution whose requested action delegation denied.
+    """Assess a run-linked execution, and its agent, when delegation denied its request.
 
     Reads the decision the writer recorded (``policy_log.delegation_check``)
     and the requested action/resource (``input_snapshot``); an allowed or
@@ -165,19 +165,23 @@ async def assess_execution_delegation_denial(
         if policy_log.get("delegation_check_tenant_id") != tenant_id or not isinstance(snapshot, dict):
             return None
         execution_id = str(execution.get("execution_id") or "")
-        signals = signal_from_delegation_denial(
-            decision or {},
-            execution_id=execution_id,
-            agent_id=str(execution.get("agent_id") or ""),
-            tenant_id=tenant_id,
-            action=str(snapshot.get("action") or ""),
-            resource=str(snapshot.get("resource") or ""),
-        )
+        agent_id = str(execution.get("agent_id") or "")
+        request = {
+            "execution_id": execution_id, "agent_id": agent_id, "tenant_id": tenant_id,
+            "action": str(snapshot.get("action") or ""), "resource": str(snapshot.get("resource") or ""),
+        }
+        signals = signal_from_delegation_denial(decision or {}, **request)
         if not signals:
             return None
-        return await assess_subject_signals(
+        summary = await assess_subject_signals(
             tenant_id=tenant_id, subject_kind="execution", subject_id=execution_id, new_signals=signals,
         )
+        # The canonical Agent made the request, so its own assessment records it too.
+        await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=agent_id,
+            new_signals=signal_from_delegation_denial(decision or {}, subject_kind="agent", **request),
+        )
+        return summary
     except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails execution recording
         metrics.increment("risk_assessment_producer_failed", labels={"source": "delegation_denial"})
         logger.warning("delegation denial assessment failed: %s", type(exc).__name__)

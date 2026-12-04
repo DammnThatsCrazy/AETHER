@@ -23,7 +23,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:51af785395c7ae43a570e31f1862fa54ed6a3d429b1d5717275752d8f2ab1910"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:970bbd6914ad39edaa9eb0876716e0350f03b1b58b041b57b60158e23d7aabad"
+  "services/api/actions/agent/": "sha256:a1bcb6b158d7bc1f8eac2dc878bfdba883ed92d99285c3f1f240c849fac5949e"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -42,7 +42,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:d31f9b4b102a8bcf08e0df2d6c76fcd39c8daf105a2f7acafcd297fb90931ac2"
+  "services/api/intelligence/risk360/": "sha256:b0e7bc3e3f483d2a656d9a4277849e6bd36237716ed34c9dc40639c1348d96c4"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
@@ -179,7 +179,13 @@ not establish current or historical effective authorization; action and
 resource authorities remain unbound. Its
 `policy_boundary` section now carries historical, action-scoped server
 decisions when observed while keeping effective policy unknown; it does not
-expose a standing policy snapshot. Its `risk_summary` composes canonical
+expose a standing policy snapshot. The section is `available` when the stored
+active scopes and the recorded decisions are read completely and exactly and
+every decision's delegation reference resolves (a deny made against the run's
+reported grant resolves to that stored grant, state
+`asserted_record_does_not_cover_request`); otherwise it stays `degraded`. A
+denied request is also observed `agentic` risk on the agent itself, so
+`risk_summary` has an exact agent assessment. Its `risk_summary` composes canonical
 Risk360 evidence under the product frame's risk-summary binding and does not
 compute a local risk score. Agent360 no longer reads raw `obs_agent_risk_signals`
 for this slot. Its provider-level nested Risk360 reader requires exact Agent

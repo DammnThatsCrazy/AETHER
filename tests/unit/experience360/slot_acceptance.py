@@ -24,7 +24,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),
     },
     "agent_identity": {
-        "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
+        # policy_boundary: complete exact reads of the stored grant and both
+        # runs' recorded decisions (one allowed, one denied against that grant).
+        # risk_summary: the denied request is observed agentic risk on the agent.
+        "agent360": ("authority_envelope", "execution_history", "identity", "policy_boundary",
+                     "risk_summary", "tool_usage"),
         # evidence_trace: the run's AI invocation facts and its canonical
         # AgentExecution, each read completely and linked by exact run id.
         # failures: those same complete run-linked reads list every observed
@@ -154,7 +158,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
-    "agent360": ('policy_boundary', 'risk_summary'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),

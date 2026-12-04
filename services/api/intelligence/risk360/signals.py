@@ -578,6 +578,7 @@ def signal_from_delegation_denial(
     action: str,
     resource: str,
     observed_at: Optional[datetime] = None,
+    subject_kind: str = "execution",
 ) -> list[RiskSignal]:
     """An execution whose requested action AETHER's delegation engine denied.
 
@@ -588,8 +589,13 @@ def signal_from_delegation_denial(
     grant covers), so it becomes an ``observed`` ``agentic`` signal on subject
     ``execution:<id>`` with ``score=None``: it says the request was outside the
     delegation, never that the agent acted maliciously or that the action ran.
-    An allowed (or undecided) check yields ``[]``.
+    An allowed (or undecided) check yields ``[]``. With ``subject_kind="agent"``
+    the same observation is recorded on the canonical Agent that made the
+    request (subject ``agent:<agent_id>``), citing the same execution.
     """
+    if subject_kind not in {"execution", "agent"}:
+        raise ValueError("a delegation denial concerns an execution or its agent")
+    subject_id = execution_id if subject_kind == "execution" else agent_id
     if not isinstance(decision, Mapping) or decision.get("allowed") is not False:
         return []
     if not (execution_id and agent_id and tenant_id and action and resource):
@@ -608,13 +614,13 @@ def signal_from_delegation_denial(
     return [
         RiskSignal(
             signal_id=_signal_id(
-                producer="delegation_denial", tenant_id=tenant_id, subject_kind="execution",
-                subject_id=execution_id, agent_id=agent_id, action=action, resource=resource,
-                reason=reason,
+                producer="delegation_denial", tenant_id=tenant_id, subject_kind=subject_kind,
+                subject_id=subject_id, execution_id=execution_id, agent_id=agent_id, action=action,
+                resource=resource, reason=reason,
             ),
             tenant_id=tenant_id,
-            subject_kind="execution",
-            subject_id=execution_id,
+            subject_kind=subject_kind,
+            subject_id=subject_id,
             risk_dimension=DELEGATION_DENIAL_DIMENSION,
             claim_state=EpistemicStatus.OBSERVED,
             evidence_refs=[ref],
