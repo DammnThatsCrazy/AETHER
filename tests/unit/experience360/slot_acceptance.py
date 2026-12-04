@@ -98,7 +98,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # source assertion for the exact place that event recorded.
         # normalization: the egress fact records its normalizer version, the
         # authority's validation version, the raw SDK event ref and timestamp.
-        "location360": ("campaigns", "journeys", "normalization", "risk", "timezone"),
+        "location360": ("activity_density", "campaigns", "journeys", "normalization", "risk", "timezone"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -252,7 +252,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'value',
+        'value',
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (

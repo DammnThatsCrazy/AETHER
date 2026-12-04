@@ -141,6 +141,7 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
 
         await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
         await record_device_timezone(outcome.location_id, payload)
+        await record_location_activity(tenant_id, entity_id, outcome.location_id, payload)
     return outcome
 
 
@@ -193,6 +194,87 @@ async def record_device_timezone(location_id: Optional[str], payload: dict) -> O
         )
     except Exception as exc:  # noqa: BLE001 - a timezone assertion never fails ingestion
         logger.warning("device timezone assertion failed: %s", type(exc).__name__)
+        return None
+
+
+#: Gold temporal heatmap metric for activity recorded at one canonical place.
+LOCATION_ACTIVITY_METRIC_PREFIX = "location_activity"
+LOCATION_ACTIVITY_SOURCE_TAG = "graph.geo.network_egress_activity"
+#: Source events remembered per bin so a redelivered event never counts twice.
+LOCATION_ACTIVITY_EVENT_MEMORY = 200
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+async def record_location_activity(
+    tenant_id: str, entity_id: str, location_id: Optional[str], payload: dict
+) -> Optional[dict]:
+    """Count the recorded place observation in its UTC weekday/hour bin.
+
+    One Gold ``temporal_heatmap`` row per (entity, canonical location fact,
+    UTC weekday, UTC hour). The row names the exact ``location_id`` it counts,
+    and the event that was counted; a redelivered event is not counted again.
+    The count is of recorded place observations (the producer records at most
+    one per person, place and hour), not raw event volume. Errors record
+    nothing and never fail ingestion.
+    """
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    if (
+        not tenant_id
+        or not entity_id
+        or not location_id
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    from datetime import timezone
+
+    observed = observed.astimezone(timezone.utc)
+    day = _WEEKDAYS[observed.weekday()]
+    hour = observed.hour
+    metric_name = f"{LOCATION_ACTIVITY_METRIC_PREFIX}:{location_id}:{day}:{hour:02d}"
+    try:
+        from repositories.lake import GoldRepository, gold_temporal_heatmap
+
+        record_id = GoldRepository.compute_record_id(tenant_id, metric_name, entity_id, "entity")
+        existing = await gold_temporal_heatmap.find_by_id(record_id)
+        prior_count = 0
+        prior_events: list[str] = []
+        if isinstance(existing, dict) and existing.get("tenant_id") == tenant_id:
+            value = existing.get("value") if isinstance(existing.get("value"), dict) else {}
+            dims = existing.get("dimensions") if isinstance(existing.get("dimensions"), dict) else {}
+            if isinstance(value.get("activity_count"), int) and not isinstance(value.get("activity_count"), bool):
+                prior_count = max(value["activity_count"], 0)
+            events = dims.get("source_event_ids")
+            if isinstance(events, list):
+                prior_events = [e for e in events if isinstance(e, str)]
+        event_id = event_id.strip()
+        if event_id in prior_events:
+            return existing
+        events = (prior_events + [event_id])[-LOCATION_ACTIVITY_EVENT_MEMORY:]
+        return await gold_temporal_heatmap.materialize(
+            metric_name=metric_name,
+            entity_id=entity_id,
+            entity_type="entity",
+            value={
+                "location_id": location_id,
+                "day_of_week": day,
+                "hour_utc": hour,
+                "activity_count": prior_count + 1,
+            },
+            dimensions={
+                "location_id": location_id,
+                "day_of_week": day,
+                "hour_utc": hour,
+                "source_event_ids": events,
+            },
+            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
+            tenant_id=tenant_id,
+        )
+    except Exception:  # noqa: BLE001 - activity density is best-effort
+        logger.warning("location activity materialization failed", exc_info=True)
         return None
 
 

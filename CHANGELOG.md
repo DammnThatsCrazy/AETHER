@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Location360 `activity_density` seeded proof: a recorded network-egress place materializes a Gold `temporal_heatmap` row per person, canonical location fact, UTC weekday and hour, naming the exact `location_id` and the counted events (redelivery is not double-counted); the campaign journey proves the slot degraded with Gold and location-fact evidence.
 - Location360 `normalization` seeded proof: network-egress location facts record their normalizer version, the authority's validation version and the raw SDK event reference; the normalization section no longer maps complete lineage to unknown, and the registry limitation text reflects the recorded lineage.
 - Location360 `timezone` seeded proof: the SDK event that records a network-egress place now asserts its device-reported IANA zone for that exact location fact (the timezone authority previously had no producer); the campaign buyer's landing proves the slot.
 - Location360 `risk` seeded proof: a recorded network-egress place on a datacenter network now becomes the person's inferred geographic RiskSignal and assessment citing the exact SDK event (`signal_from_geo_lookup` previously had no producer); the campaign buyer's hosted-VPN landing proves the slot.

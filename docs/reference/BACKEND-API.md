@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:36434131fb67a2ef9c9164acdbd50a69df9294f91bb1c3fc33de168df293bc7b"
+  "services/api/graph/": "sha256:e787da056ce61acca539ca3a0dbb54fe42106436308e972ab579b1c7b2b86d44"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:a8e748ac0bdf6469a1ea28df3190551715770a199ab3577e8cb38db3f9295f25"
@@ -2493,7 +2493,12 @@ recorded transformation lineage: a network-egress fact records its normalizer
 version (`network_egress_location_fact.v1`), the location authority's
 validation version, the raw SDK event reference and its materialization time,
 so complete lineage reads available (the bound section carries the same state);
-facts missing any lineage field stay degraded. These
+facts missing any lineage field stay degraded. Location360's
+`activity_density` slot reads Gold `temporal_heatmap` rows that a recorded
+network-egress place writes: one row per person, canonical location fact, UTC
+weekday and UTC hour, naming the exact `location_id` and the counted SDK
+events (a redelivered event is not counted twice). Counts are recorded place
+observations, not raw event volume, and the slot stays degraded. These
 bindings preserve partial or unknown states and do not promote the technical
 providers' `in_flight` registry status.
 
