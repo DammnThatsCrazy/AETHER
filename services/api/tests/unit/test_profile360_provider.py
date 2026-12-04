@@ -403,7 +403,10 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "communications", TENANT, "entity", USER_ID, 100, WINDOW_START
     )
     section = _section(result, "interactions")
-    assert section.state == "degraded"
+    # An exact, complete recipient read is available; the recipient-only
+    # spine stays a disclosed limitation.
+    assert section.state == "available"
+    assert section.content["reasonCodes"] == ["profile_communication_recipient_message_spine_only"]
     assert section.canonicalAuthorityRefs == ["communication_facts"]
     assert section.content["coverage"] == "recipient_message_spine_with_recorded_consent_only"
     assert section.content["complete"] is False
@@ -429,6 +432,28 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "governance.consent.authority",
     }
     assert "private@example.invalid" not in str(section.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["sender_only", "truncated"])
+async def test_profile_communications_stay_degraded_when_the_read_is_incomplete(variant):
+    rows = [_communication_message()]
+    if variant == "sender_only":
+        rows.append(_communication_message(
+            recipient_entity_id=None, sender_entity_id=USER_ID, consent_state="unknown",
+        ))
+    source = _FakeProfileSource(
+        communications=CommunicationRead(
+            rows=rows, available=True, scope_known=True,
+            truncated=variant == "truncated",
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["interactions"])
+    )
+    section = _section(result, "interactions")
+    assert section.state == "degraded"
+    assert len(section.content["items"]) == 1
 
 
 @pytest.mark.asyncio

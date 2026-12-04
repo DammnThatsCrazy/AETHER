@@ -3847,10 +3847,14 @@ class Profile360Provider:
         }
         if read.truncated:
             reasons.add("profile_communication_read_truncated")
+        # Every message the exact read returned joined as a consent-bound
+        # recipient message and nothing was capped: the read is available,
+        # with the recipient-only spine kept as a disclosed limitation.
+        exact_complete = reasons == {"profile_communication_recipient_message_spine_only"}
         return (
             ProjectionSection(
                 id="interactions",
-                state="degraded",
+                state="available" if exact_complete else "degraded",
                 title="Profile communication activity",
                 content={
                     "coverage": "recipient_message_spine_with_recorded_consent_only",

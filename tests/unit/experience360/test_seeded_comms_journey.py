@@ -141,8 +141,10 @@ def test_messages_keep_the_server_resolved_recipient_and_its_current_consent(jou
 
 def test_the_recipients_profile_shows_their_messages(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["profile360:recipient"]}
-    # Recipient-side message history only: degraded, never unknown.
-    assert slots["communications"]["state"] == "degraded"
+    # Every message joins as a consent-bound recipient message: available,
+    # with the recipient-only history kept as a disclosed limitation.
+    assert slots["communications"]["state"] == "available"
+    assert "slot_disclosed_limitations" in slots["communications"]["reasonCodes"]
     assert slots["communications"]["evidenceRefs"] >= 1
 
 

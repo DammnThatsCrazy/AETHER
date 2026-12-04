@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
-  "services/api/identity/": "sha256:b136665bb5a07513a1b879730b1e391039c40b8ba9772fc3a5a4c4ffbdb6fa0c"
+  "services/api/identity/": "sha256:9e7b69ca60580a7e68431492366fc6c2c02ea4c1ca99df56c3f5258fb607065d"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
@@ -2290,6 +2290,13 @@ identity-owned analytics events for that session. When every resolved session
 has both, and no read is capped, mismatched or unavailable, the slot is
 available; session roster and event-timeline completeness stay disclosed
 limits. Any missing rollup, missing events, foreign-entity event or capped read
+keeps it degraded.
+Profile360 `communications` reads the Silver message spine by the exact profile
+entity and keeps only recipient-side messages bound to a verified
+`comms_provider_identities` record with a recorded consent receipt for that
+binding. When every returned message joins that way and the read is not
+truncated, the slot is available, with the recipient-only spine disclosed;
+a skipped sender-side, unbound or unconsented message, or a truncated read,
 keeps it degraded.
 Profile360 `likely_next_states` rechecks the recorded inference decision and,
 for session models, the exact current identity binding before returning a

@@ -120,6 +120,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # on the recipient citing the persisted hard-bounce RiskSignal; the
         # lake route verifies its single event reference before writing it.
         "risk360": ("anomaly_events",),
+        # communications: the recipient's consent-bound campaign messages,
+        # joined by verified provider identity; the recipient-only spine is a
+        # disclosed limitation.
+        "profile360": ("communications",),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -236,7 +240,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (
-        'communications', 'likely_next_states', 'syndicates',
+        'likely_next_states', 'syndicates',
     ),
     "risk360": (
         'financial_contagion', 'poisoning_evidence',
