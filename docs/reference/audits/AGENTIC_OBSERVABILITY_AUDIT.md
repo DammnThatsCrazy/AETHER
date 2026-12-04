@@ -9,6 +9,8 @@ since_version: 0.1.0
 source_files: [services/api/value/x402/, services/api/actions/agent/, services/api/actions/delegation/engine.py, services/api/actions/agentic_observability/, services/api/actions/agent_marketplace/, services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py, services/api/alembic/versions/20261011_agent_delegated_to_namespace.py, services/api/alembic/versions/20261022_execution_approval_decisions.py, services/api/alembic/versions/20261022_risk_poisoning_evidence.py, services/api/alembic/versions/20261023_commerce_intent_authority.py, services/api/alembic/versions/20261023_support_callback_authority.py, services/api/value/commerce/, services/api/value/economic/economic360_contracts.py, services/api/value/economic/operation_linkage.py, services/api/value/economic/journey_operation_evidence.py, services/api/value/economic/economic360_provider.py, services/api/value/economic/ai_aggregation.py, services/api/journeys/communication360/, services/api/journeys/support360/, services/api/intelligence/workflow/workflow360_provider.py, services/api/identity/account360_provider.py, services/api/shared/intelligence_projections/frame_runtime.py, services/api/repositories/repos.py, services/api/intelligence/fraud_networks/risk360_projection.py, services/api/connectors/integrations/providers/payment_rails/models.py, services/api/connectors/integrations/providers/payment_rails/service.py, services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py, services/api/identity/profile/agent.py, services/api/intelligence/risk360/, services/api/ingestion/ingestion/lifecycle_worker.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/ingestion/silver/projectors/silver_graph_projector.py, services/api/shared/store.py, services/api/workers/runtime/specs.py, packages/sdk/server/src/agent-telemetry.ts, packages/shared/events.ts, packages/shared/contracts/event-registry.json, packages/shared/contracts/intelligence-projection-registry.json, packages/shared/agentic-observability.ts]
 reviewed_source_commits:
   - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. Agentic observability statements are unchanged.'}
+  - commit: "d1173be9"
+    reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. The chargeback product risk statement was updated."
   - commit: "fa28339e9"
     reason: "Reviewed fa28339e9 and 9b7d55daa: malformed or padded Agent360 authority identifiers and Workflow360 action join identifiers fail closed; exact Tool evidence is required. Updated the current-state notes below."
   - commit: "9b7d55daa"
@@ -43,7 +45,7 @@ source_hashes:
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:68a15ee4cfcceded9c39347bdd19b0f69606ebcc8ba23f824dc9adee2df73684"
+  "services/api/identity/account360_provider.py": "sha256:ea57f5e4b3d94105c733c263980a8119c29dd58900a5d79f7caab15e546d471d"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -52,11 +54,11 @@ source_hashes:
   "services/api/intelligence/risk360/": "sha256:a4ddeea0c807619aff5cf27c513bf04d5f23d4a9086cbaf362e740c68a45242b"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
-  "services/api/journeys/support360/": "sha256:99be299b9d4bc7cb20286e0a6c6999e255fae320d449c8032958a251824ad084"
+  "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
-  "services/api/value/commerce/": "sha256:051c8d16a4b65306a99ebe6588024475ea1dc5ea213a649ea3603b463c8a28c8"
+  "services/api/value/commerce/": "sha256:410c19ee54f302729a807b15d5f4cadf11caf559e713858b02b039fdc22d3891"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
   "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
@@ -780,8 +782,9 @@ fails the recorded case event.
 A reported chargeback is also recorded on each persisted catalog product its
 purchase named, as observed, unscored `payment` risk on `product:<id>`
 (`tenant.reported_chargeback.product`), never as a product defect. Commerce360
-product `risk` then reads exact Risk360 records but stays degraded by its
-freshness/history rule.
+product `risk` then reads exact Risk360 records as available, disclosing that
+freshness, history and causality are unresolved; truncated or invalid reads
+stay degraded.
 
 A provider-reported hard email bounce on a recipient resolved through a
 verified identity binding is observed, unscored `communication` risk on that

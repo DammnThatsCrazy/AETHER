@@ -12,6 +12,7 @@ estimated_read_minutes: 60
 toc_depth: 3
 reviewed_source_commits:
   - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. The Risk360 producers paragraph names the renamed hook.'}
+  - {'commit': 'd1173be9', 'reason': 'Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. The commerce product risk and Location360 paragraphs were updated.'}
   - {'commit': 'c607780c', 'reason': "Reviewed c607780c (new services/api/journeys/measurement/connectors/ad_accounts.py account-identity/credential-probe module + its tests). It adds no HTTP surface — the doc's /v1/* endpoint tables are unaffected — so no body change was required."}
   - {'commit': '41e8356b', 'reason': "Reviewed 41e8356b (additive /v1/campaign-sources overview/ad-options/connect/test/account/disable/enable endpoints in services/api/journeys/campaign/routes.py, orchestrated by new ad_source_links.py). This spec's Campaign Management Service section documents the /v1/campaigns CRUD surface and does not enumerate the /v1/campaign-sources registry router (covered in docs/reference/api/CAMPAIGN_360_API.md), so the additions are additive to routes this doc does not describe; no body change was required."}
   - {'commit': 'cef18ae4', 'reason': "Reviewed cef18ae4 (new services/api/tenancy/rights_authority canonical package: rights resolver/decision core, generalization gateway, revocation & impact pipeline, durable rights repositories). It adds no HTTP surface on this lane — all seams are library/package-level, fail-closed, and tenant-scoped — so the doc's /v1/* endpoint tables are unaffected; no body change was required."}
@@ -46,14 +47,14 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:a43ebd2843e2e1c2514bfabb24452d5927c07f88d385264e80183a596f979d14"
-  "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
+  "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
+  "services/api/identity/": "sha256:99d2eab07f3f8f19726412942636cac0cb7f6c7f87c9e332b9d52ef8ac0fa18f"
   "services/api/ingestion/": "sha256:65f64b9e09c7c3cdc3c5603c711f21e8e9ffce8afb5e741867615e9280723d00"
   "services/api/intelligence/": "sha256:a593286b6c90b25279693e5327fd167096794da67211924e58971f554e9b235c"
-  "services/api/journeys/": "sha256:6177a8e44dfef2be7b70a00893209b3f69417f8677cfe3d421de03de4c6d7463"
+  "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:958f7fe7c9fb341528f6804c13c10e0b6d912a67a948ad760a6b92e04c744d78"
+  "services/api/value/": "sha256:c78c0d19a8d4e719dea640a5adeebaddf82323f91f3b5188ac4de210330e1a7b"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2359,8 +2360,9 @@ are assessed (at most 20), each with one unscored RiskSignal
 (`tenant.reported_chargeback.product`) on `product:<id>` citing the adjustment
 and the purchase. It says a payment for an order containing the product was
 disputed, never a product defect. Commerce360's product `risk` reads these
-records; that slot reports any exact product risk record as degraded because
-freshness, history and causality are unresolved.
+records; an exact, untruncated read is available, with unresolved freshness,
+history and causality kept as the slot's disclosed limitation, while invalid
+or truncated reads stay degraded.
 A support lifecycle event `support_case_escalated` or `support_case_reopened`
 ingested through `/v1/support/cases/ingest` on a verified provider connection
 also assesses one observed, unscored `operational` RiskSignal
@@ -2621,7 +2623,12 @@ related slots (`activity_density`, `journeys`, `campaigns`, `profiles`, `value`,
 `risk`) render in their own sections citing only their own authorities, so the
 shared location state section, and with it `place_summary`, `geo_hierarchy`
 and `evidence_trace`, is no longer rejected for citing authorities a slot does
-not declare.
+not declare. An exact, complete join reads available and still carries its limit
+reason as a disclosed limitation; only truncated, incomplete or invalid reads
+stay degraded. This applies to Location360's related slots (each emitting a
+`geographic.related.<slot>` claim routed to that slot), Support360
+`participants` and `conversation_history`, Commerce360 product `risk` and
+Account360 `risk` on directly evidenced assessments.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and

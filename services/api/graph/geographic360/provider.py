@@ -758,6 +758,46 @@ def _label(row: LocationRow) -> str:
     return ", ".join(parts)
 
 
+def _related_slot_claims(
+    request: ProjectionRequest, related_slots: Any
+) -> list[ClaimEnvelope]:
+    """One exact claim per related slot whose join read is available.
+
+    The related reader marks a slot available only for an exact, complete
+    join; its scope, freshness and history limits stay on the slot's reason.
+    """
+    claims: list[ClaimEnvelope] = []
+    if not isinstance(related_slots, dict):
+        return claims
+    for slot_id in sorted(related_slots):
+        slot = related_slots[slot_id]
+        if not isinstance(slot, dict) or slot.get("state") != "available":
+            continue
+        refs = [
+            EvidenceRef.model_validate(raw)
+            for raw in slot.get("evidenceRefs") or []
+            if isinstance(raw, dict)
+        ]
+        if not refs:
+            continue
+        content = slot.get("content") if isinstance(slot.get("content"), dict) else {}
+        join_basis = content.get("joinBasis") or "exact_tenant_scoped_join"
+        claims.append(
+            ClaimEnvelope(
+                id=f"geographic.related.{slot_id}",
+                kind=f"geographic_related_{slot_id}",
+                subject=request.subject,
+                evidenceRefs=refs,
+                claims=[
+                    f"the location's {slot_id} context joins exactly ({join_basis}); "
+                    f"{slot.get('reasonCode') or 'limits disclosed'}"
+                ],
+                domainSlotIds=[slot_id],
+            )
+        )
+    return claims
+
+
 def _primary_row(rows: list[LocationRow]) -> Optional[LocationRow]:
     """The subject's primary "where": highest-priority role, then most recent.
 
@@ -990,6 +1030,7 @@ class Geographic360Provider:
         )
         if timezone_claim is not None:
             claims.append(timezone_claim)
+        claims.extend(_related_slot_claims(request, related_slots))
 
         return ProjectionResult(
             projectionId=self.projection_id,

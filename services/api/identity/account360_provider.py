@@ -2922,9 +2922,19 @@ class Account360Provider:
                 "reason": "account_risk_related_entity_join_not_available",
             },
         }
+        # An evidenced direct account assessment, with a complete member read,
+        # is available: unjoined related context, roster completeness and
+        # freshness stay disclosed on its reasons. Anything less is degraded.
+        risk_state = (
+            "available"
+            if direct_assessment_evidenced
+            and evidence_refs
+            and not (member_risks_read is not None and member_risks_read.truncated)
+            else "degraded"
+        )
         slots[risk_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": risk_state,
                 "content": content,
                 "claims": risk_claims,
                 "provenance": provenance,

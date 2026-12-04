@@ -841,7 +841,7 @@ async def test_risk_slot_joins_exact_catalog_subject_and_preserves_risk_limits()
 
     risk = result.sections[0]
     assert risk.id == "risk"
-    assert risk.state == "degraded"
+    assert risk.state == "available"  # exact, complete records; limits stay disclosed below
     assert risk.canonicalAuthorityRefs == [
         "commerce_product_offer_graph",
         "risk_outputs",

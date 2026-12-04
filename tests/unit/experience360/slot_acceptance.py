@@ -151,7 +151,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # wallets: the tenant's canonical wallet link for the person, read
         # completely (current control and ownership stay unknown).
         "identity360": ("conflicts", "wallets"),
-        "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
+        # profiles: the location's subject is the exact canonical person; the
+        # scope (identity, not place membership) is disclosed.
+        "location360": ("evidence_trace", "geo_hierarchy", "place_summary", "profiles"),
         "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
     "profile": {
@@ -178,6 +180,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "provider": {
         "account360": ("evidence_trace",),
+        # risk: the processor's chargeback is observed payment risk on the
+        # catalog product the disputed order named; an exact, complete read is
+        # available with freshness/history/causality disclosed.
+        "commerce360": ("risk",),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
         # sla: a tenant-adopted provider policy binds the ticket's reported
@@ -197,11 +203,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
-    "commerce360": ('risk',),
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
+        'activity_density', 'campaigns', 'journeys', 'normalization', 'risk', 'timezone',
         'value',
     ),
     "memory360": ('embeddings_meta',),

@@ -651,7 +651,7 @@ async def test_support360_binds_context_sla_journey_resolution_risk_and_evidence
     slots = state["requiredSlots"]
 
     assert slots["case_summary"]["canonicalCaseId"] == case["case_id"]
-    assert slots["participants"]["state"] == "degraded"
+    assert slots["participants"]["state"] == "available"  # exact, complete roster read; history disclosed
     assert slots["participants"]["participants"][0]["canonicalEntityId"] == ENTITY
     assert slots["participants"]["sourceAuthority"] == "communication360_facts"
     assert slots["participants"]["sourceAuthenticationState"] == "tenant_webhook_hmac_verified"

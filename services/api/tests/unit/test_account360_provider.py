@@ -1584,7 +1584,7 @@ async def test_account_risk_reuses_exact_entity_risk_provider_under_slot_policy(
         source="risk_assessments",
         observedAt="2026-10-17T09:55:00Z",
     )
-    assert slot.state == "degraded"
+    assert slot.state == "available"  # evidenced direct assessment; context limits disclosed
     assert slot.content["scope"] == "direct_account_entity_only"
     assert slot.content["coverage"] == {
         "state": "partial",

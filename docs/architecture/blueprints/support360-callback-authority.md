@@ -16,6 +16,8 @@ source_files:
   - services/api/tests/unit/test_support360_provider.py
   - services/api/tests/unit/test_support_callback_authority.py
 reviewed_source_commits:
+  - commit: "d1173be9"
+    reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. Callback schedule and event semantics are unchanged."
   - commit: "3906b500a"
     reason: "Reviewed the current Support360 registry, callback authority, provider, routes, and focused tests. The callback slot contract remains as documented; later provider joins for other Support360 slots do not change callback schedule or event semantics."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
@@ -28,9 +30,9 @@ source_hashes:
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
   "services/api/journeys/support360/callbacks.py": "sha256:839b7619b305ae54cf0b8f384adeab91ab7ffd28d1d1976e4d40fadd068b173b"
   "services/api/journeys/support360/cases.py": "sha256:6d1c04042fcb96e8f9649763243d59aceac9981a91847f79e82881927d48abf4"
-  "services/api/journeys/support360/provider.py": "sha256:8568da882b2019a87dd867cd562dfd2dc687ce51098bc4176d5331e1bf180a01"
+  "services/api/journeys/support360/provider.py": "sha256:c807a4f6c7c6b4d06657261286c8e1c61a959316f28e1b606045626b4f9334c2"
   "services/api/journeys/support360/routes.py": "sha256:6bcb20f4673743ca13b34dc1b1545a12124df38abcca0fdd8318073efd97874e"
-  "services/api/tests/unit/test_support360_provider.py": "sha256:1767f01e79c1ded3182f389ee22fef0042713d1f9b4437a91f8deed52c2d5b04"
+  "services/api/tests/unit/test_support360_provider.py": "sha256:a6eb255e5c1589e070660e3ff16e22cd7c14dca6e198e2ceee607929e2a52e97"
   "services/api/tests/unit/test_support_callback_authority.py": "sha256:9d715ff5ebc3530d53c5d9673d969ec498132b720dceb265fcd9ad3ee588502e"
 canonical_owner: support@aether
 estimated_read_minutes: 8

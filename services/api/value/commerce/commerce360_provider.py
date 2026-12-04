@@ -1424,7 +1424,12 @@ class Commerce360Provider:
             assessments = []
             deduped_evidence = []
         if signals or assessments:
-            state = "degraded"
+            # Exact, complete product/offer risk records are available; their
+            # freshness, history and causality stay disclosed on the reason.
+            # A degraded, truncated or partly invalid read stays degraded.
+            state = (
+                "degraded" if invalid_records or truncated or state == "degraded" else "available"
+            )
             reason = reason or _RISK_PARTIAL_REASON
         elif invalid_records or truncated or state == "degraded":
             state = "degraded"
@@ -2709,7 +2714,7 @@ class Commerce360Provider:
                     )
                 )
 
-        if states.get("risk") == "degraded":
+        if states.get("risk") in {"available", "degraded"}:
             for signal in risk.get("signals", []):
                 signal_id = signal.get("signalId")
                 refs = _parse_evidence_refs(signal.get("evidenceRefs"))

@@ -364,10 +364,10 @@ def _journey() -> dict:
         }
         for surface, kind, subject_id in (("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
-                                          ("commerce360_product", "product", PRODUCT_ID),
-                                          ("commerce360_providerproduct", "product", CATALOG_PROVIDER_PRODUCT_ID)):
+                                          ("commerce360:product", "product", PRODUCT_ID),
+                                          ("commerce360:providerproduct", "product", CATALOG_PROVIDER_PRODUCT_ID)):
             frame = call("POST", "/v1/experience360/frames",
-                         {"surfaceId": surface.split("_")[0], "subject": {"kind": kind, "id": subject_id}})
+                         {"surfaceId": surface.split(":")[0], "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", []),

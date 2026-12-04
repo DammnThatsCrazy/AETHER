@@ -42,6 +42,9 @@ class GeographicRelatedAuthorityReader(Protocol):
     ) -> dict[str, dict[str, Any]]: ...
 
 
+#: An exact, complete join reads ``available``; its freshness, coverage, history
+#: or scope limits stay on ``reasonCode`` and ``freshness`` as disclosures. Only a
+#: truncated or incomplete read is ``degraded``.
 def _slot(
     *,
     state: str,
@@ -269,7 +272,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         )
         evidence[source_ref.id] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("campaign_touchpoint_read_truncated" if truncated else "campaign_touchpoint_freshness_unconfigured"),
             content={
                 "joinBasis": "tenant_scoped_touchpoint.source_event_id_equals_location.source_observation_id",
@@ -346,7 +349,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         source_ref = _source_event_ref(event_id, None)
         evidence[source_ref.id] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("journey_read_truncated" if truncated else "journey_freshness_unconfigured"),
             content={
                 "joinBasis": "tenant_scoped_current_journey.event_ids_contains_location.source_observation_id",
@@ -397,7 +400,7 @@ class RepositoryGeographicRelatedAuthorityReader:
             uri=f"store://identity_profiles/{quote(subject_id, safe='')}",
         )
         return _slot(
-            state="degraded",
+            state="available",
             reason="profile_scope_is_subject_identity_not_place_membership",
             content={
                 "joinBasis": "location_facts.subject_type_and_subject_id_equals_canonical_entity",
@@ -442,8 +445,16 @@ class RepositoryGeographicRelatedAuthorityReader:
             (result["freshness"].get("latestObservedAt") or "" for result in (signals, assessments)),
             default="",
         ) or None
+        # Exact, complete risk reads are available; producer coverage, history
+        # and freshness stay disclosed. A truncated part keeps it degraded.
+        combined_state = (
+            "available"
+            if signals["state"] in {"available", "unknown"}
+            and assessments["state"] in {"available", "unknown"}
+            else "degraded"
+        )
         return _slot(
-            state="degraded",
+            state=combined_state,
             reason="location_risk_producer_policy_history_or_freshness_unresolved",
             content={
                 "locationSpecific": True,
@@ -520,7 +531,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         source_ref = _source_event_ref(event_id, None)
         evidence[(source_ref.id, source_ref.source)] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("risk_signal_read_truncated" if truncated else "risk_freshness_or_policy_unresolved"),
             content={
                 "joinBasis": "tenant_scoped_risk_signal.evidence_refs_contains_exact_location.source_observation_id",
@@ -608,7 +619,7 @@ class RepositoryGeographicRelatedAuthorityReader:
             event_id, None
         )
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("risk_assessment_read_truncated" if truncated else "risk_assessment_producer_coverage_unknown"),
             content={"assessments": linked, "truncated": truncated},
             evidence=list(evidence.values()),
@@ -676,7 +687,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         source_ref = _source_event_ref(event_id, None)
         evidence[(source_ref.id, source_ref.source)] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if incomplete_reasons or source_truncated else "available",
             reason=(
                 "economic_fact_source_incomplete"
                 if incomplete_reasons

@@ -46,8 +46,8 @@ ORDER_REF = "tiktok:shop:seed-shop-7710:5770001"
 MUST_BE_AVAILABLE = {"account360": {"evidence_trace", "evidence_and_limitations"}}
 MUST_PRESENT_WITH_EVIDENCE = {
     "account360": {"account_summary"},
-    "commerce360_product": {"availability_price", "product_offer_summary"},
-    "commerce360_providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
+    "commerce360:product": {"availability_price", "product_offer_summary"},
+    "commerce360:providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
 }
 MUST_PRESENT = {
     "account360": {
@@ -58,8 +58,8 @@ MUST_PRESENT = {
         "evidence_trace",
         "value",
     },
-    "commerce360_product": {"availability_price", "product_offer_summary"},
-    "commerce360_providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
+    "commerce360:product": {"availability_price", "product_offer_summary"},
+    "commerce360:providerproduct": {"availability_price", "catalog_links", "product_offer_summary"},
 }
 
 
@@ -148,7 +148,7 @@ def test_seeded_slots_present_data(journey, surface):
 
 
 @pytest.mark.parametrize(
-    "surface", ["account360", "commerce360", "commerce360_product", "commerce360_providerproduct"]
+    "surface", ["account360", "commerce360", "commerce360:product", "commerce360:providerproduct"]
 )
 def test_seeded_frames_have_no_catalog_defects(journey, surface):
     defects = {
@@ -181,16 +181,16 @@ def test_an_account_with_no_recorded_relationships_reads_empty(journey):
 def test_a_disputed_order_is_payment_risk_on_its_catalog_product(journey):
     """The processor's chargeback on the order is observed risk on the catalog
     product the purchase named: Commerce360 risk reads the exact product's
-    Risk360 records instead of unknown (it stays degraded by the provider's
-    freshness/history rule). The provider-only product had no dispute."""
+    Risk360 records: an exact, complete read is available, with freshness,
+    history and causality disclosed. The provider-only product had no dispute."""
     assert journey["chargeback_accepted"] == 1
-    product = _slots(journey, "commerce360_product")["risk"]
-    assert product["state"] == "degraded", product
+    product = _slots(journey, "commerce360:product")["risk"]
+    assert product["state"] == "available", product
     assert product["evidenceRefs"] >= 1
-    assert "exact_product_or_offer_risk_records_observed_but_freshness_history_and_causality_unresolved" in (
-        product["reasonCodes"]
-    )
-    assert _slots(journey, "commerce360_providerproduct")["risk"]["state"] == "unknown"
+    # Freshness, history and causality limits stay disclosed on the slot.
+    assert "slot_disclosed_limitations" in product["reasonCodes"]
+    assert any("causality remain unknown" in code for code in product["reasonCodes"])
+    assert _slots(journey, "commerce360:providerproduct")["risk"]["state"] == "unknown"
 
 
 def test_the_ticket_carries_its_policy_bound_sla_and_journey_link(journey):

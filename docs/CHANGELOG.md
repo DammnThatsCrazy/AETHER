@@ -55,6 +55,7 @@ source_hashes:
 
 ### Changed
 
+- Experience360 slots no longer cap exact, complete joins at degraded: Location360 related slots (with per-slot `geographic.related.<slot>` claims), Support360 `participants` and `conversation_history`, Commerce360 product `risk` and directly evidenced Account360 `risk` read available and keep their limit as a disclosed limitation; truncated, incomplete or invalid reads stay degraded.
 - Graph writer inventory reflects the removal of the unused lake graph mutation module and the on-chain action recorder cutover to `GraphMutationGateway`; the legacy identity-resolution repository remains the only allowlisted direct writer, with its cluster, merge-approval, and batch routes disabled pending tenant-safe replacement.
 - Loader URL and API origin are canonicalized (`https://cdn.aether.network/v1.js`, `https://api.aether.io`) and enforced by a domain gate. The two origins remain deliberately separate.
 - A failed site install observes as `degraded`, never `missing`: the record exists and says the install is broken, which is evidence.

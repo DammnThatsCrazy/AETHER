@@ -59,7 +59,7 @@ async def test_campaign_slot_joins_only_exact_tenant_source_event(monkeypatch):
     slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
 
     campaign = slots["campaigns"]
-    assert campaign["state"] == "degraded"
+    assert campaign["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert campaign["content"]["locationSpecific"] is True
     assert campaign["content"]["joinBasis"].endswith(
         "touchpoint.source_event_id_equals_location.source_observation_id"
@@ -128,7 +128,7 @@ async def test_journey_slot_requires_explicit_event_membership(monkeypatch):
     slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
 
     journey = slots["journeys"]
-    assert journey["state"] == "degraded"
+    assert journey["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert [item["journeyId"] for item in journey["content"]["records"]] == ["journey-1"]
     assert journey["content"]["records"][0]["matchedEventId"] == EVENT
 
@@ -161,7 +161,7 @@ async def test_profile_slot_uses_only_exact_entity_identity(monkeypatch):
     slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
 
     profile = slots["profiles"]
-    assert profile["state"] == "degraded"
+    assert profile["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert profile["content"]["locationSpecific"] is False
     assert profile["content"]["entityId"] == ENTITY
     assert "sensitive@example.invalid" not in str(profile)
@@ -233,11 +233,11 @@ async def test_risk_and_value_require_exact_source_event_evidence(monkeypatch):
     slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
 
     risk = slots["risk"]
-    assert risk["state"] == "degraded"
+    assert risk["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert [row["signalId"] for row in risk["content"]["signals"]] == ["risk-event-linked"]
     assert risk["content"]["locationSpecific"] is True
     value = slots["value"]
-    assert value["state"] == "degraded"
+    assert value["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert [row["evidenceId"] for row in value["content"]["records"]] == [EVENT]
     # This plane is money-free: the value stays with economic360, reached by evidence id.
     assert "amount" not in value["content"]["records"][0]
@@ -296,7 +296,7 @@ async def test_location_risk_assessment_requires_exact_subject_and_event_evidenc
     )
 
     assert calls == [(TENANT, "entity", ENTITY, 101)]
-    assert risk["state"] == "degraded"
+    assert risk["state"] == "available"  # exact, complete join; limits disclosed on reasonCode
     assert risk["content"]["signals"] == []
     assert [item["assessmentId"] for item in risk["content"]["assessments"]] == [
         "location-assessment-1"
@@ -411,3 +411,27 @@ async def test_provider_places_related_slots_in_required_slot_contract():
         assert not others & set(sections[slot_id].canonicalAuthorityRefs)
     assert not set(state.content["requiredSlots"]) & set(related)
     assert not {f"{slot_id}_authority" for slot_id in related} & set(state.canonicalAuthorityRefs)
+
+
+@pytest.mark.asyncio
+async def test_a_truncated_campaign_read_stays_degraded(monkeypatch):
+    """Only an exact, complete join reads available: more touchpoints than the
+    read cap means the population is partial, so the slot stays degraded."""
+    from journeys.measurement.repositories import touchpoint_repo
+
+    class ManyTouchpoints:
+        async def list_by_source_event(self, tenant_id, source_event_id, *, limit):
+            return [
+                {
+                    "tenant_id": TENANT, "source_event_id": EVENT,
+                    "campaign_id": f"campaign-{index}", "touchpoint_id": f"touchpoint-{index}",
+                    "occurred_at": "2026-10-24T10:00:00+00:00", "channel": "email",
+                    "privacy_class": "behavioral",
+                }
+                for index in range(limit)
+            ]
+
+    monkeypatch.setattr(touchpoint_repo, "TouchpointRepository", ManyTouchpoints)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+    assert slots["campaigns"]["state"] == "degraded"
+    assert slots["campaigns"]["reasonCode"] == "campaign_touchpoint_read_truncated"

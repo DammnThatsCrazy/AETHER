@@ -582,7 +582,7 @@ async def test_canonical_case_joins_only_same_tenant_connection_and_source_case_
     sections = _sections(result)
     slots = sections["state"].content["requiredSlots"]
     history = slots["conversation_history"]
-    assert history["state"] == "degraded"
+    assert history["state"] == "available"  # exact, complete conversation read; history disclosed
     assert history["messageBodyState"] == "suppressed"
     assert history["sourceHistoryComplete"] is False
     assert history["entryCount"] == 1
