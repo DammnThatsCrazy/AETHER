@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Risk360 `anomaly_events` seeded proof: in the comms journey the tenant's alerting records a Gold `anomaly_alert` on the recipient citing the persisted hard-bounce RiskSignal; the lake route verifies its single event reference and Risk360 reads the alert as an available, evidence-backed anomaly event (detector coverage, cause and severity stay unverified).
 - Social360 `propagation` seeded proof: an exact, complete, certified and chronologically ordered FOLLOWS path read is available (component measurements stay a disclosed limitation; conflicted, untimed, truncated or invalid reads stay degraded), proven from the friend-of-friend in the provider journey.
 - Social360 and Risk360 `social_contagion` seeded proof: the provider journey records the buyer's reported chargeback as source-asserted contagion evidence over an observed FOLLOWS path (friend-of-friend, friend, buyer), and both lenses render it as correlated, never causal. Three producer gaps closed on the way: chargeback RiskSignals take `observed_at` from the reported adjustment time, provider-runtime envelopes stamp `provenance.source_trust` with their credential class, and promoted FOLLOWS edges carry the latest source observation time.
 - Location360 network-egress proof: the seeded profile journey's visit arrives from a fixture-geolocated public address, so the person's coarse network place is recorded at ingestion and Location360's related slots receive the exact source observation.

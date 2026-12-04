@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:a26602fd0f15ba75409899969edfc6470ce2739638804ffbf304e6eec24c6c7e"
+  "CHANGELOG.md": "sha256:dcb3927259607db9820788f722255b223dd29249aeb216714d21106d38b0be7a"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Risk360 `anomaly_events` seeded proof: in the comms journey the tenant's alerting records a Gold `anomaly_alert` on the recipient citing the persisted hard-bounce RiskSignal; the lake route verifies its single event reference and Risk360 reads the alert as an available, evidence-backed anomaly event (detector coverage, cause and severity stay unverified).
 - Social360 `propagation` seeded proof: an exact, complete, certified and chronologically ordered FOLLOWS path read is available (component measurements stay a disclosed limitation; conflicted, untimed, truncated or invalid reads stay degraded), proven from the friend-of-friend in the provider journey.
 - Social360 and Risk360 `social_contagion` seeded proof: the provider journey records the buyer's reported chargeback as source-asserted contagion evidence over an observed FOLLOWS path (friend-of-friend, friend, buyer), and both lenses render it as correlated, never causal. Three producer gaps closed on the way: chargeback RiskSignals take `observed_at` from the reported adjustment time, provider-runtime envelopes stamp `provenance.source_trust` with their credential class, and promoted FOLLOWS edges carry the latest source observation time.
 - Seeded journeys prove Social360 `trust_edges` (an authenticated operator trust assertion) and Risk360 `propagation_paths` (a person's reported X follows read beside their persisted assessment); the slot ledger is at 152/196.

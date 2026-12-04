@@ -113,6 +113,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # context (the episode the recipient's own web session formed).
         "journey360": ("communications",),
         "episode360": ("communications",),
+        # anomaly_events: the tenant's alerting records a Gold anomaly_alert
+        # on the recipient citing the persisted hard-bounce RiskSignal; the
+        # lake route verifies its single event reference before writing it.
+        "risk360": ("anomaly_events",),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -230,7 +234,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'syndicates',
     ),
     "risk360": (
-        'anomaly_events', 'financial_contagion', 'poisoning_evidence',
+        'financial_contagion', 'poisoning_evidence',
         'policy_flags',
     ),
     "social360": (

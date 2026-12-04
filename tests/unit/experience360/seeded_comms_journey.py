@@ -230,6 +230,23 @@ def _journey() -> dict:
         })["data"]
         diagnostics["comms_bounce"] = bounce
         _wait_for_outbox(repos)
+        # The tenant's alerting flags that bounce as an anomaly on the
+        # recipient: a Gold anomaly_alert citing the persisted bounce
+        # RiskSignal, whose single event reference the lake route verifies.
+        bounce_signal = next((
+            row for row in repos._IN_MEMORY_STORES.get("risk_signals", {}).values()
+            if row.get("tenant_id") == TENANT and row.get("source") == "provider.email_hard_bounce"
+        ), None)
+        diagnostics["bounce_signal_found"] = bool(bounce_signal)
+        recipient_entity = bounce_signal.get("subject_id") if bounce_signal else None
+        if bounce_signal:
+            diagnostics["anomaly_alert"] = call("POST", "/v1/lake/materialize", {
+                "domain": "identity", "metric_name": "anomaly_alert",
+                "entity_type": "entity", "entity_id": recipient_entity,
+                "value": {"alert": "hard_bounce_on_bound_address"},
+                "dimensions": {"risk_signal_id": bounce_signal["signal_id"]},
+                "source_tag": "seeded_comms_journey_alerting",
+            })["data"]
 
         # The tenant admin mints the webhook signing secret (shown once); from
         # then on deliveries are signed, and a signed delivery may carry the
@@ -313,6 +330,8 @@ def _journey() -> dict:
             ("communications360:conversation", "communications360", "thread", CONVERSATION),
             ("communications360:reply", "communications360", "message", REPLY),
         ]
+        if recipient_entity:
+            reads.append(("risk360:recipient", "risk360", "entity", recipient_entity))
         if journey_id:
             reads.append(("communications360:journey", "communications360", "journey", journey_id))
             reads.append(("journey360", "journey360", "journey", journey_id))
