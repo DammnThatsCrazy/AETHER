@@ -34,7 +34,8 @@ API call.
 
 Run a BFS traversal from the anchor entity and persist the result.
 
-The routes mount only when `FEATURE_FLOW_TRACE` is on; the `/v1/flow-trace`
+The routes mount only when `FEATURE_FLOW_TRACE` is on (staging enables it in
+`config/release/feature_flags/staging.yaml`; production keeps it off); the `/v1/flow-trace`
 prefix is classified in `config/route_registry.yaml`. When a persisted path
 closes a cycle (`contains_cycle`), each entity on it and the cycle path itself
 (Risk360 subject `contagion_path:<path id>`) get a derived `transaction`

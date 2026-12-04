@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Staging enables `FEATURE_FLOW_TRACE` (its `on` list and `task_environment`), so `/v1/flow-trace` mounts in staging and traced round trips reach Risk360 `financial_contagion`; production keeps it off.
 - Risk360 `financial_contagion` seeded proof: a traced closed transfer cycle records derived `transaction` risk on each entity and on the cycle path, citing the exact transfers (return-ratio score); unbounded-window contagion-path frames read the current state; `/v1/flow-trace` is classified in the route registry so `FEATURE_FLOW_TRACE` no longer fails startup. The social journey's Alice→Bob→Carol→Alice round trip proves the slot available.
 - Risk360 `poisoning_evidence` seeded proof: an SDK event claiming a canonical campaign id the tenant does not own records `campaign_spoofing` detector evidence on the person, citing the event; the campaign journey's forged link proves the slot available.
 - Location360 `activity_density` seeded proof: a recorded network-egress place materializes a Gold `temporal_heatmap` row per person, canonical location fact, UTC weekday and hour, naming the exact `location_id` and the counted events (redelivery is not double-counted); a complete exact read reads available, proven by the campaign journey.

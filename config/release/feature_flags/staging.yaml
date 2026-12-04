@@ -132,6 +132,7 @@ runtime:
       - AETHER_PROVIDER_PRIVY_ENABLED
       - AETHER_SOCIAL360_ENABLED
       - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
+      - FEATURE_FLOW_TRACE
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -214,6 +215,10 @@ runtime:
       # Agent behavior snapshots, drift and Risk360 assessments: the supervised
       # job plus a per-agent pass when that agent's own execution facts land.
       - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
+      # Flow-of-funds trace routes (/v1/flow-trace). A traced closed transfer
+      # cycle becomes transaction risk on each entity and the cycle path
+      # (Risk360 financial_contagion). Production stays off until reviewed.
+      - FEATURE_FLOW_TRACE
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -327,7 +332,6 @@ runtime:
       - DEBUG
       - ENABLE_EXTRACTION_DEFENSE
       - ENABLE_EXTRACTION_MESH
-      - FEATURE_FLOW_TRACE
       - FEATURE_FRAUD_NETWORKS
       - FEATURE_RISK_OVERLAYS
       - FIRST_ADMIN_BOOTSTRAP_ENABLED

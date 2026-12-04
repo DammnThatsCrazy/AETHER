@@ -13,7 +13,6 @@ Prints one JSON document; ``test_seeded_social_journey.py`` asserts it.
 from __future__ import annotations
 
 import json
-import os
 import logging
 import sys
 import time
@@ -157,8 +156,5 @@ def _journey() -> dict:
 
 if __name__ == "__main__":
     _apply_staging_flags()
-    # Flow-of-funds tracing is not a staging flag yet; the journey turns it on
-    # to trace the seeded round trip.
-    os.environ["FEATURE_FLOW_TRACE"] = "true"
     logging.disable(logging.WARNING)
     print("SEEDED_SOCIAL_RESULT " + json.dumps(_journey(), default=str))
