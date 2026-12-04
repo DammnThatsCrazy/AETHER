@@ -38,7 +38,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:3dc1a83b21164014a5b6b288de626ad2160c7fa2b67246983c2811bc490867a5"
+  "services/api/identity/identity/": "sha256:0f5d2bc47dbd797af4bdc0a7c7fbc6641a0cbcb4dfb9d9c3cc47acf0973e3c5f"
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:f5db887433b44583a684a9a8fab207946bebd798fe0f8d4440bc57ce9dd816e4"
@@ -134,7 +134,11 @@ recorded time; neither establishes current control or complete wallet
 ownership. The response distinguishes linked wallets from historical proofs,
 reports read coverage and truncation, and exposes opaque evidence references
 without wallet addresses, wallet identifiers, or identifier hashes. No rows in
-these authorities leaves wallet presence unknown rather than empty.
+these authorities leaves wallet presence unknown rather than empty. A complete
+exact read of linked wallets (registry and proof reads both succeed, nothing
+truncated) makes the slot `available` with reason
+`complete_exact_wallet_inventory_current_control_unknown`; proofs alone, or a
+failed proof read, keep it `partial`.
 
 The `devices_sessions` slot exposes identifier-type metadata only
 (`device_id`, `installation_id`, or `session_id`) from exact tenant-scoped

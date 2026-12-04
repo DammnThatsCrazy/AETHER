@@ -128,7 +128,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "profile360": ("evidence_trace",),
     },
     "people_slots": {
-        "identity360": ("conflicts",),
+        # wallets: the tenant's canonical wallet link for the person, read
+        # completely (current control and ownership stay unknown).
+        "identity360": ("conflicts", "wallets"),
         "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
         "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
@@ -167,7 +169,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
     "episode360": ('agent_handoffs', 'risk_flags'),
-    "identity360": ('wallets',),
     "journey360": ('dropoffs', 'recommended_actions'),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',

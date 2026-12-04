@@ -981,7 +981,10 @@ async def test_wallet_slot_joins_exact_tenant_inventory_without_echoing_wallet_i
     )
 
     wallets = result.slot("wallets")
-    assert wallets.state == "partial"
+    # A complete exact registry read lists every linked wallet; current
+    # control and ownership stay unknown.
+    assert wallets.state == "available"
+    assert wallets.reason == "complete_exact_wallet_inventory_current_control_unknown"
     assert wallets.content["inventoryState"] == "available"
     assert wallets.content["ownershipState"] == "unknown"
     assert wallets.content["currentControl"] == "unknown"

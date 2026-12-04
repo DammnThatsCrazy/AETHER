@@ -40,7 +40,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:919740b41a1e8a5dc971c1f287ac7a3be4a7e3259adb067ab4f82059512c809e"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
-  "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
+  "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:7cd8c94475760e0c06403f62612c870268533319a48f36f31437eea98a621928"
   "services/api/intelligence/": "sha256:73b7c3a7c333c82d62db602793fa3a77700c73ecb85fb926afd9fabf4bc4b823"
   "services/api/journeys/": "sha256:8657b9bff7c5c6a3b07aefcff3c90b0844fda70899005c586f9cb0242a8aa103"
@@ -2681,7 +2681,9 @@ The current 2026-10-23 provider wave adds partial Identity360
 `identifier_inventory`, `namespace_map`, and `aliases` rows with record-level
 evidence. `namespace_map` resolves only the exact recorded `source_system_id`
 against the loaded provider runtime registry, returning allowlisted metadata;
-registry freshness remains unknown. Social360's `syndicates` slot now binds
+registry freshness remains unknown. Identity360 `wallets` is available on a
+complete exact read of the person's `entity_wallets` links (current control and
+ownership stay unknown). Social360's `syndicates` slot now binds
 explicitly opted-in membership to an exact tenant entity and current
 `MEMBER_OF` graph mutation ledger edge; roster completeness, historical
 membership, and freshness remain unknown. Value360's `attribution_credits` slot now rejoins each credit's
