@@ -122,6 +122,12 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
                                          consent_subject_ids=[user_id])
     if outcome is not None and outcome.recorded:
         _recent.mark(key)
+        # The same server lookup can carry a datacenter indicator: once the
+        # place is recorded under the tenant's policy and the person's consent,
+        # that indicator becomes the person's geographic risk, citing this event.
+        from intelligence.risk360.assessment_producer import assess_network_egress_risk
+
+        await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
     return outcome
 
 

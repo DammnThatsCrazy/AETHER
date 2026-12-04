@@ -980,8 +980,13 @@ def signal_from_geo_lookup(
     subject_id: str,
     tenant_id: str,
     observed_at: Optional[datetime] = None,
+    source_event_id: Optional[str] = None,
 ) -> list[RiskSignal]:
     """Adapt a :class:`ingestion.ingestion.geo_provider.GeoLookup` into a signal.
+
+    ``source_event_id`` is the SDK event whose request the lookup enriched; when
+    given, the signal also cites that exact event (Location360 joins a person's
+    place and its risk by that event).
 
     Only a ``ready`` lookup with a genuine datacenter likelihood (>0) yields a
     risk signal: the geographic dimension, ``inferred`` claim (geo enrichment is
@@ -1015,6 +1020,14 @@ def signal_from_geo_lookup(
         source="geo.enrichment",
         observedAt=_as_observed_at(observed_at),
     )
+    refs = [ref]
+    if isinstance(source_event_id, str) and source_event_id.strip():
+        refs.append(EvidenceRef(
+            id=source_event_id.strip(),
+            type="event",
+            source="ingestion.sdk_event",
+            observedAt=_as_observed_at(observed_at),
+        ))
     return [
         RiskSignal(
             signal_id=_signal_id(
@@ -1033,7 +1046,7 @@ def signal_from_geo_lookup(
             subject_id=subject_id,
             risk_dimension=GEO_DIMENSION,
             claim_state=EpistemicStatus.INFERRED,
-            evidence_refs=[ref],
+            evidence_refs=refs,
             source="geo.enrichment",
             detector_version=detector_version,
             observed_at=observed_at,

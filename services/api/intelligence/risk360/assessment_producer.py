@@ -215,6 +215,61 @@ async def assess_reported_agent_risk(
         return None
 
 
+async def assess_network_egress_risk(
+    *,
+    tenant_id: str,
+    entity_id: str,
+    payload: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess the person whose SDK event arrived from a datacenter network.
+
+    The ingestion enricher stamps the coarse lookup on ``server_context``; a
+    ready lookup with a datacenter likelihood above zero becomes one inferred
+    geographic RiskSignal on ``entity:<entity_id>`` citing the exact event
+    (``signal_from_geo_lookup``). Residential or unknown networks produce
+    nothing. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_geo_lookup
+
+    try:
+        context = payload.get("server_context") if isinstance(payload, Mapping) else None
+        if not isinstance(context, Mapping) or context.get("enrichment_state") != "ready":
+            return None
+        observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
+        signals = signal_from_geo_lookup(
+            {
+                "state": "ready",
+                "datacenter_likelihood": context.get("datacenter_likelihood") or 0.0,
+                "asn_class": context.get("asn_class"),
+                "provider_database_version": context.get("provider_database_version"),
+            },
+            subject_kind="entity", subject_id=entity_id, tenant_id=tenant_id,
+            observed_at=observed, source_event_id=payload.get("event_id"),
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="entity", subject_id=entity_id,
+            new_signals=signals, observed_at=observed,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "network_egress"})
+        logger.warning("network egress risk assessment failed: %s", type(exc).__name__)
+        return None
+
+
+def _parse_observed_at(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
 async def assess_reported_chargeback(
     *,
     tenant_id: str,
@@ -403,6 +458,7 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
-           "assess_event_device_integrity", "assess_recipients_for_persisted_comms_facts",
+           "assess_event_device_integrity", "assess_network_egress_risk",
+           "assess_recipients_for_persisted_comms_facts",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]

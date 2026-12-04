@@ -92,7 +92,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # the landing event, joins that event's canonical campaign touchpoint.
         # journeys: the buyer's SDK-user journey (read through the entity's
         # resolved SDK user ids) records the landing event among its event ids.
-        "location360": ("campaigns", "journeys"),
+        # risk: the landing's network lookup (a hosted VPN, a datacenter network)
+        # is the person's geographic RiskSignal and assessment citing that event.
+        "location360": ("campaigns", "journeys", "risk"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -246,7 +248,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'normalization', 'risk', 'timezone', 'value',
+        'activity_density', 'normalization', 'timezone', 'value',
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (

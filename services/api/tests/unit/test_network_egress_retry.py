@@ -53,3 +53,40 @@ async def test_an_event_before_identity_resolves_does_not_hide_the_place(wired):
     # Once stored, repeats from the same place are skipped.
     assert await producers.record_network_egress(_payload("evt-3"), "t1") is None
     assert wired["recorded"] == ["evt-2"]
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_place_assesses_its_network_risk_for_the_person(wired, monkeypatch):
+    import intelligence.risk360.assessment_producer as producer
+
+    calls = []
+
+    async def _assess(*, tenant_id, entity_id, payload):
+        calls.append((tenant_id, entity_id, payload["event_id"]))
+
+    monkeypatch.setattr(producer, "assess_network_egress_risk", _assess)
+    # Not resolved yet: no place, so no risk derived from the lookup.
+    assert await producers.record_network_egress(_payload("evt-1"), "t1") is None
+    assert calls == []
+    wired["entity"] = "entity-1"
+    assert (await producers.record_network_egress(_payload("evt-2"), "t1")).recorded
+    assert calls == [("t1", "entity-1", "evt-2")]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_place_derives_no_network_risk(wired, monkeypatch):
+    import intelligence.risk360.assessment_producer as producer
+
+    calls = []
+
+    async def _assess(**kwargs):
+        calls.append(kwargs)
+
+    async def _refused(fact, *, source, consent_subject_ids):
+        return SimpleNamespace(recorded=False)
+
+    monkeypatch.setattr(producer, "assess_network_egress_risk", _assess)
+    monkeypatch.setattr(producers, "record_location_fact", _refused)
+    wired["entity"] = "entity-1"
+    assert not (await producers.record_network_egress(_payload("evt-2"), "t1")).recorded
+    assert calls == []

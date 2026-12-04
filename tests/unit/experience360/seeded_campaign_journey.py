@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import _apply_staging_flags  # noqa: E402
-from seeded_profile_journey import VISIT_IP, _install_visit_geo  # noqa: E402
+from seeded_profile_journey import VISIT_IP  # noqa: E402
 
 TENANT = "local-development"
 ANONYMOUS = "seed-campaign-anon-1"
@@ -76,6 +76,17 @@ def _context(campaign_id: str, sequence: int, page: dict) -> dict:
     }
 
 
+def _install_vpn_egress_geo() -> None:
+    """The buyer browses through a hosted VPN: a coarse place on a datacenter network."""
+    from ingestion.ingestion import context_enricher
+    from ingestion.ingestion.geo_provider import DeterministicTestGeoProvider, GeoLookup
+
+    geo = DeterministicTestGeoProvider({VISIT_IP: GeoLookup(
+        state="ready", country_code="US", region_code="CA", city="San Francisco",
+        asn_class="datacenter", datacenter_likelihood=0.6, provider="deterministic_test")})
+    context_enricher.default_geo_provider = lambda: geo
+
+
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
@@ -111,9 +122,11 @@ def _journey() -> dict:
         })
         # The tenant records network-egress places, so the campaign landing's
         # coarse place is recorded keyed by the SDK event it arrived with, and
-        # Location360 joins it to that event's campaign touchpoint.
+        # Location360 joins it to that event's campaign touchpoint. The buyer's
+        # hosted VPN egress is a datacenter network: the same lookup becomes the
+        # person's geographic risk citing that event (Location360 risk).
         call("PUT", "/v1/geo/policy", {"enabled_sources": ["network_egress"]})
-        _install_visit_geo()
+        _install_vpn_egress_geo()
         visitor = TestClient(main.app, base_url="https://testserver",
                              client=(VISIT_IP, 50000), cookies=client.cookies)
         landing = {"url": "https://shop.example/spring?utm_source=newsletter&utm_medium=email"

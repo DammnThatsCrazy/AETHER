@@ -52,7 +52,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:7483a55eb0194f03f53df5f730f089358925d78c84c3110d62d947f87963b65a"
+  "services/api/intelligence/risk360/": "sha256:cb8f28f70a22344d26e6531fa59f67c50efc5c55f6bf08bf0252f4c77f3d9737"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
@@ -782,6 +782,15 @@ unscored `operational` RiskSignal (`provider.support_case_lifecycle`) on
 the case event carries. It records that the case escalated or reopened, never
 why, how severe it was, or that anyone acted badly; a risk-store outage never
 fails the recorded case event.
+
+A person's network egress also has a Risk360 producer: once a visit's coarse
+place is recorded (the tenant enabled network-egress places and the person
+consented to location), a ready lookup with a datacenter likelihood above zero
+becomes one inferred `geographic` RiskSignal (`geo.enrichment`) on
+`entity:<id>`, scored with that likelihood and citing the exact SDK event, and
+the person is assessed. Residential or unknown networks produce nothing, no
+raw IP is stored, and a risk-store outage never fails ingestion. Location360
+`risk` joins that signal and assessment to the place by the same event.
 
 A reported chargeback is also recorded on each persisted catalog product its
 purchase named, as observed, unscored `payment` risk on `product:<id>`

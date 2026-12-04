@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:5436540e067924468f3cbb2e031559bd061f8dd4a2520f09a55b5eabf1224a05"
+  "CHANGELOG.md": "sha256:8aa2fce992a63d88c3c2f6aea275f454bc825611f182ffdd54e02d9e84154239"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Location360 `risk` seeded proof: a recorded network-egress place on a datacenter network now becomes the person's inferred geographic RiskSignal and assessment citing the exact SDK event (`signal_from_geo_lookup` previously had no producer); the campaign buyer's hosted-VPN landing proves the slot.
 - Location360 `journeys` seeded proof: the journey compiler records each version's source event ids (`event_ids`, previously never written), and Location360 reads journeys through the entity's resolved SDK user ids, so the campaign buyer's journey joins the landing event's place.
 - Location360 `campaigns` seeded proof: the campaign journey's known customer lands from the newsletter, the landing's network place is recorded keyed by the landing event and joins its canonical campaign touchpoint; organic touchpoints (no canonical campaign yet) are skipped instead of reading invalid.
 - Social360 `syndicates` seeded proof: the profile journey reads Social360 for the person after the governed cohort membership; verified, uncapped membership is available with roster completeness, history and freshness disclosed (a capped scan or membership-read reason stays degraded).
