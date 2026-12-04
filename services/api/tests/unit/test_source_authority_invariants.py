@@ -62,6 +62,23 @@ def test_provider_events_cannot_carry_rights_references():
     assert envelope.source.source_relationship == "unclassified"
 
 
+def test_provider_envelopes_carry_gateway_source_trust():
+    """The provider bridge stores its envelope without the gateway's stamping;
+    source trust still follows the gateway rule (the credential class), and
+    a payload can never set it."""
+    from ingestion.ingestion.adapters.provider import ProviderIngressAdapter
+
+    adapter = ProviderIngressAdapter()
+    envelope = adapter.build_observation_envelope({
+        "event_id": "e1", "tenant_id": "t1", "event_type": "commerce.order.created",
+        "occurred_at": "2026-11-21T00:00:00Z", "observed_at": "2026-11-21T00:00:01Z",
+        "provider_identity": "shopify.admin.orders_read", "source_record_id": "raw1",
+        "data": {"source_trust": "FORGED"}, "context": {"source_trust": "FORGED"},
+    }, raw_record=None)
+    assert envelope.provenance.source_trust == envelope.provenance.credential_class
+    assert envelope.provenance.source_trust == adapter.credential_class
+
+
 # ── #12 ─────────────────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio

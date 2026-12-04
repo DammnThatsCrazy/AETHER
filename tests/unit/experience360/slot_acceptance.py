@@ -199,6 +199,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
             "agents", "callbacks", "case_summary", "evidence_trace", "journey_links",
             "resolution", "risk", "sla",
         ),
+        # social_contagion: the tenant asserts that the buyer's chargeback
+        # reached them over an observed FOLLOWS path (friend-of-friend ->
+        # friend -> buyer), citing the provider source observation; both
+        # lenses render it as correlated, never causal.
+        "risk360": ("social_contagion",),
+        "social360": ("social_contagion",),
     },
 }
 
@@ -222,10 +228,10 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "risk360": (
         'anomaly_events', 'financial_contagion', 'poisoning_evidence',
-        'policy_flags', 'social_contagion',
+        'policy_flags',
     ),
     "social360": (
-        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates',
+        'influence_paths', 'propagation', 'risk_edges', 'syndicates',
     ),
     "support360": (
         'conversation_history', 'participants',

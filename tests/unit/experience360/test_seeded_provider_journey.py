@@ -203,3 +203,15 @@ def test_the_ticket_carries_its_policy_bound_sla_and_journey_link(journey):
     assert slots["sla"]["evidenceRefs"] >= 3
     assert slots["journey_links"]["state"] == "available", slots["journey_links"]
     assert slots["journey_links"]["evidenceRefs"] >= 1
+
+
+def test_the_buyers_chargeback_reads_as_correlated_social_contagion(journey):
+    """The tenant asserted that the buyer's reported chargeback travelled an
+    observed FOLLOWS path (friend-of-friend -> friend -> buyer), citing the
+    provider source observation. Social360 and Risk360 both render it from the
+    exact record, evidence-backed and disclosed as correlation, not causation."""
+    for surface in ("social360", "risk360"):
+        slot = _slots(journey, surface)["social_contagion"]
+        assert slot["state"] == "available", (surface, slot)
+        assert slot["evidenceRefs"] >= 3, (surface, slot)
+        assert any("correlated" in reason for reason in slot["reasonCodes"]), (surface, slot)

@@ -39,6 +39,8 @@ async def test_a_follow_between_two_bound_people_is_promoted(projected) -> None:
         "FOLLOWS", "person-a", "person-b")
     assert assertion.tenant_id == "t-1"
     assert assertion.evidence_refs == ["social:x:connection:x:a-x:b"]
+    # The source follow time rides on the edge so readers can order paths.
+    assert assertion.observed_at == "2026-11-26T09:00:00+00:00"
 
 
 @pytest.mark.asyncio
@@ -79,3 +81,20 @@ async def test_bare_refs_look_up_silver_bindings_by_platform_identity(monkeypatc
     counts = await follows_promotion.promote_follows("t-1", [_follow("a", "b")], {}, "x")
     assert counts["projected"] == 1
     assert looked_up == ["x:a", "x:b"]
+
+
+def test_the_edge_carries_the_latest_aware_observation_time() -> None:
+    from types import SimpleNamespace
+
+    from shared.relationship_spine.promotion import RelationshipAssertion, _latest_observed_at, edge_from_assertion
+
+    observations = [SimpleNamespace(observed_at=v) for v in (
+        "2026-11-26T09:00:00Z", "2026-11-27T08:00:00+02:00", "2026-11-28T00:00:00", "not-a-time")]
+    assert _latest_observed_at(observations) == "2026-11-27T06:00:00+00:00"
+    assert _latest_observed_at([SimpleNamespace(observed_at="2026-11-28T00:00:00")]) is None
+    assertion = RelationshipAssertion(
+        assertion_id="a", tenant_id="t", predicate="FOLLOWS", edge_type="FOLLOWS",
+        source_entity_id="p-a", target_entity_id="p-b", confidence=0.6,
+        valid_from="2026-12-01T00:00:00+00:00", claim_ceiling="observed", promotion_policy="p",
+        observed_at="2026-11-27T06:00:00+00:00")
+    assert edge_from_assertion(assertion).properties["observed_at"] == "2026-11-27T06:00:00+00:00"

@@ -36,6 +36,7 @@ but the write helpers no-op with ``DISABLED`` so nothing reaches the graph.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 from dataclasses import dataclass, field
 from enum import Enum
@@ -161,6 +162,10 @@ class RelationshipAssertion:
     claim_ceiling: str
     promotion_policy: str
     evidence_refs: list[str] = field(default_factory=list)
+    # Latest timezone-aware source observation time among the supporting
+    # evidence. Distinct from valid_from (promotion time): it lets readers
+    # order observed relationships chronologically. None when unknown.
+    observed_at: Optional[str] = None
     provenance: str = "relationship_promotion"
     actor_kind: str = "system"
     actor_id: str = "relationship_promotion"
@@ -375,6 +380,7 @@ def evaluate_promotion(
         claim_ceiling=claim_ceiling,
         promotion_policy=PROMOTION_POLICY_REF,
         evidence_refs=[o.observation_id for o in group.supporting],
+        observed_at=_latest_observed_at(group.supporting),
     )
     return EvaluationResult(
         verdict=PromotionVerdict.PROMOTE,
@@ -388,6 +394,22 @@ def evaluate_promotion(
         distinct_active_days=group.distinct_active_days,
         assertion=assertion,
     )
+
+
+def _latest_observed_at(observations: Any) -> Optional[str]:
+    """Latest timezone-aware observation time, as UTC ISO; naive/unparseable are skipped."""
+    latest: Optional[_dt.datetime] = None
+    for observation in observations:
+        try:
+            parsed = _dt.datetime.fromisoformat(str(observation.observed_at).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            continue
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            continue
+        parsed = parsed.astimezone(_dt.timezone.utc)
+        if latest is None or parsed > latest:
+            latest = parsed
+    return latest.isoformat() if latest is not None else None
 
 
 def edge_from_assertion(assertion: RelationshipAssertion) -> Edge:
@@ -411,6 +433,7 @@ def edge_from_assertion(assertion: RelationshipAssertion) -> Edge:
         "claim_ceiling": assertion.claim_ceiling,
         "promotion_policy": assertion.promotion_policy,
         "evidence_refs": assertion.evidence_refs,
+        "observed_at": assertion.observed_at,
     }
     props.update({k: v for k, v in extras.items() if v is not None})
     return Edge(

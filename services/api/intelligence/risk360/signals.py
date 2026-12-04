@@ -39,7 +39,7 @@ import math
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 from urllib.parse import quote
 
@@ -191,6 +191,19 @@ def _field(artifact: Any, name: str, default: Any = None) -> Any:
     if isinstance(artifact, Mapping):
         return artifact.get(name, default)
     return getattr(artifact, name, default)
+
+
+def _signal_observed_at(observed_at: Optional[datetime], reported: Any) -> Optional[datetime]:
+    """The signal's own time: the caller's, else the reported event time (never fabricated)."""
+    if observed_at is not None:
+        return observed_at
+    if not reported:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(reported).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
 
 def _as_observed_at(observed_at: Optional[datetime], fallback: Any = None) -> Optional[str]:
@@ -694,7 +707,7 @@ def signal_from_reported_chargeback(
             source=REPORTED_CHARGEBACK_SOURCE,
             detector_version="reported_chargeback/1",
             score=score,
-            observed_at=observed_at,
+            observed_at=_signal_observed_at(observed_at, occurred_at),
         )
     ]
 
@@ -764,7 +777,7 @@ def signal_from_disputed_product_order(
             evidence_refs=refs,
             source=DISPUTED_PRODUCT_ORDER_SOURCE,
             detector_version="reported_chargeback_product/1",
-            observed_at=observed_at,
+            observed_at=_signal_observed_at(observed_at, occurred_at),
         )
     ]
 

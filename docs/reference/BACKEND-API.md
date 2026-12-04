@@ -11,6 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 60
 toc_depth: 3
 reviewed_source_commits:
+  - {'commit': '0791c025', 'reason': 'Reviewed the social contagion producer fixes: chargeback RiskSignals take observed_at from the reported adjustment time, provider-runtime envelopes stamp provenance.source_trust with their credential class, and promoted FOLLOWS edges carry the latest source observation time. The contagion endpoint row, the social records row and the chargeback paragraph were updated.'}
   - {'commit': '461c56f9', 'reason': 'Reviewed the person vertex change: identity resolution ensures the ENTITY vertex of each resolved canonical person (identity_resolved marker) through the mutation gateway, and POST /v1/entities marks tenant registrations (tenant_registered, registration_source tenant_api); neither overwrites the other.'}
   - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. The Risk360 producers paragraph names the renamed hook.'}
   - {'commit': 'd1173be9', 'reason': 'Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. The commerce product risk and Location360 paragraphs were updated.'}
@@ -50,8 +51,8 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
   "services/api/identity/": "sha256:83da21b23034a70f618f35ed6ad7bd12c9c71afc4ffdb825946c6bfcf1233133"
-  "services/api/ingestion/": "sha256:65f64b9e09c7c3cdc3c5603c711f21e8e9ffce8afb5e741867615e9280723d00"
-  "services/api/intelligence/": "sha256:a593286b6c90b25279693e5327fd167096794da67211924e58971f554e9b235c"
+  "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
+  "services/api/intelligence/": "sha256:28621235549e76b999373549abc3eca24cd115f3408c7b8ac610f8352aea220c"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2136,8 +2137,8 @@ authenticated tenant and actor rather than caller-supplied identity:
 | POST | `/v1/workflows/definitions` | Register an immutable Workflow360 definition revision with typed trigger and step configuration; write authorization required |
 | GET | `/v1/workflows/definitions/{workflow_id}` | Read the latest exact-tenant revision; incomplete or unavailable authority reads return 503 |
 | POST | `/v1/social360/evidence/trust-edges` | Record an operator trust assertion against exact canonical entity and event evidence; admin permission required |
-| POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals; write permission required |
-| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`, and a nested `records` array in `fields` is dropped so every projected record passes the same checks; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people (a bare account id is read as `<platform>:<id>`, the same canonical social identity the Silver projector stores) is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; write permission required |
+| POST | `/v1/social360/evidence/contagion` | Record source-asserted transmission evidence against an exact observed path and linked risk signals. The cited source observation must be a Bronze row with ingress rights and a non-empty `provenance.source_trust`; provider-runtime envelopes now stamp it with their credential class (`VERIFIED_WEBHOOK` for signed webhooks), the same value the gateway records. Path edges must carry timezone-aware `observed_at` in chronological order no later than the record's `observed_at`, and each risk signal must be on a path entity with a parseable `observed_at`; write permission required |
+| POST | `/v1/social360/records` | Tenant social records (`identity`, `connection`, `interaction`, `content`, `community_membership`, `metric`) for one `platform` into the Social Silver plane (Bronze then the validated-events topic); provenance is stamped `tenant_imported` / `imported_source`, and a nested `records` array in `fields` is dropped so every projected record passes the same checks; an identity binds to a canonical person only from a server-held credential or a valid tenant webhook signature and only to an entity in the tenant registry; a `follow` connection whose two identities are bound to canonical people (a bare account id is read as `<platform>:<id>`, the same canonical social identity the Silver projector stores) is promoted to a governed `FOLLOWS` graph edge through relationship promotion (registry floor, idempotent; needs `AETHER_SOCIAL360_ENABLED`, on in staging), and the response reports `follows_promoted`; the promoted edge carries `observed_at`, the latest timezone-aware source observation time among its supporting follows (distinct from `valid_from`, the promotion time), which contagion evidence uses to check path chronology; write permission required |
 
 Workflow definitions do not certify run execution. Social assertions do not
 mutate graph relationships or prove contagion. Their frame reads retain
@@ -2352,8 +2353,11 @@ observed `payment` RiskSignal
 `store://revenue_adjustments/<adjustment_id>`. Its score is the measured disputed
 share of that purchase (disputed amount over purchase gross value, capped at 1),
 or `None` when either amount is unknown; it records a disputed payment, never a
-fraud finding. That assessed payment dimension is what Value360's
-`financial_risk` slot joins. Refunds are not risk.
+fraud finding. Both chargeback signals take their `observed_at` from the
+adjustment's reported `occurred_at` (timezone-aware; an unparseable or missing
+time leaves it unset, never fabricated), so Social360 contagion evidence can
+order them against the FOLLOWS path. That assessed payment dimension is what
+Value360's `financial_risk` slot joins. Refunds are not risk.
 The same stored chargeback is also observed `payment` risk on each catalog
 product the purchase named (`assess_disputed_products`): only ids in the
 purchase's `product_ids` that resolve to the tenant's persisted catalog product
