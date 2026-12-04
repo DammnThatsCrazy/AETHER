@@ -120,7 +120,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Tenant-side computed commerce value for the person (gross, refunds, net).
         # ltv: the buyer's paid Shopify order becomes a canonical purchase
         # conversion (commerce_conversion_producer), read complete and exact.
-        "value360": ("evidence_trace", "ltv", "value_summary", "web2_value", "web3_value"),
+        # revenue_events: the shop's reported partial refund names the same
+        # order, so it is a revenue adjustment on that exact canonical purchase.
+        "value360": ("evidence_trace", "ltv", "revenue_events", "value_summary", "web2_value", "web3_value"),
         # The buyer's session episode: the paid order's own SDK event is an
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
@@ -203,10 +205,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "support360": (
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
     ),
-    "value360": (
-        'confidence', 'financial_risk',
-        'revenue_events',
-    ),
+    "value360": ('confidence', 'financial_risk'),
 }
 
 

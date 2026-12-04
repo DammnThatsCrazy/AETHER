@@ -677,6 +677,19 @@ class SilverDispatcher:
                                 await record_tool_call_edge(event, result.rows[0])
                         except Exception as exc:  # noqa: BLE001 - never fails Silver
                             logger.warning("run-linked execution write failed: %s", type(exc).__name__)
+                    if isinstance(projector, RevenueProjector) and result.rows:
+                        # A reported refund or chargeback adjusts the exact
+                        # canonical purchase of the order it names.
+                        try:
+                            from value.economic.refund_adjustments import (
+                                ADJUSTMENT_EVENTS,
+                                record_reported_adjustment,
+                            )
+
+                            if event_type in ADJUSTMENT_EVENTS:
+                                await record_reported_adjustment(event)
+                        except Exception as exc:  # noqa: BLE001 - never fails Silver
+                            logger.warning("revenue adjustment write failed: %s", type(exc).__name__)
                     # Fire-and-forget graph mutations; never block or fail Silver writes
                     asyncio.create_task(_graph_projector.maybe_emit(result, event))
                     # Fire-and-forget capability-catalog maintenance; mirrors the graph

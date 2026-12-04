@@ -1,0 +1,97 @@
+"""Revenue adjustments from reported refunds and chargebacks on exact orders.
+
+A tenant's ``order_refunded`` or ``chargeback_observed`` event names the order
+it reverses. The adjustment is recorded on the canonical purchase conversion
+for that same order, found by the exact key the conversion projector stores
+(the order's commerce reference, else its order id); an event that names no
+order, or whose order has no canonical purchase, writes nothing. The amount is
+the reported refund, recorded as a negative adjustment in the conversion's own
+currency; a different currency is not converted and writes nothing. The row is
+an adjustment observation, not recognized revenue. Failures never fail Silver.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+from typing import Any, Optional
+
+from shared.logger.logger import get_logger, metrics
+
+logger = get_logger("aether.value.refund_adjustments")
+
+ADJUSTMENT_EVENTS = {"order_refunded": "refund", "chargeback_observed": "chargeback"}
+
+
+def _amount(props: dict[str, Any]) -> Optional[Decimal]:
+    for key in ("refund", "refund_value", "refundAmount", "amount", "revenue", "total", "value"):
+        raw = props.get(key)
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            value = Decimal(str(raw))
+        except (InvalidOperation, ValueError):
+            return None
+        return value.copy_abs() if value.is_finite() and value != 0 else None
+    return None
+
+
+async def record_reported_adjustment(
+    event: dict[str, Any], *, conversions: Any = None, adjustments: Any = None,
+) -> Optional[dict[str, Any]]:
+    """Record one reported refund or chargeback against its exact purchase."""
+    adjustment_type = ADJUSTMENT_EVENTS.get(str(event.get("type") or ""))
+    if adjustment_type is None:
+        return None
+    from ingestion.silver.projectors.conversion_projector import conversion_deduplication_key
+    from ingestion.silver.projectors.revenue_projector import commerce_order_reference
+
+    context = event.get("context") or {}
+    props = event.get("properties") or {}
+    tenant_id = context.get("tenantId") or event.get("tenantId")
+    source_event_id = event.get("messageId") or event.get("id")
+    order_named = commerce_order_reference(
+        props.get("commerceOrderRef") or props.get("commerce_order_ref")
+    ) or commerce_order_reference(props.get("order_id") or props.get("orderId"))
+    amount = _amount(props)
+    occurred_at = event.get("timestamp") or props.get("occurred_at")
+    if not (tenant_id and source_event_id and order_named and amount is not None and occurred_at):
+        metrics.increment("revenue_adjustment_skipped", labels={"reason": "incomplete_reference"})
+        return None
+    if conversions is None:
+        from journeys.measurement.repositories.conversion_repo import ConversionRepository
+
+        conversions = ConversionRepository()
+    key = conversion_deduplication_key(str(tenant_id), "purchase", props, None)
+    conversion = await conversions.get_by_dedup_key(str(tenant_id), key)
+    currency = str(props.get("currency") or "").strip().upper()
+    if (
+        not isinstance(conversion, dict)
+        or conversion.get("tenant_id") != tenant_id
+        or conversion.get("conversion_type") != "purchase"
+        or not conversion.get("conversion_id")
+    ):
+        metrics.increment("revenue_adjustment_skipped", labels={"reason": "conversion_not_found"})
+        return None
+    conversion_currency = str(conversion.get("currency") or "").strip().upper()
+    if not currency or currency != conversion_currency:
+        metrics.increment("revenue_adjustment_skipped", labels={"reason": "currency_mismatch"})
+        return None
+    if adjustments is None:
+        from journeys.measurement.repositories.adjustment_repo import AdjustmentRepository
+
+        adjustments = AdjustmentRepository()
+    row = {
+        "tenant_id": tenant_id,
+        "conversion_id": str(conversion["conversion_id"]),
+        "adjustment_type": adjustment_type,
+        "amount": str(-amount),
+        "currency": currency,
+        "occurred_at": occurred_at,
+        "reason": props.get("reason") if isinstance(props.get("reason"), str) else None,
+        "source_event_id": str(source_event_id),
+        "evidence_ids": [str(source_event_id)],
+        "idempotency_key": f"reported_adjustment:{source_event_id}",
+    }
+    stored = await adjustments.append(row)
+    metrics.increment("revenue_adjustment_recorded", labels={"type": adjustment_type})
+    return stored

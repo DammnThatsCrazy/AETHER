@@ -1067,6 +1067,15 @@ those sections, so LTV's unproven lifetime coverage no longer degrades the
 conversion, revenue and attribution slots. In local mode the conversion
 repository mirrors the campaign joins (active attribution credits, and with
 `include_unattributed` the campaign's touchpoint profiles and clusters).
+Value360 `revenue_events` now has a production writer: a tenant's `order_refunded`
+or `chargeback_observed` event that names an order (its commerce reference, else
+its order id) records a negative `revenue_adjustments` row on the canonical
+purchase conversion for that same order, found by the exact deduplication key
+the conversion projector stores (`value/economic/refund_adjustments.py`, called
+from the Silver dispatcher after the revenue projection). An event that names
+no order, has no canonical purchase, or reports another currency writes
+nothing; amounts are never converted. The row is an adjustment observation, not
+recognized revenue.
 Value360's `web2_value` and `web3_value` slots now classify only exact
 order-linked completed payment facts. Web2 requires an explicit supported card,
 ACH, wire, SEPA, or bank-transfer rail. Web3 requires an explicit crypto flow or

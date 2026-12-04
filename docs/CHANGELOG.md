@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 
+- Value360 `revenue_events`: a reported `order_refunded` or `chargeback_observed` event naming an order records a negative revenue adjustment on that exact canonical purchase (same deduplication key as the conversion projector; same currency only) (WO-08).
 - Episode360 `agent_handoffs`: an agent episode links the run-linked AgentExecution whose verified trigger event is one of its semantic observations' source events, with the delegation grant re-checked at the execution start; Episode360 `risk_flags` is proven on the same agent episode (WO-08).
 - Journey lifecycle events (`journey_started` .. `journey_checkpoint`) now project to `silver_journey_step_facts` and canonical activities; an explicit `journey_abandoned` step on a compiled version is recorded as its Journey360 dropoff fact (WO-08).
 - Workflow360 approvals from observed decisions (observation only): a tenant-reported `approval_resolved` event that names its exact execution (`runId`, `approvalId`, `decisionId`, `decision`, `decidedBy`, `decidedAt`) is recorded as an observed decision and linked to that execution; `approvals` is `available` when every referenced decision is observed and every decider resolves to one canonical person. Execution outcomes are never read as approvals.

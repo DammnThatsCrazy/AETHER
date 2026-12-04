@@ -87,11 +87,13 @@ def test_sdk_order_activity_carries_order_ref_and_validated_campaign(journey):
         row for row in journey["diagnostics"]["activities"]
         if row["silver_table"] == "silver_revenue_facts"
     ]
+    # The order and the shop's later refund of it: one commerce activity each,
+    # both naming the same order and campaign.
     assert commerce == [{
         "activity_family": "commerce", "profile_id": "seed-commerce-buyer-1",
         "campaign_id": journey["campaign_id"], "commerce_order_ref": ORDER_REF,
         "silver_table": "silver_revenue_facts",
-    }]
+    }] * 2
 
 
 def test_storefront_agent_membership_is_in_the_mutation_ledger(journey):
@@ -114,7 +116,8 @@ def test_campaign_order_facts_keep_exact_money(journey):
         ("payment", ORDER_REF, "42.50", "USD", "stripe"),
     ]
     links = journey["commerce_contents"]["campaign_links"]["sections"][0]["content"]["links"]
-    assert [link["commerceOrderRef"] for link in links] == [ORDER_REF]
+    # The order activity and its refund activity, each campaign-scoped.
+    assert [link["commerceOrderRef"] for link in links] == [ORDER_REF, ORDER_REF]
 
 
 @pytest.mark.parametrize("key", sorted(MUST_HAVE_EVIDENCE))
@@ -152,3 +155,8 @@ def test_the_agent_run_names_the_paid_purchase_outcome(journey):
     slots = _slots(journey, "workflow360")
     assert slots["outcomes"]["state"] == "available"
     assert slots["runs"]["state"] == "available"
+
+
+def test_the_reported_refund_adjusts_the_exact_purchase(journey):
+    slots = _slots(journey, "value360:profile")
+    assert slots["revenue_events"]["state"] == "available"

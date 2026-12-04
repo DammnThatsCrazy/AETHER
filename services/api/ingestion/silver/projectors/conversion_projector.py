@@ -38,6 +38,29 @@ _CONVERSION_TYPE_MAP: dict[str, str] = {
 }
 
 
+def conversion_deduplication_key(
+    tenant_id: str, conversion_type: str, props: dict[str, Any], source_event_id: Any,
+) -> str:
+    """The canonical conversion key for one commercial event.
+
+    An explicit commerce order reference is the order's cross-provider
+    identity: keying on it lets this client report and the commerce ledger's
+    paid-order conversion (value.economic.commerce_conversion_producer)
+    converge on one canonical row whichever arrives first. Only a purchase is
+    the order itself: payments keep their own identity, so two payments
+    against one order stay two conversions.
+    """
+    order_id = props.get("order_id") or props.get("orderId")
+    payment_id = props.get("payment_id") or props.get("paymentId")
+    external_id = props.get("external_conversion_id") or props.get("externalId")
+    commerce_ref = commerce_order_reference(
+        props.get("commerceOrderRef") or props.get("commerce_order_ref")
+    )
+    order_key = commerce_ref if conversion_type == "purchase" else None
+    natural_key = order_key or order_id or payment_id or external_id or source_event_id
+    return hashlib.sha256(f"{tenant_id}:{conversion_type}:{natural_key}".encode()).hexdigest()
+
+
 class ConversionProjector(BaseProjector):
     """Projects commerce/conversion events into canonical_conversions.
 
@@ -72,20 +95,10 @@ class ConversionProjector(BaseProjector):
         order_id = props.get("order_id") or props.get("orderId")
         payment_id = props.get("payment_id") or props.get("paymentId")
         external_id = props.get("external_conversion_id") or props.get("externalId")
-        # An explicit commerce order reference is the order's cross-provider
-        # identity: keying on it lets this client report and the commerce
-        # ledger's paid-order conversion (value.economic.commerce_conversion_producer)
-        # converge on one canonical row whichever arrives first.
         commerce_ref = commerce_order_reference(
             props.get("commerceOrderRef") or props.get("commerce_order_ref")
         )
-        # Only a purchase is the order itself: payments keep their own identity,
-        # so two payments against one order stay two conversions.
-        order_key = commerce_ref if conversion_type == "purchase" else None
-        natural_key = order_key or order_id or payment_id or external_id or source_event_id
-        dedup_key = hashlib.sha256(
-            f"{tenant_id}:{conversion_type}:{natural_key}".encode()
-        ).hexdigest()
+        dedup_key = conversion_deduplication_key(tenant_id, conversion_type, props, source_event_id)
 
         gross_value = _safe_num(
             props.get("revenue") or props.get("gross_value") or props.get("total")

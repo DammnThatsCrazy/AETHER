@@ -306,6 +306,22 @@ def _journey() -> dict:
         })
 
         _drain_outbox(repos)
+        # The shop later refunds part of the order and reports it, naming the
+        # same order: a revenue adjustment on that exact canonical purchase.
+        refund = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-24T09:30:05.000Z",
+            "batch": [{
+                "id": "seed-commerce-refund-1", "type": "order_refunded",
+                "timestamp": "2026-11-24T09:30:00.000Z", "sessionId": SESSION,
+                "anonymousId": ANONYMOUS, "userId": USER,
+                "properties": {"orderId": ORDER_ID, "commerceOrderRef": COMMERCE_ORDER_REF,
+                               "refund": 5.0, "currency": ORDER["currency"],
+                               "reason": "damaged_item"},
+                "context": _context(campaign_id, len(events) + 1, checkout),
+            }],
+        })
+        diagnostics["refund_accepted"] = refund.get("accepted")
+        _drain_outbox(repos)
 
         resolved = call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data") or {}
         profile_id = resolved.get("canonical_entity_id")

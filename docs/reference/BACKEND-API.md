@@ -41,12 +41,12 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
-  "services/api/ingestion/": "sha256:eab31656685d3bfc3146b9c0b1a23439bfd58777d1b13c11cf7370a0867ab446"
+  "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
   "services/api/intelligence/": "sha256:9f05a81b2aa312322f27eecdd3ae71b093dde2c01cf1338727da6255f7bea018"
   "services/api/journeys/": "sha256:f1ff6ac93497e1bad09cdb0423b3e5caf5bc3ce9b0510ccd6c74a029133da4c8"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:530bbdd3b744638eb496a997d682501901a3e9a7feb7d92a90737e4908660e96"
+  "services/api/value/": "sha256:6db4ae277ae5a10846fb52d00de6284e24ce107c3b3b5f6556240f065496097a"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2321,6 +2321,15 @@ evidence and interactions only for tenant-scoped canonical facts whose typed
 endpoints and free-text mentions do not qualify. Message-spine coverage,
 completeness, freshness evaluation, and historical replay remain unknown, so
 the slot stays partial.
+Value360 `revenue_events` now has a production writer: a tenant's `order_refunded`
+or `chargeback_observed` event that names an order (its commerce reference, else
+its order id) records a negative `revenue_adjustments` row on the canonical
+purchase conversion for that same order, found by the exact deduplication key
+the conversion projector stores (`value/economic/refund_adjustments.py`, called
+from the Silver dispatcher after the revenue projection). An event that names
+no order, has no canonical purchase, or reports another currency writes
+nothing; amounts are never converted. The row is an adjustment observation, not
+recognized revenue.
 Value360's `confidence` slot receives Economic360 attribution evidence only
 when both a model confidence score and model type/version lineage are present.
 The score is identified as model-reported, with calibration and application to
