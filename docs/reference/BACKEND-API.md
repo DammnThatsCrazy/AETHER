@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
-  "services/api/identity/": "sha256:83da21b23034a70f618f35ed6ad7bd12c9c71afc4ffdb825946c6bfcf1233133"
+  "services/api/identity/": "sha256:b136665bb5a07513a1b879730b1e391039c40b8ba9772fc3a5a4c4ffbdb6fa0c"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
@@ -2284,6 +2284,13 @@ timestamps and validity bounds are preserved without claiming a continuous
 physical trajectory; profile alias resolution, cross-surface completeness,
 historical point-in-time reconstruction, and Profile-specific freshness remain
 unknown, so the slot stays degraded.
+Profile360 `session_history` joins each resolved, tenant-scoped source identity
+carrying a session identifier to its exact `analytics_sessions` rollup and the
+identity-owned analytics events for that session. When every resolved session
+has both, and no read is capped, mismatched or unavailable, the slot is
+available; session roster and event-timeline completeness stay disclosed
+limits. Any missing rollup, missing events, foreign-entity event or capped read
+keeps it degraded.
 Profile360 `likely_next_states` rechecks the recorded inference decision and,
 for session models, the exact current identity binding before returning a
 prediction. It reads outcome truth only through the exact tenant, prediction

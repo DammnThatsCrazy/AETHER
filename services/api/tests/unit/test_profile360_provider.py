@@ -1103,6 +1103,74 @@ async def test_resolved_session_identity_projects_partial_profile_history_withou
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("drop", [None, "rollup", "events", "foreign_event"])
+async def test_an_exact_complete_session_read_is_available(drop):
+    class _SessionSource(_FakeProfileSource):
+        async def resolved_session_identities(self, tenant_id, subject, *, limit):
+            return SessionIdentityRead(
+                rows=[{
+                    "id": "source-identity-12",
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": USER_ID,
+                    "status": "resolved",
+                    "source_system_id": "sdk-system",
+                    "source_namespace": "sdk:site-a",
+                    "session_id": "session-exact",
+                    "first_seen_at": "2026-05-01T00:00:00Z",
+                    "last_seen_at": "2026-05-02T00:00:00Z",
+                }],
+                available=True,
+                scope_known=True,
+            )
+
+        async def analytics_session_rollups(self, tenant_id, session_ids, *, limit):
+            rows = [] if drop == "rollup" else [{
+                "tenant_id": TENANT,
+                "session_id": "session-exact",
+                "record_type": "analytics_session",
+                "id": "analytics-session-row-2",
+                "first_seen_at": "2026-05-01T12:00:00Z",
+                "last_seen_at": "2026-05-01T12:05:00Z",
+                "event_count": 1,
+                "page_views": 1,
+                "last_event_type": "page_view",
+            }]
+            return SessionRollupRead(rows=rows, available=True, scope_known=True)
+
+        async def session_events(self, tenant_id, subject, session_ids, *, limit, start, end):
+            rows = [] if drop == "events" else [{
+                "tenant_id": TENANT,
+                "canonical_entity_id": USER_ID,
+                "event_id": "event-session-2",
+                "event_type": "page_view",
+                "session_id": "session-exact",
+                "occurred_at": "2026-05-01T12:00:00Z",
+            }]
+            if drop == "foreign_event":
+                rows.append({
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": "another-entity",
+                    "event_id": "event-session-foreign",
+                    "event_type": "page_view",
+                    "session_id": "session-exact",
+                    "occurred_at": "2026-05-01T12:01:00Z",
+                })
+            return EventRead(
+                rows=rows, available=True, scope_known=True, canonical_subject_id=USER_ID
+            )
+
+    result = await _project(
+        Profile360Provider(_SessionSource()), _request(include_sections=["sessions"])
+    )
+    section = _section(result, "sessions")
+    assert section.state == ("available" if drop is None else "degraded")
+    # Completeness stays a disclosed limitation either way.
+    assert section.content["complete"] is False
+    assert section.content["timeline"]["complete"] is False
+    assert "profile_session_roster_completeness_unknown" in section.content["reasonCodes"]
+
+
+@pytest.mark.asyncio
 async def test_session_identity_rejects_cross_tenant_row_and_historical_read():
     class _SessionSource(_FakeProfileSource):
         async def resolved_session_identities(self, tenant_id, subject, *, limit):

@@ -3998,10 +3998,11 @@ class Profile360Provider:
         if not sessions:
             return unknown("profile_session_identity_links_not_observed")
 
-        reasons = {
+        disclosed_limits = {
             "profile_session_roster_completeness_unknown",
             "profile_session_event_roster_completeness_unknown",
         }
+        reasons = set(disclosed_limits)
         rollups_by_session: dict[str, dict[str, Any]] = {}
         rollup_reader = getattr(self._source, "analytics_session_rollups", None)
         rollup_read: Optional[SessionRollupRead] = None
@@ -4216,10 +4217,21 @@ class Profile360Provider:
                 )
         if read.truncated:
             reasons.add("profile_session_identity_read_capped")
+        # An exact, complete read is available: every resolved session link
+        # joins its canonical rollup and observed events, and no read was
+        # capped or partial. Timeline completeness stays a disclosed limit.
+        exact_complete = (
+            reasons <= disclosed_limits
+            and bool(items)
+            and all(
+                item["eventCount"] > 0 and item["sessionRollup"] is not None
+                for item in items
+            )
+        )
         return (
             ProjectionSection(
                 id="sessions",
-                state="degraded",
+                state="available" if exact_complete else "degraded",
                 title="Profile session identity history",
                 content={
                     "coverage": "resolved_identity_session_links_and_exact_canonical_session_reads",

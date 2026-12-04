@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Profile360 `session_history` seeded proof: an exact, complete session read (every resolved session link joins its canonical `analytics_sessions` rollup and identity-owned events, nothing capped or mismatched) is available with roster and timeline completeness kept as disclosed limits; the profile journey's resolved SDK session proves it.
 - Risk360 `policy_flags` seeded proof: in the agentic slots journey the tenant reports agent risk over `POST /v1/observability/agent/risk-signals`; the record becomes an observed, unscored agentic RiskSignal and Agent assessment, and an exact current read (`asOf` or an unbounded window) is available as a reported observation with its limits disclosed (policy evaluation unattested, no policy version, history and coverage unknown).
 - Risk360 `anomaly_events` seeded proof: in the comms journey the tenant's alerting records a Gold `anomaly_alert` on the recipient citing the persisted hard-bounce RiskSignal; the lake route verifies its single event reference and Risk360 reads the alert as an available, evidence-backed anomaly event (detector coverage, cause and severity stay unverified).
 - Social360 `propagation` seeded proof: an exact, complete, certified and chronologically ordered FOLLOWS path read is available (component measurements stay a disclosed limitation; conflicted, untimed, truncated or invalid reads stay degraded), proven from the friend-of-friend in the provider journey.

@@ -169,7 +169,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "episode360": ("episode_summary", "evidence_trace", "participants", "sessions", "timeline", "touchpoints"),
         "identity360": ("aliases", "confidence", "devices_sessions", "evidence_trace", "identifier_inventory",
                         "match_evidence", "namespace_map", "policy_redactions"),
-        "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
+        # session_history: the person's resolved SDK session joins its exact
+        # canonical session rollup and events; roster and timeline
+        # completeness stay disclosed limits.
+        "profile360": ("evidence_trace", "journey_participation", "risk_summary", "session_history"),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
         # current version's dropoff fact.
@@ -233,8 +236,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (
-        'communications', 'likely_next_states', 'session_history',
-        'syndicates',
+        'communications', 'likely_next_states', 'syndicates',
     ),
     "risk360": (
         'financial_contagion', 'poisoning_evidence',
