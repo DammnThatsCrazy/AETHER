@@ -287,9 +287,11 @@ async def _withdraw_ledger_conversion(
 
     Only a row this producer owns (``conversion_source`` is the ledger) is
     touched; an SDK or webhook report of the purchase stays as reported. The
-    row becomes ``unconfirmed`` (out of every confirmed/adjusted read) and the
-    outcome-truth rows it produced (buyer, campaign and session-episode
-    scoped) become ``superseded``. A later confirming pass rewrites both.
+    row becomes ``unconfirmed`` (out of every confirmed/adjusted read), its
+    active attribution runs are deactivated (so campaign credit stops counting
+    it), and the outcome-truth rows it produced (buyer, campaign and
+    session-episode scoped) become ``superseded``. A later confirming pass
+    rewrites the row, restores its eligibility and queues attribution again.
     """
     existing = await repository.get_by_dedup_key(
         tenant_id, conversion_dedup_key(tenant_id, commerce_order_ref)
@@ -302,6 +304,11 @@ async def _withdraw_ledger_conversion(
     if not conversion_id:
         return False
     await repository.mark_unconfirmed(tenant_id, conversion_id)
+    # Campaign credit summaries read only active runs; the withdrawn purchase's
+    # credits stop counting until a reconfirming pass attributes it again.
+    from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
+
+    await AttributionRunRepository().deactivate_prior_runs(tenant_id, conversion_id)
     metrics.increment("commerce_conversion_producer_withdrawn")
     await _supersede_conversion_outcomes(tenant_id, conversion_id, campaigns)
     return True

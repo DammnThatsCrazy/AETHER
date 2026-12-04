@@ -89,6 +89,13 @@ _UPSERT_SQL = (
     + f"""        profile_id = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND EXCLUDED.profile_id IS NOT NULL
             THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END,
 """
+    # Attribution eligibility follows the winning source too, so a purchase
+    # withdrawn and later reconfirmed by its ledger is attributable again; a
+    # privacy-tombstoned row never regains it.
+    + f"""        attribution_eligible = CASE WHEN ({_SQL_EXCLUDED_WINS})
+            AND canonical_conversions.conversion_status <> 'privacy_tombstoned'
+            THEN EXCLUDED.attribution_eligible ELSE canonical_conversions.attribution_eligible END,
+"""
     + f"""        adjusted_at = CASE WHEN {_SQL_EXCLUDED_WINS}
             THEN now() ELSE canonical_conversions.adjusted_at END,
         -- Evidence from every source record is kept, winner or not.
@@ -259,6 +266,8 @@ class ConversionRepository:
                 row["evidence_ids"] = _merge_evidence(existing, row)
                 if row.get("profile_id") is None:
                     row["profile_id"] = existing.get("profile_id")
+                if existing.get("conversion_status") == "privacy_tombstoned":
+                    row["attribution_eligible"] = existing.get("attribution_eligible", False)
                 _local_store[key] = row
             else:
                 existing["evidence_ids"] = _merge_evidence(existing, row)

@@ -277,7 +277,16 @@ async def test_a_conversion_the_ledger_no_longer_confirms_is_withdrawn(monkeypat
     for record in producer.outcome_truth_records(row, "campaign-1"):
         await store.upsert(record)
 
+    from journeys.measurement.repositories import attribution_run_repo
+
+    monkeypatch.setattr(attribution_run_repo, "_local_runs", {
+        "run-1": {"attribution_run_id": "run-1", "tenant_id": TENANT,
+                  "conversion_id": row["conversion_id"], "is_active": True, "status": "complete"},
+    })
     assert await producer._withdraw_ledger_conversion(repo, TENANT, REF, {"campaign-1"}) is True
+    # Campaign credit summaries read only active runs, so the withdrawn
+    # purchase's credits stop counting.
+    assert attribution_run_repo._local_runs["run-1"]["is_active"] is False
     stored = await repo.get_by_dedup_key(TENANT, row["deduplication_key"])
     assert stored["conversion_status"] == "unconfirmed"
     assert stored["attribution_eligible"] is False
@@ -291,6 +300,7 @@ async def test_a_conversion_the_ledger_no_longer_confirms_is_withdrawn(monkeypat
     await repo.upsert(dict(row))
     restored = await repo.get_by_dedup_key(TENANT, row["deduplication_key"])
     assert restored["conversion_status"] == "confirmed"
+    assert restored["attribution_eligible"] is True
 
 
 async def test_an_sdk_reported_purchase_is_never_withdrawn_by_the_ledger(monkeypatch) -> None:

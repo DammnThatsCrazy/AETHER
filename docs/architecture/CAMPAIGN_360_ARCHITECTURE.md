@@ -15,7 +15,7 @@ source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:740c90cbde8df34add4570927eec0a4fa3e0ce1e366b9d1ab424e95aa85d8e4c"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:de0977996a4e146b0d14cfc90644b914e19a87ab8bf1eed0eb4bf05adf190d00"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:3f4377cc33fa5bebe1e54c84e4652b877fad05be35744140623c950344cc3f25"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -174,9 +174,12 @@ report carried; a winner with no profile keeps the existing one. When the
 order ledger later stops confirming a purchase it confirmed (for example an
 order revision puts it in `amount_conflict`), the commerce conversion producer
 marks its own row `unconfirmed` (`ConversionRepository.mark_unconfirmed`,
-attribution-ineligible) and the outcome-truth rows it wrote `superseded`;
-readers count only `confirmed`/`adjusted`, and a later confirming pass restores
-the row. A client or webhook report the ledger did not write is never withdrawn.
+attribution-ineligible), deactivates the conversion's active attribution runs
+(campaign credit summaries read only active runs), and marks the outcome-truth
+rows it wrote `superseded`; readers count only `confirmed`/`adjusted`. A later
+confirming pass restores the row: `attribution_eligible` follows the winning
+source in the merge (never for a `privacy_tombstoned` row), and attribution is
+queued again. A client or webhook report the ledger did not write is never withdrawn.
 
 **Money in spend totals.** `spend_records` follows the same rule as
 conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,

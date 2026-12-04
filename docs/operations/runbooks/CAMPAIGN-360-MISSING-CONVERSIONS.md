@@ -12,7 +12,7 @@ toc_depth: 2
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/conversion_repo.py]
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:740c90cbde8df34add4570927eec0a4fa3e0ce1e366b9d1ab424e95aa85d8e4c"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:de0977996a4e146b0d14cfc90644b914e19a87ab8bf1eed0eb4bf05adf190d00"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -77,7 +77,7 @@ presence alone does not explain a missing Campaign360 conversion count.
 | Time window mismatch | Check that conversion `occurred_at` timestamps fall within the campaign's active period |
 | Conversions counted but revenue is 0 / lower than expected | Foreign-currency conversions with no known FX rate are stored **unconverted** (`exchange_rate` NULL, `provenance.fx_conversion.priced = false`, native amount kept) and are excluded from USD revenue; the campaign summary reports them in `unconverted_credit_count` with `data_quality: partial`. Add a rate source for that currency; never backfill `1.0`. |
 | Duplicate / "wrong" value for one order | One canonical row per `(tenant_id, deduplication_key)`; the owner is the record with the greatest `(authority_rank, occurred_at, source_event_id)` (commerce webhook 90 > checkout 80 > …), independent of arrival order. The winner's non-null `profile_id` replaces the row's owner. Losing records stay in `evidence_ids`. |
-| A paid order's purchase disappeared from revenue | The order ledger no longer confirms it (for example an order revision left it in `amount_conflict` against the completed payment), so the producer set the row to `conversion_status = 'unconfirmed'` and its outcome-truth rows to `superseded`. Resolve the ledger conflict (record the corrected order or payment); the next materialization restores `confirmed`. |
+| A paid order's purchase disappeared from revenue | The order ledger no longer confirms it (for example an order revision left it in `amount_conflict` against the completed payment), so the producer set the row to `conversion_status = 'unconfirmed'` (attribution-ineligible), deactivated its attribution runs, and set its outcome-truth rows to `superseded`. Resolve the ledger conflict (record the corrected order or payment); the next materialization restores `confirmed` and eligibility and queues attribution again. |
 
 ## Escalation
 
