@@ -16,10 +16,10 @@ canonical_owner: platform-intelligence@aether
 estimated_read_minutes: 8
 source_hashes:
   "packages/shared/semantic-sentiment.ts": "sha256:85333759d1977c54a8655e634b30a1ee90a644c0a6fe357f1bfc6132a2b0cda0"
-  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e75f28b356793eea2470d07389c450c415a238b91045df5736540ddae244e196"
+  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e5a9c6b8018a11541cd1d2b4675a20abecdcc011308625d8720c51c360317dae"
   "services/api/intelligence/semantic_intelligence/engine.py": "sha256:bc9108433ee39c3e19eb0a25733c2adba758ba385cdbd69d9efadf6cc1f926b6"
   "services/api/intelligence/semantic_intelligence/models.py": "sha256:ab92fd86b05450401286413d7b153e24bc4eb830f2de434a5b08032cbad85e9b"
-  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:ef8111c1a47c24b70b05b9ffc99439c05b6ad7e6d43c44c5c27149848bd590d5"
+  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:c40c52f8da950cb6aaa5099b4158e7a74aaaa48e85272f49a8fcb6ba7ecd4a2a"
 ---
 
 # Semantic-Sentiment Intelligence Plane
@@ -45,7 +45,9 @@ observations into tenant/subject-scoped `semantic_observation_stream` episodes
 touchpoint inventory, so Episode360 reads the reference list as known rather
 than legacy-unavailable; the reference linker then adds the touchpoint whose
 `source_event_id` is the same event and, when exactly one current journey
-version records that touchpoint, the episode's `journey_id`.
+version records that touchpoint, the episode's `journey_id`. For an agent
+subject, the handoff linker also links any run-linked AgentExecution whose
+verified trigger event is that same source event (Episode360 `agent_handoffs`).
 Supported subject types, authenticated source namespaces, aware occurrence times,
 and evidence are mandatory. EpisodeEngine and Episode360 revalidate exact typed
 canonical Silver links; event redelivery reuses the observation and link rather
@@ -100,6 +102,8 @@ disabled provider that abstains — never a silent keyword fallback):
 Tenant APIs:
 
 - `POST /v1/semantic/observations`
+- `POST /v1/semantic/memory/records` (explicit memory from exact observations; consent decided at write time for the named `purpose`)
+- `POST /v1/semantic/memory/cards` and `POST /v1/semantic/memory/embeddings/metadata` (name a `purpose` or an existing exact `policy_decision_ref`)
 - `GET /v1/semantic/observations/{observation_id}`
 - `GET /v1/semantic/observations`
 - `POST /v1/semantic/reprocess`

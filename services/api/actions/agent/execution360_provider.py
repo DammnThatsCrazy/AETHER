@@ -75,6 +75,9 @@ SLOT_INPUTS_OUTPUTS = "inputs_outputs"
 SLOT_FAILURES = "failures"
 SLOT_TOOL_CALLS = "tool_calls"
 SLOT_APPROVAL_CHAIN = "approval_chain"
+_OBSERVED_APPROVAL_BASIS = "source_reported_approval_decision"
+_OBSERVED_APPROVAL_ACTIONS = frozenset({"approve", "reject", "escalate", "revoke"})
+OBSERVED_APPROVAL_SOURCE = "approval_resolved"
 SLOT_RISK_EVENTS = "risk_events"
 
 _SERVER_FAILURE_STATUSES = frozenset({"failed", "revoked"})
@@ -291,6 +294,10 @@ class ExecutionApprovalRead:
     truncated: bool = False
     reason: Optional[str] = None
     approval_requests: tuple[dict[str, Any], ...] = ()
+    # Source-reported decisions (``approval_resolved``) for the exact
+    # decision ids that admitted executions name. They carry no x402 request.
+    observed_decisions: tuple[dict[str, Any], ...] = ()
+    observed_read_complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -3664,6 +3671,13 @@ class Execution360Provider:
                 tuple(sorted(admitted_execution_ids)),
                 limit,
             )
+            if approval_read.available:
+                approval_read = await self._with_observed_approval_decisions(
+                    approval_read,
+                    tenant_id=tenant_id,
+                    internal=internal,
+                    execution_ids=admitted_execution_ids,
+                )
         else:
             approval_read = ExecutionApprovalRead(
                 rows=[],
@@ -3942,6 +3956,43 @@ class Execution360Provider:
                 scope_known=False,
                 reason="execution_risk_event_source_unavailable",
             )
+
+    async def _with_observed_approval_decisions(
+        self,
+        read: ExecutionApprovalRead,
+        *,
+        tenant_id: str,
+        internal: list[dict[str, Any]],
+        execution_ids: set[str],
+    ) -> ExecutionApprovalRead:
+        """Attach observed decisions named by admitted runs and absent from x402."""
+        commerce_decision_ids = {
+            _safe_text(row.get("decision_id")) for row in read.rows if isinstance(row, dict)
+        }
+        wanted = sorted(
+            {
+                decision_id
+                for row in internal
+                if _safe_text(row.get("executionId")) in execution_ids
+                and (decision_id := _safe_text(row.get("approvalDecisionId"))) is not None
+                and decision_id not in commerce_decision_ids
+            }
+        )
+        if not wanted:
+            return read
+        try:
+            reader = getattr(self._sources, "observed_approval_decision", None)
+            if reader is None:
+                from actions.agent.observed_approvals import get_observed_decision
+
+                reader = get_observed_decision
+            rows = [await reader(tenant_id, decision_id) for decision_id in wanted]
+        except Exception:  # noqa: BLE001 - optional observed source stays explicit
+            return replace(read, observed_read_complete=False)
+        return replace(
+            read,
+            observed_decisions=tuple(row for row in rows if isinstance(row, dict)),
+        )
 
     async def _safe_execution_approval_read(
         self, tenant_id: str, execution_ids: tuple[str, ...], limit: int
@@ -4557,6 +4608,21 @@ class Execution360Provider:
             try:
                 evidence = EvidenceRef.model_validate(decision.get("evidenceRef"))
             except Exception:  # noqa: BLE001 - invalid canonical evidence is omitted
+                continue
+            if decision.get("evidenceBasis") == _OBSERVED_APPROVAL_BASIS:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"execution360:observed-approval:{decision['decisionId']}",
+                        kind="source_reported_approval_decision",
+                        subject=subject,
+                        evidenceRefs=[evidence],
+                        claims=[
+                            f"The tenant's own system reported {decision['action']} decision {decision['decisionId']} by {decision['decidedBy']} for approval {decision['approvalId']} on exact execution {decision['executionId']}; AETHER observed this report and did not issue or enforce the approval."
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=[SLOT_APPROVAL_CHAIN, SLOT_EVIDENCE],
+                    )
+                )
                 continue
             claims.append(
                 ClaimEnvelope(
@@ -5640,9 +5706,66 @@ def _execution_approval_context(
             }
         )
 
+    # Observed decisions stand in for both the x402 request and decision of
+    # the exact (approval, decision) pair a run names. They are reports from
+    # the tenant's own system, never an authorization Aether issued.
+    observed_approval_ids: set[str] = set()
+    for raw in read.observed_decisions:
+        execution_id = _safe_text(raw.get("execution_id"))
+        approval_id = _safe_text(raw.get("approval_id"))
+        decision_id = _safe_text(raw.get("decision_id"))
+        action = _safe_text(raw.get("action"))
+        decided_by = _safe_text(raw.get("decided_by"))
+        decided_at = _safe_text(raw.get("decided_at"))
+        expected_ref = approval_refs.get(execution_id or "")
+        if (
+            raw.get("tenant_id") != tenant_id
+            or raw.get("evidence_basis") != _OBSERVED_APPROVAL_BASIS
+            or execution_id not in execution_ids
+            or expected_ref is None
+            or expected_ref[0] != approval_id
+            or expected_ref[1] != decision_id
+            or action not in _OBSERVED_APPROVAL_ACTIONS
+            or not decided_by
+            or _parse_aware_instant(decided_at) is None
+            or decision_id in seen_ids
+        ):
+            invalid_record = True
+            continue
+        evidence_ref = _evidence_ref(
+            evidence_id=decision_id,
+            source=OBSERVED_APPROVAL_SOURCE,
+            observed_at=decided_at,
+            store="observed_approval_decisions",
+        )
+        if evidence_ref is None:
+            invalid_record = True
+            continue
+        seen_ids.add(decision_id)
+        referenced_decisions_found.add(decision_id)
+        observed_approval_ids.add(approval_id)
+        evidence_refs.append(evidence_ref)
+        decisions.append(
+            {
+                "executionId": execution_id,
+                "approvalId": approval_id,
+                "decisionId": decision_id,
+                "action": action,
+                "decidedBy": decided_by,
+                "decidedAt": decided_at,
+                "isOverride": False,
+                "authorizedExecutionDecision": False,
+                "evidenceBasis": _OBSERVED_APPROVAL_BASIS,
+                "sourceEventId": _safe_text(raw.get("source_event_id")),
+                "evidenceRef": evidence_ref.model_dump(
+                    mode="json", by_alias=True, exclude_none=True
+                ),
+            }
+        )
+
     approval_requests: list[dict[str, Any]] = []
     seen_approval_ids: set[str] = set()
-    matched_approval_ids: set[str] = set()
+    matched_approval_ids: set[str] = set(observed_approval_ids)
     conflicted_approval_decision_ids: set[str] = set()
     invalid_approval_request = False
     for raw in read.approval_requests:
@@ -5741,6 +5864,7 @@ def _execution_approval_context(
     truncated = read.truncated
     scope_known = (
         read.scope_known
+        and read.observed_read_complete
         and not invalid_reference
         and not invalid_record
         and not invalid_approval_request
@@ -5760,6 +5884,7 @@ def _execution_approval_context(
         or unresolved_approval_requests
         or truncated
         or not read.scope_known
+        or not read.observed_read_complete
         or not execution_inventory_complete
     ):
         state: Literal["partial", "empty", "unknown", "degraded", "unavailable"] = "degraded"
@@ -5767,6 +5892,11 @@ def _execution_approval_context(
             read.reason
             or "execution_approval_link_conflict_or_incomplete_evidence"
         )
+    elif decisions and all(
+        row.get("evidenceBasis") == _OBSERVED_APPROVAL_BASIS for row in decisions
+    ):
+        state = "partial"
+        reason = "observed_approval_decisions_only_other_approval_authorities_not_joined"
     elif decisions:
         state = "partial"
         reason = (

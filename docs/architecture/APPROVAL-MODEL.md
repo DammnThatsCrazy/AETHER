@@ -16,7 +16,7 @@ estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
 ---
@@ -41,5 +41,13 @@ were removed.
 - **Observed authority.** Where a source system records that a human approved
   an agent's action, Aether records that grant and judges the observed action
   against it after the fact (inside, outside or unknown). It never decides.
+- **Observed decisions.** A tenant's server reports a person's approval of one
+  exact execution as an `approval_resolved` event (`runId`, `approvalId`,
+  `decisionId`, `decision`, `decidedBy`, `decidedAt`). Aether records it in
+  `observed_approval_decisions` and links it to that execution when the
+  execution exists for the tenant and carries no other approval. Workflow 360
+  shows it with `evidenceBasis = source_reported_approval_decision`; the
+  decider resolves through the tenant's SDK user id. An execution's outcome is
+  never read as an approval.
 - **Declarations.** `POST /v1/agents` still records a tenant's declaration of
   its own agent; historical execution rows stay readable.

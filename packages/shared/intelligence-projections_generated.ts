@@ -4790,7 +4790,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['consent_policy_decisions', 'evidence', 'semantic_memory_records'],
         description: 'Required memory360 slot: policy state.',
-        disclosedLimitations: ['Exact tenant and subject historical allow decisions are rendered with timestamped canonical consent-policy evidence. Explicit nonempty required purposes stamped from that verified write-time decision are surfaced; legacy unstamped purposes remain unknown. Current consent and policy are not evaluated, so present authorization remains unknown.'],
+        disclosedLimitations: ['Exact tenant and subject historical allow decisions are rendered with timestamped canonical consent-policy evidence. Explicit nonempty required purposes stamped from that verified write-time decision are surfaced; legacy unstamped purposes remain unknown. On a complete, fully policy-joined memory read whose memories all stamped their purposes, the subject\'s current consent is evaluated for each purpose; policy beyond consent is not evaluated.'],
         id: 'policy_state',
         projectionBindings: [
           {

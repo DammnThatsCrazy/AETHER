@@ -19,7 +19,19 @@ source_hashes:
 ## [Unreleased]
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
+- Value360 `financial_risk`: a reported chargeback on an exact canonical purchase is assessed as observed payment risk on the buyer, scored as the disputed share.
 
+- Value360 `revenue_events`: a reported `order_refunded` or `chargeback_observed` event naming an order records a negative revenue adjustment on that exact canonical purchase (same deduplication key as the conversion projector; same currency only) (WO-08).
+- Episode360 `agent_handoffs`: an agent episode links the run-linked AgentExecution whose verified trigger event is one of its semantic observations' source events, with the delegation grant re-checked at the execution start; Episode360 `risk_flags` is proven on the same agent episode (WO-08).
+- Journey lifecycle events (`journey_started` .. `journey_checkpoint`) now project to `silver_journey_step_facts` and canonical activities; an explicit `journey_abandoned` step on a compiled version is recorded as its Journey360 dropoff fact (WO-08).
+- Workflow360 approvals from observed decisions (observation only): a tenant-reported `approval_resolved` event that names its exact execution (`runId`, `approvalId`, `decisionId`, `decision`, `decidedBy`, `decidedAt`) is recorded as an observed decision and linked to that execution; `approvals` is `available` when every referenced decision is observed and every decider resolves to one canonical person. Execution outcomes are never read as approvals.
+- Execution360 `approval_chain` from observed decisions: a run that names an observed `approval_resolved` decision claims it as a source-reported observation (no x402 request, never an authorization); a decision that disagrees with the run's reference is `degraded` and not claimed.
+- Identity360 `wallets` is `available` on a complete exact read of the entity's canonical wallet links; current control and complete ownership stay unknown.
+- Memory records writer: `POST /v1/semantic/memory/records` stores an explicit memory from exact observations after AETHER decides the subject's current consent for the named purpose (persisted `generate_feature` decision). Cards and embedding metadata can name a `purpose` instead of a decision. Memory360 `memories` and `cards` are proven available.
+- Memory360 `policy_state` evaluates the subject's current consent per written purpose on a complete, fully policy-joined memory read and is then `available`; withdrawn purposes are listed, not hidden.
+- Risk360: a run whose requested action AETHER's delegation engine denies now gets an observed `agentic` RiskSignal and a persisted assessment on subject `execution:<id>` (`signal_from_delegation_denial`, `assess_execution_delegation_denial`), so Workflow360 `risk` has an execution-subject producer. Allowed or undecided checks produce nothing.
+- Agent360: the denied request is also assessed on the canonical Agent (`risk_summary`), and `policy_boundary` is `available` when the stored scopes and recorded decisions are read completely and every decision's delegation reference resolves; a deny made against the run's reported grant now resolves to that stored grant (`asserted_record_does_not_cover_request`) instead of reading unresolved.
 - `markets_trading` ("Markets & Trading") customer experience group for tenant-connectable derivatives and prediction-market venue accounts. The integrations catalog and the tenant readiness view now list only tenant-connectable capabilities (`catalog.tenant_connectable`); Olympus reference sources such as venue market data no longer appear there.
 - x402 settlement observer: `POST /v1/x402/capture` now verifies a reported payment on-chain when the report carries a proof, and returns `settlement.state` (`settled` / `failed` / `pending` / `not_observable` / `conflicting`). The observer is the only authoritative x402 producer; a pending verdict records nothing terminal and re-reporting re-checks the chain.
 - Cross-device journey continuation: a redeemed journey handoff now makes one journey span both devices (bounded, tenant-scoped walk over redeemed handoffs; the root device owns it). Redemption queues the durable `journey.handoff_continuation` rebuild. No identity is merged.
@@ -59,6 +71,8 @@ source_hashes:
 
 ### Fixed
 
+- Conversions: a privacy-tombstoned conversion can no longer be revived by replaying a winning source record (status, eligibility and erased identity fields stay as erasure left them, in PostgreSQL and the local store).
+- Commerce conversions: when an order's campaign scope widens or changes, the campaign-scoped purchase outcome written earlier is superseded rather than left active with stale revenue.
 - Commerce purchase conversions: when the order ledger stops confirming a purchase it confirmed earlier (for example an order revision puts it in `amount_conflict`), the producer now marks its own conversion `unconfirmed` (`ConversionRepository.mark_unconfirmed`, attribution-ineligible), deactivates its active attribution runs so campaign credit stops counting it, and marks its buyer, campaign and session-episode outcome-truth rows `superseded`, instead of leaving the old confirmed purchase in place; a later confirming pass restores it (the PostgreSQL merge now moves `attribution_eligible` with the winning source, never for a privacy-tombstoned row), and client or webhook reports are never withdrawn.
 - DSR erasure: the activity session-episode plane now honors a legal hold on any store it deletes from (`episode_session_index`, `episode_source_event_index`, `episode_conversion_outcome_index`), not only the session index, so a held conversion index row is no longer deleted.
 - Commerce purchase conversions: a ledger `amount_conflict` (a completed payment whose amount or currency differs from the order) no longer confirms a purchase in the conversion producer or the computed commerce totals; refunds are deduplicated by `(provider, adjustmentId)`, so two providers reusing one adjustment ID both count; and concurrent conversion passes for one person claim a recompute ticket (`commerce_conversion_recompute_tickets`), so a pass that read pre-refund evidence and wrote last is followed by a fresh pass instead of restoring the pre-refund value.
@@ -110,6 +124,7 @@ Note: the earlier `pending` note for the Reconciled Control Plane is superseded 
 ## [0.1.0-alpha.0] - 2026-09-09
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - Canonical repository structure.
 - Version policy.
@@ -284,6 +299,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.11.0 — Noesis 5/5 Production Release (2026-06-26)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Evidence envelope** — All Noesis responses include `EvidenceEnvelope` with typed `EvidenceSource` provenance, `EvidenceClaim` classification (fact/computation/inference/recommendation), and `insufficient` flag.
 - **Atomic rate limiting and token budget** — Lua-based atomic Redis scripts replace non-atomic TOCTOU patterns; `release()` method rolls back reserved tokens on LLM failure.
@@ -306,6 +322,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.10.0 — Capture-to-Intelligence Foundation Phase 2 (2026-06-22)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Canonical JSON registries** — `event-registry.json` and `consent-registry.json` as machine-readable source of truth; `generate_contracts.py` generates TS/Python artifacts with `--check` CI gate.
 - **Eight-purpose consent model** — `personalization`, `credit` (explicit opt-in), `location` (explicit opt-in) added to five existing purposes across all SDKs and backend.
@@ -323,6 +340,7 @@ All new surfaces are feature-flagged and default OFF.
 ## v8.9.0 — Entity-Agnostic Profile360: Social, Financial, Business, Graph, Agentic Intelligence (2026-05-28)
 
 ### Added
+- Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 
 - **Profile360 intelligence expansion** — 13 new TypeScript type packages, 12 new ClickHouse gold schemas, 4 new backend services (pnl, signals, social, recommendations), 15+ new profile API routes. Covers any entity type: human, organization, AI agent, onchain protocol.
 - **Social intelligence — 20+ platforms**: Reddit, YouTube, Snapchat, Pinterest, Telegram, Threads, Facebook, Twitch, Spotify, SoundCloud, Bluesky, Mastodon. Cross-platform follower deduplication and influence scoring via `gold_social_intelligence`.

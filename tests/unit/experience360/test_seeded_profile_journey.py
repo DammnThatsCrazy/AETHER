@@ -95,7 +95,8 @@ def journey() -> dict:
 
 def test_every_step_succeeds_and_the_events_are_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["batch_accepted"] == 4, journey["batch_events"]
+    # Four page and commerce events plus the explicit journey_abandoned.
+    assert journey["batch_accepted"] == 5, journey["batch_events"]
 
 
 def test_the_public_identity_route_returns_the_resolved_canonical_profile(journey):

@@ -24,21 +24,44 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),
     },
     "agent_identity": {
-        "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
+        # policy_boundary: complete exact reads of the stored grant and both
+        # runs' recorded decisions (one allowed, one denied against that grant).
+        # risk_summary: the denied request is observed agentic risk on the agent.
+        "agent360": ("authority_envelope", "execution_history", "identity", "policy_boundary",
+                     "risk_summary", "tool_usage"),
         # evidence_trace: the run's AI invocation facts and its canonical
         # AgentExecution, each read completely and linked by exact run id.
         # failures: those same complete run-linked reads list every observed
         # invocation and execution failure (external engines stay disclosed).
-        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "failures", "runs",
-                        "triggers", "workflow_summary"),
+        # risk: a second step requests an undelegated refund; AETHER's denied
+        # delegation check is observed risk assessed on that execution.
+        # approvals: the tenant's server reports the person's approval of the
+        # search step (approval_resolved); Aether observes it, never approves,
+        # and never reads an execution outcome as an approval.
+        "workflow360": ("actions", "actors", "agent_steps", "approvals", "evidence_trace", "failures",
+                        "risk", "runs", "triggers", "workflow_summary"),
         # authority_check: the run's start names its requested action, and
         # AETHER records its own delegation-engine decision for the bound Agent.
-        "execution360": ("authority_check",),
+        # approval_chain: the same reported approval decision, joined to the
+        # exact run that names it (observed, never an x402 authorization).
+        "execution360": ("approval_chain", "authority_check"),
+        # agent_handoffs: the agent's reported search opened its episode and
+        # is the trigger the denied step names; the episode links that
+        # execution and the grant it ran under, by that exact event.
+        # risk_flags: the denied delegation check is a current RiskSignal on
+        # the agent, the episode's typed subject.
+        "episode360": ("agent_handoffs", "risk_flags"),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
         "execution360": ("failures",),
-        "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
+        # memories / cards: the tenant's explicit memory about the agent (from
+        # its two classified searches) and a card over it, each citing the
+        # consent decision AETHER recorded at write time.
+        # policy_state: that write-time decision plus the agent subject's
+        # current consent for the purpose it was written under.
+        "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "policy_state",
+                      "semantic_summary", "source_links", "topics"),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -97,7 +120,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Tenant-side computed commerce value for the person (gross, refunds, net).
         # ltv: the buyer's paid Shopify order becomes a canonical purchase
         # conversion (commerce_conversion_producer), read complete and exact.
-        "value360": ("evidence_trace", "ltv", "value_summary", "web2_value", "web3_value"),
+        # revenue_events: the shop's reported partial refund names the same
+        # order, so it is a revenue adjustment on that exact canonical purchase.
+        # financial_risk: the reported chargeback on that purchase is observed
+        # payment risk on the buyer, scored as the disputed share and assessed.
+        "value360": ("evidence_trace", "financial_risk", "ltv", "revenue_events", "value_summary",
+                     "web2_value", "web3_value"),
         # The buyer's session episode: the paid order's own SDK event is an
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
@@ -117,7 +145,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "profile360": ("evidence_trace",),
     },
     "people_slots": {
-        "identity360": ("conflicts",),
+        # wallets: the tenant's canonical wallet link for the person, read
+        # completely (current control and ownership stay unknown).
+        "identity360": ("conflicts", "wallets"),
         "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
         "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
@@ -128,7 +158,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "identity360": ("aliases", "confidence", "devices_sessions", "evidence_trace", "identifier_inventory",
                         "match_evidence", "namespace_map", "policy_redactions"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
-        "journey360": ("episodes", "evidence_trace", "touchpoints"),
+        # The site's explicit journey_abandoned event becomes a journey step
+        # (journey lifecycle projector) and the compiler records it as the
+        # current version's dropoff fact.
+        "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
         "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
@@ -152,18 +185,15 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
-    "agent360": ('policy_boundary', 'risk_summary'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
     "communications360": ('agent_authorship', 'risk_flags'),
-    "episode360": ('agent_handoffs', 'risk_flags'),
-    "identity360": ('wallets',),
-    "journey360": ('dropoffs', 'recommended_actions'),
+    "journey360": ('recommended_actions',),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',
     ),
-    "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
+    "memory360": ('embeddings_meta',),
     "profile360": (
         'communications', 'likely_next_states', 'session_history',
         'syndicates',
@@ -178,13 +208,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "support360": (
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
     ),
-    "value360": (
-        'confidence', 'financial_risk',
-        'revenue_events',
-    ),
-    "workflow360": (
-        'approvals', 'risk',
-    ),
+    "value360": ('confidence',),
 }
 
 

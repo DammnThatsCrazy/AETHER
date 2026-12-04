@@ -15,7 +15,7 @@ source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:de0977996a4e146b0d14cfc90644b914e19a87ab8bf1eed0eb4bf05adf190d00"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:3f4377cc33fa5bebe1e54c84e4652b877fad05be35744140623c950344cc3f25"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -180,6 +180,10 @@ rows it wrote `superseded`; readers count only `confirmed`/`adjusted`. A later
 confirming pass restores the row: `attribution_eligible` follows the winning
 source in the merge (never for a `privacy_tombstoned` row), and attribution is
 queued again. A client or webhook report the ledger did not write is never withdrawn.
+A privacy tombstone is terminal: a replayed winning record never restores the
+status, eligibility or erased identity fields. Each pass also supersedes the
+conversion's campaign-scoped outcome rows for campaigns that no longer justify
+one (the order names none, or more than one, canonical campaign).
 
 **Money in spend totals.** `spend_records` follows the same rule as
 conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,

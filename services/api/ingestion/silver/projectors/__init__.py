@@ -6,6 +6,7 @@ from .outcome_projector import OutcomeProjector
 from .revenue_projector import RevenueProjector
 from .friction_projector import FrictionProjector
 from .account_activity_projector import AccountActivityProjector
+from .journey_lifecycle_projector import JourneyLifecycleProjector
 from .server_operation_projector import ServerOperationProjector
 from .identity_evidence_projector import IdentityEvidenceProjector
 from .agent_execution_projector import AgentExecutionProjector
@@ -33,6 +34,7 @@ __all__ = [
     "RevenueProjector",
     "FrictionProjector",
     "AccountActivityProjector",
+    "JourneyLifecycleProjector",
     "ServerOperationProjector",
     "IdentityEvidenceProjector",
     "AgentExecutionProjector",

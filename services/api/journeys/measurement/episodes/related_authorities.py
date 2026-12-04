@@ -58,6 +58,10 @@ def _aware_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+#: Episode observations scanned for the one produced by an execution's trigger event.
+_MAX_HANDOFF_OBSERVATIONS = 500
+
+
 class EpisodeAgentHandoffRecord(BaseModel):
     """Explicit agent execution and delegation link for one exact episode."""
 
@@ -71,6 +75,9 @@ class EpisodeAgentHandoffRecord(BaseModel):
     execution_id: str = Field(min_length=1, max_length=256)
     delegation_id: str = Field(min_length=1, max_length=256)
     source_event_id: str = Field(min_length=1, max_length=256)
+    # The episode's semantic observation produced by ``source_event_id``, when
+    # the episode records observation ids rather than source event ids.
+    observation_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
     occurred_at: datetime
     recorded_at: datetime
     evidence_refs: list[EvidenceRef] = Field(min_length=2, max_length=_MAX_EVIDENCE_REFS)
@@ -632,11 +639,15 @@ class EpisodeJourneyAuthorityWriter:
             or _text(execution.get("execution_id") or execution.get("id")) != execution_id
             or agent_id != episode.subject.id
             or event_id is None
-            or event_id not in set(episode.observation_ids)
             or delegation_id is None
             or started_at is None
         ):
             raise ValueError("agent_execution_does_not_exactly_match_episode_subject_event")
+        observation_id: Optional[str] = None
+        if event_id not in set(episode.observation_ids):
+            observation_id = await self._episode_observation_for_event(tenant_id, episode, event_id)
+            if observation_id is None:
+                raise ValueError("agent_execution_does_not_exactly_match_episode_subject_event")
         grants = await self._delegation_repository().find_many(
             {"tenant_id": tenant_id, "delegation_id": delegation_id}, limit=2
         )
@@ -665,6 +676,7 @@ class EpisodeJourneyAuthorityWriter:
             execution_id=execution_id,
             delegation_id=delegation_id,
             source_event_id=event_id,
+            observation_id=observation_id,
             occurred_at=started_at,
             recorded_at=datetime.now(timezone.utc),
             evidence_refs=[
@@ -686,6 +698,29 @@ class EpisodeJourneyAuthorityWriter:
         )
         await self._repository.append(record)
         return record
+
+    async def _episode_observation_for_event(
+        self, tenant_id: str, episode: EpisodeRecord, event_id: str
+    ) -> Optional[str]:
+        """The one recorded observation of this episode produced by ``event_id``.
+
+        Read from the canonical semantic observation store; zero or several
+        matches return None (no link).
+        """
+        observation_ids = list(dict.fromkeys(episode.observation_ids))[:_MAX_HANDOFF_OBSERVATIONS]
+        if not observation_ids:
+            return None
+        rows = await self._observation_repository().find_by_ids(tenant_id, observation_ids)
+        matches = [
+            observation_id
+            for row in rows or []
+            if isinstance(row, dict)
+            and row.get("tenant_id") == tenant_id
+            and _text(row.get("source_event_id")) == event_id
+            and _text(row.get("status")) in {"classified", "partial"}
+            and (observation_id := _text(row.get("observation_id"))) in set(observation_ids)
+        ]
+        return matches[0] if len(set(matches)) == 1 else None
 
     async def link_attribution_credit(
         self,

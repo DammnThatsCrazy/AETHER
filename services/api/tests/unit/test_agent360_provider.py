@@ -1640,7 +1640,7 @@ async def test_agent360_projects_scoped_evidence_without_inventing_authority_or_
         "policy_boundary",
     ]
     policy_boundary = sections["policy_boundary"]
-    assert policy_boundary.state == "degraded"
+    assert policy_boundary.state == "available"  # complete exact read; standing policy stays disclosed
     assert policy_boundary.content["effectivePolicyState"] == "unknown"
     assert policy_boundary.content["decisionScope"] == "historical_action_scoped_only"
     assert policy_boundary.content["decisions"][0]["id"] == decision_claim.id
@@ -2497,7 +2497,7 @@ async def test_agent360_policy_boundary_shows_stored_grant_without_action_decisi
     result = await Agent360Provider(NoActionDecisionSource()).project(_request(), _context())
     policy_boundary = _sections(result)["policy_boundary"]
 
-    assert policy_boundary.state == "degraded"
+    assert policy_boundary.state == "available"  # complete exact read; standing policy stays disclosed
     assert policy_boundary.content["effectivePolicyState"] == "unknown"
     assert policy_boundary.content["decisionScope"] == "no_action_scoped_decision_observed"
     assert policy_boundary.content["decisions"] == []
@@ -2552,6 +2552,41 @@ async def test_agent360_policy_boundary_degrades_when_execution_decision_read_is
     assert policy_boundary.content["decisionScope"] == "historical_action_scoped_only"
     assert len(policy_boundary.content["decisions"]) == 1
     assert "action_scoped_policy_decision_read_truncated" in policy_boundary.warnings
+
+
+@pytest.mark.asyncio
+async def test_agent360_policy_boundary_degrades_when_a_decision_reference_is_unresolved():
+    class UnresolvedReferenceSource(FakeSource):
+        async def executions(self, tenant_id, agent_id, limit):
+            rows = await super().executions(tenant_id, agent_id, limit)
+            rows[0]["delegation_id"] = "grant-never-stored"
+            rows[0]["policy_log"]["delegation_check"]["delegation_id"] = "grant-never-stored"
+            return rows
+
+    result = await Agent360Provider(UnresolvedReferenceSource()).project(_request(), _context())
+    policy_boundary = _sections(result)["policy_boundary"]
+
+    assert policy_boundary.state == "degraded"
+    assert policy_boundary.content["state"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_agent360_a_deny_against_the_reported_grant_resolves_to_that_grant():
+    class DeniedAgainstGrantSource(FakeSource):
+        async def executions(self, tenant_id, agent_id, limit):
+            rows = await super().executions(tenant_id, agent_id, limit)
+            check = rows[0]["policy_log"]["delegation_check"]
+            check.update({"allowed": False, "delegation_id": None, "matched_scope": None,
+                          "reason": "action_not_in_scope"})
+            return rows
+
+    result = await Agent360Provider(DeniedAgainstGrantSource()).project(_request(), _context())
+    policy_boundary = _sections(result)["policy_boundary"]
+    assert len(policy_boundary.content["decisions"]) == 1
+    # The run's reported grant is the stored record the deny was made against,
+    # so the reference resolves and the complete read is available.
+    assert policy_boundary.state == "available"
+    assert "agent_execution_delegation_reference_unresolved" not in result.degradedReasons
 
 
 @pytest.mark.asyncio

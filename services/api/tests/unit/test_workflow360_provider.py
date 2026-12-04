@@ -3007,3 +3007,117 @@ async def test_workflow360_failures_stay_degraded_when_execution_read_is_incompl
     failures = _sections(result)["failures"]
     assert failures.state == "degraded"
     assert failures.content["scopeState"] == "partial"
+
+
+def _observed_approval_source(*, receipt: bool = True, execution_complete: bool = True) -> "FakeWorkflowSource":
+    execution = _agent_execution_row()
+    execution.update({"approval_id": "approval-obs-a", "approval_decision_id": "decision-obs-a"})
+    approval = {
+        "tenant_id": TENANT_A,
+        "workflow_run_id": RUN_ID,
+        "execution_id": "agent-execution-a",
+        "approval_id": "approval-obs-a",
+        "decision_id": "decision-obs-a",
+        "action": "approve",
+        "decided_by": "approver-user-a",
+        "decided_at": "2026-10-18T10:00:01Z",
+    }
+    if receipt:
+        approval["permission_receipt"] = {
+            "receipt_id": "receipt-obs-a",
+            "tenant_id": TENANT_A,
+            "approval_id": "approval-obs-a",
+            "execution_id": "agent-execution-a",
+            "principal_id": "approver-user-a",
+            "permission": "commerce:approve",
+            "checked_at": "2026-10-18T10:00:00Z",
+        }
+    return FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead((execution,), True, execution_complete),
+        principal_identities=WorkflowPrincipalIdentityRead(
+            (_principal_identity("approver-user-a", "canonical-approver-a"),), True, True
+        ),
+        approvals=WorkflowApprovalRead((approval,), True, True),
+    )
+
+
+@pytest.mark.asyncio
+async def test_workflow360_approvals_available_only_from_complete_observed_decisions() -> None:
+    result = await Workflow360Provider(source=_observed_approval_source()).project(_request(), _context())
+
+    approvals = _sections(result)["approvals"]
+    assert approvals.state == "available"
+    assert approvals.content["approvalCoverageState"] == "complete_exact_observed_approval_decisions"
+    assert approvals.content["approvalEvidenceBasis"] == "observed_approval_decisions_only"
+    assert approvals.content["approvals"][0]["approverPermissionCheck"]["state"] == "recorded"
+    assert approvals.content["workflowApprovalAuthorityState"] == "unknown"
+    claim = next(c for c in result.claims if c.id == "workflow360.approval.decision-obs-a")
+    assert claim.claimState.value == "observed"
+    assert "approvals" in claim.domainSlotIds
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt,execution_complete", [(False, True), (True, False)])
+async def test_workflow360_approvals_stay_degraded_without_full_observation(
+    receipt: bool, execution_complete: bool
+) -> None:
+    source = _observed_approval_source(receipt=receipt, execution_complete=execution_complete)
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    approvals = _sections(result)["approvals"]
+    assert approvals.state == "degraded"
+    assert approvals.content["approvalCoverageState"] == "partial_exact_execution_approval_links_only"
+
+
+def _reported_approval_source(decider: str | None) -> "FakeWorkflowSource":
+    execution = _agent_execution_row()
+    execution.update({"approval_id": "approval-rep-a", "approval_decision_id": "decision-rep-a"})
+    approval = {
+        "tenant_id": TENANT_A, "workflow_run_id": RUN_ID, "execution_id": "agent-execution-a",
+        "approval_id": "approval-rep-a", "decision_id": "decision-rep-a", "action": "approve",
+        "decided_by": "sdk-user-a", "decided_at": "2026-10-18T10:00:01Z",
+        "evidence_basis": "source_reported_approval_decision", "source_event_id": "event-rep-a",
+        "decider_canonical_entity_id": decider,
+    }
+    return FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),), True, True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead((execution,), True, True),
+        approvals=WorkflowApprovalRead((approval,), True, True),
+    )
+
+
+@pytest.mark.asyncio
+async def test_workflow360_reported_approval_with_resolved_decider_is_available() -> None:
+    result = await Workflow360Provider(source=_reported_approval_source("canonical-person-a")).project(
+        _request(), _context()
+    )
+
+    sections = _sections(result)
+    approvals = sections["approvals"]
+    assert approvals.state == "available"
+    record = approvals.content["approvals"][0]
+    assert record["evidenceBasis"] == "source_reported_approval_decision"
+    assert record["approverPermissionCheck"] == {"state": "not_applicable_source_reported"}
+    assert record["decidedByCanonicalHumanEntityId"] == "canonical-person-a"
+    assert {ref["source"] for ref in record["evidenceRefs"]} == {
+        "approval_resolved", "observed_approval_decisions"}
+    approver = next(actor for actor in sections["actors"].content["actors"]
+                    if actor.get("canonicalHumanEntityId") == "canonical-person-a")
+    assert approver["roles"] == ["approver"]
+    assert "sdk-user-a" not in str(approvals.content) + str(sections["actors"].content)
+
+
+@pytest.mark.asyncio
+async def test_workflow360_reported_approval_with_unresolved_decider_stays_degraded() -> None:
+    result = await Workflow360Provider(source=_reported_approval_source(None)).project(_request(), _context())
+
+    approvals = _sections(result)["approvals"]
+    assert approvals.state == "degraded"
+    assert approvals.content["approvals"][0]["decisionActorIdentityState"] == "unresolved"

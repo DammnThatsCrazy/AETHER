@@ -33,20 +33,22 @@ reviewed_source_commits:
   - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
+  - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
+  - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "services/api/actions/": "sha256:280362f191e1fdd8a73edd8325b318fa6a2913583cc9101474640eb9ff6e71af"
+  "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
-  "services/api/governance/": "sha256:919740b41a1e8a5dc971c1f287ac7a3be4a7e3259adb067ab4f82059512c809e"
+  "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
-  "services/api/identity/": "sha256:2f69a61b36b7b6d1c3f95e5c51f727b98b4f5f346eb8bb4f8a41a99764128500"
-  "services/api/ingestion/": "sha256:f35ea7464df4e8b90f79b8c4aa85c7ae75c2c68f7e708cffde1bbd5783117003"
-  "services/api/intelligence/": "sha256:c48a14c67e2f44389a1cfddd5d37981b68ffb4cbf448014a0a4f8ea0c32125da"
-  "services/api/journeys/": "sha256:aee432e5021f6a2fc1324b20a2adb966a7e03209ace99327f045d0a247f8757c"
+  "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
+  "services/api/ingestion/": "sha256:4d6d8f635b859b4a225cf799a5667a23be43fcad95693098e5630cbf332a3912"
+  "services/api/intelligence/": "sha256:870ba5e67a98a96a42065441dbb158b1cca0fce37de2bd891c6c34cdd63ca744"
+  "services/api/journeys/": "sha256:aa54645a5d27e63a9b1099018739cc513608bc29ca9ef37ea8bf9c10647223b1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:32397386c89535b71a6420e1f448b14a0e5a6b3e42d00bd42ae2d21c6e702108"
+  "services/api/value/": "sha256:22a31d2b5f6962264a421d9306f2affa0705e859d99d08d9cd1a0268de3169a5"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2321,6 +2323,30 @@ evidence and interactions only for tenant-scoped canonical facts whose typed
 endpoints and free-text mentions do not qualify. Message-spine coverage,
 completeness, freshness evaluation, and historical replay remain unknown, so
 the slot stays partial.
+Value360 `revenue_events` now has a production writer: a tenant's `order_refunded`
+or `chargeback_observed` event that names an order (its commerce reference, else
+its order id) records a negative `revenue_adjustments` row on the canonical
+purchase conversion for that same order, found by the exact deduplication key
+the conversion projector stores (`value/economic/refund_adjustments.py`, called
+from the Silver dispatcher after the revenue projection). An event that names
+no order, has no canonical purchase, or reports another currency writes
+nothing; amounts are never converted. The row is an adjustment observation, not
+recognized revenue.
+A stored chargeback also has a Risk360 producer: `assess_reported_chargeback`
+resolves the buyer from the matched purchase itself, never from the reporter: a
+provider-confirmed purchase names its canonical entity, and an SDK-reported
+purchase names the SDK user whose single canonical entity is the buyer (none or
+several resolve nothing). A report whose `userId` belongs to anyone else
+assesses no one. The writer assesses the persisted adjustment row, so a
+replayed report reuses its original `adjustment_id` (the adjustment repository
+returns the row first stored under the idempotency key). It assesses one
+observed `payment` RiskSignal
+(`tenant.reported_chargeback`) on `entity:<id>`, with evidence
+`store://revenue_adjustments/<adjustment_id>`. Its score is the measured disputed
+share of that purchase (disputed amount over purchase gross value, capped at 1),
+or `None` when either amount is unknown; it records a disputed payment, never a
+fraud finding. That assessed payment dimension is what Value360's
+`financial_risk` slot joins. Refunds are not risk.
 Value360's `confidence` slot receives Economic360 attribution evidence only
 when both a model confidence score and model type/version lineage are present.
 The score is identified as model-reported, with calibration and application to
@@ -2480,7 +2506,13 @@ when tenant, event ID, type, and event time match the touchpoint-linked
 canonical event. Exact current touchpoint classification revisions join by
 tenant, touchpoint, revision ID, class, classifier version, and time. Campaign
 registry source, broader source producers, event completeness, and freshness
-remain unknown; Memory360 does not evaluate current consent or policy. Its record
+remain unknown. Memory360 `policy_state` evaluates the subject's current consent
+for each purpose its memories were written under (through the consent
+authority), but only on a complete, fully policy-joined memory read whose
+memories all stamped their purposes; it is then `available`, lists
+`currentConsent` per purpose and names memories whose purposes lack current
+consent in `memoriesWithoutCurrentConsent`. Policy beyond consent is not
+evaluated, and a failed evaluation keeps it degraded. Its record
 producer stamps explicitly required purposes from the verified write-time
 decision, and exact reads suppress a stamped record if that decision no longer
 matches. The Memory360 memory item and historical policy decision now expose
@@ -2512,13 +2544,29 @@ Journey360 `episodes` also joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
 or unlinked records, association completeness, store freshness, policy, and
 historical replay remain unknown; a missing link does not establish absence.
+Journey360 `dropoffs` is fed by the client's own lifecycle events: the Silver
+`JourneyLifecycleProjector` writes `journey_started` .. `journey_checkpoint`
+to `silver_journey_step_facts` and the adapter turns each row into a web2
+canonical activity of the same type, so the compiler sees the step. After a
+version compiles, each explicit `journey_abandoned` step on it is recorded as
+that version's dropoff fact (`EpisodeJourneyAuthorityWriter.record_journey_dropoff`,
+which re-reads the current version and step; at most 100 per version). The
+cause, permanence and absence of later activity are not inferred.
 Risk360 `anomaly_events` remains partial: an exact Gold alert with matching
 RiskSignal evidence can resolve one explicitly referenced Bronze SDK record,
 but generic signals and assessment dimensions are not typed anomaly events or
-automatic detector output. Memory360 `cards` and `embeddings_meta` remain unknown because the
-repository has no canonical context-card or embedding-metadata records;
-optional vector references and semantic pointers do not provide that authority.
-These gaps need tenant-scoped source records with evidence and policy/freshness
+automatic detector output. Memory360 `memories` and `cards` read the explicit
+records a tenant writes through `POST /v1/semantic/memory/records` and
+`POST /v1/semantic/memory/cards`. A write that names a `purpose`
+(`analytics`, `personalization` or `agent`) asks the consent authority whether
+the subject currently consents to it; AETHER records and persists its
+`generate_feature` decision (`resource_type` `semantic_memory`,
+`semantic_context_card` or `semantic_embedding`) and the write cites it. A
+denied decision refuses the write (403) and an unreachable authority fails
+closed (503); a memory cannot cite a caller-supplied decision, while a card or
+embedding names exactly one of `purpose` or an existing `policy_decision_ref`.
+Memory360 `embeddings_meta` stays degraded when present (vector existence and
+provider inventory are unknown). These gaps need tenant-scoped source records with evidence and policy/freshness
 semantics before providers can connect them.
 
 WO-08 slot work (seeded public-route proofs in `tests/unit/experience360/`):
@@ -2597,16 +2645,56 @@ and scope, reason, `evaluated_at`) with the request in `input_snapshot`; later
 lifecycle events keep that decision and never re-evaluate it, and an engine
 failure leaves it unrecorded rather than a deny. Before this, nothing wrote
 `policy_log.delegation_check`, so Execution360 `authority_check` and the
-Workflow360 approval rejoin had no decision to read. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+Workflow360 approval rejoin had no decision to read. A denied decision is
+observed risk on that one execution: the writer emits an `agentic` RiskSignal
+(`signal_from_delegation_denial`, claim state `observed`, `score` null) on
+subject `execution:<id>` and persists its assessment
+(`assess_execution_delegation_denial`), which Workflow360 `risk` joins through
+the run's linked executions; it records that the request was outside the
+delegation, not that the action ran or that the agent acted maliciously.
+The same observation is assessed on the canonical Agent (subject
+`agent:<id>`) for Agent360 `risk_summary`, and Agent360 `policy_boundary` is
+available on a complete exact read whose decision references all resolve.
+Approvals are observation only (ADR-012): Aether never approves anything, and
+an execution's outcome is never read as an approval. A tenant's server reports
+a person's decision as an `approval_resolved` event with `properties.runId`
+(the exact execution), `approvalId`, `decisionId`, `decision`
+(`approve`/`reject`/`escalate`/`revoke`), `decidedBy` (the tenant's SDK user id)
+and `decidedAt`. The Silver worker records it as an observed decision
+(`observed_approval_decisions`, basis `source_reported_approval_decision`) and
+links it to that execution only when the execution exists for the tenant and
+carries no other approval; a decision id reused for another execution is
+rejected. The decision id is reserved for one execution and approval with a
+conditional store write before any execution is linked, so concurrent reports
+reusing it cannot both link (a store without conditional writes links nothing). Workflow360 `approvals` reads those decisions alongside x402
+commerce decisions and is `available` when every run-linked execution was read,
+every referenced decision was observed and every decider resolved to one
+canonical person (a source-reported decider resolves through its SDK user id;
+an x402 decision also needs its recorded `commerce:approve` permission check).
+Each record carries `evidenceBasis`; a source-reported decision shows
+`approverPermissionCheck.state = not_applicable_source_reported`, and
+workflow-wide approval authority stays `unknown`. Execution360 `approval_chain`
+joins the same observed decision to the exact run that names it (an observed
+`source_reported_approval_decision` claim with no x402 request and
+`authorizedExecutionDecision = false`); a decision whose tenant, run, approval,
+basis, action or timestamp disagrees with the run's reference is `degraded` and
+not claimed. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted
 event metadata only for exact tenant analytics events referenced by admitted
 run-linked AgentExecutions; event rows returned with an unavailable or unread
 source state are suppressed. The stored reference does not prove event
-causality or complete trigger coverage. Episode360 `agent_handoffs` remains
-unknown because episode records and observations have no canonical execution or
-handoff reference. The frame route preserves these slot limitations and adds
+causality or complete trigger coverage. Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown. The frame route preserves these slot limitations and adds
 no new endpoint.
 
 The next provider slice adds three partial required-slot paths without new
@@ -2650,7 +2738,9 @@ The current 2026-10-23 provider wave adds partial Identity360
 `identifier_inventory`, `namespace_map`, and `aliases` rows with record-level
 evidence. `namespace_map` resolves only the exact recorded `source_system_id`
 against the loaded provider runtime registry, returning allowlisted metadata;
-registry freshness remains unknown. Social360's `syndicates` slot now binds
+registry freshness remains unknown. Identity360 `wallets` is available on a
+complete exact read of the person's `entity_wallets` links (current control and
+ownership stay unknown). Social360's `syndicates` slot now binds
 explicitly opted-in membership to an exact tenant entity and current
 `MEMBER_OF` graph mutation ledger edge; roster completeness, historical
 membership, and freshness remain unknown. Value360's `attribution_credits` slot now rejoins each credit's
@@ -2761,7 +2851,14 @@ recompute ticket so a pass that read pre-refund evidence and wrote last is
 followed by a fresh pass. When the ledger stops confirming an order it
 confirmed earlier, the producer marks its own row `unconfirmed`, deactivates
 its attribution runs, and marks the outcome-truth rows it wrote `superseded`;
-reconfirmation restores eligibility through the winning-source merge.
+reconfirmation restores eligibility through the winning-source merge. A
+privacy tombstone is terminal in that merge: however often a winning record is
+replayed, the row keeps `conversion_status = 'privacy_tombstoned'`, stays
+attribution-ineligible and keeps its erased identity fields empty. A
+campaign-scoped purchase outcome is kept only while the order names exactly one
+canonical campaign; each pass supersedes the conversion's rows for every other
+campaign the order names, so an order that becomes ambiguous leaves no stale
+campaign outcome.
 Attribution and the campaign conversion join read a canonical profile's
 touchpoints under its canonical id and under every SDK user id verified to
 resolve to that entity alone (`TouchpointRepository.list_by_canonical_profile`,

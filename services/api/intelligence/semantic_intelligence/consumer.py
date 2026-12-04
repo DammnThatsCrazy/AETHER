@@ -205,6 +205,11 @@ class SemanticEventConsumer:
         from journeys.measurement.episodes.reference_linker import link_episode_source_event
 
         await link_episode_source_event(tenant_id, record.episode_id, observation.source_event_id)
+        if record.subject.kind == "agent":
+            # Executions this agent's event triggered (exact trigger event id).
+            from journeys.measurement.episodes.handoff_linker import link_episode_executions
+
+            await link_episode_executions(tenant_id, record.episode_id, observation.source_event_id)
 
     async def on_validated_event(self, event: Event) -> None:
         payload = event.payload or {}

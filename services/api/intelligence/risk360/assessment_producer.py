@@ -147,6 +147,89 @@ async def assess_agent_behavior(*, tenant_id: str, agent_ref: str) -> bool:
         return False
 
 
+async def assess_execution_delegation_denial(
+    *, tenant_id: str, execution: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess a run-linked execution, and its agent, when delegation denied its request.
+
+    Reads the decision the writer recorded (``policy_log.delegation_check``)
+    and the requested action/resource (``input_snapshot``); an allowed or
+    missing decision produces nothing. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_delegation_denial
+
+    try:
+        policy_log = execution.get("policy_log") or {}
+        snapshot = execution.get("input_snapshot") or {}
+        decision = policy_log.get("delegation_check") if isinstance(policy_log, dict) else None
+        if policy_log.get("delegation_check_tenant_id") != tenant_id or not isinstance(snapshot, dict):
+            return None
+        execution_id = str(execution.get("execution_id") or "")
+        agent_id = str(execution.get("agent_id") or "")
+        request = {
+            "execution_id": execution_id, "agent_id": agent_id, "tenant_id": tenant_id,
+            "action": str(snapshot.get("action") or ""), "resource": str(snapshot.get("resource") or ""),
+        }
+        signals = signal_from_delegation_denial(decision or {}, **request)
+        if not signals:
+            return None
+        summary = await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="execution", subject_id=execution_id, new_signals=signals,
+        )
+        # The canonical Agent made the request, so its own assessment records it too.
+        await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=agent_id,
+            new_signals=signal_from_delegation_denial(decision or {}, subject_kind="agent", **request),
+        )
+        return summary
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails execution recording
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "delegation_denial"})
+        logger.warning("delegation denial assessment failed: %s", type(exc).__name__)
+        return None
+
+
+async def assess_reported_chargeback(
+    *,
+    tenant_id: str,
+    adjustment: dict[str, Any],
+    user_id: Optional[str] = None,
+    entity_id: Optional[str] = None,
+    reporter_user_id: Optional[str] = None,
+    purchase_amount: Any = None,
+) -> Optional[dict[str, Any]]:
+    """Assess the buyer of a purchase the tenant reported a chargeback on.
+
+    The buyer is the matched purchase's owner: its canonical ``entity_id``
+    (provider-confirmed purchase) or the single canonical entity owning its
+    SDK ``user_id``. When the report names a user, that user must resolve to
+    the same entity, or no one is assessed. Failures are logged, never raised.
+    """
+    from identity.identity.profile_identity import canonical_entity_for_sdk_user
+    from intelligence.risk360.signals import signal_from_reported_chargeback
+
+    try:
+        if bool(user_id) == bool(entity_id):
+            return None
+        buyer = entity_id or await canonical_entity_for_sdk_user(tenant_id, user_id)
+        if not buyer:
+            metrics.increment("risk_assessment_producer_skipped", labels={"source": "chargeback_no_entity"})
+            return None
+        if reporter_user_id and await canonical_entity_for_sdk_user(tenant_id, reporter_user_id) != buyer:
+            metrics.increment("risk_assessment_producer_skipped", labels={"source": "chargeback_reporter_mismatch"})
+            return None
+        signals = signal_from_reported_chargeback(
+            adjustment, tenant_id=tenant_id, subject_id=buyer, purchase_amount=purchase_amount,
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="entity", subject_id=buyer, new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails Silver
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "reported_chargeback"})
+        logger.warning("chargeback assessment failed: %s", type(exc).__name__)
+        return None
+
 #: Server-stamped device integrity verdicts that are risk evidence for the event.
 _RISKY_INTEGRITY_VERDICTS = frozenset({"failed", "virtual", "invalid_token"})
 
@@ -206,4 +289,5 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
            "assess_event_device_integrity",
-           "assess_behavioral_scan", "assess_subject_signals"]
+           "assess_behavioral_scan", "assess_execution_delegation_denial",
+           "assess_subject_signals"]

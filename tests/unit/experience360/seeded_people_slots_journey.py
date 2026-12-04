@@ -143,6 +143,12 @@ def _journey() -> dict:
             "recorded": declared.get("recorded"), "graph_precision": declared.get("graph_precision"),
         }
 
+        # The tenant links the person's wallet in its canonical wallet registry.
+        call("POST", "/v1/flows/wallets", {
+            "wallet_id": "people-wallet-1", "owner_entity_id": person,
+            "chain": "eip155:8453", "address": "0x00000000000000000000000000000000000peop1",
+        })
+
         call("POST", "/v1/consent/records", {
             "anonymous_id": ANONYMOUS, "user_id": SECOND_USER, "purposes": PURPOSES,
             "granted": True, "source": "seeded_people_slots_journey", "mode": "opt_in",

@@ -1384,6 +1384,94 @@ async def test_commerce_approval_decision_joins_exact_tenant_execution_and_lifec
     assert request_claim.domainSlotIds == ["approval_chain", "evidence_trace"]
 
 
+def _observed_decision_source(observed: dict | None) -> FakeSource:
+    server = _server_row()
+    server.update({"approval_id": "approval-1", "approval_decision_id": "decision-1"})
+    source = FakeSource(
+        server=ExecutionRead(rows=[server], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead([], available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+
+    async def observed_approval_decision(tenant_id: str, decision_id: str):
+        if observed is None or tenant_id != TENANT or decision_id != observed.get("decision_id"):
+            return None
+        return observed
+
+    source.observed_approval_decision = observed_approval_decision
+    return source
+
+
+_OBSERVED = {
+    "tenant_id": TENANT,
+    "decision_id": "decision-1",
+    "approval_id": "approval-1",
+    "execution_id": "exec-1",
+    "action": "approve",
+    "decided_by": "person-1",
+    "decided_at": "2026-10-16T09:59:00+00:00",
+    "source_event_id": "evt-approval-1",
+    "evidence_basis": "source_reported_approval_decision",
+}
+
+
+async def test_observed_approval_decision_claims_the_approval_chain_without_authorizing() -> None:
+    source = _observed_decision_source(dict(_OBSERVED))
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    linkage = interactions.content["approvalChainLinkage"]
+    assert linkage["state"] == "partial"
+    assert linkage["reason"] == "observed_approval_decisions_only_other_approval_authorities_not_joined"
+    assert linkage["scopeKnown"] is True
+    assert linkage["joinedExecutionApprovalRequests"] == []
+    decision = linkage["joinedExecutionApprovals"][0]
+    assert decision["evidenceBasis"] == "source_reported_approval_decision"
+    assert decision["authorizedExecutionDecision"] is False
+    assert decision["sourceEventId"] == "evt-approval-1"
+    assert decision["evidenceRef"]["source"] == "approval_resolved"
+    assert linkage["effectiveAuthorization"]["state"] == "unknown"
+    claim = next(c for c in result.claims if c.kind == "source_reported_approval_decision")
+    assert claim.claimState == EpistemicStatus.OBSERVED
+    assert claim.domainSlotIds == ["approval_chain", "evidence_trace"]
+    assert not [c for c in result.claims if c.kind.startswith("canonically_linked_commerce_approval")]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"approval_id": "approval-other"},
+        {"execution_id": "exec-other"},
+        {"tenant_id": "tenant-other"},
+        {"evidence_basis": "x402_authority"},
+        {"action": "grant"},
+        {"decided_at": "2026-10-16T09:59:00"},
+    ],
+    ids=["approval_conflict", "execution_conflict", "foreign_tenant", "not_observed_basis",
+         "unknown_action", "naive_time"],
+)
+async def test_observed_approval_decision_conflict_is_degraded_and_not_claimed(change: dict) -> None:
+    source = _observed_decision_source({**_OBSERVED, **change})
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    linkage = interactions.content["approvalChainLinkage"]
+    assert linkage["state"] == "degraded"
+    assert linkage["joinedExecutionApprovals"] == []
+    assert not [c for c in result.claims if "approval_chain" in c.domainSlotIds]
+
+
+async def test_missing_observed_approval_decision_keeps_the_run_reference_unresolved() -> None:
+    source = _observed_decision_source(None)
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    assert interactions.content["approvalChainLinkage"]["state"] == "degraded"
+    assert not [c for c in result.claims if "approval_chain" in c.domainSlotIds]
+
+
 @pytest.mark.parametrize(
     "approval_request",
     [

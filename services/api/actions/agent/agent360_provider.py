@@ -3216,13 +3216,26 @@ class Agent360Provider:
             policy_boundary_warnings.append("action_scoped_policy_decision_read_scope_incomplete")
         if invalid_window:
             policy_boundary_warnings.append("action_scoped_policy_decision_window_invalid")
+        # A complete exact read of the stored scopes and recorded decisions, with
+        # every decision's delegation reference resolved, is the slot's whole
+        # declared scope; standing policy beyond it stays disclosed as unknown.
+        policy_boundary_complete = bool(
+            standing_scope_read_complete
+            and execution_read.available
+            and not execution_read.truncated
+            and not execution_read.scope_mismatch
+            and execution_read.scope_known
+            and not invalid_window
+            and not unresolved_delegation_reference
+            and not conflicted_delegation_reference
+        )
         if policy_boundary_claims or standing_scope_records:
             policy_boundary_section = ProjectionSection(
                 id="policy_boundary",
-                state="degraded",
+                state="available" if policy_boundary_complete else "degraded",
                 title="Observed delegation scopes and action-scoped decisions",
                 content={
-                    "state": "partial",
+                    "state": "complete_exact_read" if policy_boundary_complete else "partial",
                     "effectivePolicyState": "unknown",
                     "decisionScope": (
                         "historical_action_scoped_only"
@@ -5260,10 +5273,17 @@ class Agent360Provider:
         snapshot = snapshot if isinstance(snapshot, dict) else {}
         asserted_delegation_id = _first(row, "delegation_id")
         decision_delegation_id = _first(decision, "delegation_id")
+        # A deny names no grant; the run's reported delegation is then the
+        # stored grant the engine found not to cover this request.
+        denied_against_asserted = (
+            decision["allowed"] is False
+            and decision_delegation_id is None
+            and asserted_delegation_id is not None
+        )
         delegation_record = (
             canonical_delegations.get(asserted_delegation_id)
             if asserted_delegation_id is not None
-            and asserted_delegation_id == decision_delegation_id
+            and (asserted_delegation_id == decision_delegation_id or denied_against_asserted)
             else None
         )
         delegation_evidence = self._ref_one(
@@ -5281,7 +5301,11 @@ class Agent360Provider:
         ):
             delegation_reference_state = "conflicted"
         elif delegation_record is not None and delegation_evidence is not None:
-            delegation_reference_state = "matched_canonical_record"
+            delegation_reference_state = (
+                "asserted_record_does_not_cover_request"
+                if denied_against_asserted
+                else "matched_canonical_record"
+            )
         else:
             delegation_reference_state = "unresolved"
         return {

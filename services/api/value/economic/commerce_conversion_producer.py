@@ -346,6 +346,25 @@ async def _supersede_conversion_outcomes(
     return superseded
 
 
+async def _supersede_campaign_outcomes(
+    tenant_id: str, conversion_id: str, campaigns: set[Any],
+) -> int:
+    """Supersede the conversion's campaign rows for campaigns that no longer justify one."""
+    from journeys.measurement.outcome.truth_recorder import persist_outcome_truth
+    from shared.backend_interpretation.stores import OutcomeTruthStore
+
+    store = OutcomeTruthStore()
+    superseded = 0
+    for campaign_id in sorted(str(c) for c in campaigns if c):
+        record = await store.get(tenant_id, f"conversion:{conversion_id}:campaign:{campaign_id}")
+        if record is None or record.state == "superseded":
+            continue
+        await persist_outcome_truth(record.model_copy(update={"state": "superseded"}),
+                                    register_correlation=False)
+        superseded += 1
+    return superseded
+
+
 async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
     """Upsert purchase conversions for the person's paid orders; returns rows written.
 
@@ -439,6 +458,10 @@ async def _materialize_entity_conversions_once(tenant_id: str, entity_id: str) -
         records = outcome_truth_records({**row, "conversion_id": conversion_id}, campaign_id)
         for record in records:
             await persist_outcome_truth(record, register_correlation=False)
+        # A campaign row is justified only while the order names exactly one
+        # canonical campaign; once its scope widens or changes, rows written
+        # for the other campaigns it names are superseded (never left stale).
+        await _supersede_campaign_outcomes(tenant_id, str(conversion_id), campaigns - {campaign_id})
         # Scope the same purchase to the session episodes its own activity
         # events belong to (exact source-event index; best-effort).
         from journeys.measurement.episodes.conversion_linker import link_conversion_episodes

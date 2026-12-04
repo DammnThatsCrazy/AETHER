@@ -356,8 +356,42 @@ class Memory360Provider:
     projection_id = "memory360"
     contract_version = INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION
 
-    def __init__(self, reader: Optional[SemanticMemoryReader] = None) -> None:
+    def __init__(
+        self,
+        reader: Optional[SemanticMemoryReader] = None,
+        *,
+        consent_evaluator: Optional[Any] = None,
+    ) -> None:
         self._reader = reader
+        self._consent_evaluator = consent_evaluator
+
+    async def _current_consent(
+        self, tenant_id: str, subject_ref: str, read: SemanticMemoryRead
+    ) -> Optional[dict[str, dict[str, Any]]]:
+        """Evaluate the subject's current consent for each purpose memories were written under.
+
+        Returns ``None`` when any purpose is unstamped or any evaluation fails;
+        the policy slot then keeps current consent unknown.
+        """
+        purposes: set[str] = set()
+        for resolved in read.memories:
+            stamped = getattr(resolved.record, "required_consent_purposes_at_write", None)
+            if not stamped:
+                return None
+            purposes.update(stamped)
+        if not purposes:
+            return None
+        evaluator = self._consent_evaluator
+        if evaluator is None:
+            from governance.consent.authority import evaluate_consent as evaluator
+        results: dict[str, dict[str, Any]] = {}
+        for purpose in sorted(purposes):
+            try:
+                allowed, reason = await evaluator(tenant_id, subject_ref, None, purpose)
+            except Exception:  # noqa: BLE001 - an unreadable authority leaves consent unknown
+                return None
+            results[purpose] = {"purpose": purpose, "allowed": bool(allowed), "reasonCode": reason}
+        return results
 
     def _load_reader(self) -> SemanticMemoryReader:
         return self._reader or RepositorySemanticMemoryReader()
@@ -414,11 +448,17 @@ class Memory360Provider:
             warnings.append("memory_subject_kind_has_no_typed_canonical_reader")
             read = SemanticMemoryRead(warnings=tuple(warnings))
 
+        current_consent = None
+        if entity_subject and not temporal_request_unsupported and read.memories:
+            current_consent = await self._current_consent(
+                request.tenantId, request.subject.id, read
+            )
         sections, claims = _render_memory_slots(
             request=request,
             read=read,
             unsupported_subject=not entity_subject,
             temporal_request_unsupported=temporal_request_unsupported,
+            current_consent=current_consent,
         )
         if request.includeSections is not None:
             wanted = set(request.includeSections)
@@ -478,6 +518,7 @@ def _render_memory_slots(
     read: SemanticMemoryRead,
     unsupported_subject: bool,
     temporal_request_unsupported: bool,
+    current_consent: Optional[dict[str, dict[str, Any]]] = None,
 ) -> tuple[list[ProjectionSection], list[ClaimEnvelope]]:
     state = read.gold_state or {}
     state_ref = _gold_state_ref(state, request.tenantId) if state else None
@@ -915,6 +956,37 @@ def _render_memory_slots(
         policy_decisions = []
         policy_refs = []
         policy_join_incomplete = False
+    # Current consent is evaluated per purpose only on a complete, fully
+    # policy-joined memory read whose every memory stamped its purposes.
+    consent_evaluated = bool(
+        current_consent is not None
+        and memory_items
+        and memory_state == "available"
+        and read.memories_complete
+        and not policy_join_incomplete
+        and all(item["requiredConsentPurposesAtWrite"] for item in memory_items)
+        and not unsupported_subject
+        and not temporal_request_unsupported
+    )
+    memories_without_consent = (
+        sorted(
+            item["memoryId"]
+            for item in memory_items
+            if not all(
+                (current_consent or {}).get(purpose, {}).get("allowed")
+                for purpose in item["requiredConsentPurposesAtWrite"]
+            )
+        )
+        if consent_evaluated
+        else []
+    )
+    policy_slot_state = (
+        "unknown"
+        if read.memories_state == "unknown" or unsupported_subject or temporal_request_unsupported
+        else "available"
+        if consent_evaluated
+        else "degraded"
+    )
     memory_reason = (
         "exact_tenant_subject_memory_records_with_active_observation_and_policy_joins"
         if memory_state in {"available", "degraded"} and memory_items
@@ -1275,17 +1347,9 @@ def _render_memory_slots(
             ),
         ),
         "policy_state": (
-            "unknown"
-            if read.memories_state == "unknown" or unsupported_subject or temporal_request_unsupported
-            else "degraded",
+            policy_slot_state,
             _slot_content(
-                state=(
-                    "unknown"
-                    if read.memories_state == "unknown"
-                    or unsupported_subject
-                    or temporal_request_unsupported
-                    else "degraded"
-                ),
+                state=policy_slot_state,
                 coverage=(
                     "unknown"
                     if read.memories_state == "unknown"
@@ -1294,7 +1358,9 @@ def _render_memory_slots(
                     else "partial"
                 ),
                 reason=(
-                    "historical_write_policy_decision_coverage_partial_current_policy_not_evaluated"
+                    "complete_historical_write_decisions_and_current_consent_evaluated"
+                    if consent_evaluated
+                    else "historical_write_policy_decision_coverage_partial_current_policy_not_evaluated"
                     if policy_join_incomplete or read.memories_state == "degraded"
                     else "historical_write_policy_decisions_only_current_policy_not_evaluated"
                     if policy_decisions
@@ -1303,9 +1369,23 @@ def _render_memory_slots(
                     else "historical_memory_policy_decisions_unavailable_current_policy_not_evaluated"
                 ),
                 evidence_refs=policy_refs,
-                evaluation="historical_write_decisions_only_current_policy_not_evaluated",
-                currentConsentState="unknown",
-                currentPolicyState="not_evaluated",
+                evaluation=(
+                    "historical_write_decisions_and_current_consent_per_purpose"
+                    if consent_evaluated
+                    else "historical_write_decisions_only_current_policy_not_evaluated"
+                ),
+                currentConsentState="evaluated" if consent_evaluated else "unknown",
+                currentConsent=(
+                    sorted(current_consent.values(), key=lambda row: row["purpose"])
+                    if consent_evaluated and current_consent is not None
+                    else []
+                ),
+                memoriesWithoutCurrentConsent=memories_without_consent,
+                currentPolicyState=(
+                    "consent_evaluated_other_policy_not_evaluated"
+                    if consent_evaluated
+                    else "not_evaluated"
+                ),
                 historicalDecisionCoverage=(
                     "partial"
                     if policy_join_incomplete or read.memories_state == "degraded"
@@ -1432,6 +1512,20 @@ def _render_memory_slots(
                 ],
                 claimState=EpistemicStatus.OBSERVED,
                 domainSlotIds=["memories"],
+            )
+        )
+    if consent_evaluated and policy_refs:
+        claims.append(
+            ClaimEnvelope(
+                id=f"memory360:{request.subject.id}:policy-state",
+                kind="memory_write_policy_and_current_consent",
+                subject=request.subject,
+                evidenceRefs=policy_refs,
+                claims=[
+                    "Every memory read cites its allowed write-time consent decision, and the subject's current consent was evaluated for each purpose those decisions required; policy beyond consent is not evaluated."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=["policy_state"],
             )
         )
     for item in card_items:

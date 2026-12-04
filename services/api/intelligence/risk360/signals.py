@@ -35,6 +35,8 @@ Signal ids are derived from CONTENT ONLY (no uuid/clock), so identical evidence
 
 from __future__ import annotations
 
+import math
+
 import hashlib
 import json
 from datetime import datetime
@@ -564,6 +566,150 @@ def signal_from_device_risk(
     ]
 
 
+#: The registered dimension an execution's denied delegation feeds.
+DELEGATION_DENIAL_DIMENSION = "agentic"
+DELEGATION_DENIAL_SOURCE = "aether.delegation_engine"
+
+
+def signal_from_delegation_denial(
+    decision: Mapping[str, Any],
+    *,
+    execution_id: str,
+    agent_id: str,
+    tenant_id: str,
+    action: str,
+    resource: str,
+    observed_at: Optional[datetime] = None,
+    subject_kind: str = "execution",
+) -> list[RiskSignal]:
+    """An execution whose requested action AETHER's delegation engine denied.
+
+    The run-linked execution writer evaluates the delegation engine once, when
+    a bound agent's run starts with an exact requested action and resource, and
+    records the decision on the execution. A deny is AETHER's own observed
+    decision about that one execution (the agent requested an action no active
+    grant covers), so it becomes an ``observed`` ``agentic`` signal on subject
+    ``execution:<id>`` with ``score=None``: it says the request was outside the
+    delegation, never that the agent acted maliciously or that the action ran.
+    An allowed (or undecided) check yields ``[]``. With ``subject_kind="agent"``
+    the same observation is recorded on the canonical Agent that made the
+    request (subject ``agent:<agent_id>``), citing the same execution.
+    """
+    if subject_kind not in {"execution", "agent"}:
+        raise ValueError("a delegation denial concerns an execution or its agent")
+    subject_id = execution_id if subject_kind == "execution" else agent_id
+    if not isinstance(decision, Mapping) or decision.get("allowed") is not False:
+        return []
+    if not (execution_id and agent_id and tenant_id and action and resource):
+        return []
+    reason = str(decision.get("reason") or "delegation_denied")
+    ref = EvidenceRef(
+        id=_evidence_id(
+            "delegation_denial", tenant_id=tenant_id, execution_id=execution_id,
+            action=action, resource=resource,
+        ),
+        type="entity",
+        source=DELEGATION_DENIAL_SOURCE,
+        uri=f"store://agent_executions/{execution_id}",
+        observedAt=_as_observed_at(observed_at, decision.get("evaluated_at")),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="delegation_denial", tenant_id=tenant_id, subject_kind=subject_kind,
+                subject_id=subject_id, execution_id=execution_id, agent_id=agent_id, action=action,
+                resource=resource, reason=reason,
+            ),
+            tenant_id=tenant_id,
+            subject_kind=subject_kind,
+            subject_id=subject_id,
+            risk_dimension=DELEGATION_DENIAL_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=DELEGATION_DENIAL_SOURCE,
+            detector_version="delegation_engine/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
+REPORTED_CHARGEBACK_DIMENSION = "payment"
+REPORTED_CHARGEBACK_SOURCE = "tenant.reported_chargeback"
+
+
+def signal_from_reported_chargeback(
+    adjustment: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    subject_id: str,
+    purchase_amount: Any = None,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A chargeback the tenant reported on one of the subject's exact purchases.
+
+    The adjustment is the ``revenue_adjustments`` row recorded on the canonical
+    purchase the chargeback named. A disputed payment is observed ``payment``
+    risk on the person whose purchase it was (``entity:<id>``). Its score is the
+    measured disputed share of that purchase (disputed amount / purchase gross
+    value, capped at 1) when both amounts are positive numbers in the purchase's
+    own currency, else ``None``. It says a payment was disputed, never that the
+    person committed fraud. Anything but an exact chargeback row yields ``[]``.
+    """
+    if (
+        not isinstance(adjustment, Mapping)
+        or adjustment.get("adjustment_type") != "chargeback"
+        or adjustment.get("tenant_id") != tenant_id
+        or not (tenant_id and subject_id)
+    ):
+        return []
+    adjustment_id = str(adjustment.get("adjustment_id") or "")
+    conversion_id = str(adjustment.get("conversion_id") or "")
+    if not (adjustment_id and conversion_id):
+        return []
+    score = _disputed_share(adjustment.get("amount"), purchase_amount)
+    occurred_at = adjustment.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        # A persisted row carries a timestamp, not the reported ISO string.
+        occurred_at = occurred_at.isoformat()
+    ref = EvidenceRef(
+        id=adjustment_id,
+        type="transaction",
+        source=REPORTED_CHARGEBACK_SOURCE,
+        uri=f"store://revenue_adjustments/{adjustment_id}",
+        observedAt=_as_observed_at(observed_at, occurred_at),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="reported_chargeback", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=subject_id, adjustment_id=adjustment_id, conversion_id=conversion_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=subject_id,
+            risk_dimension=REPORTED_CHARGEBACK_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=REPORTED_CHARGEBACK_SOURCE,
+            detector_version="reported_chargeback/1",
+            score=score,
+            observed_at=observed_at,
+        )
+    ]
+
+
+def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[float]:
+    """Disputed amount over purchase gross value, in [0, 1], or None."""
+    try:
+        disputed = abs(float(adjustment_amount))
+        purchase = float(purchase_amount)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(disputed) and math.isfinite(purchase)) or disputed <= 0 or purchase <= 0:
+        return None
+    return min(1.0, disputed / purchase)
+
+
 def signal_from_geo_lookup(
     artifact: Any,
     *,
@@ -1033,6 +1179,10 @@ def signals_from_evidence_bundle(
 
 
 __all__ = [
+    "DELEGATION_DENIAL_DIMENSION",
+    "REPORTED_CHARGEBACK_DIMENSION",
+    "REPORTED_CHARGEBACK_SOURCE",
+    "signal_from_reported_chargeback",
     "DEVICE_RISK_DIMENSION",
     "GEO_DIMENSION",
     "FraudNetworkSignalEvidence",
@@ -1041,6 +1191,7 @@ __all__ = [
     "adapt_producer_signal",
     "signal_from_agent_behavior",
     "signal_from_behavioral_scan",
+    "signal_from_delegation_denial",
     "signal_from_device_risk",
     "signal_from_fraud_result",
     "signal_from_geo_lookup",

@@ -482,6 +482,11 @@ class JourneyCompiler:
         await link_journey_version_episodes(
             tenant_id, persisted if isinstance(persisted, dict) else new_version
         )
+        # Each explicit journey_abandoned step on this version becomes a
+        # canonical dropoff fact (best-effort; never fails compilation).
+        await _record_version_dropoffs(
+            tenant_id, persisted if isinstance(persisted, dict) else new_version, steps
+        )
         # Attribution credits join only the exact current version, so the
         # conversions this version records are re-attributed against it
         # (queued once per version; never fails compilation).
@@ -504,6 +509,55 @@ class JourneyCompiler:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+#: Dropoff facts recorded per compiled version.
+_MAX_VERSION_DROPOFFS = 100
+
+
+async def _record_version_dropoffs(
+    tenant_id: str, version: dict[str, Any], steps: list[dict[str, Any]]
+) -> int:
+    """Record a dropoff fact for each explicit ``journey_abandoned`` step.
+
+    The writer re-reads the current version and the exact step from their
+    canonical stores, so only a step that still belongs to the current version
+    is recorded. The step names an explicit abandonment; the cause and its
+    permanence are not inferred.
+    """
+    journey_id = str(version.get("journey_id") or "")
+    version_id = str(version.get("journey_version_id") or "")
+    abandoned = [
+        str(step["step_id"])
+        for step in steps
+        if step.get("activity_type") == "journey_abandoned" and step.get("step_id")
+    ][:_MAX_VERSION_DROPOFFS]
+    if not (journey_id and version_id and abandoned):
+        return 0
+    recorded = 0
+    try:
+        from journeys.measurement.episodes.related_authorities import (
+            EpisodeJourneyAuthorityWriter,
+        )
+
+        writer = EpisodeJourneyAuthorityWriter()
+        for step_id in abandoned:
+            try:
+                await writer.record_journey_dropoff(
+                    tenant_id=tenant_id,
+                    journey_id=journey_id,
+                    journey_version_id=version_id,
+                    step_id=step_id,
+                )
+                recorded += 1
+            except ValueError:
+                logger.info(
+                    "journey dropoff not recorded: tenant=%s journey=%s step=%s",
+                    tenant_id, journey_id, step_id,
+                )
+    except Exception:  # noqa: BLE001 - dropoff facts never fail compilation
+        logger.warning("journey dropoff recording failed: tenant=%s journey=%s", tenant_id, journey_id)
+    return recorded
+
 
 #: Canonical-person conversions read per SDK-user journey compile.
 _MAX_CANONICAL_PERSON_CONVERSIONS = 500

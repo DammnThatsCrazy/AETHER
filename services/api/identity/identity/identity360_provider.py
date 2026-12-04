@@ -1519,6 +1519,16 @@ class Identity360Provider:
                 if wallet_inventory_read.truncated
                 else "wallet_proof_read_truncated"
             )
+        elif (
+            wallet_inventory_items
+            and wallet_inventory_read.available
+            and verification_read.available
+        ):
+            # A complete exact read of the canonical link registry (and of the
+            # proof table) lists every wallet linked to this entity. Current
+            # control and complete ownership stay disclosed as unknown.
+            wallet_state = "available"
+            wallet_reason = "complete_exact_wallet_inventory_current_control_unknown"
         elif wallet_inventory_items or wallet_verification_items:
             # Canonical wallet links identify the recorded inventory for this
             # exact entity; verification evidence proves control at a recorded

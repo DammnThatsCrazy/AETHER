@@ -77,11 +77,11 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:ac24b15c99edff80a2c9c81987f4fd389880d51072942997d4354615c4f73f5f"
+  "packages/shared/": "sha256:b3262b802f39ffb65b36cb3b813203066b5029e93dc05e1c0aea8c9ff84c6f40"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
+  "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:db04d369d3169e57ef72e96e3c323283419ef6d9597c4ac7fb00ec226cf18632"
+  "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -103,7 +103,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/provider.py": "sha256:c8510f0b064fa2420515f3c9e69def3dd477ba23e8bb96bc00a6d0eecd69c423"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4206bc0c439e1b0bb9b89f0b950267e560ddc0f1c7db3ee3039ab031b263b2cf"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
@@ -859,8 +859,9 @@ gateway-admitted row matches the touchpoint-linked canonical event by tenant,
 ID, type, and event time. Exact current touchpoint classification revisions
 are verified by tenant, touchpoint, revision ID, class, classifier version, and
 time; campaign registry source, broader producer coverage, event completeness,
-and freshness remain unknown; Memory360 current
-consent and policy remain unevaluated. These are partial slot implementations,
+and freshness remain unknown; Memory360 evaluates current consent per written
+purpose only on a complete, fully policy-joined memory read (policy beyond
+consent stays unevaluated). These are partial slot implementations,
 not completed 360 surfaces.
 The semantic memory producer now stamps an explicit nonempty list of required
 consent purposes from its exact verified write-time policy decision. Exact
@@ -934,13 +935,28 @@ freshness remain unknown. Journey360's required `communications` slot now
 joins only tenant-scoped canonical communication facts whose typed journey ID
 exactly matches the request. Message endpoints and free-text references do not
 qualify; message-spine coverage, completeness, freshness, and historical replay
-remain unknown. Episode360 `agent_handoffs` also remains unknown because
-episode records and observations do not reference a canonical execution or
-handoff ID. Event labels and agent metadata are not used to invent those links.
+remain unknown. Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown.
 Journey360 `episodes` now joins only tenant-scoped EpisodeRecords that
 explicitly persist the exact `journey_id`, with record/source evidence. Legacy
 or unlinked records, association completeness, store freshness, policy, and
 historical replay remain unknown; a missing link does not establish absence.
+Journey360 `dropoffs` is fed by the client's own lifecycle events: the Silver
+`JourneyLifecycleProjector` writes `journey_started` .. `journey_checkpoint`
+to `silver_journey_step_facts` and the adapter turns each row into a web2
+canonical activity of the same type, so the compiler sees the step. After a
+version compiles, each explicit `journey_abandoned` step on it is recorded as
+that version's dropoff fact (`EpisodeJourneyAuthorityWriter.record_journey_dropoff`,
+which re-reads the current version and step; at most 100 per version). The
+cause, permanence and absence of later activity are not inferred.
 Journey360 and Risk360 additionally bind their actions authorities through the
 credential-bound Jira issue read-back path. Verification matches the exact
 dispatch, subject, policy, receipt, provider site, and requested payload; receipt
@@ -1051,6 +1067,15 @@ those sections, so LTV's unproven lifetime coverage no longer degrades the
 conversion, revenue and attribution slots. In local mode the conversion
 repository mirrors the campaign joins (active attribution credits, and with
 `include_unattributed` the campaign's touchpoint profiles and clusters).
+Value360 `revenue_events` now has a production writer: a tenant's `order_refunded`
+or `chargeback_observed` event that names an order (its commerce reference, else
+its order id) records a negative `revenue_adjustments` row on the canonical
+purchase conversion for that same order, found by the exact deduplication key
+the conversion projector stores (`value/economic/refund_adjustments.py`, called
+from the Silver dispatcher after the revenue projection). An event that names
+no order, has no canonical purchase, or reports another currency writes
+nothing; amounts are never converted. The row is an adjustment observation, not
+recognized revenue.
 Value360's `web2_value` and `web3_value` slots now classify only exact
 order-linked completed payment facts. Web2 requires an explicit supported card,
 ACH, wire, SEPA, or bank-transfer rail. Web3 requires an explicit crypto flow or
@@ -1186,11 +1211,11 @@ timing, labels, and attribution records do not create episode links. Risk360
 `anomaly_events` remains partial: typed-subject Gold alerts and optional exact
 Bronze event records provide evidence, while detector coverage and cause are
 unattested. RiskSignals and assessment dimensions alone are not events.
-Memory360 `cards` and
-`embeddings_meta` stay unknown because semantic context pointers and optional
-vector references do not establish canonical card or embedding-metadata
-records. Each needs its own tenant-scoped authority, evidence, and applicable
-policy and freshness semantics before the slot can be connected.
+Memory360 `memories` and `cards` read the explicit records tenants write
+through `POST /v1/semantic/memory/records` and `/memory/cards`, each citing the
+consent decision AETHER records at write time for the named purpose.
+`embeddings_meta` stays degraded when present: vector existence and provider
+inventory are not established by producer-reported metadata.
 
 The current risk and authority join wave adds partial Support360 `risk` and
 Execution360 `authority_check` paths. Support360 first proves an exact

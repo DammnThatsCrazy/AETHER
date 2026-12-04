@@ -37,6 +37,8 @@ except IndexError:
 _ALWAYS_PERSIST_ACTIONS = frozenset({
     "train_model", "serve_inference", "export_data", "process_dsr",
     "operator_remediate", "render_profile360",
+    # Memory-plane writes cite their decision as policy evidence.
+    "generate_feature",
 })
 
 
