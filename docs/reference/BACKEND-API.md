@@ -46,7 +46,7 @@ source_hashes:
   "services/api/journeys/": "sha256:aae9f366c6c656e72ac90b34c393b5877997e7ffdb00792167cdfd344739cb0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:6e2d0be48c4b4e4cf76818ed53ac0c34d5d696e40f80ca3d51e5c2e3ed5a2bba"
+  "services/api/value/": "sha256:63c002d0d7d2d46af6a4870757956cd591d01faacb7c57949b84b34a277cce64"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2753,7 +2753,12 @@ order (`commerce_conversion_producer`, no new routes); the Silver conversion
 projector keys an SDK purchase event by its `commerceOrderRef` when present so
 the client report and the ledger conversion are one canonical row; payment
 events keep their payment identity, so two payments for one order stay two
-conversions, and the merge moves `profile_id` to the winning source.
+conversions, and the merge moves `profile_id` to the winning source. A
+ledger `amount_conflict` (a completed payment whose amount or currency differs
+from the order) never confirms a purchase, refunds count once per
+`(provider, adjustmentId)`, and concurrent passes for one person claim a
+recompute ticket so a pass that read pre-refund evidence and wrote last is
+followed by a fresh pass.
 Attribution and the campaign conversion join read a canonical profile's
 touchpoints under its canonical id and under every SDK user id verified to
 resolve to that entity alone (`TouchpointRepository.list_by_canonical_profile`,

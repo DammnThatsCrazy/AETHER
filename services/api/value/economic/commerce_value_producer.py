@@ -119,7 +119,7 @@ def commerce_value_totals(facts: Iterable[dict[str, Any]]) -> Optional[dict[str,
     """Gross, refunds and net from admitted facts; None unless determinable, all USD.
 
     Each order counts once, at its effective revision, and each refund once by
-    its ledger adjustment ID. A ledger conflict, an undetermined order
+    its ledger adjustment ID. A ledger conflict (including an amount conflict), an undetermined order
     revision, a refund ID with divergent amounts, an adjustment kind the ledger
     does not define (it records only refunds), an invalid amount or a non-USD
     amount writes nothing.
@@ -134,7 +134,7 @@ def commerce_value_totals(facts: Iterable[dict[str, Any]]) -> Optional[dict[str,
             continue  # payments and settlements settle orders; they are not additional value
         if kind not in {"order", "refund"}:
             return None
-        if fact.get("conflictReason") or fact.get("reconciliationState") == "conflict":
+        if fact.get("conflictReason") or fact.get("reconciliationState") in {"conflict", "amount_conflict"}:
             return None
         amount = _amount(fact.get("amount"))
         if amount is None or str(fact.get("currency") or "").strip().upper() != "USD":

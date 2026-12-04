@@ -17,8 +17,11 @@ the one canonical person the order belongs to. Joins are exact only:
   person; an anonymous, unresolved or second owner writes nothing;
 * the ledger order must have one effective revision (see
   ``commerce_value_producer._effective_order``) and at least one payment the
-  provider reports ``completed``; no ledger conflict is tolerated;
-* refunds count once per adjustment ID, in the order's currency; any other
+  provider reports ``completed``; no ledger conflict is tolerated, including
+  an ``amount_conflict`` (a completed payment whose amount or currency differs
+  from the order's);
+* refunds count once per provider adjustment ID (``(provider, adjustmentId)``,
+  as the ledger keys them), in the order's currency; any other
   adjustment kind, a divergent refund or a currency mismatch writes nothing.
 
 The row is keyed by the commerce order reference exactly as the Silver
@@ -50,6 +53,11 @@ COMMERCE_CONVERSION_SOURCE = "commerce_order_payment_ledger"
 # ``order_completed`` at 90), so the canonical person and ledger amounts win.
 COMMERCE_CONVERSION_AUTHORITY_RANK = 95
 _NAMESPACE = uuid.UUID("6c1f4f0e-3b7a-5d2e-9a41-0c0ffee00001")
+#: Ledger reconciliation states that never confirm a purchase: a structural
+#: conflict, or a completed payment whose amount/currency differs from the order.
+_CONFLICT_STATES = frozenset({"conflict", "amount_conflict"})
+_RECOMPUTE_TICKETS_STORE = "commerce_conversion_recompute_tickets"
+_MAX_RECOMPUTE_PASSES = 5
 
 
 def conversion_dedup_key(tenant_id: str, commerce_order_ref: str) -> str:
@@ -74,9 +82,9 @@ def purchase_conversion_row(
 
     orders: list[dict[str, Any]] = []
     payments: list[dict[str, Any]] = []
-    refunds: dict[str, Decimal] = {}
+    refunds: dict[tuple[str, str], Decimal] = {}
     for fact in facts:
-        if fact.get("conflictReason") or fact.get("reconciliationState") == "conflict":
+        if fact.get("conflictReason") or fact.get("reconciliationState") in _CONFLICT_STATES:
             return _skip("ledger_conflict")
         kind = str(fact.get("kind") or "")
         if kind == "order":
@@ -85,8 +93,11 @@ def purchase_conversion_row(
             payments.append(fact)
         elif kind == "refund":
             amount = _amount(fact.get("amount"))
-            key = str(fact.get("sourceRecordId") or fact.get("factId") or "")
-            if amount is None or not key:
+            refund_id = str(fact.get("sourceRecordId") or fact.get("factId") or "")
+            # The ledger identifies an adjustment by (provider, adjustmentId):
+            # two providers may reuse one provider-local ID for distinct refunds.
+            key = (str(fact.get("provider") or "").strip(), refund_id)
+            if amount is None or not refund_id:
                 return _skip("invalid_refund")
             if key in refunds and refunds[key] != abs(amount):
                 return _skip("divergent_refund")
@@ -151,7 +162,8 @@ def purchase_conversion_row(
             "order_provider": order.get("provider"),
             "payment_provider": payment.get("provider"),
             "completed_payments": len(completed),
-            "refund_ids": sorted(refunds),
+            "refund_ids": sorted(f"{provider}:{refund_id}" if provider else refund_id
+                                 for provider, refund_id in refunds),
         },
     }
 
@@ -269,7 +281,39 @@ async def _canonical_campaign(tenant_id: str, campaigns: set[str]) -> Optional[s
 
 
 async def materialize_entity_conversions(tenant_id: str, entity_id: str) -> int:
-    """Upsert purchase conversions for the person's paid orders; returns rows written."""
+    """Upsert purchase conversions for the person's paid orders; returns rows written.
+
+    Concurrent passes for one person can read the ledger at different moments,
+    and a stale row carries the same order-derived ``occurred_at``,
+    ``source_event_id`` and authority rank as a fresh one, so the repository's
+    equal-rank merge would let a pass that read pre-refund evidence and wrote
+    last restore the pre-refund value. Each pass therefore claims the person's
+    next recompute ticket before it reads (as
+    ``materialize_subject_commerce_value`` does) and, after writing, recomputes
+    if a later pass has started; the final write is always from a pass that
+    read the ledger after every write that triggered a recompute.
+    """
+    from shared.store import get_store
+    from value.economic.commerce_value_producer import _claim_ticket, _ticket_key
+
+    if not tenant_id or not entity_id:
+        return 0
+    store = get_store(_RECOMPUTE_TICKETS_STORE)
+    key = _ticket_key(tenant_id, "entity_conversions", entity_id)
+    written = 0
+    for _ in range(_MAX_RECOMPUTE_PASSES):
+        ticket = await _claim_ticket(store, key)
+        written = await _materialize_entity_conversions_once(tenant_id, entity_id)
+        latest = await store.get(key)
+        if not isinstance(latest, dict) or latest.get("started") == ticket:
+            return written
+        metrics.increment("commerce_conversion_producer_recompute", labels={"reason": "newer_pass_started"})
+    # Still contended: every newer pass runs this same check after it writes.
+    return written
+
+
+async def _materialize_entity_conversions_once(tenant_id: str, entity_id: str) -> int:
+    """One ledger read and one upsert pass over the person's paid orders."""
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
     from value.economic.commerce_value_producer import _complete
     from value.economic.journey_operation_evidence import entity_commerce_operation_evidence

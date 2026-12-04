@@ -63,6 +63,12 @@ def test_refunds_adjust_once_per_id_and_a_full_refund_reverses() -> None:
     assert reversed_row["reversed_at"] == "2026-11-02T10:00:00+00:00"
 
 
+def test_refunds_from_two_providers_sharing_an_id_both_count() -> None:
+    row = _row([_order(), _payment(), _refund("10.00"), {**_refund("10.00"), "provider": "shopify"}])
+    assert (row["refund_value"], row["net_value"]) == ("20.00", "22.50")
+    assert row["provenance"]["refund_ids"] == ["shopify:re_1", "stripe:re_1"]
+
+
 @pytest.mark.parametrize(
     "facts",
     [
@@ -70,6 +76,13 @@ def test_refunds_adjust_once_per_id_and_a_full_refund_reverses() -> None:
         pytest.param([_order(), _payment("pending")], id="payment-not-completed"),
         pytest.param([_payment()], id="no-order"),
         pytest.param([_order(), {**_payment(), "conflictReason": "amount_mismatch"}], id="ledger-conflict"),
+        # The ledger marks a completed payment whose amount/currency differs from
+        # the order as amount_conflict without a conflictReason.
+        pytest.param(
+            [{**_order(), "reconciliationState": "amount_conflict"},
+             {**_payment(), "amount": "1.00", "reconciliationState": "amount_conflict"}],
+            id="amount-conflict",
+        ),
         pytest.param([_order(), _payment(), _refund("5.00"), _refund("6.00")], id="divergent-refund"),
         pytest.param([_order(), _payment(), _refund(currency="EUR")], id="refund-currency-mismatch"),
         pytest.param([_order(), _payment(), _refund("50.00")], id="refunds-exceed-order"),
@@ -221,3 +234,29 @@ async def test_sdk_report_and_ledger_conversion_converge_on_one_row(monkeypatch,
     assert stored["profile_id"] == ENTITY and stored["net_value"] == "42.50"
     assert stored["conversion_source"] == producer.COMMERCE_CONVERSION_SOURCE
     assert {"evt-sdk-1", "pi_1", "rev-1"} <= set(stored["evidence_ids"])
+
+
+async def test_a_pass_overtaken_by_a_newer_pass_recomputes(monkeypatch) -> None:
+    """A pass that read pre-refund evidence and wrote last is followed by a fresh pass."""
+    from shared.store import get_store
+    from value.economic.commerce_value_producer import _claim_ticket, _ticket_key
+
+    store = get_store(producer._RECOMPUTE_TICKETS_STORE)
+    key = _ticket_key(TENANT, "entity_conversions", "entity-overtaken")
+    passes: list[int] = []
+    overtake = [True]
+
+    async def fake_once(tenant_id, entity_id):
+        passes.append(len(passes))
+        if overtake[0]:
+            overtake[0] = False
+            await _claim_ticket(store, key)  # a newer pass starts while this one writes
+        return 1
+
+    monkeypatch.setattr(producer, "_materialize_entity_conversions_once", fake_once)
+    assert await producer.materialize_entity_conversions(TENANT, "entity-overtaken") == 1
+    assert passes == [0, 1]
+
+    passes.clear()
+    await producer.materialize_entity_conversions(TENANT, "entity-overtaken")
+    assert passes == [0]  # uncontended: one pass
