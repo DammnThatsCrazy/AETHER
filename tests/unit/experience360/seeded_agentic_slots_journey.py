@@ -157,6 +157,29 @@ def _journey() -> dict:
         })
         _wait_for_outbox()
 
+        # The tenant records one explicit memory about the agent from the two
+        # classified searches. AETHER decides consent for the agent subject at
+        # write time; then a context card summarises that memory.
+        call("POST", "/v1/consent/records", {
+            "subject_id": AGENT, "purposes": ["agent"], "granted": True,
+            "source": "seeded_agentic_slots_journey", "mode": "opt_in",
+            "idempotency_key": "slots-consent-memory",
+        })
+        observations = call("GET", f"/v1/semantic/observations?subject={AGENT}")["data"]["observations"]
+        source_ids = sorted(row["observation_id"] for row in observations)[:10]
+        facts["memory_source_count"] = len(source_ids)
+        memory = call("POST", "/v1/semantic/memory/records", {
+            "memory_id": "mem_slots_agent_search_1", "subject_ref": AGENT, "subject_type": "agent",
+            "memory_kind": "operational_learning", "summary": "Searches about the agent split on support.",
+            "confidence": 0.7, "source_observation_ids": source_ids, "purpose": "agent",
+        })["data"]
+        facts["memory_policy_bound"] = bool(memory.get("policy_decision_ref"))
+        call("POST", "/v1/semantic/memory/cards", {
+            "card_id": "card_slots_agent_1", "subject_ref": AGENT, "card_kind": "summary",
+            "title": "Search reception", "summary": "Mixed reception in searches about the agent.",
+            "source_memory_ids": ["mem_slots_agent_search_1"], "purpose": "agent",
+        })
+
         reads = list(READS)
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",

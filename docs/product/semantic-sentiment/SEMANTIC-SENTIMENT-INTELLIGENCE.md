@@ -19,7 +19,7 @@ source_hashes:
   "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e75f28b356793eea2470d07389c450c415a238b91045df5736540ddae244e196"
   "services/api/intelligence/semantic_intelligence/engine.py": "sha256:bc9108433ee39c3e19eb0a25733c2adba758ba385cdbd69d9efadf6cc1f926b6"
   "services/api/intelligence/semantic_intelligence/models.py": "sha256:ab92fd86b05450401286413d7b153e24bc4eb830f2de434a5b08032cbad85e9b"
-  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:ef8111c1a47c24b70b05b9ffc99439c05b6ad7e6d43c44c5c27149848bd590d5"
+  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:c40c52f8da950cb6aaa5099b4158e7a74aaaa48e85272f49a8fcb6ba7ecd4a2a"
 ---
 
 # Semantic-Sentiment Intelligence Plane
@@ -100,6 +100,8 @@ disabled provider that abstains — never a silent keyword fallback):
 Tenant APIs:
 
 - `POST /v1/semantic/observations`
+- `POST /v1/semantic/memory/records` (explicit memory from exact observations; consent decided at write time for the named `purpose`)
+- `POST /v1/semantic/memory/cards` and `POST /v1/semantic/memory/embeddings/metadata` (name a `purpose` or an existing exact `policy_decision_ref`)
 - `GET /v1/semantic/observations/{observation_id}`
 - `GET /v1/semantic/observations`
 - `POST /v1/semantic/reprocess`

@@ -49,7 +49,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
         "execution360": ("failures",),
-        "memory360": ("conflicts", "decay", "evidence_trace", "semantic_summary", "source_links", "topics"),
+        # memories / cards: the tenant's explicit memory about the agent (from
+        # its two classified searches) and a card over it, each citing the
+        # consent decision AETHER recorded at write time.
+        "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "semantic_summary",
+                      "source_links", "topics"),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -174,7 +178,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',
     ),
-    "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
+    "memory360": ('embeddings_meta', 'policy_state'),
     "profile360": (
         'communications', 'likely_next_states', 'session_history',
         'syndicates',

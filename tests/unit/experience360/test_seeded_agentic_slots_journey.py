@@ -95,3 +95,9 @@ def test_frames_have_no_catalog_defects(journey, surface):
         if set(slot["reasonCodes"]) & CATALOG_DEFECTS
     }
     assert not defects, f"{surface} catalog defects: {defects}"
+
+
+def test_memory_writes_cite_a_write_time_consent_decision(journey):
+    facts = journey["facts"]
+    assert facts["memory_source_count"] == 2
+    assert facts["memory_policy_bound"] is True
