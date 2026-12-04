@@ -54,3 +54,18 @@ def test_dispatcher_routes_conversion_and_registry_declares_projection():
     registry = json.loads((ROOT / "packages/shared/contracts/event-registry.json").read_text())
     conversion = next(e for e in registry["events"] if e["type"] == "conversion")
     assert conversion["silverProjection"] == "conversion_facts"
+
+
+def test_an_order_reference_keys_purchases_but_not_payments():
+    """Two payments against one order stay two conversions; the order's
+    purchase reports converge on the order reference."""
+    def project(event_type, **props):
+        event = {**_event(**props), "type": event_type, "id": f"evt-{event_type}-{props.get('paymentId', 'x')}"}
+        return ConversionProjector().project(event).rows[0]["deduplication_key"]
+
+    first = project("payment_confirmed", commerceOrderRef="shop:order-1", paymentId="pay-1", amount=5)
+    second = project("payment_confirmed", commerceOrderRef="shop:order-1", paymentId="pay-2", amount=5)
+    assert first != second
+    sdk = project("order_completed", commerceOrderRef="shop:order-1", revenue=10)
+    other_report = project("checkout_completed", commerceOrderRef="shop:order-1", total=10)
+    assert sdk == other_report

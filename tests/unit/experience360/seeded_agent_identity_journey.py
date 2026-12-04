@@ -117,8 +117,11 @@ def _journey() -> dict:
              "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"},
                          "surface": "server", "schemaVersion": "1.0.0",
                          "sequence": {"event": 1, "session": 1}}},
+            # The start names the action the run asks to perform; AETHER
+            # evaluates its own delegation engine for the bound Agent.
             event(0, "agent_execution_started", at_offset(100), toolName="search",
-                  triggerEventId="ai-trigger-1", workflowRevision=1),
+                  triggerEventId="ai-trigger-1", workflowRevision=1,
+                  action="search", resource="catalog:shoes"),
             event(1, "agent_tool_invocation_observed", at_offset(300), toolName="search",
                   serverName=MCP_SERVER, provider="catalog-co", protocol="mcp"),
             event(2, "agent_execution_succeeded", at_offset(600)),
@@ -146,8 +149,13 @@ def _journey() -> dict:
                         {"surfaceId": "workflow360", "subject": {"kind": "workflow_run", "id": WORKFLOW_RUN}})
         workflow_slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
                           for s in workflow["slots"]]
+        execution = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "execution360", "subject": {"kind": "agent", "id": AGENT}})
+        execution_slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
+                           for s in execution["slots"]]
     return {"steps": steps, "accepted": accepted.get("accepted"), "events": accepted.get("events"),
-            "frames": {f"agent360:{AGENT}": slots, f"workflow360:{WORKFLOW_RUN}": workflow_slots}}
+            "frames": {f"agent360:{AGENT}": slots, f"workflow360:{WORKFLOW_RUN}": workflow_slots,
+                       f"execution360:{AGENT}": execution_slots}}
 
 
 if __name__ == "__main__":

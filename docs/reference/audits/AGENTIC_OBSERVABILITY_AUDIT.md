@@ -21,9 +21,9 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:6a37ad3ac5a1b15422ad5cd5ee269eb98e205039e2bf8641b5a78eff875a3a25"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:51af785395c7ae43a570e31f1862fa54ed6a3d429b1d5717275752d8f2ab1910"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:f2f0616bc82b94025fe45e3445296750f7e74808dbdccefa7023b8bde9acedf5"
+  "services/api/actions/agent/": "sha256:838d3241b0fbf11cdf9f305933ee11f1ea7030de16a742682c9ce1a776b20148"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -42,9 +42,9 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:a52fcf061c425d708d6292b33f43a6377f146c2b3f25065d648a764f072500f3"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
-  "services/api/journeys/communication360/": "sha256:d74c27fad21d650ff286b78e0745ea433d8c0938d32e3a4989126b3e709bc8ad"
+  "services/api/intelligence/risk360/": "sha256:68be2b87bed5bfc8d04ef2f35df80f69596f2d3017f167637842eb046316ca90"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
+  "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
@@ -52,8 +52,8 @@ source_hashes:
   "services/api/value/commerce/": "sha256:051c8d16a4b65306a99ebe6588024475ea1dc5ea213a649ea3603b463c8a28c8"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:d2d3fe3f1a339a24fef459b611283a318cf643f1e0c105c9831823e236f9094c"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
+  "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
@@ -386,7 +386,9 @@ run-linked AgentExecution `triggered_by_event_id` references when the event
 source reports an available read. It suppresses any supplied rows when the
 source reports unavailable or not-read. The output proves the stored reference,
 not event causation or complete trigger coverage; temporal requests suppress
-this current-state read. Account360 adds bounded member
+this current-state read. Workflow360 `failures` lists the run's failed AI
+invocations and failed or timed-out AgentExecutions once both exact-run reads
+are complete; external workflow-engine failures remain unknown. Account360 adds bounded member
 Risk360 frames only after the `MEMBER_OF` candidate resolves to a live exact
 tenant graph-mutation-ledger aggregate and canonical tenant entity, followed by
 account-slot and per-member policy checks. Roster completeness, temporal reads,
@@ -486,7 +488,8 @@ campaign only after a same-tenant canonical campaign lookup. Episode360
 rows and admits registered conversion definitions with canonical evidence.
 Workflow360 `outcomes` follows outcome IDs referenced by exact tenant/run AI
 invocation facts through `OutcomeTruthStore`, without claiming workflow
-causality; historical reads are suppressed. These paths preserve incomplete
+causality; a complete exact read of the referenced outcomes is available,
+anything less degraded, and historical reads are suppressed. These paths preserve incomplete
 coverage and unknown policy/freshness. They do not complete any of the 18
 product surfaces or add action authority.
 
@@ -708,7 +711,10 @@ evaluation timestamp, and the provider accepts it only when it does not
 postdate the execution record. Legacy missing timestamps remain unknown; the
 recorded decision still does not claim current or standing authority.
 Duplicate, malformed, or incomplete joins remain degraded, while x402
-approvals and other authority sources remain separate or unknown.
+approvals and other authority sources remain separate or unknown. The
+decision is written by the run-linked execution writer: a bound agent's run
+start that names its requested action and resource gets AETHER's own
+delegation-engine evaluation, recorded once before the row is created.
 If the persisted execution delegation ID and the stored policy decision's
 delegation ID conflict, the provider omits that decision and its observed
 authority claim, degrades the scope, and leaves the frame action outcome

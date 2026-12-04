@@ -3566,3 +3566,21 @@ def test_route_router_exposes_the_read_only_surface() -> None:
     assert "/v1/risk360/health" in paths
     assert _package_router is router
     assert create_router() is not None
+
+
+@pytest.mark.parametrize("anchor", ["_poisoning_as_of", "_interventions_as_of"])
+def test_unbounded_window_frame_reads_current_append_only_records(anchor):
+    """A frame without asOf (window, no range) reads current records; ranges do not."""
+    from types import SimpleNamespace
+
+    resolve = getattr(Risk360Provider, anchor)
+    context = SimpleNamespace(asOf=None)
+    current = SimpleNamespace(timeRange=None, temporalMode="window", asOf=None)
+    assert resolve(current, context) == (None, None)
+    for unsupported in (
+        SimpleNamespace(timeRange={"start": "2026-11-01T00:00:00Z"}, temporalMode="window", asOf=None),
+        SimpleNamespace(timeRange=None, temporalMode="compare", asOf=None),
+        SimpleNamespace(timeRange=None, temporalMode="relative", asOf=None),
+    ):
+        anchor_at, reason = resolve(unsupported, context)
+        assert anchor_at is None and reason.endswith("_window_history_unavailable")

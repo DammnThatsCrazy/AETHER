@@ -3237,7 +3237,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("episode_facts", "evidence", "outcome_facts"),
                 "description": "Canonical conversion outcomes explicitly referenced by exact tenant episode records; only registered conversion definitions are admitted.",
-                "disclosedLimitations": ("Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion or journey_completion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown.",),
+                "disclosedLimitations": ("Only outcome IDs explicitly recorded by tenant episode rows are joined and admitted for registered campaign_conversion, journey_completion or purchase_conversion definitions with canonical evidence; these references do not establish complete coverage or causal attribution, and freshness and policy remain unknown.",),
                 "id": "conversion_events",
                 "projectionBindings": [
                     {
@@ -7013,8 +7013,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "id": "failures",
                 "requirement": "required",
-                "description": "Observed AI invocation failure status only; workflow failure state is unknown.",
-                "canonicalAuthorityRefs": ("ai_execution_facts",),
+                "description": "Observed failures of the run's exact-linked AI invocations and canonical agent executions; external workflow engine failure state is unknown.",
+                "canonicalAuthorityRefs": ("agent_executions", "ai_execution_facts"),
                 "projectionBindings": [
                     {
                         "projectionId": "workflow360",

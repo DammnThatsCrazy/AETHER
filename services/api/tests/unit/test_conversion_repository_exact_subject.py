@@ -131,3 +131,55 @@ async def test_exact_subject_conversion_postgres_query_filters_before_limit(
     assert "tenant_id = $1 AND agent_id = $2" in agent_sql
     assert "LIMIT $3" in agent_sql
     assert agent_params == ("tenant-a", "agent-1", 4)
+
+
+def test_postgres_merge_moves_ownership_with_the_winning_source() -> None:
+    """A provider-confirmed order that wins the merge carries the canonical buyer."""
+    sql = " ".join(conversion_repo._UPSERT_SQL.split())
+    assert (
+        f"profile_id = CASE WHEN ({' '.join(conversion_repo._SQL_EXCLUDED_WINS.split())}) "
+        "AND EXCLUDED.profile_id IS NOT NULL THEN EXCLUDED.profile_id "
+        "ELSE canonical_conversions.profile_id END"
+    ) in sql
+
+
+async def test_local_merge_keeps_the_owner_when_the_winner_names_none(monkeypatch) -> None:
+    async def no_pool(_self):
+        return None
+
+    monkeypatch.setattr(conversion_repo.ConversionRepository, "_pool", no_pool)
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    repo = conversion_repo.ConversionRepository()
+    base = {"tenant_id": "tenant-a", "conversion_type": "purchase", "deduplication_key": "k-1",
+            "occurred_at": "2026-10-01T10:00:00Z", "currency": "USD", "gross_value": "10"}
+    await repo.upsert({**base, "conversion_id": "c-1", "profile_id": "person-1", "authority_rank": 50})
+    await repo.upsert({**base, "conversion_id": "c-2", "profile_id": None, "authority_rank": 90})
+    (row,) = conversion_repo._local_store.values()
+    assert row["profile_id"] == "person-1" and row["authority_rank"] == 90
+
+
+def test_postgres_merge_restores_eligibility_with_the_winning_source() -> None:
+    """A reconfirmed purchase is attributable again; a tombstoned row never is."""
+    sql = " ".join(conversion_repo._UPSERT_SQL.split())
+    assert (
+        f"attribution_eligible = CASE WHEN ({' '.join(conversion_repo._SQL_EXCLUDED_WINS.split())}) "
+        "AND canonical_conversions.conversion_status <> 'privacy_tombstoned' "
+        "THEN EXCLUDED.attribution_eligible ELSE canonical_conversions.attribution_eligible END"
+    ) in sql
+
+
+async def test_local_merge_never_revives_a_tombstoned_row(monkeypatch) -> None:
+    async def no_pool(_self):
+        return None
+
+    monkeypatch.setattr(conversion_repo.ConversionRepository, "_pool", no_pool)
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
+    repo = conversion_repo.ConversionRepository()
+    base = {"tenant_id": "tenant-a", "conversion_type": "purchase", "deduplication_key": "k-1",
+            "occurred_at": "2026-10-01T10:00:00Z", "currency": "USD", "gross_value": "10"}
+    await repo.upsert({**base, "conversion_id": "c-1", "profile_id": "person-1", "authority_rank": 50})
+    (row,) = conversion_repo._local_store.values()
+    row.update(conversion_status="privacy_tombstoned", attribution_eligible=False, profile_id=None)
+    await repo.upsert({**base, "conversion_id": "c-2", "profile_id": None, "authority_rank": 90})
+    (row,) = conversion_repo._local_store.values()
+    assert row["attribution_eligible"] is False

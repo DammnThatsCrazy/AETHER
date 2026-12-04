@@ -54,7 +54,6 @@ MUST_PRESENT = {
         "economic_facts_and_state",
         "evidence_trace",
         "ltv",
-        "measured_outcomes",
         "payments_and_commerce_evidence",
     },
 }
@@ -63,7 +62,10 @@ MUST_PRESENT = {
 #: is off in staging) and no model-reported attribution confidence. They read
 #: ``empty`` rather than being capped by an unrelated source (AI execution cost
 #: has no campaign scope).
-MUST_BE_EMPTY = {"value360": {"confidence", "web2_value", "web3_value"}}
+#: ``measured_outcomes`` reads the durable outcome-truth store, which holds
+#: outcomes only for paid, reconciled orders; this campaign's SDK conversions
+#: carry no payment ledger, so the exact subject read finds no outcome rows.
+MUST_BE_EMPTY = {"value360": {"confidence", "measured_outcomes", "web2_value", "web3_value"}}
 
 
 @pytest.fixture(scope="module")

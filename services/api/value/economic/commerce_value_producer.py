@@ -14,8 +14,8 @@ subject's key and the explicit commerce order reference. It then persists, via
 the idempotent ``persist_computed_results`` writer (restatements supersede):
 
 * ``measurement.gross_value``: the sum of admitted order totals, each order
-  counted once at its current revision;
-* ``measurement.refunds``: the sum of admitted refunds and adjustments;
+  counted once at its effective revision;
+* ``measurement.refunds``: the sum of admitted refunds, once per refund ID;
 * ``measurement.net_value``: gross minus refunds.
 
 Those definitions are USD-unit, so the producer writes only when every admitted
@@ -73,29 +73,37 @@ def _complete(evidence: dict[str, Any]) -> bool:
 
 
 def _order_key(fact: dict[str, Any], index: int) -> tuple[str, ...]:
+    """The order a fact is a revision of.
+
+    Ledger facts name the provider order; a fact without one is still a
+    revision of the order its explicit commerce reference names (one ledger
+    record per reference). A fact with neither is its own order.
+    """
+    reference = str(fact.get("commerceOrderRef") or "").strip()
     provider_order_id = str(fact.get("providerOrderId") or "").strip()
-    if not provider_order_id:
-        return ("fact", str(index))
-    return (
-        "order",
-        str(fact.get("commerceOrderRef") or "").strip(),
-        str(fact.get("provider") or "").strip(),
-        provider_order_id,
-    )
+    if provider_order_id:
+        return ("order", reference, str(fact.get("provider") or "").strip(), provider_order_id)
+    if reference:
+        return ("reference", reference)
+    return ("fact", str(index))
 
 
-def _current_order_amount(revisions: list[dict[str, Any]]) -> Optional[Decimal]:
-    """The amount of the order's latest revision; None when that is ambiguous.
+def _effective_order(revisions: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The one order snapshot that stands for an order, if determinable.
 
     The ledger keeps every revision of an order as its own fact so divergent
-    revisions stay visible, but an order is one unit of value. Its current
-    revision is the one with the latest source time; equal latest times with
-    different amounts, or a time that cannot be read, publish nothing.
+    revisions stay visible, but an order is one unit of value. Revisions that
+    agree on amount and currency are one order. Otherwise the revisions at the
+    latest source revision time stand, and must agree; a time that cannot be
+    read leaves the value undetermined.
     """
     from shared.temporal.instant import coerce_utc_lenient
 
-    if len(revisions) == 1:
-        return _amount(revisions[0].get("amount"))
+    def value(revision: dict[str, Any]) -> tuple[Optional[Decimal], str]:
+        return _amount(revision.get("amount")), str(revision.get("currency") or "").strip().upper()
+
+    if len({value(r) for r in revisions}) == 1:
+        return revisions[0]
     timed = []
     for revision in revisions:
         at = coerce_utc_lenient(revision.get("sourceRevisionAt"))
@@ -103,44 +111,55 @@ def _current_order_amount(revisions: list[dict[str, Any]]) -> Optional[Decimal]:
             return None
         timed.append((at, revision))
     latest = max(at for at, _ in timed)
-    amounts = {_amount(revision.get("amount")) for at, revision in timed if at == latest}
-    if len(amounts) != 1:
-        return None
-    return amounts.pop()
+    winners = [revision for at, revision in timed if at == latest]
+    return winners[0] if len({value(r) for r in winners}) == 1 else None
 
 
 def commerce_value_totals(facts: Iterable[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """Gross, refunds and net from admitted facts; None unless all USD and valid.
+    """Gross, refunds and net from admitted facts; None unless determinable, all USD.
 
-    Each order counts once, at its current revision. Refunds come from refund
-    facts and from adjustments. A fact the ledger flags as conflicting writes
-    nothing, as does an order whose current revision cannot be chosen.
+    Each order counts once, at its effective revision, and each refund once by
+    its ledger adjustment ID. A ledger conflict (including an amount conflict), an undetermined order
+    revision, a refund ID with divergent amounts, an adjustment kind the ledger
+    does not define (it records only refunds), an invalid amount or a non-USD
+    amount writes nothing.
     """
-    refunds = Decimal("0")
     orders: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    refunds_by_id: dict[tuple[str, ...], Decimal] = {}
     for index, fact in enumerate(facts):
         if not isinstance(fact, dict):
             return None
         kind = str(fact.get("kind") or "").strip()
-        if kind not in {"order", "refund", "adjustment"}:
-            continue  # payments settle orders; they are not additional value
-        if fact.get("conflictReason"):
+        if kind in {"payment", "settlement"}:
+            continue  # payments and settlements settle orders; they are not additional value
+        if kind not in {"order", "refund"}:
+            return None
+        if fact.get("conflictReason") or fact.get("reconciliationState") in {"conflict", "amount_conflict"}:
             return None
         amount = _amount(fact.get("amount"))
         if amount is None or str(fact.get("currency") or "").strip().upper() != "USD":
             return None
         if kind == "order":
             orders.setdefault(_order_key(fact, index), []).append(fact)
-        else:
-            refunds += abs(amount)
+            continue
+        refund_id = str(fact.get("sourceRecordId") or fact.get("factId") or "").strip()
+        refund_key = (
+            str(fact.get("commerceOrderRef") or "").strip(),
+            str(fact.get("provider") or "").strip(),
+            refund_id or f"fact:{index}",
+        )
+        if refund_key in refunds_by_id and refunds_by_id[refund_key] != abs(amount):
+            return None
+        refunds_by_id[refund_key] = abs(amount)
     if not orders:
         return None
     gross = Decimal("0")
     for revisions in orders.values():
-        amount = _current_order_amount(revisions)
-        if amount is None:
+        effective = _effective_order(revisions)
+        if effective is None:
             return None
-        gross += amount
+        gross += _amount(effective.get("amount"))  # type: ignore[operator]
+    refunds = sum(refunds_by_id.values(), Decimal("0"))
     return {"gross": gross, "refunds": refunds, "net": gross - refunds, "orders": len(orders)}
 
 
@@ -270,6 +289,14 @@ async def materialize_for_activities(activities: Iterable[dict[str, Any]]) -> in
             try:
                 if await materialize_subject_commerce_value(tenant_id, kind, subject_id):
                     written += 1
+                if kind == "entity":
+                    # The person's paid orders also become canonical purchase
+                    # conversions (exact order-ref joins; see the producer).
+                    from value.economic.commerce_conversion_producer import (
+                        materialize_entity_conversions,
+                    )
+
+                    await materialize_entity_conversions(tenant_id, subject_id)
             except Exception as exc:  # noqa: BLE001 - economics never fail ingestion
                 metrics.increment("commerce_value_producer_failed")
                 logger.warning("commerce value materialization failed: %s", type(exc).__name__)

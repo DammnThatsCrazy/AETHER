@@ -15,8 +15,8 @@ source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:3d7fee913a75d27b0ef198a695eebaeb3d2e83f641a68f0a65ac1f717f448565"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:bff6dee8ceaa52e8bad182e606bde1e74543a26ca59113196e6b3c36dfe557f6"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:de0977996a4e146b0d14cfc90644b914e19a87ab8bf1eed0eb4bf05adf190d00"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:3f4377cc33fa5bebe1e54c84e4652b877fad05be35744140623c950344cc3f25"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -65,7 +65,7 @@ stage.
 | `observed` | Any entity that generated at least one campaign touchpoint | `silver_campaign_touchpoint_facts` |
 | `resolved` | Observed entities with a non-null `profile_id` or `cluster_id` | `silver_campaign_touchpoint_facts` (identity join) |
 | `engaged` | Resolved entities with at least one interaction touchpoint (click, open, reply, visit — not impression-only). Email engagement touchpoints (`email_open`, `email_click`, `email_reply`) are created only for human-qualified activity: suspected machine events and automated replies never become engagement touchpoints (ADR-C8) | `silver_campaign_touchpoint_facts` WHERE touchpoint_type NOT IN ('impression', 'viewable_impression', 'ad_exposure', 'email_delivery', 'push_presentation') |
-| `converted` | Entities with at least one canonical conversion linked to this campaign | `canonical_conversions` (reverse lookup via touchpoint profile match) |
+| `converted` | Entities with at least one canonical conversion linked to this campaign | `canonical_conversions` (reverse lookup via touchpoint profile match; touchpoints carry the SDK user id, so a canonical conversion also links when that SDK user id resolves to its canonical entity) |
 | `attributed` | Entities with at least one active attribution credit for this campaign | `attribution_credits` JOIN `attribution_runs` WHERE is_active=TRUE |
 
 The touchpoint-based populations above are complemented by the comms-specific
@@ -167,7 +167,19 @@ credits are excluded and counted in `unconverted_credit_count` (the summary's
 `data_quality` becomes `partial`). The canonical row for a dedup key is owned
 by the greatest `(authority_rank, occurred_at, source_event_id)` source record,
 so it does not depend on arrival order (Silver conversions are written through
-`ConversionRepository`, not the generic first-write-wins insert).
+`ConversionRepository`, not the generic first-write-wins insert). The winner
+also carries ownership: when it names a `profile_id` (a provider-confirmed order
+resolves the canonical buyer), that replaces the profile an earlier client
+report carried; a winner with no profile keeps the existing one. When the
+order ledger later stops confirming a purchase it confirmed (for example an
+order revision puts it in `amount_conflict`), the commerce conversion producer
+marks its own row `unconfirmed` (`ConversionRepository.mark_unconfirmed`,
+attribution-ineligible), deactivates the conversion's active attribution runs
+(campaign credit summaries read only active runs), and marks the outcome-truth
+rows it wrote `superseded`; readers count only `confirmed`/`adjusted`. A later
+confirming pass restores the row: `attribution_eligible` follows the winning
+source in the merge (never for a `privacy_tombstoned` row), and attribution is
+queued again. A client or webhook report the ledger did not write is never withdrawn.
 
 **Money in spend totals.** `spend_records` follows the same rule as
 conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,

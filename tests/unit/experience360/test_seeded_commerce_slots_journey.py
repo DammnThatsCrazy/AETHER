@@ -16,6 +16,10 @@ What this pins:
   buyer's SDK user id and the dispatcher-validated canonical campaign id;
 - a canonical profile reads its commerce through the SDK user ids identity
   resolution currently resolves to it;
+- the merchant's agent runtime reads the purchase's canonical conversion over
+  the public Value 360 frame, then reports (server credential, its own agent
+  session) the model call its workflow run made, naming that purchase outcome
+  by exact id; Workflow 360 ``outcomes`` joins it;
 - the slots ``slot_acceptance.PROOFS["commerce_slots"]`` lists read
   ``available`` with evidence.
 """
@@ -42,6 +46,7 @@ MUST_HAVE_EVIDENCE = {
     "commerce360:campaign": {"purchase", "value", "evidence_trace", "campaign_links"},
     "campaign360": {"journeys", "evidence_trace"},
     "account360": {"account_summary"},
+    "workflow360": {"outcomes"},
 }
 
 
@@ -138,3 +143,12 @@ def test_slot_acceptance_proofs_hold(journey):
     from slot_acceptance import assert_proofs
 
     assert_proofs("commerce_slots", journey["frames"])
+
+
+def test_the_agent_run_names_the_paid_purchase_outcome(journey):
+    diagnostics = journey["diagnostics"]
+    assert len(diagnostics["purchase_conversion_ids"]) == 1
+    assert diagnostics["invocation_accepted"] == 1
+    slots = _slots(journey, "workflow360")
+    assert slots["outcomes"]["state"] == "available"
+    assert slots["runs"]["state"] == "available"

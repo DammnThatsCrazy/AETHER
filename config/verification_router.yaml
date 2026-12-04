@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -23,6 +23,11 @@ checks:
     risk: high
     command: [python, scripts/validate_makefile.py]
     runtime_budget_seconds: 5
+  test_file_ownership:
+    owner: quality
+    risk: high
+    command: [python, scripts/validate_test_file_ownership.py]
+    runtime_budget_seconds: 10
   test_inventory:
     owner: quality
     risk: high
@@ -154,8 +159,10 @@ domains:
     paths: [services/api/**, services/agents/**, services/compliance/**, docs/archive/legacy-architecture/backend/**, tests/**]
     # Component suites are the ordinary-PR authority. The aggregate backend
     # suite remains registered for regression/release lanes only.
-    checks: [backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
+    checks: [backend-unit, experience360-journeys, backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
     path_checks:
+      services/api/tests/unit/**: [backend-unit]
+      tests/unit/experience360/**: [experience360-journeys]
       services/api/identity/identity/**: [backend-identity]
       services/api/ingestion/ingestion/**: [backend-ingestion]
       services/api/intelligence/semantic_intelligence/**: [backend-semantic]

@@ -596,7 +596,10 @@ async def test_workflow360_projects_exact_canonical_outcome_links_without_causal
     result = await Workflow360Provider(source=source).project(_request(), _context())
 
     outcomes = _sections(result)["outcomes"]
-    assert outcomes.state == "degraded"
+    # Every referenced outcome resolved exactly: available, with causation and
+    # wider coverage disclosed rather than claimed.
+    assert outcomes.state == "available"
+    assert outcomes.canonicalAuthorityRefs == ["ai_execution_facts", "outcome_facts"]
     assert outcomes.content["outcomeCoverageState"] == (
         "partial_explicit_invocation_outcome_refs_only"
     )
@@ -1538,8 +1541,56 @@ async def test_workflow360_projects_only_exact_tenant_run_linked_agent_execution
     step_claims = [claim for claim in result.claims if "agent_steps" in claim.domainSlotIds]
     assert len(step_claims) == 1
     assert step_claims[0].evidenceRefs[0].id == "agent-execution-a"
-    assert "agent-execution-a" in str(_sections(result)["evidence_trace"].content)
+    trace = _sections(result)["evidence_trace"]
+    assert "agent-execution-a" in str(trace.content)
+    # Rows from another tenant or run were rejected: the trace stays partial.
+    assert trace.state == "degraded"
     assert "private-tenant-execution" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_workflow360_evidence_trace_is_available_when_both_run_lineages_are_complete() -> None:
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(),), available=True, complete=True,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    trace = _sections(result)["evidence_trace"]
+    assert trace.state == "available"
+    assert trace.content["reasonCode"] == (
+        "workflow_invocation_and_agent_execution_lineage_linked_by_exact_run_reference"
+    )
+    # The workflow event lineage stays a disclosed limit.
+    assert trace.content["workflowEventLineageState"] == "unknown"
+    assert set(trace.canonicalAuthorityRefs) >= {"ai_execution_facts", "agent_executions"}
+
+
+@pytest.mark.asyncio
+async def test_workflow360_evidence_trace_stays_degraded_when_execution_read_is_incomplete() -> None:
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(),), available=True, complete=False,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    trace = _sections(result)["evidence_trace"]
+    assert trace.state == "degraded"
+    assert trace.content["reasonCode"] == "workflow_ai_invocation_and_agent_execution_lineage_partial"
 
 
 @pytest.mark.asyncio
@@ -2852,3 +2903,107 @@ async def test_workflow_action_authorities_require_slot_envelopes_and_keep_effec
         "reasonCode": "approved_resource_access_read_truncated",
     }
     assert truncated_actions.content["actions"][0]["approvedResource"]["state"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_workflow360_outcomes_stay_degraded_when_a_referenced_outcome_is_missing() -> None:
+    invocations = (
+        _row("invocation-a", outcome_id="canonical-outcome-a"),
+        _row("invocation-b", outcome_id="canonical-outcome-missing"),
+    )
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(invocations, True, True),
+        outcomes=WorkflowOutcomeRead(
+            rows=(
+                {
+                    "tenant_id": TENANT_A,
+                    "workflow_run_id": RUN_ID,
+                    "outcome_id": "canonical-outcome-a",
+                    "invocation_ids": ["invocation-a"],
+                    "outcome_record": {
+                        "tenant_id": TENANT_A,
+                        "outcome_id": "canonical-outcome-a",
+                        "definition_ref": "qualified_value",
+                        "state": "final",
+                        "claim_type": "observed",
+                        "achieved_at": "2026-10-18T12:00:00Z",
+                        "value_state": "missing",
+                        "observed_at": "2026-10-18T12:00:00Z",
+                        "evidence_refs": [{
+                            "id": "outcome-event-a", "type": "event", "source": "outcome_facts",
+                            "observedAt": "2026-10-18T12:00:00Z",
+                            "uri": "store://outcome_facts/outcome-event-a",
+                        }],
+                    },
+                },
+            ),
+            available=True,
+            complete=False,
+            reason="canonical_outcome_reference_read_incomplete",
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    outcomes = _sections(result)["outcomes"]
+    assert outcomes.state == "degraded"
+    assert outcomes.content["sourceReadCompleteForReportedOutcomeRefs"] is False
+
+
+@pytest.mark.asyncio
+async def test_workflow360_failures_are_available_when_both_run_reads_are_complete() -> None:
+    failed = _agent_execution_row("agent-execution-b")
+    failed["status"] = "failed"
+    failed["workflow_run_invocation_ids"] = ["invocation-b"]
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (
+                _row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),
+                _row("invocation-b", agent_id="canonical-agent-a", action_id="agent-execution-b"),
+            ),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(), failed), available=True, complete=True,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    failures = _sections(result)["failures"]
+    assert failures.state == "available"
+    assert failures.content["scopeState"] == "complete"
+    assert failures.content["reasonCode"] == (
+        "workflow_run_invocation_and_agent_execution_failures_read_completely"
+    )
+    assert [row["executionId"] for row in failures.content["observedAgentExecutionFailures"]] == [
+        "agent-execution-b"
+    ]
+    assert [ref["id"] for ref in failures.content["evidenceRefs"]] == ["agent-execution-b"]
+    # External workflow-engine failures stay a disclosed limit.
+    assert failures.content["workflowFailureAuthorityState"] == "unknown"
+    assert "private error" not in str(failures.content)
+    assert [claim.id for claim in result.claims if "failures" in claim.domainSlotIds] == [
+        f"workflow360.run_failures.{RUN_ID}"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_workflow360_failures_stay_degraded_when_execution_read_is_incomplete() -> None:
+    source = FakeWorkflowSource(
+        WorkflowRunInvocationRead(
+            (_row("invocation-a", agent_id="canonical-agent-a", action_id="agent-execution-a"),),
+            True,
+            True,
+        ),
+        agent_executions=WorkflowAgentExecutionRead(
+            rows=(_agent_execution_row(),), available=True, complete=False,
+        ),
+    )
+
+    result = await Workflow360Provider(source=source).project(_request(), _context())
+
+    failures = _sections(result)["failures"]
+    assert failures.state == "degraded"
+    assert failures.content["scopeState"] == "partial"

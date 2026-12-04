@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:84aa5c118e75155296f487980bb1f6f8b6df9057cef0842afce5412ed60ef133"
+  "packages/shared/": "sha256:ac24b15c99edff80a2c9c81987f4fd389880d51072942997d4354615c4f73f5f"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:373d30ab6bde0aa111c79263ea330a017ce7abaa6a7acc463c4f4ca1d227d1b0"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -102,10 +102,10 @@ source_hashes:
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:091e90cbcdddf560343f0aa46331f66f25dfb158af191fba8d0847f4eb8b7bc5"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:c40760c722cf682ee87667b2b5067b62d480e814abe761ba45e2861be13d3bc3"
+  "services/api/intelligence/risk360/provider.py": "sha256:c8510f0b064fa2420515f3c9e69def3dd477ba23e8bb96bc00a6d0eecd69c423"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3ae9a4c817c1b9215cb4aa28ed79ba0c37952b14e6939dfa360bcd2f68a224e9"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
-  "services/api/journeys/communication360/provider.py": "sha256:cc9a76945a1e5bef1a8e8679779621080b0411bf3a8490b7d90241c74d84de26"
+  "services/api/journeys/communication360/provider.py": "sha256:4206bc0c439e1b0bb9b89f0b950267e560ddc0f1c7db3ee3039ab031b263b2cf"
   "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
   "services/api/main.py": "sha256:bd80f529e31303fe791fe4d07a1eca5ba5954484b3810329299eb2e388c80842"
   "services/api/middleware/middleware.py": "sha256:1896aa7edc0fd7c31073addaa37674ba6e9e831f53be58c17960d74b5bcd5b85"
@@ -117,8 +117,8 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:d2d3fe3f1a339a24fef459b611283a318cf643f1e0c105c9831823e236f9094c"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:6f859f9c183cb68e9e731ab998bc4f2f79d6d9e6c7b2126f85eb1836b39b6800"
+  "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 # Aether vNext — Architecture Guide
@@ -961,7 +961,8 @@ status.
 The next provider slice adds three partial paths: Communications360
 `policy_state` evaluates current consent for exact tenant, recipient-entity, and
 purpose pairs while retaining historical communication-time outcomes
-separately; Risk360 `propagation_paths` exposes bounded consent-gated observed
+separately, and each decided (allowed with its server receipt, or denied)
+recipient/purpose pair is a `policy_state` slot claim; Risk360 `propagation_paths` exposes bounded consent-gated observed
 FOLLOWS paths with relationship evidence but no causal contagion claim; and
 Value360 `reconciliation` returns separate economic and order-linked commerce
 observations, resolving settlement references only by exact provider payment
@@ -1029,7 +1030,18 @@ caused a signal or assessment. Value360's `ltv` slot exposes evidenced
 confirmed or adjusted conversion net-value observations by native currency
 for exact supported subjects and occurred-at scope. It does not emit an LTV
 amount while lifecycle completeness, outcome attribution, and freshness remain
-unknown.
+unknown; a complete exact read with every net value known is available, with
+lifetime completeness disclosed rather than capping. Paid commerce orders now
+reach that ledger: `value/economic/commerce_conversion_producer.py` writes one
+`purchase` conversion per paid order reference for the single canonical person
+whose own activity names it (complete exact evidence, one effective order
+revision, a provider-completed payment, refunds once per ID), keyed by the
+commerce order reference exactly as the Silver `ConversionProjector` keys an
+SDK order event carrying it, so both converge on one row; the ledger outranks
+the client report (rank 95) and attribution is queued as for Silver
+conversions. It also records lineaged outcome truth for the buyer and the
+order's single canonical campaign (flag-gated by
+`AETHER_OUTCOME_TRUTH_STORE_ENABLED`, off in staging and production).
 Economic360 also emits each Value360 observation as its own section
 (`conversion_inventory`, `revenue_events`, `ltv`, `attribution_credits`,
 `value_reconciliation`), each carrying only that observation's state, beside
@@ -1152,7 +1164,8 @@ each campaign through its same-tenant canonical repository. Episode360
 `conversion_events` resolves only exact outcome IDs recorded by episode rows
 and emits registered conversion definitions with canonical evidence.
 Workflow360 `outcomes` follows outcome IDs explicitly referenced by exact
-tenant/run AI invocation facts; the link records association only. Missing
+tenant/run AI invocation facts; the link records association only, and it is
+available when every referenced outcome resolves exactly. Missing
 policy, complete coverage, causal attribution, or source watermarks remain
 unknown, and all four product slots remain partial.
 
@@ -1160,7 +1173,7 @@ Three required slots remain incomplete because of missing source contracts.
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. It writes only complete, all-USD reads; journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Episode360 `touchpoints` now resolves only `journey_touchpoint_ids` explicitly
 recorded by tenant-scoped EpisodeRecords against canonical tenant-scoped
-touchpoint rows with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. A `ProjectionSection` that several
+touchpoint rows with evidence. An episode writer now records exact cross-domain links (`journeys/measurement/episodes/reference_linker.py`): when an episode is built from a source event, the touchpoint whose `source_event_id` is that same event is linked, and the one current journey version that records that touchpoint is linked as the episode's `journey_id` (zero or several candidates link nothing). The link is attempted from both sides, at episode write and at journey compilation, through a tenant-scoped source-event index; no subject, time, label or attribution join is used. Paid commerce orders now reach the session episode that placed them (`journeys/measurement/episodes/conversion_linker.py`): the SDK order event carries its `sessionId` through `silver_revenue_facts.session_id` onto canonical activity, so the buyer's session episode records it; the commerce conversion producer then writes the same observed purchase as an episode-scoped outcome (`conversion:<id>:episode:<episode_id>`, registered `purchase_conversion`) only for episodes whose exact source-event index holds one of the order's own source events, and records it on the episode. Active attribution credits for that conversion are linked as `episode_attribution_link` records from both sides (when the outcome is written and when an attribution run completes), and the authority writer re-validates every hop. Episode360 `conversion_events` and `attribution_links` are then available for that episode; provider-only orders with no SDK session link nothing. A `ProjectionSection` that several
 domain slots bind may carry `slotStates`, one state per slot; composition then
 uses that slot's own state instead of the shared section aggregate (evidence
 and exact-claim rules unchanged). Economic360's shared `evidence` section uses

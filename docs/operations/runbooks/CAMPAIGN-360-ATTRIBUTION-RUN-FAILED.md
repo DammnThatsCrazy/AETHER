@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR attribution repository diff: bounded credit reads and exact active journey-run joins were added; run creation, failure status, and this recovery procedure are unchanged."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:ada849d63e056894ee6a6007dcfcd71f15e1a9621d5edc34dde885640be4422c"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:6c33e3ba20f8e1c28e94fee0ed766c51c34a10e3384548bb018b30e82f66ecf9"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -57,6 +57,14 @@ unverified: only a score marked `server_derived` on its row counts.
    curl "$API_BASE/v1/attribution/runs?campaign_id=$CAMPAIGN_ID&status=failed&limit=5" \
      | jq "[.items[] | {id: .attribution_run_id, model: .model_type, trigger: .trigger_reason, classifier: .source_classifier_version, prior_run: .prior_attribution_run_id, created_at: .created_at}]"
    ```
+
+   `trigger` is `conversion_received` for a run started when the conversion
+   was written, and `journey_version_changed` for a re-run queued when the
+   buyer's journey recompiled. Journey 360 joins only credits from the active
+   run linked to the exact current journey version, so each new version that
+   records a conversion queues one re-run (skipped when the active run already
+   links that version). A failed `journey_version_changed` run leaves the prior
+   active run in place for Campaign 360; recover it the same way.
 
 2. **Get the run error detail**:
    ```bash
@@ -101,6 +109,7 @@ unverified: only a score marked `server_derived` on its row counts.
 | Conversion missing or not eligible | Confirm the conversion ID, tenant, and `attribution_eligible` state before retrying. These errors occur before a run row is created. |
 | `invalid_conversion_timestamp` | Correct the conversion's `occurred_at` through the supported ingestion/correction path, then re-trigger. |
 | Missing touchpoint rows | Inspect `excluded_touchpoint_ids` and `exclusion_reasons`; repair source data as appropriate. Missing touchpoints are excluded and do not alone fail the run. |
+| Empty `input_touchpoint_ids` for a profile conversion | Profile conversions read touchpoints by canonical id and by each SDK user id verified to resolve to that entity alone; an unresolved, ambiguous, or truncated crosswalk is not widened. Resolve the identity and re-run. |
 | Explicit model config unavailable | Restore the config or choose a valid model config. Recomputes without an override reuse the prior run's immutable snapshot. |
 | Transient dependency/database exception | Resolve the exception shown in `failure_reason` and correlated logs, then re-trigger the conversion. |
 | Credit-weight reconciliation log | Inspect measurement logs and model behavior; the current engine logs this condition but does not mark the run failed for it. |

@@ -115,7 +115,12 @@ identity evidence, and principal-level risk fan-out. What is not established:
   actions and evidence, and never says "malicious" from unusualness alone;
 * a decision on the bring-your-own-model query feature (users prompting their
   own models against Aether): keep as an optional way to investigate this
-  graph, narrow it, or retire it.
+  graph, narrow it, or retire it;
+* a source-to-canonical agent crosswalk (decided 2026-12-03, moved here from
+  WO-08): agent behaviour facts are keyed by the source agent reference an
+  agent reported under, not the canonical agent, so Agent 360 `risk_summary`
+  and the agent-scoped Risk 360 slots stay degraded until that join exists. A
+  zero-signal assessment is never persisted as "no findings".
 
 Process: identify what is needed, how and why, design with questions, then
 build. Not started until WO-08 is complete.

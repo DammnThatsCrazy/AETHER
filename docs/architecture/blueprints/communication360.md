@@ -175,9 +175,12 @@ state, freshness, and limitations is incomplete.
 
 `POST /v1/comms/webhook` accepts an optional top-level `participant_roster` on a
 communication event. This is the only participant-roster writer in this slice.
-The request must have a configured tenant webhook secret and a valid
-`X-Aether-Signature` / `X-Aether-Timestamp`; signature verification establishes
-source authenticity only. It never establishes who a participant is.
+The request must have a configured tenant webhook secret (minted by a tenant
+admin with `POST /v1/comms/webhook-secret` and held in the credential
+authority, provider `comms_webhook`) and a valid `X-Aether-Signature` /
+`X-Aether-Timestamp` against the active or in-overlap previous secret;
+signature verification establishes source authenticity only. It never
+establishes who a participant is.
 
 Each roster names a provider conversation and account, an explicit state
 (`complete`, `partial`, or `unknown`), and role bindings. Every binding must

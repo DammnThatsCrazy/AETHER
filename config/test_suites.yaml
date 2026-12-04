@@ -732,6 +732,64 @@ suites:
     evidence_artifact: "ci-evidence/suites/backend-observability.json"
     quarantine: null
 
+  # Backend unit tests and the seeded public-route 360 journeys. Both trees
+  # were owned only by the regression-lane aggregate, so an ordinary PR never
+  # ran them (a renamed episode index method silently broke paid-order
+  # episode links and the Episode360 slot proofs with every PR check green).
+  - id: backend-unit
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [backend-unit]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 360
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/unit"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/unit", "--workers", "6"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/backend-unit.json"
+    quarantine: null
+
+  - id: experience360-journeys
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [experience360-journeys]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 240
+    hard_runtime_budget_seconds: 600
+    paths: ["tests/unit/experience360"]
+    runner: ["python", "scripts/run_pytest_files.py", "tests/unit/experience360", "--workers", "6"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/experience360-journeys.json"
+    quarantine: null
+
   # ---------------------------------------------------------------------------
   - id: root-unit-control
     suite_role: component
@@ -1212,6 +1270,7 @@ suites:
       "tests/unit/test_artifact_builder_defaults.py",
       "tests/unit/test_backend_inmemory_guards.py",
       "tests/unit/test_backend_reachability.py",
+      "tests/unit/test_validate_test_file_ownership.py",
       "tests/unit/test_canonical_activity.py",
       "tests/unit/test_canonical_environments.py",
       "tests/unit/test_capability_matrix_join.py",

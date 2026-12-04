@@ -1318,11 +1318,12 @@ def _value_ltv_observation(
     elif eligible_count == 0:
         state = "empty"
         reason = "no_confirmed_or_adjusted_conversion_rows_for_ltv"
-    else:
-        # The exact conversion query proves row membership, but not that every
-        # source event in this subject's lifetime has reached the ledger.
-        state = "degraded"
-        reason = "canonical_ltv_lifecycle_coverage_not_proven"
+    # Otherwise the read is a complete exact read of the subject's conversion
+    # rows, every one dated, in window and carrying a net value: available.
+    # Whether every source event in the subject's lifetime has reached the
+    # ledger stays a disclosed limitation (as it already is for an empty
+    # read), and ``amount`` stays None: observed net value is LTV evidence,
+    # not a lifetime-value result.
 
     completeness = (
         "partial"

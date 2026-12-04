@@ -14,6 +14,18 @@ What this pins:
   admitted, none dropped;
 - Campaign 360 touchpoints join campaign touchpoints with Communication 360
   evidence, timeline and interactions (provider thread observations);
+- the recipient binding and consent lineage the webhook resolved survive into
+  Silver, so Communications 360 claims the current consent decision
+  (``policy_state``) and the recipient's Profile 360 shows their messages;
+- the tenant admin mints the webhook signing secret over the public route and a
+  signed delivery carries the provider's participant roster: the recipient is
+  bound by verified provider identity, the thread joins its canonical
+  conversation, and the roster's explicit context links the recipient's
+  current journey and the session episode their web visit formed
+  (Communications 360 participants and journey links, Journey 360 and Episode
+  360 communications);
+- the recipient's inbound reply is observed In-Reply-To the campaign email
+  (``response_events``);
 - the slots ``slot_acceptance.PROOFS["comms"]`` lists read ``available``.
 """
 
@@ -54,6 +66,45 @@ def test_every_journey_step_succeeds(journey):
     assert journey["diagnostics"]["sdk_accepted"] == 2
 
 
+def test_signed_roster_and_reply_are_admitted(journey):
+    diagnostics = journey["diagnostics"]
+    assert diagnostics["signed_roster_webhook"]["accepted"] is True
+    assert diagnostics["signed_roster_webhook"]["communications"] == 1
+    assert diagnostics["replies"]["accepted"] == 1
+    assert diagnostics["journey_id_found"] is True
+    assert diagnostics["episode_found"] is True
+
+
+@pytest.mark.parametrize("key", [
+    "communications360:conversation", "communications360:reply", "communications360:journey",
+    "communications360:episode",
+])
+def test_signed_roster_binds_participants_and_the_recipients_journey(journey, key):
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    for slot_id in ("participants", "journey_links"):
+        assert slots[slot_id]["state"] == "available", (key, slot_id)
+        assert slots[slot_id]["evidenceRefs"] >= 1, (key, slot_id)
+
+
+@pytest.mark.parametrize("key", ["communications360:conversation", "communications360:reply"])
+def test_the_recipients_reply_is_a_response_event(journey, key):
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    assert slots["response_events"]["state"] == "available"
+    assert slots["response_events"]["evidenceRefs"] >= 1
+
+
+def test_the_journey_shows_its_communications(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
+    assert slots["communications"]["state"] == "available"
+    assert slots["communications"]["evidenceRefs"] >= 1
+
+
+def test_the_session_episode_shows_its_communications(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["episode360"]}
+    assert slots["communications"]["state"] == "available"
+    assert slots["communications"]["evidenceRefs"] >= 1
+
+
 def test_every_lifecycle_event_is_admitted(journey):
     assert journey["diagnostics"]["comms_webhook"] == {
         "accepted": True, "communications": 4, "catalog": 0, "identities": 0, "skipped": 0,
@@ -75,6 +126,24 @@ def test_message_inventory_and_trace_carry_evidence(journey, key):
     slots = {slot["id"]: slot for slot in journey["frames"][key]}
     assert slots["message_inventory"]["evidenceRefs"] >= 1
     assert slots["evidence_trace"]["evidenceRefs"] >= 1
+
+
+@pytest.mark.parametrize(
+    "key", ["communications360:campaign", "communications360:message", "communications360:recipient"],
+)
+def test_messages_keep_the_server_resolved_recipient_and_its_current_consent(journey, key):
+    """The webhook's resolved recipient binding and consent receipt survive into
+    Silver, so the current consent decision is claimed for every view of it."""
+    slots = {slot["id"]: slot for slot in journey["frames"][key]}
+    assert slots["policy_state"]["state"] == "available"
+    assert slots["policy_state"]["evidenceRefs"] >= 1
+
+
+def test_the_recipients_profile_shows_their_messages(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["profile360:recipient"]}
+    # Recipient-side message history only: degraded, never unknown.
+    assert slots["communications"]["state"] == "degraded"
+    assert slots["communications"]["evidenceRefs"] >= 1
 
 
 def test_slot_acceptance_proofs_hold(journey):

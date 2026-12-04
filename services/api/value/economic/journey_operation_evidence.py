@@ -413,6 +413,9 @@ async def _canonical_activity_commerce_operation_evidence(
                 "subjectKind": subject_kind,
                 "subjectId": subject_id,
                 "activityId": activity_id,
+                # The accepted source event the activity row was written from:
+                # the exact key session episodes index their events by.
+                "sourceEventId": row.get("source_event_id"),
                 "silverTable": row.get("silver_table"),
                 "evidence": EvidenceRef(
                     id=activity_id,

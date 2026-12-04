@@ -15,7 +15,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agent detection and classification are unchanged; this document needs no other change.'}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
-  "config/release/feature_flags/staging.yaml": "sha256:d57e14b659ca9799eca9a2a6d122d818e76131bdbd413fe46ab95ec26046630d"
+  "config/release/feature_flags/staging.yaml": "sha256:ac3102f97053887a659288758bb5ade3540275bd6a249a4e0ef0963f630f8657"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -41,9 +41,9 @@ source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:2ddba99909b1b88048330c6bcf066e0cf17d8ffa208ff6c90279da7fa0ba02a2"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:ada849d63e056894ee6a6007dcfcd71f15e1a9621d5edc34dde885640be4422c"
-  "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:0699244be6e72b992aa506933f232211a41feccd9d6d9b27968325150b392da9"
-  "services/api/journeys/measurement/silver_adapters.py": "sha256:52a74f7a143de2a7f289072ead6f045e94b9daf47811f84a96649f4189c9bc52"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:6c33e3ba20f8e1c28e94fee0ed766c51c34a10e3384548bb018b30e82f66ecf9"
+  "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:b0efda73bd83e96eb87b61395f35267881b63363688dcffc076a422084186ab2"
+  "services/api/journeys/measurement/silver_adapters.py": "sha256:f5324ea9f63c7ccff2d8a68271bbcca94cb3a2c1baf923c17cfb7278f05e2d4c"
   "services/api/journeys/traffic/agent_verification.py": "sha256:06839e165b37e38db25690424e427419978585ac4105ff836b6adf2bc0171341"
   "services/api/journeys/traffic/classifier.py": "sha256:c438ff05ee5da57b954ed47c7c7301f6d9aeb24e5e8e3bee1454d57b9cf55199"
   "services/api/journeys/traffic/forwarded_evidence.py": "sha256:cfed0417980530581d6b1c7697e3459b0c3a397775214916ee480cc51ef9758d"

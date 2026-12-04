@@ -25,7 +25,15 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "agent_identity": {
         "agent360": ("authority_envelope", "execution_history", "identity", "tool_usage"),
-        "workflow360": ("actions", "actors", "agent_steps", "runs", "triggers", "workflow_summary"),
+        # evidence_trace: the run's AI invocation facts and its canonical
+        # AgentExecution, each read completely and linked by exact run id.
+        # failures: those same complete run-linked reads list every observed
+        # invocation and execution failure (external engines stay disclosed).
+        "workflow360": ("actions", "actors", "agent_steps", "evidence_trace", "failures", "runs",
+                        "triggers", "workflow_summary"),
+        # authority_check: the run's start names its requested action, and
+        # AETHER records its own delegation-engine decision for the bound Agent.
+        "execution360": ("authority_check",),
     },
     "agentic_slots": {
         "episode360": ("episode_summary", "evidence_trace", "timeline"),
@@ -42,14 +50,18 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "execution360": ("approval_chain", "evidence_trace", "execution_summary", "latency_cost",
                          "risk_events", "tool_calls"),
         "journey360": ("agent_interventions", "journey_summary"),
-        "profile360": ("agent_delegations", "location_temporal"),
+        # value_summary: the commerce buyer's reconciled order read from the
+        # durable outcome-truth store through its bounded subject index.
+        "profile360": ("agent_delegations", "location_temporal", "value_summary"),
         # quality: the onboarding web page view's gateway validation joined to
         # its install heartbeat; risk_flags: the onboarding Android event's
         # forged device attestation, assessed on that exact event.
         "signals360": ("quality", "risk_flags"),
     },
     "campaign": {
-        "campaign360": ("attribution", "campaign_identity", "evidence_trace"),
+        # conversions: the canonical conversion joined to the campaign through
+        # the touchpoints its SDK user ids made (verified identity crosswalk).
+        "campaign360": ("attribution", "campaign_identity", "conversions", "evidence_trace"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -57,7 +69,24 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "campaign360": ("evidence_trace", "touchpoints"),
         # profile_links: the recipient's resolved canonical profile, carried from
         # the Silver fact onto its canonical thread observation.
-        "communications360": ("campaign_links", "evidence_trace", "message_inventory", "profile_links"),
+        # policy_state: the consent authority's current decision for the
+        # recipient and the message's purpose, bound by the verified provider
+        # identity the comms webhook resolved (carried into Silver by the
+        # server-only connector-ingress marker).
+        # participants / journey_links: the provider's signed participant
+        # roster (tenant webhook secret from the credential authority) binds
+        # the recipient by verified provider identity and names the canonical
+        # conversation and the recipient's current journey.
+        # response_events: the recipient's inbound reply, In-Reply-To the
+        # campaign email, observed as a provider-reported reply association.
+        "communications360": (
+            "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
+            "policy_state", "profile_links", "response_events",
+        ),
+        # communications: that roster's explicit journey and session-episode
+        # context (the episode the recipient's own web session formed).
+        "journey360": ("communications",),
+        "episode360": ("communications",),
     },
     "commerce_slots": {
         "account360": ("account_summary", "agents", "members", "relationships"),
@@ -66,7 +95,21 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
         # session for the Shopify order, by its exact commerce order reference.
         # Tenant-side computed commerce value for the person (gross, refunds, net).
-        "value360": ("evidence_trace", "value_summary", "web2_value", "web3_value"),
+        # ltv: the buyer's paid Shopify order becomes a canonical purchase
+        # conversion (commerce_conversion_producer), read complete and exact.
+        "value360": ("evidence_trace", "ltv", "value_summary", "web2_value", "web3_value"),
+        # The buyer's session episode: the paid order's own SDK event is an
+        # event the episode recorded, so the purchase outcome and its active
+        # attribution credits link to that exact episode.
+        "episode360": ("attribution_links", "conversion_events"),
+        # The buyer's SDK-user journey records the canonical person's purchase
+        # (the conversion's evidence names this journey's own activity), and the
+        # attribution run is linked to that exact current journey version.
+        "journey360": ("attribution", "conversions"),
+        # outcomes: the tenant's shopping agent runtime reports the model call
+        # its workflow run made, naming the paid order's canonical purchase
+        # outcome (read back over the public Value360 frame) by exact id.
+        "workflow360": ("outcomes",),
     },
     "cross_device": {
         "agent360": ("execution_history", "spawned_agents", "tool_usage"),
@@ -86,7 +129,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                         "match_evidence", "namespace_map", "policy_redactions"),
         "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
         "journey360": ("episodes", "evidence_trace", "touchpoints"),
-        "risk360": ("evidence_trace", "risk_summary"),
+        # An operator's proposed review, grounded on the person's persisted
+        # assessment, is the intervention record and its audit history.
+        "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
         "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
                        "source_inventory"),
     },
@@ -108,20 +153,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "agent360": ('policy_boundary', 'risk_summary'),
-    "campaign360": ('anomalies', 'cohorts_syndicates', 'conversions'),
+    "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
-    "communications360": (
-        'agent_authorship', 'journey_links', 'participants', 'policy_state',
-        'response_events', 'risk_flags',
-    ),
-    "episode360": (
-        'agent_handoffs', 'attribution_links', 'communications', 'conversion_events', 'risk_flags',
-    ),
-    "execution360": ('authority_check',),
+    "communications360": ('agent_authorship', 'risk_flags'),
+    "episode360": ('agent_handoffs', 'risk_flags'),
     "identity360": ('wallets',),
-    "journey360": (
-        'attribution', 'communications', 'conversions', 'dropoffs', 'recommended_actions',
-    ),
+    "journey360": ('dropoffs', 'recommended_actions'),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',
@@ -129,10 +166,10 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "memory360": ('cards', 'embeddings_meta', 'memories', 'policy_state'),
     "profile360": (
         'communications', 'likely_next_states', 'session_history',
-        'syndicates', 'value_summary',
+        'syndicates',
     ),
     "risk360": (
-        'anomaly_events', 'audit_history', 'financial_contagion', 'interventions', 'poisoning_evidence',
+        'anomaly_events', 'financial_contagion', 'poisoning_evidence',
         'policy_flags', 'propagation_paths', 'social_contagion',
     ),
     "social360": (
@@ -142,11 +179,11 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
     ),
     "value360": (
-        'confidence', 'financial_risk', 'ltv',
+        'confidence', 'financial_risk',
         'revenue_events',
     ),
     "workflow360": (
-        'approvals', 'evidence_trace', 'failures', 'outcomes', 'risk',
+        'approvals', 'risk',
     ),
 }
 

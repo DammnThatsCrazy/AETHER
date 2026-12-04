@@ -25,7 +25,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from shared.auth.auth import Permissions
-from shared.common.common import APIResponse, BadRequestError
+from shared.common.common import APIResponse, BadRequestError, ServiceUnavailableError
 from shared.logger.logger import get_logger, metrics
 from journeys.comms.contracts import COMMUNICATION_EVENT_TYPES
 from journeys.communication360.contracts import ParticipantRosterAssertion
@@ -70,12 +70,21 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
 
     signature = request.headers.get("X-Aether-Signature")
     timestamp = request.headers.get("X-Aether-Timestamp")
-    secret = getattr(tenant, "webhook_secret", None)
+    # The tenant's signing secret lives in the credential authority (active
+    # plus in-overlap previous). An unreadable authority fails closed: the
+    # delivery is never accepted unsigned because the secret could not be read.
+    from journeys.comms.webhook_secret import WebhookSecretUnavailable, verification_secrets
+    try:
+        secrets = await verification_secrets(tenant.tenant_id)
+    except WebhookSecretUnavailable as exc:
+        raise ServiceUnavailableError("communications webhook secret is unavailable") from exc
     signature_verified = False
-    if secret:
+    if secrets:
         from governance.security.integration_security import verify_signature
         raw = await request.body()
-        if not (signature and timestamp and verify_signature(secret, raw, timestamp, signature)):
+        if not (signature and timestamp and any(
+            verify_signature(secret, raw, timestamp, signature) for secret in secrets
+        )):
             metrics.increment(
                 "comms_webhook_signature_failures_total",
                 labels={"tenant_id": tenant.tenant_id},
@@ -151,6 +160,30 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
     from journeys.comms.ingest import ingest_normalized_events
     counts = await ingest_normalized_events(tenant.tenant_id, normalized)
     return APIResponse(data={"accepted": True, **counts}).to_dict()
+
+
+@router.post("/webhook-secret")
+async def rotate_comms_webhook_secret(request: Request) -> dict:
+    """Mint (or rotate) the tenant's communications webhook signing secret.
+
+    Admin only. The secret is returned in this response once and never again;
+    the previous secret keeps verifying for the credential authority's overlap
+    window. Once a secret exists every ``POST /v1/comms/webhook`` delivery must
+    be signed, and only signed deliveries may carry a participant roster.
+    """
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.ADMIN)
+    from journeys.comms.webhook_secret import rotate_secret
+
+    actor = getattr(tenant, "user_id", None) or f"service:comms-webhook:{tenant.tenant_id}"
+    secret = await rotate_secret(tenant.tenant_id, actor=str(actor))
+    return APIResponse(data={
+        "webhook_secret": secret,
+        "signature_header": "X-Aether-Signature",
+        "timestamp_header": "X-Aether-Timestamp",
+        "scheme": "HMAC_SHA256(secret, '<timestamp>.' + raw_body), hex, ±300s",
+        "shown_once": True,
+    }).to_dict()
 
 
 class InboundReplyBody(BaseModel):

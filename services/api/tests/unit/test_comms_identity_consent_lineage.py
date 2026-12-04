@@ -342,6 +342,50 @@ def test_connector_projector_withholds_unbound_source_actor_and_receipt():
     assert row["consent_evaluation_state"] == "unknown"
 
 
+def test_a_client_context_naming_a_connector_cannot_vouch_for_bindings_or_consent():
+    """Without the server's connector marker, an SDK event's own context (which
+    a client controls) never supplies a recipient, binding or consent receipt."""
+    result = CommsProjector().project(
+        {
+            "messageId": "event-19",
+            "type": "email_sent",
+            "tenantId": TENANT,
+            "properties": {"provider": PROVIDER, "provider_account_id": ACCOUNT},
+            "context": {
+                "tenantId": TENANT,
+                "sourceConnectorId": "client-claimed-connector",
+                "recipientEntityId": CANONICAL_RECIPIENT,
+                "recipientIdentityBindingId": "client-claimed-binding",
+                "consentPurpose": "marketing",
+                "consentEvidenceState": "recorded",
+                "consentSnapshotId": "client-claimed-receipt",
+                "consentSubjectEntityId": CANONICAL_RECIPIENT,
+                "consentIdentityBindingId": "client-claimed-binding",
+                "consentAuthority": "server_consent_authority",
+            },
+        }
+    )
+
+    assert result is not None
+    row = result.rows[0]
+    assert row["recipient_identity_binding_id"] is None
+    assert row["consent_snapshot_id"] is None
+    assert row["consent_evaluation_state"] == "unknown"
+    assert row["consent_purpose"] is None
+
+
+@pytest.mark.parametrize("marker, expected", [(True, "connector"), (None, None), ("true", None)])
+def test_only_the_server_connector_marker_reaches_the_projector_envelope(marker, expected):
+    from ingestion.ingestion.workers import _bus_payload_to_sdk_envelope
+
+    payload = {"tenant_id": TENANT, "event_id": "event-20", "event_type": "email_sent",
+               "context": {"recipientIdentityBindingId": "identity-binding-17"},
+               "properties": {}, "source": "connector"}
+    if marker is not None:
+        payload["connector_ingress"] = marker
+    assert _bus_payload_to_sdk_envelope(payload).get("source") == expected
+
+
 @pytest.mark.asyncio
 async def test_ingress_decision_exposes_only_server_returned_receipt_when_requested(
     monkeypatch: pytest.MonkeyPatch,

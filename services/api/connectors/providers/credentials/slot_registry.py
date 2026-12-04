@@ -194,6 +194,7 @@ def _safe_host(url: str) -> str | None:
 _STATIC_SOURCE_MODULES: tuple[str, ...] = (
     "value.rewards.signer_slots",
     "value.x402.credential_slots",
+    "journeys.comms.credential_slots",
 )
 
 

@@ -6,6 +6,7 @@ import hashlib
 from typing import Any
 
 from ingestion.silver.projectors.base import BaseProjector, ProjectionResult
+from ingestion.silver.projectors.revenue_projector import commerce_order_reference
 
 # Source authority ranking — higher wins on conflict
 _AUTHORITY_RANK: dict[str, int] = {
@@ -46,7 +47,9 @@ class ConversionProjector(BaseProjector):
     record owns the canonical row regardless of arrival order. A losing
     record is preserved in evidence_ids but does not overwrite the row.
 
-    Idempotency: sha256(tenant_id + source_event_id + conversion_type).
+    Idempotency: sha256(tenant_id + conversion_type + natural key), where the
+    natural key is the explicit commerce order reference when the event carries
+    one, else the order, payment or external ID, else the source event ID.
     """
 
     handles: frozenset[str] = frozenset(_CONVERSION_TYPE_MAP.keys())
@@ -69,7 +72,17 @@ class ConversionProjector(BaseProjector):
         order_id = props.get("order_id") or props.get("orderId")
         payment_id = props.get("payment_id") or props.get("paymentId")
         external_id = props.get("external_conversion_id") or props.get("externalId")
-        natural_key = order_id or payment_id or external_id or source_event_id
+        # An explicit commerce order reference is the order's cross-provider
+        # identity: keying on it lets this client report and the commerce
+        # ledger's paid-order conversion (value.economic.commerce_conversion_producer)
+        # converge on one canonical row whichever arrives first.
+        commerce_ref = commerce_order_reference(
+            props.get("commerceOrderRef") or props.get("commerce_order_ref")
+        )
+        # Only a purchase is the order itself: payments keep their own identity,
+        # so two payments against one order stay two conversions.
+        order_key = commerce_ref if conversion_type == "purchase" else None
+        natural_key = order_key or order_id or payment_id or external_id or source_event_id
         dedup_key = hashlib.sha256(
             f"{tenant_id}:{conversion_type}:{natural_key}".encode()
         ).hexdigest()
@@ -126,7 +139,11 @@ class ConversionProjector(BaseProjector):
             "attribution_eligible": True,
             "consent_snapshot_id": ctx.get("consentSnapshotId"),
             "identity_version": ctx.get("identityVersion"),
-            "provenance": {"source_event_type": event_type, "source_event_id": source_event_id},
+            "provenance": {
+                "source_event_type": event_type,
+                "source_event_id": source_event_id,
+                "commerce_order_ref": commerce_ref,
+            },
             "evidence_ids": [source_event_id] if source_event_id else [],
             "source_connector_id": ctx.get("sourceConnectorId"),
             "source_event_id": source_event_id,

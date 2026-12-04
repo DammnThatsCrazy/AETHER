@@ -103,7 +103,7 @@ _EPISODE_AGENT_HANDOFF_GAP_REASON = (
     "episode_records_and_observations_do_not_reference_canonical_agent_execution_or_handoff_id"
 )
 _EPISODE_CONVERSION_DEFINITION_REFS = frozenset(
-    {"campaign_conversion", "journey_completion"}
+    {"campaign_conversion", "journey_completion", "purchase_conversion"}
 )
 _JOURNEY_STEP_CAP = 200
 _JOURNEY_TOUCHPOINT_CAP = 200
@@ -1636,7 +1636,9 @@ class Episode360Provider:
                 if invalid_records or tenant_mismatch
                 else "exact_episode_primary_subject_risk_signals_observed_history_policy_and_freshness_unresolved"
             )
-            state = "degraded"
+            # A complete exact read of the primary subject's signals is the
+            # slot's evidence; history, policy and freshness stay disclosed.
+            state = "degraded" if truncated or invalid_records or tenant_mismatch else "available"
         elif truncated or invalid_records or tenant_mismatch:
             reason = "episode_risk_signal_read_incomplete"
             state = "degraded"
@@ -6791,7 +6793,8 @@ def _episode_risk_context(read: EpisodeRiskFlagRead) -> dict[str, Any]:
             else None
         ),
         "flags": list(read.signals),
-        "count": None,
+        # Only a complete exact read establishes the subject's signal count.
+        "count": len(read.signals) if read.state == "available" else None,
         "observedCount": len(read.signals),
         "truncated": read.truncated,
         "invalidRecords": read.invalid_records,
@@ -6864,7 +6867,8 @@ def _episode_conversion_context(
         coverage = "partial" if events else "unknown"
         reason = "episode_outcome_reference_read_truncated"
     elif events:
-        state = "degraded"
+        # Every referenced outcome resolved, with lineage, from canonical truth.
+        state = "available"
         coverage = "exact_episode_outcome_ids_only"
         reason = "registered_conversion_outcomes_resolved_from_explicit_episode_references"
     else:

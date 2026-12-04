@@ -279,6 +279,93 @@ class TouchpointRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    async def list_by_canonical_profile(
+        self,
+        tenant_id: str,
+        profile_id: str,
+        *,
+        before_occurred: Optional[datetime] = None,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Touchpoints of one canonical profile, across its SDK user ids.
+
+        Touchpoints carry the SDK ``userId`` they were observed under, while
+        canonical conversions carry the canonical entity id. This reads the
+        rows keyed on the canonical id plus the rows keyed on every SDK user id
+        that currently resolves to that entity alone (``resolved_sdk_user_ids``
+        re-verifies each id and withholds ids another entity also holds). When
+        that crosswalk read is unavailable or truncated, only the canonical id
+        is read: the lookup never widens on a partial crosswalk.
+        """
+        rows = await self.list_by_profile(
+            tenant_id, profile_id, identity_type="profile",
+            before_occurred=before_occurred, limit=limit,
+        )
+        from identity.identity.profile_identity import resolved_sdk_user_ids
+
+        crosswalk = await resolved_sdk_user_ids(tenant_id, profile_id)
+        if not crosswalk.available or crosswalk.truncated:
+            logger.warning(
+                "touchpoint canonical crosswalk not applied: %s",
+                crosswalk.reason or "sdk_user_id_read_truncated",
+                extra={"tenant_id": tenant_id},
+            )
+            return rows
+        seen = {str(r.get("touchpoint_id") or r.get("idempotency_key")) for r in rows}
+        for user_id in crosswalk.user_ids:
+            if user_id == profile_id:
+                continue
+            for row in await self.list_by_profile(
+                tenant_id, user_id, identity_type="profile",
+                before_occurred=before_occurred, limit=limit,
+            ):
+                key = str(row.get("touchpoint_id") or row.get("idempotency_key"))
+                if key not in seen:
+                    seen.add(key)
+                    rows.append(row)
+        rows.sort(key=lambda r: str(r.get("occurred_at") or ""))
+        return rows[:limit]
+
+    async def canonical_profiles_for_campaign(
+        self, tenant_id: str, campaign_id: str, *, limit: int = 500
+    ) -> Optional[set[str]]:
+        """Canonical entity ids of the SDK users that touched a campaign.
+
+        Each touchpoint profile id is mapped through
+        ``canonical_entity_for_sdk_user`` (ambiguous ids map to nothing).
+        ``None`` when more than ``limit`` distinct profile ids touched the
+        campaign, so a caller never treats a truncated crosswalk as complete.
+        """
+        pool = await self._pool()
+        if pool is None:
+            touched = sorted({
+                str(r["profile_id"]) for r in _local_store.values()
+                if r.get("tenant_id") == tenant_id
+                and r.get("campaign_id") == campaign_id
+                and r.get("profile_id")
+            })
+        else:
+            async with pool.acquire() as conn:
+                fetched = await conn.fetch(
+                    """
+                    SELECT DISTINCT profile_id FROM silver_campaign_touchpoint_facts
+                    WHERE tenant_id = $1 AND campaign_id = $2 AND profile_id IS NOT NULL
+                    LIMIT $3
+                    """,
+                    tenant_id, campaign_id, limit + 1,
+                )
+            touched = sorted(str(r["profile_id"]) for r in fetched)
+        if len(touched) > limit:
+            return None
+        from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+        canonical: set[str] = set()
+        for user_id in touched:
+            entity = await canonical_entity_for_sdk_user(tenant_id, user_id)
+            if entity:
+                canonical.add(entity)
+        return canonical
+
     async def list_by_campaign(
         self,
         tenant_id: str,

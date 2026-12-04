@@ -154,6 +154,15 @@ outcome-truth surface instead of leaving the hole:
   `outcome360` reads durable, lineage-carrying truth when the flag is ON and rows
   exist — and degrades to typed `missing`/`empty` exactly as before otherwise
   (OFF keeps `_measurement_outcome_store()` returning `None`).
+- Reads are per subject, never a tenant scan: `OutcomeTruthStore` keeps a
+  subject index (`outcome_truth_subject_index`, one entry per tenant and subject,
+  moved on subject change and pruned on delete) and `list_for_subject_id` reads
+  at most `OUTCOME_TRUTH_SUBJECT_READ_LIMIT` (500) rows. The reader's
+  `list_outcomes_bounded` reports truncation; `outcome360` then warns
+  `outcome_truth_subject_read_truncated` and degrades the affected sections
+  instead of presenting a partial read as complete.
+- Staging enables the flag (`config/release/feature_flags/staging.yaml`, since
+  2026-12-03); production keeps it off until the staging run passes.
 - The recorder also registers the outcome's correlation family when present
   (item 6 composition).
 

@@ -14,6 +14,7 @@ Backward compatibility:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -26,6 +27,8 @@ from journeys.measurement.repositories.conversion_repo import ConversionReposito
 from journeys.measurement.repositories.journey_repo import JourneyRepository
 from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+from shared.logger.logger import metrics
 
 logger = logging.getLogger("aether.measurement.journey_compiler")
 
@@ -116,6 +119,10 @@ class JourneyCompiler:
         activities, conversions = await self._with_handoff_continuation(
             tenant_id, profile_id, identity_type, activities, conversions,
         )
+        if identity_type == "profile":
+            conversions = await _with_canonical_person_conversions(
+                tenant_id, profile_id, activities, conversions, self._conversion_repo,
+            )
 
         return await self._build_and_persist(
             tenant_id=tenant_id,
@@ -475,6 +482,15 @@ class JourneyCompiler:
         await link_journey_version_episodes(
             tenant_id, persisted if isinstance(persisted, dict) else new_version
         )
+        # Attribution credits join only the exact current version, so the
+        # conversions this version records are re-attributed against it
+        # (queued once per version; never fails compilation).
+        if conv_ids:
+            from journeys.measurement.attribution_jobs import queue_journey_reattribution
+
+            await queue_journey_reattribution(
+                persisted if isinstance(persisted, dict) else new_version
+            )
 
         logger.info(
             "Journey compiled v2: tenant=%s profile=%s activities=%d web3=%d agent=%d "
@@ -488,6 +504,64 @@ class JourneyCompiler:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+#: Canonical-person conversions read per SDK-user journey compile.
+_MAX_CANONICAL_PERSON_CONVERSIONS = 500
+
+
+async def _with_canonical_person_conversions(
+    tenant_id: str,
+    profile_id: str,
+    activities: list[dict[str, Any]],
+    conversions: list[dict[str, Any]],
+    conversion_repo: Any,
+) -> list[dict[str, Any]]:
+    """Add conversions recorded on the canonical person that this SDK user is.
+
+    A paid commerce order becomes a conversion of the canonical person (the
+    entity the SDK user resolves to), while this journey is compiled under the
+    SDK user id itself. The join is exact on both sides: the SDK user must
+    resolve to exactly one canonical entity, and the conversion's evidence must
+    name one of this journey's own canonical activity rows. A person's other
+    conversions (other devices, other SDK users) are never pulled in.
+    """
+    activity_ids = {str(a["activity_id"]) for a in activities if a.get("activity_id")}
+    if not activity_ids:
+        return conversions
+    try:
+        from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+        entity_id = await canonical_entity_for_sdk_user(tenant_id, profile_id)
+        if not entity_id or entity_id == profile_id:
+            return conversions
+        rows = await conversion_repo.list_by_profile(
+            tenant_id,
+            entity_id,
+            identity_type="profile",
+            attribution_eligible_only=False,
+            limit=_MAX_CANONICAL_PERSON_CONVERSIONS,
+        )
+    except Exception as exc:  # noqa: BLE001 - the SDK-user journey still compiles
+        metrics.increment("journey_canonical_person_conversions_failed_total")
+        logger.warning("canonical person conversion read failed: %s", type(exc).__name__)
+        return conversions
+    seen = {str(c.get("conversion_id")) for c in conversions}
+    merged = list(conversions)
+    for row in rows:
+        conversion_id = str(row.get("conversion_id") or "")
+        evidence = row.get("evidence_ids") or []
+        if isinstance(evidence, str):
+            try:
+                evidence = json.loads(evidence)
+            except ValueError:
+                evidence = []
+        if not conversion_id or conversion_id in seen or not isinstance(evidence, list):
+            continue
+        if activity_ids.intersection(str(item) for item in evidence):
+            merged.append(row)
+            seen.add(conversion_id)
+    return merged
+
 
 def _partition_comm_lifecycle(
     activities: list[dict[str, Any]],

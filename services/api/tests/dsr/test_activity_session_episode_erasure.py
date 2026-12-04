@@ -46,13 +46,22 @@ async def test_erasure_removes_the_persons_session_episodes_and_indexes_only() -
         event_time="2026-11-20T10:00:00+00:00", source_event_id="evt-stream", journey_touchpoint_ids=[],
     )
 
+    from journeys.measurement.episodes.conversion_linker import EpisodeConversionOutcomeIndex
+
+    conversions = EpisodeConversionOutcomeIndex()
+    await conversions.record(TENANT, "conv-a", [{"episode_id": erased_s1, "outcome_id": "o-a"}])
+    await conversions.record(TENANT, "conv-b", [{"episode_id": kept, "outcome_id": "o-b"}])
+
     receipts = await planes.erase_activity_session_episodes_plane(
         planes.ErasureSubject(tenant_id=TENANT, user_id="person-a"))
 
     receipt = receipts[planes.ACTIVITY_SESSION_EPISODES_COMPONENT]
     assert receipt.status == "completed"
     assert receipt.detail == {"activity_session_episodes": 2, "episode_session_index": 2,
-                              "episode_source_event_index": 2}
+                              "episode_source_event_index": 2,
+                              "episode_conversion_outcome_index": 1}
+    assert await conversions.links_for(TENANT, "conv-a") == []
+    assert await conversions.links_for(TENANT, "conv-b") == [{"episode_id": kept, "outcome_id": "o-b"}]
     store = EpisodeEngine().store
     assert await store.get(TENANT, erased_s1) is None
     assert await store.get(TENANT, erased_s2) is None
@@ -74,12 +83,16 @@ def session_producer_subject(profile: str):
 
 
 @pytest.mark.asyncio
-async def test_a_legal_hold_skips_the_plane(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "held_resource",
+    ["episode_session_index", "episode_source_event_index", "episode_conversion_outcome_index"],
+)
+async def test_a_legal_hold_skips_the_plane(monkeypatch, held_resource) -> None:
     episode = await session_producer.record_session_activity(activity("person-a", "s1", "evt-a1"))
     from shared.storage import lifecycle
 
     async def held(self, tenant_id, resource_type, ref):
-        return {"hold_id": "hold-1", "reason": "litigation"} if resource_type == "episode_session_index" else None
+        return {"hold_id": "hold-1", "reason": "litigation"} if resource_type == held_resource else None
 
     monkeypatch.setattr(lifecycle.StorageLifecycle, "active_hold", held)
     receipts = await planes.erase_activity_session_episodes_plane(
