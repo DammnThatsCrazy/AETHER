@@ -94,7 +94,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # resolved SDK user ids) records the landing event among its event ids.
         # risk: the landing's network lookup (a hosted VPN, a datacenter network)
         # is the person's geographic RiskSignal and assessment citing that event.
-        "location360": ("campaigns", "journeys", "risk"),
+        # timezone: the device's reported IANA zone on the landing event is a
+        # source assertion for the exact place that event recorded.
+        "location360": ("campaigns", "journeys", "risk", "timezone"),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -248,7 +250,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'normalization', 'timezone', 'value',
+        'activity_density', 'normalization', 'value',
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (

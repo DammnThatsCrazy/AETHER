@@ -19,6 +19,7 @@ the same subject Profile 360 and Geographic 360 read.
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from collections import OrderedDict
 from typing import Any, Optional
 
@@ -128,7 +129,70 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         from intelligence.risk360.assessment_producer import assess_network_egress_risk
 
         await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
+        await record_device_timezone(outcome.location_id, payload)
     return outcome
+
+
+#: The SDK stamps ``context.timeZoneSource``; only the device's own reported
+#: IANA zone is a source assertion (a configured or inferred zone is not).
+DEVICE_TIMEZONE_SOURCE = "device"
+DEVICE_TIMEZONE_PROVIDER = "sdk.device_timezone"
+
+
+async def record_device_timezone(location_id: Optional[str], payload: dict) -> Optional[dict]:
+    """The device's reported timezone, asserted for the place this event recorded.
+
+    The SDK event that recorded the network-egress place also carries the
+    device's IANA zone (``context.timezone`` with ``timeZoneSource: device``).
+    That is an explicit source assertion for the exact canonical location fact,
+    effective from the event's time and citing the event. Zones that are not
+    device-reported, invalid zones and authority errors record nothing; they
+    never fail ingestion.
+    """
+    context = payload.get("context") if isinstance(payload, dict) else None
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    if (
+        not location_id
+        or not isinstance(context, dict)
+        or context.get("timeZoneSource") != DEVICE_TIMEZONE_SOURCE
+        or not isinstance(context.get("timezone"), str)
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    try:
+        from graph.geo.temporal_timezone import (
+            TimezoneSourceAssertion,
+            geo_temporal_timezone_authority,
+        )
+
+        return await geo_temporal_timezone_authority.record_source_assertion(
+            location_id=location_id,
+            assertion=TimezoneSourceAssertion(
+                timezone_id=context["timezone"],
+                source_provider=DEVICE_TIMEZONE_PROVIDER,
+                source_record_id=event_id.strip(),
+                evidence_refs=(event_id.strip(),),
+                observed_at=observed,
+                effective_from=observed,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - a timezone assertion never fails ingestion
+        logger.warning("device timezone assertion failed: %s", type(exc).__name__)
+        return None
+
+
+def _parse_instant(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 async def location_fact_recorder(event: Any) -> None:

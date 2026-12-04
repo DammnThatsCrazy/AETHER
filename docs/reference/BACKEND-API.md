@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:747295b0824e4d88a7d4be70a2a21b14657e998265b83cbb7cb87ba2181819cb"
+  "services/api/graph/": "sha256:5cd965e0c12be6586349646f97e0cd29929b15c80e3d63aa28a70eec6c9d974a"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:a8e748ac0bdf6469a1ea28df3190551715770a199ab3577e8cb38db3f9295f25"
@@ -2809,9 +2809,13 @@ state keeps it degraded. Historical or bounded reads return unknown.
 Commerce360
 `availability_price` exposes lifecycle and provenance for exact product/offer
 catalog revisions only. Inventory availability, current offer price, and
-freshness remain unknown. Location360 `timezone` remains unknown because no
-exact tenant-scoped geographic timezone mapping is connected; coordinates,
-place labels, and source-clock timezone values are not used to infer one.
+freshness remain unknown. Location360 `timezone` reads only explicit source
+assertions recorded for the exact canonical location fact. The SDK event that
+records a network-egress place asserts its device-reported IANA zone
+(`context.timezone` with `timeZoneSource: device`, provider
+`sdk.device_timezone`), effective from the event time and citing the event;
+configured or inferred zones, coordinates and place labels are never used to
+derive one, and an invalid zone records nothing.
 
 The current 2026-10-23 provider wave adds partial Identity360
 `identifier_inventory`, `namespace_map`, and `aliases` rows with record-level

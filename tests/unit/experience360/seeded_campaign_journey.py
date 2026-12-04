@@ -55,8 +55,8 @@ def _context(campaign_id: str, sequence: int, page: dict) -> dict:
         "sequence": {"event": sequence, "session": 1},
         "consent": {"purposes": ["analytics", "marketing", "commerce", "location"]},
         "page": page,
-        "timezone": "UTC",
-        "utcOffsetMinutes": 0,
+        "timezone": "America/Los_Angeles",
+        "utcOffsetMinutes": -480,
         "timeZoneSource": "device",
         "clockSource": "device",
         "campaign": {
