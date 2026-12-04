@@ -3584,3 +3584,24 @@ def test_unbounded_window_frame_reads_current_append_only_records(anchor):
     ):
         anchor_at, reason = resolve(unsupported, context)
         assert anchor_at is None and reason.endswith("_window_history_unavailable")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overrides, expected_read", [
+    ({}, True),
+    ({"temporalMode": "window"}, True),  # how frames read the present
+    ({"temporalMode": "as_of", "asOf": "2026-10-19T00:00:00+00:00"}, False),
+    ({"temporalMode": "window", "timeRange": {"start": "2026-10-01T00:00:00Z",
+                                              "end": "2026-10-20T00:00:00Z"}}, False),
+])
+async def test_policy_flags_read_only_on_a_current_subject_read(overrides, expected_read) -> None:
+    signal = {
+        "signal_id": "agent-risk-1", "tenant_id": TENANT_A, "agent_id": "agent-1",
+        "policy_flags": ["rate_limit_review"], "detected_at": "2026-10-20T12:00:00+00:00",
+    }
+    reader = _FakeReader(agent_policy_flags=[signal])
+    request = _request(subject=ProjectionSubject(kind="agent", id="agent-1"), **overrides)
+    result = await Risk360Provider(sources=reader).project(request, await _context(_available_registry()))
+    reported = [claim for claim in result.claims if claim.kind == "agent_policy_flags_reported"]
+    assert bool(reported) is expected_read
+    assert bool(reader.agent_policy_flag_calls) is expected_read

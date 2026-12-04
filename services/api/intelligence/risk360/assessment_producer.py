@@ -188,6 +188,33 @@ async def assess_execution_delegation_denial(
         return None
 
 
+async def assess_reported_agent_risk(
+    *,
+    tenant_id: str,
+    record: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess the exact agent a tenant-reported agent risk signal names.
+
+    The persisted ``obs_agent_risk_signals`` row becomes one observed,
+    unscored ``agentic`` RiskSignal on ``agent:<agent_id>``. Failures are
+    logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_reported_agent_risk
+
+    try:
+        signals = signal_from_reported_agent_risk(record, tenant_id=tenant_id)
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=signals[0].subject_id,
+            new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "reported_agent_risk"})
+        logger.warning("reported agent risk assessment failed: %s", type(exc).__name__)
+        return None
+
+
 async def assess_reported_chargeback(
     *,
     tenant_id: str,

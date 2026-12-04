@@ -35,7 +35,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
-  "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
+  "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:77aef8114eb0b410ab4c9e2afd7a174e91f3c9ee7b37ad103f156e88eebfb8c4"
+  "services/api/intelligence/risk360/": "sha256:7483a55eb0194f03f53df5f730f089358925d78c84c3110d62d947f87963b65a"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
@@ -435,7 +435,10 @@ still records model output, not causal proof or the subject's state at run time.
 Risk360's required `policy_flags` slot also exposes exact tenant-and-Agent
 `obs_agent_risk_signals` as reported observations with evidence. It states that
 policy evaluation is unattested and the model-governance version is absent;
-non-Agent and historical requests remain unknown. `anomaly_events` now admits
+non-Agent and historical requests remain unknown. An exact current read (`asOf`
+or an unbounded window) is available with those limits disclosed. A reported
+record with an `agent_id` also becomes an observed, unscored agentic
+RiskSignal and Agent assessment citing its `obs_agent_risk_signals` record. `anomaly_events` now admits
 exact typed-subject Gold alerts with a matching RiskSignal event reference and
 can verify one explicitly referenced tenant Bronze SDK event record without
 reading payload. A RiskSignal alone remains an assessment input, not an anomaly

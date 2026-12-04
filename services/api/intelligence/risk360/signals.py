@@ -647,6 +647,61 @@ def signal_from_delegation_denial(
     ]
 
 
+REPORTED_AGENT_RISK_SOURCE = "tenant.reported_agent_risk"
+_REPORTED_AGENT_RISK_STORE = "obs_agent_risk_signals"
+
+
+def signal_from_reported_agent_risk(
+    record: Mapping[str, Any],
+    *,
+    tenant_id: str,
+) -> list[RiskSignal]:
+    """An agent risk signal the tenant's own monitoring reported for one agent.
+
+    ``record`` is the persisted ``obs_agent_risk_signals`` row (``signal_id``,
+    ``agent_id``, ``tenant_id``, ``risk_level``, ``reason_codes``,
+    ``policy_flags``, ``detected_at``). It becomes one ``observed``
+    ``agentic`` signal on ``agent:<agent_id>`` citing that row, with
+    ``score=None``: it says the tenant reported the agent, never that AETHER
+    evaluated a policy or that the agent misbehaved. The reported level is not
+    turned into a score. A row for another tenant, or without an agent or
+    signal id, yields ``[]``.
+    """
+    if not isinstance(record, Mapping) or not tenant_id or record.get("tenant_id") != tenant_id:
+        return []
+    agent_id = str(record.get("agent_id") or "")
+    record_id = str(record.get("signal_id") or "")
+    if not (agent_id and record_id):
+        return []
+    detected_at = record.get("detected_at")
+    if isinstance(detected_at, datetime):
+        detected_at = detected_at.isoformat()
+    ref = EvidenceRef(
+        id=record_id,
+        type="event",
+        source=_REPORTED_AGENT_RISK_STORE,
+        uri=f"store://{_REPORTED_AGENT_RISK_STORE}/{record_id}",
+        observedAt=_as_observed_at(None, detected_at),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="reported_agent_risk", tenant_id=tenant_id, subject_kind="agent",
+                subject_id=agent_id, record_id=record_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="agent",
+            subject_id=agent_id,
+            risk_dimension=DELEGATION_DENIAL_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=REPORTED_AGENT_RISK_SOURCE,
+            detector_version="reported_agent_risk/1",
+            observed_at=_signal_observed_at(None, detected_at),
+        )
+    ]
+
+
 REPORTED_CHARGEBACK_DIMENSION = "payment"
 REPORTED_CHARGEBACK_SOURCE = "tenant.reported_chargeback"
 
@@ -1388,6 +1443,8 @@ def signals_from_evidence_bundle(
 
 __all__ = [
     "DELEGATION_DENIAL_DIMENSION",
+    "REPORTED_AGENT_RISK_SOURCE",
+    "signal_from_reported_agent_risk",
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",

@@ -180,7 +180,15 @@ def _journey() -> dict:
             "source_memory_ids": ["mem_slots_agent_search_1"], "purpose": "agent",
         })
 
-        reads = list(READS)
+        # The tenant's own monitoring reports a policy flag on the agent: an
+        # observed risk signal (never a policy evaluation by AETHER).
+        call("POST", "/v1/observability/agent/risk-signals", {
+            "tenant_id": TENANT, "agent_id": AGENT, "risk_level": "medium",
+            "reason_codes": ["pricing_claims_disputed"],
+            "policy_flags": ["unverified_pricing_claim"],
+        })
+
+        reads = list(READS) + [("risk360", "agent", AGENT)]
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})

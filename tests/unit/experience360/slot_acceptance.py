@@ -62,6 +62,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # current consent for the purpose it was written under.
         "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "policy_state",
                       "semantic_summary", "source_links", "topics"),
+        # policy_flags: the tenant reports agent risk over the observability
+        # route; it is read back as an exact current reported observation.
+        "risk360": ("policy_flags",),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -235,7 +238,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     ),
     "risk360": (
         'financial_contagion', 'poisoning_evidence',
-        'policy_flags',
     ),
     "social360": (
         'influence_paths', 'risk_edges', 'syndicates',

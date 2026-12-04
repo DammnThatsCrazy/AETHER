@@ -105,7 +105,7 @@ source_hashes:
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:c8510f0b064fa2420515f3c9e69def3dd477ba23e8bb96bc00a6d0eecd69c423"
+  "services/api/intelligence/risk360/provider.py": "sha256:199021522c023c9d77a0413888c94a24c03b6e81bb45d1f7e71789508f561418"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4206bc0c439e1b0bb9b89f0b950267e560ddc0f1c7db3ee3039ab031b263b2cf"
@@ -833,10 +833,12 @@ Risk360 reads versioned poisoning-detector records for exact tenant subjects
 with lifecycle and evidence references; it does not independently verify
 poisoning, detector coverage, source reputation, or freshness.
 Risk360's `policy_flags` slot now reads exact tenant-and-Agent records from
-`obs_agent_risk_signals` as reported observations with source evidence. The
-slot remains partial: policy evaluation is unattested, no policy version is
-present, and non-agent, historical, and complete-coverage behavior remains
-unknown. `anomaly_events` now reads exact typed-subject Gold alert records and
+`obs_agent_risk_signals` as reported observations with source evidence. An
+exact current read (`asOf` or an unbounded window) is available with its limits
+disclosed: policy evaluation is unattested, no policy version is present, and
+non-agent, historical, and complete-coverage behavior remains unknown. Each
+reported record also becomes an observed, unscored agentic RiskSignal and
+assessment on the Agent subject. `anomaly_events` now reads exact typed-subject Gold alert records and
 can corroborate an explicit RiskSignal event reference against one tenant
 Bronze SDK event record. It exposes metadata and evidence only; automatic
 detector coverage, cause, severity, complete event coverage, and freshness

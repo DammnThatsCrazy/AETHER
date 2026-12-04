@@ -4880,12 +4880,10 @@ class Risk360Provider:
             return [], True, "agent_policy_flag_tenant_context_mismatch"
         if subject.kind != "agent":
             return [], False, "exact_agent_subject_required"
-        if (
-            request.asOf is not None
-            or context.asOf is not None
-            or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
-        ):
+        # An unbounded window (how frames read the present) is a current read;
+        # any anchored or historical read is refused, as the legacy table has
+        # no bitemporal completeness contract.
+        if not _is_current_subject_read(request, context):
             return [], False, "agent_policy_flag_bitemporal_history_unavailable"
 
         reader = getattr(self._sources, "agent_policy_flag_observations", None)

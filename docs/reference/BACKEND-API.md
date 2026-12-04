@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:c53be639848f9f7212971b89eaa9695b96e3d451c0961c7025331ba902be6ccf"
+  "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
   "services/api/identity/": "sha256:83da21b23034a70f618f35ed6ad7bd12c9c71afc4ffdb825946c6bfcf1233133"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
-  "services/api/intelligence/": "sha256:28621235549e76b999373549abc3eca24cd115f3408c7b8ac610f8352aea220c"
+  "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2448,7 +2448,11 @@ Risk360's required `policy_flags` slot reads exact tenant-and-Agent
 `obs_agent_risk_signals` records as reported observations with evidence. It
 does not present them as evaluated decisions: policy evaluation is unattested,
 the model-governance policy version is absent, and non-Agent, historical, and
-complete-coverage behavior remains unknown. `anomaly_events` admits exact
+complete-coverage behavior remains unknown. An exact current read (`asOf` or an
+unbounded window) is available with those limits disclosed. `POST
+/v1/observability/agent/risk-signals` with an `agent_id` also records an
+observed, unscored agentic RiskSignal (`tenant.reported_agent_risk`) and an
+Agent RiskAssessment; producer failure is metered and never fails the write. `anomaly_events` admits exact
 typed-subject Gold alerts with an explicit RiskSignal event reference and,
 for `bronze_sdk_events`, a bounded tenant event-record join. It returns
 metadata and evidence references without payload; detector coverage, cause,
