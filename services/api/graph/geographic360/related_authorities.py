@@ -245,6 +245,11 @@ class RepositoryGeographicRelatedAuthorityReader:
         for row in listed:
             campaign_id = row.get("campaign_id")
             touchpoint_id = row.get("touchpoint_id")
+            # The touchpoint projector writes campaign_id as None until a
+            # canonical campaign resolves: an organic touchpoint is not a
+            # campaign touchpoint, not an invalid record.
+            if campaign_id is None:
+                continue
             if not isinstance(campaign_id, (str, UUID)) or not str(campaign_id).strip():
                 invalid = True
                 continue

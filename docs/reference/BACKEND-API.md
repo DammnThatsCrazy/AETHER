@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
+  "services/api/graph/": "sha256:4878fb20955f05894fe71c293a2df173233ebd7c6535c10f6efc09451fd16ad6"
   "services/api/identity/": "sha256:7524fa3f93c70a61e1c369b90ee33241d7382768d8161d7f328780d189f99442"
   "services/api/ingestion/": "sha256:989496a0b56ffe790a2c52d2d8101b408ed46b4d90991511bf99d1649e66f2df"
   "services/api/intelligence/": "sha256:8856db5eb6608726f31f9d34d486245c23036f178a6d107a367fc16ce44744c4"
@@ -2655,7 +2655,9 @@ reason as a disclosed limitation; only truncated, incomplete or invalid reads
 stay degraded. This applies to Location360's related slots (each emitting a
 `geographic.related.<slot>` claim routed to that slot), Support360
 `participants` and `conversation_history`, Commerce360 product `risk` and
-Account360 `risk` on directly evidenced assessments.
+Account360 `risk` on directly evidenced assessments. Location360 `campaigns`
+skips organic touchpoints, whose `campaign_id` is unset until a canonical
+campaign resolves; a blank or malformed campaign id still reads invalid.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and

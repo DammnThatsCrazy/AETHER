@@ -72,6 +72,59 @@ async def test_campaign_slot_joins_only_exact_tenant_source_event(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_campaign_id,expected",
+    [(None, "available"), ("", "unknown")],
+)
+async def test_organic_touchpoints_are_skipped_but_malformed_campaigns_stay_invalid(
+    monkeypatch, extra_campaign_id, expected
+):
+    """The touchpoint projector writes campaign_id None for organic touchpoints."""
+    from journeys.measurement.repositories import touchpoint_repo
+
+    class FakeTouchpoints:
+        async def list_by_source_event(self, tenant_id, source_event_id, *, limit):
+            base = {
+                "tenant_id": TENANT,
+                "source_event_id": EVENT,
+                "occurred_at": "2026-10-24T10:00:00+00:00",
+                "channel": "web",
+                "privacy_class": "behavioral",
+            }
+            return [
+                {**base, "campaign_id": "campaign-exact", "touchpoint_id": "touchpoint-campaign"},
+                {**base, "campaign_id": extra_campaign_id, "touchpoint_id": "touchpoint-other"},
+            ]
+
+    monkeypatch.setattr(touchpoint_repo, "TouchpointRepository", FakeTouchpoints)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+
+    campaign = slots["campaigns"]
+    assert campaign["state"] == expected
+    if expected == "available":
+        assert [r["touchpointId"] for r in campaign["content"]["records"]] == ["touchpoint-campaign"]
+    else:
+        assert campaign["reasonCode"] == "campaign_touchpoint_record_invalid"
+
+
+@pytest.mark.asyncio
+async def test_an_organic_only_observation_has_no_campaign_touchpoint(monkeypatch):
+    from journeys.measurement.repositories import touchpoint_repo
+
+    class FakeTouchpoints:
+        async def list_by_source_event(self, tenant_id, source_event_id, *, limit):
+            return [{
+                "tenant_id": TENANT, "source_event_id": EVENT, "campaign_id": None,
+                "touchpoint_id": "touchpoint-organic", "occurred_at": "2026-10-24T10:00:00+00:00",
+                "privacy_class": "behavioral",
+            }]
+
+    monkeypatch.setattr(touchpoint_repo, "TouchpointRepository", FakeTouchpoints)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+    assert slots["campaigns"]["reasonCode"] == "no_campaign_touchpoint_for_exact_location_observation"
+
+
+@pytest.mark.asyncio
 async def test_campaign_slot_rejects_a_foreign_tenant_result(monkeypatch):
     from journeys.measurement.repositories import touchpoint_repo
 

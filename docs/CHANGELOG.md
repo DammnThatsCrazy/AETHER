@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:6a0aaacf6bbb36ba3e605cffaf6201349bb6bce2dda36ec4f065a5fcc7a36ad0"
+  "CHANGELOG.md": "sha256:b1527662837f500c9062ed6dbda73ccd762281665430b806b894154f77c56cad"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Location360 `campaigns` seeded proof: the campaign journey's known customer lands from the newsletter, the landing's network place is recorded keyed by the landing event and joins its canonical campaign touchpoint; organic touchpoints (no canonical campaign yet) are skipped instead of reading invalid.
 - Social360 `syndicates` seeded proof: the profile journey reads Social360 for the person after the governed cohort membership; verified, uncapped membership is available with roster completeness, history and freshness disclosed (a capped scan or membership-read reason stays degraded).
 - Profile360 `syndicates` seeded proof: the profile journey's tenant opts a cohort into Syndicates and adds the person through the governed, consent-checked membership route; the live `MEMBER_OF` ledger edge makes the slot available, with roster completeness and freshness disclosed (a capped scan or unrecognized membership state stays degraded).
 - Profile360 `communications` seeded proof: when every message the exact read returns joins as a consent-bound recipient message (verified provider identity, recorded consent receipt) and nothing is truncated, the slot is available with the recipient-only spine disclosed; the comms journey's campaign recipient proves it.

@@ -32,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from seeded_agentic_journey import _apply_staging_flags  # noqa: E402
+from seeded_profile_journey import VISIT_IP, _install_visit_geo  # noqa: E402
 
 TENANT = "local-development"
 ANONYMOUS = "seed-campaign-anon-1"
@@ -52,6 +53,7 @@ def _context(campaign_id: str, sequence: int, page: dict) -> dict:
         "surface": "web",
         "schemaVersion": "1.0.0",
         "sequence": {"event": sequence, "session": 1},
+        "consent": {"purposes": ["analytics", "marketing", "commerce", "location"]},
         "page": page,
         "timezone": "UTC",
         "utcOffsetMinutes": 0,
@@ -103,16 +105,24 @@ def _journey() -> dict:
         campaign_id = campaign["campaign_id"]
         call("POST", "/v1/consent/records", {
             "anonymous_id": ANONYMOUS, "user_id": USER,
-            "purposes": ["analytics", "marketing", "commerce"], "granted": True,
+            "purposes": ["analytics", "marketing", "commerce", "location"], "granted": True,
             "source": "seeded_campaign_journey", "mode": "opt_in",
             "idempotency_key": "seed-campaign-consent-1",
         })
+        # The tenant records network-egress places, so the campaign landing's
+        # coarse place is recorded keyed by the SDK event it arrived with, and
+        # Location360 joins it to that event's campaign touchpoint.
+        call("PUT", "/v1/geo/policy", {"enabled_sources": ["network_egress"]})
+        _install_visit_geo()
+        visitor = TestClient(main.app, base_url="https://testserver",
+                             client=(VISIT_IP, 50000), cookies=client.cookies)
         landing = {"url": "https://shop.example/spring?utm_source=newsletter&utm_medium=email"
                           "&utm_campaign=seed-spring-launch", "path": "/spring", "title": "Spring"}
         checkout = {"url": "https://shop.example/checkout", "path": "/checkout", "title": "Checkout"}
         events = [
             ("page", "2026-11-21T10:00:00.000Z", {"url": landing["url"]}, landing),
-            ("identify", "2026-11-21T10:00:30.000Z", {"traits": {"name": "Seed buyer"}}, landing),
+            ("identify", "2026-11-21T10:00:30.000Z",
+             {"traits": {"name": "Seed buyer", "email": "seed-buyer@example.com"}}, landing),
             ("checkout_started", "2026-11-21T10:02:00.000Z", {"value": 42.5, "currency": "USD"}, checkout),
             # order_completed is the canonical purchase conversion.
             ("order_completed", "2026-11-21T10:03:00.000Z",
@@ -123,7 +133,28 @@ def _journey() -> dict:
              {"conversion_name": "newsletter_upgrade", "value": 5, "currency": "USD",
               "external_conversion_id": "seed-upgrade-1"}, checkout),
         ]
-        batch = call("POST", "/v1/batch", {
+        # The buyer is a known customer: an earlier identify (not from the
+        # visitor's address, so it records no place) resolves the person, and
+        # the newsletter landing then records the visit's place keyed by the
+        # landing event, which carries the campaign touchpoint.
+        known = client.post("/v1/batch", json={
+            "sentAt": "2026-11-20T09:00:05.000Z",
+            "batch": [{"id": "seed-campaign-known-identify", "type": "identify",
+                       "timestamp": "2026-11-20T09:00:00.000Z", "sessionId": "seed-campaign-session-0",
+                       "anonymousId": ANONYMOUS, "userId": USER,
+                       "properties": {"traits": {"name": "Seed buyer", "email": "seed-buyer@example.com"}},
+                       "context": {key: value for key, value in _context(campaign_id, 0, landing).items()
+                                   if key not in {"campaign", "acquisitionEvidence", "page"}}}],
+        })
+        steps.append({"step": "POST /v1/batch (known customer)", "status": known.status_code})
+        from repositories.repos import _IN_MEMORY_STORES
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if client.post("/v1/profile/resolve", json={"user_id": USER}).status_code == 200:
+                break
+            time.sleep(0.25)
+        batch_response = visitor.post("/v1/batch", json={
             "sentAt": "2026-11-21T10:03:05.000Z",
             "batch": [
                 {"id": f"seed-campaign-evt-{index}", "type": name, "timestamp": at,
@@ -132,6 +163,11 @@ def _journey() -> dict:
                 for index, (name, at, props, page) in enumerate(events)
             ],
         })
+        steps.append({"step": "POST /v1/batch (visitor)", "status": batch_response.status_code})
+        if batch_response.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": "POST /v1/batch (visitor)",
+                                         "body": batch_response.text[:800], "steps": steps}))
+        batch = batch_response.json()
         # The outbox relay projects Bronze to Silver asynchronously.
         from repositories.repos import _IN_MEMORY_STORES
 
@@ -162,6 +198,12 @@ def _journey() -> dict:
         # by its tenant-scoped touchpoint.
         reads = [(surface, kind, campaign_id, surface) for surface, kind in SURFACES]
         reads.append(("signals360", "event", "seed-campaign-evt-0", "signals360:event"))
+        # The buyer's canonical person, as the Profile page resolves it.
+        resolved = client.post("/v1/profile/resolve", json={"user_id": USER})
+        profile_id = (resolved.json().get("data") or {}).get("canonical_entity_id") \
+            if resolved.status_code == 200 else None
+        if profile_id:
+            reads.append(("location360", "entity", profile_id, "location360"))
         for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
@@ -177,5 +219,7 @@ def _journey() -> dict:
 
 if __name__ == "__main__":
     _apply_staging_flags()
+    # The landing's coarse network place is server-derived context enrichment.
+    os.environ.setdefault("AETHER_CONTEXT_ENRICHMENT_ENABLED", "true")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey()))
