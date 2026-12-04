@@ -2884,8 +2884,13 @@ class Social360Provider(IntelligenceProjectionProvider):
             memberships = []
             evidence_refs = []
             claims = []
-        elif truncated or (result is not None and result.reason) or memberships:
+        elif truncated or (result is not None and result.reason):
             state = "degraded"
+        elif memberships:
+            # Every membership verified against its live MEMBER_OF ledger edge
+            # and nothing capped: available, with roster completeness and
+            # freshness kept as disclosed limitations.
+            state = "available"
         else:
             state = "unknown"
             reason = "social_syndicate_membership_not_observed_completeness_unknown"

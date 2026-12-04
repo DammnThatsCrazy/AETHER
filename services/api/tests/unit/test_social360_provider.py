@@ -348,7 +348,31 @@ async def test_entity_projection_is_tenant_scoped_and_emits_typed_fact_evidence(
 
 
 @pytest.mark.asyncio
-async def test_syndicates_slot_requires_exact_active_ledger_evidence_and_stays_partial():
+@pytest.mark.parametrize("truncated,reason", [(True, None), (False, "social_syndicate_membership_state_unrecognized")])
+async def test_syndicates_slot_stays_degraded_when_the_scan_is_incomplete(truncated, reason):
+    reader = FakeSocialSyndicateMembershipReader(
+        SocialSyndicateMembershipRead(
+            tenant_id=TENANT,
+            entity_id="entity-a",
+            rows=[_syndicate_membership()],
+            available=True,
+            scope_known=True,
+            truncated=truncated,
+            reason=reason,
+        )
+    )
+    provider = Social360Provider(
+        source=FakeSocialSource({"identity": [_identity("identity-a", "entity-a", "social-a")]}),
+        consent_reader=_allow_consent,
+        syndicate_membership_reader=reader,
+    )
+    result = await provider.project(_request(include_sections=["syndicates"]), _context())
+    section = next(section for section in result.sections if section.id == "syndicates")
+    assert section.state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_syndicates_slot_requires_exact_active_ledger_evidence():
     membership = _syndicate_membership()
     reader = FakeSocialSyndicateMembershipReader(
         SocialSyndicateMembershipRead(
@@ -368,7 +392,8 @@ async def test_syndicates_slot_requires_exact_active_ledger_evidence_and_stays_p
     result = await provider.project(_request(include_sections=["syndicates"]), _context())
 
     section = next(section for section in result.sections if section.id == "syndicates")
-    assert section.state == "degraded"
+    # Verified, uncapped membership is available; coverage stays disclosed.
+    assert section.state == "available"
     assert section.content["coverage"] == "unknown"
     assert section.content["complete"] is False
     assert section.content["memberships"] == [

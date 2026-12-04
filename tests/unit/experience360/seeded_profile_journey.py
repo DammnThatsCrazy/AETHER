@@ -211,6 +211,8 @@ def _journey() -> dict:
                     "idempotency_key": "seed-syndicate-consent"})
                 call("POST", f"/v1/population/groups/{population_id}/members",
                      {"entity_ids": [profile_id]})
+                # Social360 reads the same verified membership.
+                reads.append(("social360", "entity", profile_id))
             reads.append(("signals360", "entity", profile_id))
             # The scan's derived signals feed the person's Risk360 assessment.
             reads.append(("risk360", "entity", profile_id))

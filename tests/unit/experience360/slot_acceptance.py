@@ -181,6 +181,8 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # live MEMBER_OF ledger edge proves it (roster completeness disclosed).
         "profile360": ("evidence_trace", "journey_participation", "risk_summary", "session_history",
                        "syndicates"),
+        # syndicates: Social360 reads the same verified cohort membership.
+        "social360": ("syndicates",),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
         # current version's dropoff fact.
@@ -250,7 +252,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'financial_contagion', 'poisoning_evidence',
     ),
     "social360": (
-        'influence_paths', 'risk_edges', 'syndicates',
+        'influence_paths', 'risk_edges',
     ),
     "support360": (
         'conversation_history', 'participants',

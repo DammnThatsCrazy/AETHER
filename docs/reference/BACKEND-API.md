@@ -2811,7 +2811,9 @@ complete exact read of the person's `entity_wallets` links (current control and
 ownership stay unknown). Social360's `syndicates` slot now binds
 explicitly opted-in membership to an exact tenant entity and current
 `MEMBER_OF` graph mutation ledger edge; roster completeness, historical
-membership, and freshness remain unknown. Value360's `attribution_credits` slot now rejoins each credit's
+membership, and freshness remain unknown. Verified, uncapped membership is
+available with those limits disclosed; a capped scan or a membership-read
+reason keeps it degraded. Value360's `attribution_credits` slot now rejoins each credit's
 conversion and touchpoint IDs to tenant-scoped canonical records and checks
 campaign consistency. Historical attribution remains unavailable, touchpoint
 lookups are capped, and the underlying credit query remains unbounded.
