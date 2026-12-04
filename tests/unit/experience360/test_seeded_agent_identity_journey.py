@@ -39,7 +39,7 @@ def journey() -> dict:
 
 def test_every_agent_event_is_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["accepted"] == 5
+    assert journey["accepted"] == 8
 
 
 def test_agent360_identity_and_authority_are_proven(journey):

@@ -564,6 +564,67 @@ def signal_from_device_risk(
     ]
 
 
+#: The registered dimension an execution's denied delegation feeds.
+DELEGATION_DENIAL_DIMENSION = "agentic"
+DELEGATION_DENIAL_SOURCE = "aether.delegation_engine"
+
+
+def signal_from_delegation_denial(
+    decision: Mapping[str, Any],
+    *,
+    execution_id: str,
+    agent_id: str,
+    tenant_id: str,
+    action: str,
+    resource: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """An execution whose requested action AETHER's delegation engine denied.
+
+    The run-linked execution writer evaluates the delegation engine once, when
+    a bound agent's run starts with an exact requested action and resource, and
+    records the decision on the execution. A deny is AETHER's own observed
+    decision about that one execution (the agent requested an action no active
+    grant covers), so it becomes an ``observed`` ``agentic`` signal on subject
+    ``execution:<id>`` with ``score=None``: it says the request was outside the
+    delegation, never that the agent acted maliciously or that the action ran.
+    An allowed (or undecided) check yields ``[]``.
+    """
+    if not isinstance(decision, Mapping) or decision.get("allowed") is not False:
+        return []
+    if not (execution_id and agent_id and tenant_id and action and resource):
+        return []
+    reason = str(decision.get("reason") or "delegation_denied")
+    ref = EvidenceRef(
+        id=_evidence_id(
+            "delegation_denial", tenant_id=tenant_id, execution_id=execution_id,
+            action=action, resource=resource,
+        ),
+        type="entity",
+        source=DELEGATION_DENIAL_SOURCE,
+        uri=f"store://agent_executions/{execution_id}",
+        observedAt=_as_observed_at(observed_at, decision.get("evaluated_at")),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="delegation_denial", tenant_id=tenant_id, subject_kind="execution",
+                subject_id=execution_id, agent_id=agent_id, action=action, resource=resource,
+                reason=reason,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="execution",
+            subject_id=execution_id,
+            risk_dimension=DELEGATION_DENIAL_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=DELEGATION_DENIAL_SOURCE,
+            detector_version="delegation_engine/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
 def signal_from_geo_lookup(
     artifact: Any,
     *,
@@ -1033,6 +1094,7 @@ def signals_from_evidence_bundle(
 
 
 __all__ = [
+    "DELEGATION_DENIAL_DIMENSION",
     "DEVICE_RISK_DIMENSION",
     "GEO_DIMENSION",
     "FraudNetworkSignalEvidence",
@@ -1041,6 +1103,7 @@ __all__ = [
     "adapt_producer_signal",
     "signal_from_agent_behavior",
     "signal_from_behavioral_scan",
+    "signal_from_delegation_denial",
     "signal_from_device_risk",
     "signal_from_fraud_result",
     "signal_from_geo_lookup",

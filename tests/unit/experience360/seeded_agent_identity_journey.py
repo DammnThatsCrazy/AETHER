@@ -26,6 +26,7 @@ from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 PERSON = "ai-person-1"
 AGENT, AGENT_SOURCE = "ai-shopping-agent", "ai-shopping-agent-src"
 RUN = "ai-run-1"
+RUN_DENIED = "ai-run-2"
 DELEGATION = "ai-delegation-1"
 MCP_SERVER = "catalog-search"
 WORKFLOW, WORKFLOW_RUN = "ai-shopping-workflow", "ai-workflow-run-1"
@@ -125,6 +126,14 @@ def _journey() -> dict:
             event(1, "agent_tool_invocation_observed", at_offset(300), toolName="search",
                   serverName=MCP_SERVER, provider="catalog-co", protocol="mcp"),
             event(2, "agent_execution_succeeded", at_offset(600)),
+            # A second step of the same workflow run asks for an action the
+            # person never delegated (a refund). AETHER's delegation engine
+            # denies it, which is observed risk on that execution.
+            event(3, "agent_execution_started", at_offset(650), runId=RUN_DENIED,
+                  triggerEventId="ai-trigger-1", workflowRevision=1,
+                  action="refund", resource="order:ai-order-1"),
+            event(4, "agent_execution_failed", at_offset(700), runId=RUN_DENIED,
+                  errorCode="delegation_denied"),
             # Model invocation telemetry from the tenant's server credential: the
             # agent runtime reports usage and cost, never prompt or completion.
             {"id": "ai-invocation-1", "type": "ai_invocation_observed", "timestamp": at_offset(400),
@@ -136,6 +145,18 @@ def _journey() -> dict:
                  "status": "succeeded", "currency": "USD", "input_tokens": 1200, "output_tokens": 300,
                  "latency_ms": 840.0,
                  "provenance": {"source": "sdk", "raw_event_hash": "seed-hash-ai-invocation-1",
+                                "schema_version": "ai.execution.v1"}},
+             "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
+            # The model call behind the denied step: it proposed the refund.
+            {"id": "ai-invocation-2", "type": "ai_invocation_observed", "timestamp": at_offset(640),
+             "userId": PERSON, "anonymousId": "ai-anon-1", "sessionId": "ai-session-1",
+             "properties": {
+                 "invocation_id": "ai-invocation-2", "observed_at": at_offset(640),
+                 "workflow_run_id": WORKFLOW_RUN, "action_id": RUN_DENIED, "agent_id": AGENT,
+                 "entity_id": PERSON, "task_type": "order_support", "provider": "model-provider",
+                 "model": "model-x", "status": "succeeded", "currency": "USD", "input_tokens": 400,
+                 "output_tokens": 80, "latency_ms": 310.0,
+                 "provenance": {"source": "sdk", "raw_event_hash": "seed-hash-ai-invocation-2",
                                 "schema_version": "ai.execution.v1"}},
              "context": {"library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}},
         ]})

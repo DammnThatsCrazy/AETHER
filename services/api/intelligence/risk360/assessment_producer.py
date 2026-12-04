@@ -147,6 +147,43 @@ async def assess_agent_behavior(*, tenant_id: str, agent_ref: str) -> bool:
         return False
 
 
+async def assess_execution_delegation_denial(
+    *, tenant_id: str, execution: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess one run-linked execution whose requested action delegation denied.
+
+    Reads the decision the writer recorded (``policy_log.delegation_check``)
+    and the requested action/resource (``input_snapshot``); an allowed or
+    missing decision produces nothing. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_delegation_denial
+
+    try:
+        policy_log = execution.get("policy_log") or {}
+        snapshot = execution.get("input_snapshot") or {}
+        decision = policy_log.get("delegation_check") if isinstance(policy_log, dict) else None
+        if policy_log.get("delegation_check_tenant_id") != tenant_id or not isinstance(snapshot, dict):
+            return None
+        execution_id = str(execution.get("execution_id") or "")
+        signals = signal_from_delegation_denial(
+            decision or {},
+            execution_id=execution_id,
+            agent_id=str(execution.get("agent_id") or ""),
+            tenant_id=tenant_id,
+            action=str(snapshot.get("action") or ""),
+            resource=str(snapshot.get("resource") or ""),
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="execution", subject_id=execution_id, new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails execution recording
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "delegation_denial"})
+        logger.warning("delegation denial assessment failed: %s", type(exc).__name__)
+        return None
+
+
 #: Server-stamped device integrity verdicts that are risk evidence for the event.
 _RISKY_INTEGRITY_VERDICTS = frozenset({"failed", "virtual", "invalid_token"})
 
@@ -206,4 +243,5 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
            "assess_event_device_integrity",
-           "assess_behavioral_scan", "assess_subject_signals"]
+           "assess_behavioral_scan", "assess_execution_delegation_denial",
+           "assess_subject_signals"]

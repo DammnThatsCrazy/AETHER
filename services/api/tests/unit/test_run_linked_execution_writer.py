@@ -521,6 +521,37 @@ async def test_start_records_a_deny_when_no_grant_covers_the_request(fakes, dele
     assert check["delegation_id"] is None
     assert record["delegation_id"] is None
 
+    # The deny is observed risk on this execution: an agentic signal and an
+    # assessment for subject execution:<id>, which Workflow360 risk joins.
+    from intelligence.risk360.store import RiskAssessmentRepository, RiskSignalRepository
+
+    signals = await RiskSignalRepository().list_by_subject(TENANT, "execution", record["execution_id"])
+    assert [(s["risk_dimension"], s["claim_state"], s["score"]) for s in signals] == [
+        ("agentic", "observed", None)]
+    assessments = await RiskAssessmentRepository().list_by_subject(
+        TENANT, "execution", record["execution_id"])
+    assert len(assessments) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_allowed_request_produces_no_execution_risk(fakes, delegations, monkeypatch) -> None:
+    from intelligence.risk360 import assessment_producer
+
+    assessed: list = []
+
+    async def fake_assess(**kwargs):
+        assessed.append(kwargs)
+        return await original(**kwargs)
+
+    original = assessment_producer.assess_subject_signals
+    monkeypatch.setattr(assessment_producer, "assess_subject_signals", fake_assess)
+    record = await writer.record_lifecycle_execution(
+        _event("agent_execution_started", "2026-01-01T00:00:01Z",
+               action="purchase", resource="sku:123", amount="20.00"), _row(),
+    )
+    assert record["policy_log"]["delegation_check"]["allowed"] is True
+    assert assessed == []
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("props", [{}, {"action": "purchase"}, {"action": "purchase", "resource": "sku:1", "amount": 5}])

@@ -309,6 +309,7 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
         delegation_id = _identifier(row.get("delegation_id")) or existing.get("delegation_id")
         # The delegation decision is made once, before the row is first
         # written, so its evaluation time precedes the record's creation.
+        checked = matched_grant = None
         if stored is None and reported_status == "running":
             checked = await _delegation_check(tenant_id, agent_id, properties)
             if checked is not None:
@@ -344,6 +345,15 @@ async def record_lifecycle_execution(event: dict[str, Any], row: dict[str, Any])
         )
         if record is not None:
             metrics.increment("run_linked_execution_recorded", labels={"status": status})
+            if checked is not None and not matched_grant:
+                # A denied request is observed risk on this execution (Risk360).
+                from intelligence.risk360.assessment_producer import (
+                    assess_execution_delegation_denial,
+                )
+
+                await assess_execution_delegation_denial(
+                    tenant_id=tenant_id, execution=record,
+                )
             return record
         # Another worker changed the execution since this read: re-read it
         # and recompute, so its status, end time and evidence are kept.

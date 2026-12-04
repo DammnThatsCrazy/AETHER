@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 
+- Risk360: a run whose requested action AETHER's delegation engine denies now gets an observed `agentic` RiskSignal and a persisted assessment on subject `execution:<id>` (`signal_from_delegation_denial`, `assess_execution_delegation_denial`), so Workflow360 `risk` has an execution-subject producer. Allowed or undecided checks produce nothing.
 - `markets_trading` ("Markets & Trading") customer experience group for tenant-connectable derivatives and prediction-market venue accounts. The integrations catalog and the tenant readiness view now list only tenant-connectable capabilities (`catalog.tenant_connectable`); Olympus reference sources such as venue market data no longer appear there.
 - x402 settlement observer: `POST /v1/x402/capture` now verifies a reported payment on-chain when the report carries a proof, and returns `settlement.state` (`settled` / `failed` / `pending` / `not_observable` / `conflicting`). The observer is the only authoritative x402 producer; a pending verdict records nothing terminal and re-reporting re-checks the chain.
 - Cross-device journey continuation: a redeemed journey handoff now makes one journey span both devices (bounded, tenant-scoped walk over redeemed handoffs; the root device owns it). Redemption queues the durable `journey.handoff_continuation` rebuild. No identity is merged.

@@ -34,7 +34,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. No route was added or removed; the comms webhook contract change is documented in COMMS_GENERIC_WEBHOOK.md; this document needs no other change.'}
 source_hashes:
-  "services/api/actions/": "sha256:280362f191e1fdd8a73edd8325b318fa6a2913583cc9101474640eb9ff6e71af"
+  "services/api/actions/": "sha256:430f988e5ba9c646a734f7557a7efffc779a4349457b94de663ae19747aeaf8d"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
@@ -2597,7 +2597,13 @@ and scope, reason, `evaluated_at`) with the request in `input_snapshot`; later
 lifecycle events keep that decision and never re-evaluate it, and an engine
 failure leaves it unrecorded rather than a deny. Before this, nothing wrote
 `policy_log.delegation_check`, so Execution360 `authority_check` and the
-Workflow360 approval rejoin had no decision to read. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
+Workflow360 approval rejoin had no decision to read. A denied decision is
+observed risk on that one execution: the writer emits an `agentic` RiskSignal
+(`signal_from_delegation_denial`, claim state `observed`, `score` null) on
+subject `execution:<id>` and persists its assessment
+(`assess_execution_delegation_denial`), which Workflow360 `risk` joins through
+the run's linked executions; it records that the request was outside the
+delegation, not that the action ran or that the agent acted maliciously. Workflow360 `workflow_summary`, `triggers`, `actors`, `agent_steps` and
 `actions` are available on complete exact reads. Workflow
 definition-to-run linkage, complete actor and step coverage, workflow-wide
 approval authority, policy, and freshness remain unknown. Workflow360 `triggers` exposes allowlisted
