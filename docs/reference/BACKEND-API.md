@@ -11,6 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 60
 toc_depth: 3
 reviewed_source_commits:
+  - {'commit': '461c56f9', 'reason': 'Reviewed the person vertex change: identity resolution ensures the ENTITY vertex of each resolved canonical person (identity_resolved marker) through the mutation gateway, and POST /v1/entities marks tenant registrations (tenant_registered, registration_source tenant_api); neither overwrites the other.'}
   - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. The Risk360 producers paragraph names the renamed hook.'}
   - {'commit': 'd1173be9', 'reason': 'Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. The commerce product risk and Location360 paragraphs were updated.'}
   - {'commit': 'c607780c', 'reason': "Reviewed c607780c (new services/api/journeys/measurement/connectors/ad_accounts.py account-identity/credential-probe module + its tests). It adds no HTTP surface — the doc's /v1/* endpoint tables are unaffected — so no body change was required."}
@@ -48,7 +49,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:941c0a60787ba8ee08fef7390bf67f00bcf56963def9cedb4014ce91e8190091"
-  "services/api/identity/": "sha256:99d2eab07f3f8f19726412942636cac0cb7f6c7f87c9e332b9d52ef8ac0fa18f"
+  "services/api/identity/": "sha256:83da21b23034a70f618f35ed6ad7bd12c9c71afc4ffdb825946c6bfcf1233133"
   "services/api/ingestion/": "sha256:65f64b9e09c7c3cdc3c5603c711f21e8e9ffce8afb5e741867615e9280723d00"
   "services/api/intelligence/": "sha256:a593286b6c90b25279693e5327fd167096794da67211924e58971f554e9b235c"
   "services/api/journeys/": "sha256:af3a8980d19d1d2c22334436c44f5606d294e8eae368c08c98685fc5745dcaf9"
@@ -3983,7 +3984,7 @@ Core entity management — create, resolve, and manage entity records and cluste
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/entities` | Create a new entity record |
+| POST | `/v1/entities` | Create a new entity record; its graph vertex is marked `tenant_registered` (`registration_source: tenant_api`), distinct from the `identity_resolved` marker identity resolution sets on a person it resolved, which never requires registration |
 | GET | `/v1/entities` | List tenant entities with optional filters; an explicit `offset` (0–100000) enables durable entity-ID ordering and `next_offset`, with `limit` 1–500 |
 | GET | `/v1/entities/{id}` | Get entity details |
 | GET | `/v1/entities/{id}/neighborhood` | Read a tenant-authorized one-hop graph projection (up to 50 neighbors and 100 edges); returns a bounded node/edge shape and truncation flags, with graph-family metering |

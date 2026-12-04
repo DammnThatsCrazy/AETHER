@@ -233,6 +233,8 @@ def _journey() -> dict:
             # person -> friend -> friend-of-friend is a bounded observed path
             # Risk360 reads beside the person's persisted assessment.
             diagnostics["social_ingest"] = _seed_follow_path(call, profile_id)
+            diagnostics["person_vertex"] = client.portal.call(_vertex_markers, profile_id)
+            diagnostics["friend_vertex"] = client.portal.call(_vertex_markers, FRIEND)
         # Signals360 is built around one exact SDK event: read it for the
         # tenant's own tracked product view as well as for the person.
         reads.append(("signals360", "event", "seed-web-evt-2"))
@@ -275,13 +277,12 @@ SOCIAL_AT = "2026-11-21T10:05:00Z"
 
 
 def _seed_follow_path(call, profile_id: str) -> dict:
-    """Bind the person and two friends to X identities and report follows.
-
-    The tenant registers the SDK-resolved person as a tenant entity too: a
-    social graph path is read from the person's canonical graph vertex.
-    """
-    for person, name in ((profile_id, "Seeded person"), (FRIEND, "Friend"), (FRIEND_OF_FRIEND, "Friend of friend")):
-        call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
+    """Bind the person and two friends to X identities and report follows."""
+    for person, name in ((profile_id, None), (FRIEND, "Friend"), (FRIEND_OF_FRIEND, "Friend of friend")):
+        if name:
+            # The friends are tenant-registered; the person is not: identity
+            # resolution already made them a graph vertex.
+            call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
         call("POST", "/v1/consent/records", {
             "user_id": person, "purposes": ["analytics"], "granted": True,
             "source": "seeded_profile_journey", "mode": "opt_in",
@@ -312,6 +313,17 @@ def _seed_follow_path(call, profile_id: str) -> dict:
         time.sleep(0.25)
     time.sleep(2.0)
     return ingest
+
+
+async def _vertex_markers(entity_id: str) -> dict | None:
+    """Diagnostic: how the person's graph vertex came to exist."""
+    from dependencies.providers import get_graph
+
+    vertex = await get_graph().get_vertex_for_tenant(TENANT, entity_id)
+    if vertex is None:
+        return None
+    return {key: vertex.properties.get(key)
+            for key in ("identity_resolved", "tenant_registered", "registration_source")}
 
 
 async def _section_ref_mismatches(journey_id: str) -> list[dict]:

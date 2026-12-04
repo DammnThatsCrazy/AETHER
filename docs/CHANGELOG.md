@@ -56,6 +56,7 @@ source_hashes:
 
 ### Changed
 
+- Identity resolution makes each resolved canonical person a graph vertex (marked `identity_resolved`), so tenants never have to register a person before graph reads such as social paths; a tenant registration through `POST /v1/entities` is marked separately (`tenant_registered`, `registration_source: tenant_api`).
 - Experience360 slots no longer cap exact, complete joins at degraded: Location360 related slots (with per-slot `geographic.related.<slot>` claims), Support360 `participants` and `conversation_history`, Commerce360 product `risk` and directly evidenced Account360 `risk` read available and keep their limit as a disclosed limitation; truncated, incomplete or invalid reads stay degraded.
 - Graph writer inventory reflects the removal of the unused lake graph mutation module and the on-chain action recorder cutover to `GraphMutationGateway`; the legacy identity-resolution repository remains the only allowlisted direct writer, with its cluster, merge-approval, and batch routes disabled pending tenant-safe replacement.
 - Loader URL and API origin are canonicalized (`https://cdn.aether.network/v1.js`, `https://api.aether.io`) and enforced by a domain gate. The two origins remain deliberately separate.
