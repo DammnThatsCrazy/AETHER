@@ -77,7 +77,7 @@ reviewed_source_commits:
   - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:ac24b15c99edff80a2c9c81987f4fd389880d51072942997d4354615c4f73f5f"
+  "packages/shared/": "sha256:22aaa39625da53a6234ce97082fe38229fe2893cc546f1e00334cfb9739dd419"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -859,8 +859,9 @@ gateway-admitted row matches the touchpoint-linked canonical event by tenant,
 ID, type, and event time. Exact current touchpoint classification revisions
 are verified by tenant, touchpoint, revision ID, class, classifier version, and
 time; campaign registry source, broader producer coverage, event completeness,
-and freshness remain unknown; Memory360 current
-consent and policy remain unevaluated. These are partial slot implementations,
+and freshness remain unknown; Memory360 evaluates current consent per written
+purpose only on a complete, fully policy-joined memory read (policy beyond
+consent stays unevaluated). These are partial slot implementations,
 not completed 360 surfaces.
 The semantic memory producer now stamps an explicit nonempty list of required
 consent purposes from its exact verified write-time policy decision. Exact
@@ -1186,11 +1187,11 @@ timing, labels, and attribution records do not create episode links. Risk360
 `anomaly_events` remains partial: typed-subject Gold alerts and optional exact
 Bronze event records provide evidence, while detector coverage and cause are
 unattested. RiskSignals and assessment dimensions alone are not events.
-Memory360 `cards` and
-`embeddings_meta` stay unknown because semantic context pointers and optional
-vector references do not establish canonical card or embedding-metadata
-records. Each needs its own tenant-scoped authority, evidence, and applicable
-policy and freshness semantics before the slot can be connected.
+Memory360 `memories` and `cards` read the explicit records tenants write
+through `POST /v1/semantic/memory/records` and `/memory/cards`, each citing the
+consent decision AETHER records at write time for the named purpose.
+`embeddings_meta` stays degraded when present: vector existence and provider
+inventory are not established by producer-reported metadata.
 
 The current risk and authority join wave adds partial Support360 `risk` and
 Execution360 `authority_check` paths. Support360 first proves an exact

@@ -21,7 +21,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:51af785395c7ae43a570e31f1862fa54ed6a3d429b1d5717275752d8f2ab1910"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5a383a68f69d44d2e9b6169d0e961d9add0517540c355ab868d758b4ec5639fd"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:1e7005e3cd84d6c945603fea6781b3e1604b9f4c256d593e0cef0c74db97e4a9"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -324,8 +324,9 @@ campaign registry source, broader source facts, complete event coverage, and
 freshness remain unknown. Memory360
 `policy_state` renders exact
 tenant-and-subject historical allow decisions with timestamped consent-policy
-evidence; this records the decision made at memory write time and does not
-evaluate current consent or policy. These joins are bounded slot capabilities
+evidence recorded at memory write time; on a complete, fully policy-joined read
+it also evaluates the subject's current consent for each written purpose, while
+policy beyond consent stays unevaluated. These joins are bounded slot capabilities
 with disclosed limitations, not surface completion or authority to execute
 actions.
 
@@ -530,7 +531,7 @@ touchpoints now resolve only explicitly recorded episode touchpoint IDs, with
 legacy records, complete link inventory, policy, freshness, and attribution
 links unknown; Risk360 anomaly events have only exact Gold alert and optional
 Bronze event evidence, without detector coverage or cause; and Memory360
-cards/embedding metadata lack canonical records. Timing and
+embedding metadata is degraded (vector existence and provider inventory unknown). Timing and
 generic identifiers are not used to invent these links.
 The Value360 risk binding now requests only Risk360's narrow `financial_risk`
 section, excluding unrelated findings, poisoning evidence, policy flags, and

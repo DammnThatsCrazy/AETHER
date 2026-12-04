@@ -1229,3 +1229,70 @@ async def test_semantic_entity_historical_request_stays_unknown() -> None:
     assert sections["topics"].state == "unknown"
     assert result.claims == []
     assert "semantic_gold_historical_or_window_read_not_supported" in result.degradedReasons
+
+
+def _complete_memory_reader(**memory_overrides: Any) -> RepositorySemanticMemoryReader:
+    source = _observation("semantic-observation-memory-1", "source-event-memory-1")
+    observations = FakeFactRepository([source])
+    memory_repository = SemanticMemoryRecordRepository(
+        record_repository=FakeFactRepository([
+            _memory_record(
+                required_consent_purposes_at_write=["analytics", "personalization"],
+                **memory_overrides,
+            )
+        ]),
+        observation_repository=observations,
+        policy_repository=FakePolicyRepository(
+            [_policy_decision(required_purposes=["personalization", "analytics"])]
+        ),
+    )
+    return RepositorySemanticMemoryReader(
+        gold_repository=FakeFactRepository([]),
+        observation_repository=observations,
+        memory_repository=memory_repository,
+    )
+
+
+async def test_policy_state_evaluates_current_consent_for_each_written_purpose() -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    async def evaluator(tenant_id, subject_id, anonymous_id, purpose):
+        calls.append((tenant_id, subject_id, purpose))
+        return (purpose == "analytics", None if purpose == "analytics" else "consent_withdrawn")
+
+    result = await Memory360Provider(
+        reader=_complete_memory_reader(), consent_evaluator=evaluator
+    ).project(_request(), _context())
+
+    policy_state = _sections(result)["policy_state"]
+    assert calls == [(TENANT, ENTITY, "analytics"), (TENANT, ENTITY, "personalization")]
+    assert policy_state.state == "available"
+    assert policy_state.content["reason"] == (
+        "complete_historical_write_decisions_and_current_consent_evaluated"
+    )
+    assert policy_state.content["currentConsentState"] == "evaluated"
+    assert policy_state.content["currentPolicyState"] == "consent_evaluated_other_policy_not_evaluated"
+    assert policy_state.content["currentConsent"] == [
+        {"purpose": "analytics", "allowed": True, "reasonCode": None},
+        {"purpose": "personalization", "allowed": False, "reasonCode": "consent_withdrawn"},
+    ]
+    # A withdrawn purpose is reported, not hidden.
+    assert policy_state.content["memoriesWithoutCurrentConsent"] == ["mem-record-0001"]
+    claim = next(c for c in result.claims if c.kind == "memory_write_policy_and_current_consent")
+    assert claim.domainSlotIds == ["policy_state"]
+    assert [ref.id for ref in claim.evidenceRefs] == ["cpd-memory-0001"]
+
+
+async def test_policy_state_stays_degraded_when_the_consent_authority_fails() -> None:
+    async def evaluator(tenant_id, subject_id, anonymous_id, purpose):
+        raise RuntimeError("authority down")
+
+    result = await Memory360Provider(
+        reader=_complete_memory_reader(), consent_evaluator=evaluator
+    ).project(_request(), _context())
+
+    policy_state = _sections(result)["policy_state"]
+    assert policy_state.state == "degraded"
+    assert policy_state.content["currentConsentState"] == "unknown"
+    assert policy_state.content["currentConsent"] == []
+    assert not [c for c in result.claims if "policy_state" in (c.domainSlotIds or [])]

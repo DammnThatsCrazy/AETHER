@@ -42,7 +42,7 @@ source_hashes:
   "services/api/graph/": "sha256:f55438ade2c334deb95a4ed92b29fba1f58286c2609db97af966ffc487d0ac9f"
   "services/api/identity/": "sha256:a6aa5ef130e44936874649e2a1f818a3750cc5112eea51e67d746dae004026a9"
   "services/api/ingestion/": "sha256:7cd8c94475760e0c06403f62612c870268533319a48f36f31437eea98a621928"
-  "services/api/intelligence/": "sha256:fb26423aa70181096c14e818b5b97913766800b7dc20c664604a8e754a5a1c6c"
+  "services/api/intelligence/": "sha256:fd3e3ff45601d9d0f9918a05ae0104da0757da2725da5f12fb868ce3344011ff"
   "services/api/journeys/": "sha256:8657b9bff7c5c6a3b07aefcff3c90b0844fda70899005c586f9cb0242a8aa103"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2480,7 +2480,13 @@ when tenant, event ID, type, and event time match the touchpoint-linked
 canonical event. Exact current touchpoint classification revisions join by
 tenant, touchpoint, revision ID, class, classifier version, and time. Campaign
 registry source, broader source producers, event completeness, and freshness
-remain unknown; Memory360 does not evaluate current consent or policy. Its record
+remain unknown. Memory360 `policy_state` evaluates the subject's current consent
+for each purpose its memories were written under (through the consent
+authority), but only on a complete, fully policy-joined memory read whose
+memories all stamped their purposes; it is then `available`, lists
+`currentConsent` per purpose and names memories whose purposes lack current
+consent in `memoriesWithoutCurrentConsent`. Policy beyond consent is not
+evaluated, and a failed evaluation keeps it degraded. Its record
 producer stamps explicitly required purposes from the verified write-time
 decision, and exact reads suppress a stamped record if that decision no longer
 matches. The Memory360 memory item and historical policy decision now expose
