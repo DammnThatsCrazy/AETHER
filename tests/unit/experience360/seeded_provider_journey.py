@@ -222,7 +222,8 @@ def _journey() -> dict:
              {"productId": PRODUCT_ID, "cartId": "seed-cart-1", "checkoutId": "seed-checkout-1"}),
             ("order_completed", "2026-11-22T10:01:00.000Z",
              {"orderId": ORDER_ID, "revenue": 58.0, "currency": "USD",
-              "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID}),
+              "commerceOrderRef": COMMERCE_ORDER_REF, "productId": PRODUCT_ID,
+              "products": [{"product_id": PRODUCT_ID, "quantity": 1, "price": 50}]}),
         ]
         sdk_batch = call("POST", "/v1/batch", {
             "sentAt": "2026-11-22T10:01:30.000Z",
@@ -244,6 +245,27 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
 
+        time.sleep(1.0)
+        # The tenant's processor then reports a dispute on the order: observed
+        # payment risk on the catalog product the purchase named (Commerce360
+        # risk), after the order and the catalog product are both recorded.
+        chargeback = call("POST", "/v1/batch", {
+            "sentAt": "2026-11-24T09:31:30.000Z",
+            "batch": [{
+                "id": "seed-provider-chargeback-1", "type": "chargeback_observed",
+                "timestamp": "2026-11-24T09:31:00.000Z", "sessionId": "seed-provider-session",
+                "anonymousId": ANONYMOUS, "userId": USER,
+                "properties": {"orderId": ORDER_ID, "commerceOrderRef": COMMERCE_ORDER_REF,
+                               "amount": 58.0, "currency": "USD", "reason": "product_not_received"},
+                "context": {**_context(len(sdk_events)), "consent": {"purposes": purposes}},
+            }],
+        })
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = list(repos._IN_MEMORY_STORES.get("event_outbox", {}).values())
+            if outbox and all(row.get("status") == "published" for row in outbox):
+                break
+            time.sleep(0.25)
         time.sleep(1.0)
         revenue = [
             {"commerce_order_ref": row.get("commerce_order_ref"),
@@ -282,6 +304,47 @@ def _journey() -> dict:
             "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
             "source_event_id": "ticket-evt-4", "event_type": "support_callback_completed",
             "occurred_at": "2026-11-22T12:00:00Z"})
+        # The tenant adopts the provider's first-response SLA policy for this
+        # case, then the provider reports the timer starting and being met:
+        # exact policy-bound timer events (support360 sla).
+        call("POST", f"/v1/support/cases/{case_id}/sla/contracts", {
+            "connection_id": products_connection, "source_sla_id": "sla-1",
+            "source_policy_id": "policy-frt", "source_policy_version": "v1",
+            "timer_kind": "first_response", "target_duration_seconds": 3600})
+        for event_id, event_type, timer_state, at in (
+            ("sla-evt-1", "support_sla_timer_started", "running", "2026-11-22T11:00:00Z"),
+            ("sla-evt-2", "support_sla_timer_stopped", "stopped", "2026-11-22T11:01:00Z"),
+            ("sla-evt-3", "support_sla_timer_met", "met", "2026-11-22T11:01:00Z"),
+        ):
+            call("POST", f"/v1/support/cases/{case_id}/sla/ingest", {
+                "connection_id": products_connection, "event": {
+                    "case_id": case_id, "source_sla_id": "sla-1",
+                    "source_revision_id": f"sla-1-{event_id}", "source_event_id": event_id,
+                    "event_type": event_type, "timer_kind": "first_response",
+                    "source_policy_id": "policy-frt", "source_policy_version": "v1",
+                    "source_timer_state": timer_state, "target_duration_seconds": 3600,
+                    "source_observed_at": at, "effective_at": at}})
+        # The provider links the ticket to the buyer's compiled journey: an
+        # exact source-reported link to a current canonical journey
+        # (support360 journey_links).
+        from seeded_profile_journey import _compiled_journey_id
+
+        link_diagnostics: dict = {}
+        linked_journey = _compiled_journey_id(client, USER, link_diagnostics)
+        if linked_journey:
+            call("POST", f"/v1/support/cases/{case_id}/journey-links/ingest", {
+                "connection_id": products_connection, "event": {
+                    "case_id": case_id, "source_link_id": "link-1",
+                    "source_revision_id": "link-1-r1", "source_event_id": "link-evt-1",
+                    "journey_id": linked_journey, "event_type": "support_case_journey_linked",
+                    "source_observed_at": "2026-11-22T11:03:00Z",
+                    "effective_at": "2026-11-22T11:03:00Z"}})
+        # The provider escalates the ticket before resolving it: an observed
+        # operational Risk360 signal on the exact case (support360 risk).
+        call("POST", "/v1/support/cases/ingest", {
+            "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
+            "source_event_id": "ticket-evt-4b", "event_type": "support_case_escalated",
+            "occurred_at": "2026-11-22T12:02:00Z"})
         call("POST", "/v1/support/cases/ingest", {
             "connection_id": products_connection, "source_case_id": SUPPORT_CASE,
             "source_event_id": "ticket-evt-5", "event_type": "support_case_resolved",
@@ -320,6 +383,7 @@ def _journey() -> dict:
                     "event_type": (row.get("payload") or {}).get("event_type")} for row in outbox],
         "stores": stores,
         "sdk_accepted": sdk_batch.get("accepted"),
+        "chargeback_accepted": chargeback.get("accepted"),
         "sdk_rejected": [e for e in sdk_batch.get("events", []) if e.get("status") != "accepted"],
         "revenue": revenue,
         "catalog_product": (
@@ -337,5 +401,8 @@ def _journey() -> dict:
 
 if __name__ == "__main__":
     _apply_flags()
+    # Journey rebuilds are debounced per identity (30 s by default); a short
+    # window lets the support ticket link to the buyer's compiled journey.
+    os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

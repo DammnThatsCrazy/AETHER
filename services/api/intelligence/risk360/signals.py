@@ -41,6 +41,7 @@ import hashlib
 import json
 from datetime import datetime
 from typing import Any, Mapping, Optional
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -698,6 +699,76 @@ def signal_from_reported_chargeback(
     ]
 
 
+DISPUTED_PRODUCT_ORDER_SOURCE = "tenant.reported_chargeback.product"
+
+
+def signal_from_disputed_product_order(
+    adjustment: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    product_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A chargeback on a purchase whose exact order named this catalog product.
+
+    ``adjustment`` is the persisted ``revenue_adjustments`` chargeback row on
+    the canonical purchase; the caller has already resolved ``product_id`` to a
+    persisted tenant catalog product the purchase names. It becomes an
+    ``observed`` ``payment`` signal on ``product:<id>`` with ``score=None``: it
+    says a payment for an order containing the product was disputed, never
+    that the product is defective, misdescribed or fraudulent, and never how
+    much of the dispute concerned this product. Anything but an exact
+    chargeback row yields ``[]``.
+    """
+    if (
+        not isinstance(adjustment, Mapping)
+        or adjustment.get("adjustment_type") != "chargeback"
+        or adjustment.get("tenant_id") != tenant_id
+        or not (tenant_id and product_id)
+    ):
+        return []
+    adjustment_id = str(adjustment.get("adjustment_id") or "")
+    conversion_id = str(adjustment.get("conversion_id") or "")
+    if not (adjustment_id and conversion_id):
+        return []
+    occurred_at = adjustment.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        occurred_at = occurred_at.isoformat()
+    refs = [
+        EvidenceRef(
+            id=adjustment_id,
+            type="transaction",
+            source=REPORTED_CHARGEBACK_SOURCE,
+            uri=f"store://revenue_adjustments/{adjustment_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+        EvidenceRef(
+            id=conversion_id,
+            type="transaction",
+            source="conversions",
+            uri=f"store://conversions/{conversion_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+    ]
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="disputed_product_order", tenant_id=tenant_id, subject_kind="product",
+                subject_id=product_id, adjustment_id=adjustment_id, conversion_id=conversion_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="product",
+            subject_id=product_id,
+            risk_dimension=REPORTED_CHARGEBACK_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=DISPUTED_PRODUCT_ORDER_SOURCE,
+            detector_version="reported_chargeback_product/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
 def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[float]:
     """Disputed amount over purchase gross value, in [0, 1], or None."""
     try:
@@ -708,6 +779,130 @@ def _disputed_share(adjustment_amount: Any, purchase_amount: Any) -> Optional[fl
     if not (math.isfinite(disputed) and math.isfinite(purchase)) or disputed <= 0 or purchase <= 0:
         return None
     return min(1.0, disputed / purchase)
+
+
+SUPPORT_CASE_ESCALATION_DIMENSION = "operational"
+SUPPORT_CASE_ESCALATION_SOURCE = "provider.support_case_lifecycle"
+_SUPPORT_ESCALATION_EVENTS = frozenset({"support_case_escalated", "support_case_reopened"})
+
+
+def signal_from_support_case_escalation(
+    event: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    case_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A support case the tenant's verified provider reported escalated or reopened.
+
+    ``event`` is one ingested support lifecycle event (``source_event_id``,
+    ``event_type``, ``source_occurred_at``, ``evidence_refs``) on the exact
+    canonical case. An escalation or reopen is the provider's own observed
+    statement that the case needed more handling than first resolution, so it
+    becomes an ``observed`` ``operational`` signal on ``support_case:<id>``
+    with ``score=None``: it says the case escalated or reopened, never why, how
+    severe it is, or that anyone acted badly. Other lifecycle events, or an
+    event without its provider evidence, yield ``[]``.
+    """
+    if not isinstance(event, Mapping) or not (tenant_id and case_id):
+        return []
+    event_type = str(event.get("event_type") or "")
+    source_event_id = str(event.get("source_event_id") or "")
+    if event_type not in _SUPPORT_ESCALATION_EVENTS or not source_event_id:
+        return []
+    refs: list[EvidenceRef] = []
+    for raw in event.get("evidence_refs") or ():
+        try:
+            refs.append(raw if isinstance(raw, EvidenceRef) else EvidenceRef.model_validate(raw))
+        except (TypeError, ValueError):
+            return []
+    if not any(ref.type == "event" and ref.id == source_event_id for ref in refs):
+        return []
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="support_case_escalation", tenant_id=tenant_id,
+                subject_kind="support_case", subject_id=case_id,
+                source_event_id=source_event_id, event_type=event_type,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="support_case",
+            subject_id=case_id,
+            risk_dimension=SUPPORT_CASE_ESCALATION_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=SUPPORT_CASE_ESCALATION_SOURCE,
+            detector_version=f"{event_type}/1",
+            observed_at=observed_at,
+        )
+    ]
+
+
+RECIPIENT_HARD_BOUNCE_DIMENSION = "communication"
+RECIPIENT_HARD_BOUNCE_SOURCE = "provider.email_hard_bounce"
+
+
+def signal_from_recipient_hard_bounce(
+    fact: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    observed_at: Optional[datetime] = None,
+) -> list[RiskSignal]:
+    """A hard bounce the provider reported for a verified recipient binding.
+
+    ``fact`` is one persisted ``silver_comms_facts`` row. Only an
+    ``email_bounced`` fact with ``bounce_type == "hard"`` whose recipient the
+    server-built connector ingress bound (``recipient_identity_binding_id``
+    plus ``recipient_entity_id``) qualifies. It becomes an ``observed``,
+    unscored ``communication`` signal on ``entity:<recipient>``: the provider
+    could not deliver to that person's bound address. It never says why, that
+    the address is fake, or that the person did anything. Anything else
+    yields ``[]``.
+    """
+    if not isinstance(fact, Mapping) or fact.get("tenant_id") != tenant_id or not tenant_id:
+        return []
+    if fact.get("source_event_type") != "email_bounced" or fact.get("bounce_type") != "hard":
+        return []
+    fact_id = str(fact.get("fact_id") or "")
+    recipient = str(fact.get("recipient_entity_id") or "")
+    binding_id = str(fact.get("recipient_identity_binding_id") or "")
+    if not (fact_id and recipient and binding_id):
+        return []
+    occurred_at = fact.get("occurred_at")
+    if isinstance(occurred_at, datetime):
+        occurred_at = occurred_at.isoformat()
+    refs = [
+        EvidenceRef(
+            id=fact_id,
+            type="event",
+            source="services/api/journeys/comms/silver_comms_facts",
+            uri=f"store://silver_comms_facts/{fact_id}",
+            observedAt=_as_observed_at(observed_at, occurred_at),
+        ),
+        EvidenceRef(
+            id=binding_id,
+            type="entity",
+            source="comms_provider_identities",
+            uri=f"store://comms_provider_identities/{quote(binding_id, safe='')}",
+        ),
+    ]
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="recipient_hard_bounce", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=recipient, fact_id=fact_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=recipient,
+            risk_dimension=RECIPIENT_HARD_BOUNCE_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=refs,
+            source=RECIPIENT_HARD_BOUNCE_SOURCE,
+            detector_version="email_hard_bounce/1",
+            observed_at=observed_at,
+        )
+    ]
 
 
 def signal_from_geo_lookup(
@@ -1183,6 +1378,14 @@ __all__ = [
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",
+    "RECIPIENT_HARD_BOUNCE_DIMENSION",
+    "RECIPIENT_HARD_BOUNCE_SOURCE",
+    "signal_from_recipient_hard_bounce",
+    "DISPUTED_PRODUCT_ORDER_SOURCE",
+    "signal_from_disputed_product_order",
+    "SUPPORT_CASE_ESCALATION_DIMENSION",
+    "SUPPORT_CASE_ESCALATION_SOURCE",
+    "signal_from_support_case_escalation",
     "DEVICE_RISK_DIMENSION",
     "GEO_DIMENSION",
     "FraudNetworkSignalEvidence",

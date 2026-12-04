@@ -72,16 +72,20 @@ class _RecentSeen:
         self._size, self._ttl = size, ttl
 
     def seen(self, key: tuple) -> bool:
-        now = time.monotonic()
         stamp = self._data.get(key)
-        if stamp is not None and now - stamp < self._ttl:
+        if stamp is not None and time.monotonic() - stamp < self._ttl:
             self._data.move_to_end(key)
             return True
-        self._data[key] = now
+        return False
+
+    def mark(self, key: tuple) -> None:
+        """Remember ``key`` only once its place is stored, so an event that
+        arrived before its person resolved (or was refused) does not hide the
+        same place on the person's next event."""
+        self._data[key] = time.monotonic()
         self._data.move_to_end(key)
         while len(self._data) > self._size:
             self._data.popitem(last=False)
-        return False
 
 
 _recent = _RecentSeen()
@@ -114,8 +118,11 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
                  source_record_id=payload.get("event_id"))
     if fact is None:
         return None
-    return await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
-                                      consent_subject_ids=[user_id])
+    outcome = await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
+                                         consent_subject_ids=[user_id])
+    if outcome is not None and outcome.recorded:
+        _recent.mark(key)
+    return outcome
 
 
 async def location_fact_recorder(event: Any) -> None:

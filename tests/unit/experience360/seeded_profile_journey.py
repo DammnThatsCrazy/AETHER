@@ -37,6 +37,9 @@ ANONYMOUS = "seed-anon-p1"
 SESSION = "seed-session-p1"
 LIBRARY = {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"}
 CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
+#: The visitor's public network address. A fixture geo table stands in for the
+#: GeoLite2 database CI does not ship (see _install_visit_geo).
+VISIT_IP = "9.9.9.9"
 EVENTS = [
     ("identify", "2026-11-21T10:00:00.000Z",
      {"traits": {"email": "seed-user@example.com", "name": "Seed User"}}),
@@ -68,6 +71,17 @@ def _context(sequence: int) -> dict:
     }
 
 
+def _install_visit_geo() -> None:
+    """Coarse network-egress place for VISIT_IP, from a deterministic table."""
+    from ingestion.ingestion import context_enricher
+    from ingestion.ingestion.geo_provider import DeterministicTestGeoProvider, GeoLookup
+
+    geo = DeterministicTestGeoProvider({VISIT_IP: GeoLookup(
+        state="ready", country_code="US", region_code="CA", city="San Francisco",
+        provider="deterministic_test")})
+    context_enricher.default_geo_provider = lambda: geo
+
+
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
@@ -96,7 +110,20 @@ def _journey() -> dict:
             "granted": True, "source": "seeded_profile_journey", "mode": "opt_in",
             "idempotency_key": "seed-consent-p1",
         })
-        batch = call("POST", "/v1/batch", {
+        # The tenant records network-egress places and the person allows
+        # location use, so the visit's coarse network place is recorded at
+        # ingestion, keyed by the SDK event it arrived with (location360).
+        call("PUT", "/v1/geo/policy", {"enabled_sources": ["network_egress"]})
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": ["location"],
+            "granted": True, "source": "seeded_profile_journey", "mode": "opt_in",
+            "idempotency_key": "seed-consent-location-p1",
+        })
+        _install_visit_geo()
+        # The SDK batch itself arrives from the visitor's public address.
+        visitor = TestClient(main.app, base_url="https://testserver",
+                             client=(VISIT_IP, 50000), cookies=client.cookies)
+        response = visitor.post("/v1/batch", json={
             "sentAt": "2026-11-21T10:02:30.000Z",
             "batch": [
                 {"id": f"seed-web-evt-{index}", "type": kind, "timestamp": at,
@@ -105,6 +132,11 @@ def _journey() -> dict:
                 for index, (kind, at, properties) in enumerate(EVENTS)
             ],
         })
+        steps.append({"step": "POST /v1/batch (visitor)", "status": response.status_code})
+        if response.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": "POST /v1/batch (visitor)",
+                                         "body": response.text[:500], "steps": steps}))
+        batch = response.json()
         # The outbox relay projects Bronze to Silver and identity asynchronously.
         from repositories.repos import _IN_MEMORY_STORES
 
@@ -148,7 +180,10 @@ def _journey() -> dict:
             None,
         )
         diagnostics["resolution_matches_store"] = bool(profile_id) and profile_id == stored
-        reads = [("profile360", "entity", profile_id), ("identity360", "entity", profile_id)] if profile_id else []
+        reads = [
+            ("profile360", "entity", profile_id), ("identity360", "entity", profile_id),
+            ("location360", "entity", profile_id),
+        ] if profile_id else []
         if journey_id:
             reads.append(("journey360", "journey", journey_id))
         if profile_id:
@@ -315,5 +350,6 @@ if __name__ == "__main__":
     import os
 
     os.environ.setdefault("AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS", "1")
+    os.environ.setdefault("AETHER_CONTEXT_ENRICHMENT_ENABLED", "true")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))

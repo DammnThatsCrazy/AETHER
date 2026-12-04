@@ -176,3 +176,30 @@ def test_an_account_with_no_recorded_relationships_reads_empty(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["account360"]}
     assert slots["relationships"]["state"] == "empty"
     assert slots["account_relationships"]["state"] == "empty"
+
+
+def test_a_disputed_order_is_payment_risk_on_its_catalog_product(journey):
+    """The processor's chargeback on the order is observed risk on the catalog
+    product the purchase named: Commerce360 risk reads the exact product's
+    Risk360 records instead of unknown (it stays degraded by the provider's
+    freshness/history rule). The provider-only product had no dispute."""
+    assert journey["chargeback_accepted"] == 1
+    product = _slots(journey, "commerce360_product")["risk"]
+    assert product["state"] == "degraded", product
+    assert product["evidenceRefs"] >= 1
+    assert "exact_product_or_offer_risk_records_observed_but_freshness_history_and_causality_unresolved" in (
+        product["reasonCodes"]
+    )
+    assert _slots(journey, "commerce360_providerproduct")["risk"]["state"] == "unknown"
+
+
+def test_the_ticket_carries_its_policy_bound_sla_and_journey_link(journey):
+    """The tenant adopted the provider's first-response policy for the ticket and
+    the provider reported that timer start, stop and be met; the provider also
+    linked the ticket to the buyer's compiled journey. Both read evidence-backed
+    from the exact case's append-only context events."""
+    slots = _slots(journey, "support360")
+    assert slots["sla"]["state"] == "available", slots["sla"]
+    assert slots["sla"]["evidenceRefs"] >= 3
+    assert slots["journey_links"]["state"] == "available", slots["journey_links"]
+    assert slots["journey_links"]["evidenceRefs"] >= 1

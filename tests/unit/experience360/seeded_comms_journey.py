@@ -204,6 +204,33 @@ def _journey() -> dict:
         diagnostics["comms_webhook"] = comms
         _wait_for_outbox(repos)
 
+        # The person also allows analytics, and a later campaign email to the
+        # same bound address hard-bounces: observed communication risk on the
+        # recipient, read under that current analytics consent (risk_flags).
+        call("POST", "/v1/consent/records", {
+            "user_id": profile_id, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_comms_journey_analytics_opt_in", "mode": "opt_in",
+            "idempotency_key": "seed-comms-consent-analytics-1",
+        })
+        bounce = call("POST", "/v1/comms/webhook", {
+            "provider": PROVIDER,
+            "events": [{
+                "event_type": "email_bounced", "external_id": "seed-evt-bounced",
+                "occurred_at": "2026-11-26T08:00:05+00:00",
+                "properties": {
+                    "provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                    "provider_event_id": "seed-evt-bounced",
+                    "provider_profile_id": PROVIDER_PROFILE,
+                    "recipient_email": RECIPIENT, "external_campaign_id": EXTERNAL_CAMPAIGN,
+                    "external_message_id": "seed-comms-message-2",
+                    "campaign_id": campaign_id, "bounce_type": "hard",
+                    "channel": "email", "message_category": "marketing",
+                },
+            }],
+        })["data"]
+        diagnostics["comms_bounce"] = bounce
+        _wait_for_outbox(repos)
+
         # The tenant admin mints the webhook signing secret (shown once); from
         # then on deliveries are signed, and a signed delivery may carry the
         # provider's participant roster for the thread: who took part, the

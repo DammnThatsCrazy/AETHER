@@ -8,6 +8,7 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/value/x402/, services/api/actions/agent/, services/api/actions/delegation/engine.py, services/api/actions/agentic_observability/, services/api/actions/agent_marketplace/, services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py, services/api/alembic/versions/20261011_agent_delegated_to_namespace.py, services/api/alembic/versions/20261022_execution_approval_decisions.py, services/api/alembic/versions/20261022_risk_poisoning_evidence.py, services/api/alembic/versions/20261023_commerce_intent_authority.py, services/api/alembic/versions/20261023_support_callback_authority.py, services/api/value/commerce/, services/api/value/economic/economic360_contracts.py, services/api/value/economic/operation_linkage.py, services/api/value/economic/journey_operation_evidence.py, services/api/value/economic/economic360_provider.py, services/api/value/economic/ai_aggregation.py, services/api/journeys/communication360/, services/api/journeys/support360/, services/api/intelligence/workflow/workflow360_provider.py, services/api/identity/account360_provider.py, services/api/shared/intelligence_projections/frame_runtime.py, services/api/repositories/repos.py, services/api/intelligence/fraud_networks/risk360_projection.py, services/api/connectors/integrations/providers/payment_rails/models.py, services/api/connectors/integrations/providers/payment_rails/service.py, services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py, services/api/identity/profile/agent.py, services/api/intelligence/risk360/, services/api/ingestion/ingestion/lifecycle_worker.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/ingestion/silver/projectors/silver_graph_projector.py, services/api/shared/store.py, services/api/workers/runtime/specs.py, packages/sdk/server/src/agent-telemetry.ts, packages/shared/events.ts, packages/shared/contracts/event-registry.json, packages/shared/contracts/intelligence-projection-registry.json, packages/shared/agentic-observability.ts]
 reviewed_source_commits:
+  - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. Agentic observability statements are unchanged.'}
   - commit: "fa28339e9"
     reason: "Reviewed fa28339e9 and 9b7d55daa: malformed or padded Agent360 authority identifiers and Workflow360 action join identifiers fail closed; exact Tool evidence is required. Updated the current-state notes below."
   - commit: "9b7d55daa"
@@ -19,6 +20,10 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agentic observability statements are unchanged; this document needs no other change.'}
   - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
+  - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented under Support360 risk.'}
+  - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer documented after the support escalation producer.'}
+  - commit: "4aaaeb25"
+    reason: "Reviewed the Communications360 hard-bounce Risk360 producer and documented it beside the other provider risk producers."
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
@@ -44,10 +49,10 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:bab60bfc7d55f733121f171246fe752fa3e8b2b5c751caabd1d205d85ef737b8"
+  "services/api/intelligence/risk360/": "sha256:a4ddeea0c807619aff5cf27c513bf04d5f23d4a9086cbaf362e740c68a45242b"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
-  "services/api/journeys/support360/": "sha256:e876cce82084db68b29453ec9f1fffd7a03122be9bfb0dccded9a89dc7ca5e96"
+  "services/api/journeys/support360/": "sha256:99be299b9d4bc7cb20286e0a6c6999e255fae320d449c8032958a251824ad084"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
@@ -762,6 +767,28 @@ and RiskSignal records and includes both risk and support-case evidence. If the
 case record is missing, expired, unavailable, or out of tenant scope, risk
 reads are suppressed. Case risk-history completeness, signal coverage,
 freshness, business outcome, and contagion authority remain unknown.
+
+A support case also has a Risk360 producer: when the tenant's verified
+provider reports a `support_case_escalated` or `support_case_reopened`
+lifecycle event on the exact case, ingestion assesses one observed,
+unscored `operational` RiskSignal (`provider.support_case_lifecycle`) on
+`support_case:<id>`, citing the same provider event and verified connection
+the case event carries. It records that the case escalated or reopened, never
+why, how severe it was, or that anyone acted badly; a risk-store outage never
+fails the recorded case event.
+
+A reported chargeback is also recorded on each persisted catalog product its
+purchase named, as observed, unscored `payment` risk on `product:<id>`
+(`tenant.reported_chargeback.product`), never as a product defect. Commerce360
+product `risk` then reads exact Risk360 records but stays degraded by its
+freshness/history rule.
+
+A provider-reported hard email bounce on a recipient resolved through a
+verified identity binding is observed, unscored `communication` risk on that
+recipient entity (`provider.email_hard_bounce`), citing the persisted comms
+fact and the binding. It says delivery to that address failed permanently,
+never why; soft bounces and SDK-asserted recipients produce nothing.
+Communications360 `risk_flags` reads it.
 
 The latest provider pass adds bounded standing-delegation observations to
 Agent360 only after exact canonical agent and party evidence; the provider

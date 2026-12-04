@@ -758,7 +758,8 @@ async def _silver_fact_projector(event: Event) -> bool:
                 logger.warning("sdk catalog gap fill failed: %s", type(exc).__name__)
         if outcome.results:
             from ingestion.silver.writer import SilverFactWriter
-            written = await SilverFactWriter().persist(outcome.results)
+            silver_writer = SilverFactWriter()
+            written = await silver_writer.persist(outcome.results)
             metrics.increment(
                 "silver_facts_written_total", written,
                 labels={"tenant_id": tenant_id, "event_type": event_type},
@@ -771,6 +772,18 @@ async def _silver_fact_projector(event: Event) -> bool:
                 await assess_agents_for_silver_results(outcome.results)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("agent risk assessment hook failed: %s", type(exc).__name__)
+            # A provider-reported hard bounce on a verified recipient binding
+            # is observed communication risk on that person (never fails).
+            try:
+                from intelligence.risk360.assessment_producer import (
+                    assess_recipients_for_persisted_comms_facts,
+                )
+
+                await assess_recipients_for_persisted_comms_facts(
+                    silver_writer.persisted_comms_facts,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("recipient risk assessment hook failed: %s", type(exc).__name__)
         for failed in outcome.failed_projectors:
             metrics.increment(
                 "silver_projection_dead_letters_total",

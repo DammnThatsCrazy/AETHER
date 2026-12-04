@@ -152,3 +152,12 @@ def test_slot_acceptance_proofs_hold(journey):
     from slot_acceptance import assert_proofs
 
     assert_proofs("comms", journey["frames"])
+
+
+def test_a_hard_bounce_is_communication_risk_on_the_bound_recipient(journey):
+    """The ESP hard-bounced a later campaign email to the recipient's bound
+    address: observed, unscored communication risk on the canonical person,
+    which Communications360 risk_flags reads under current analytics consent."""
+    assert journey["diagnostics"]["comms_bounce"]["communications"] == 1
+    [risk] = [s for s in journey["frames"]["communications360:recipient"] if s["id"] == "risk_flags"]
+    assert risk["state"] == "available", risk

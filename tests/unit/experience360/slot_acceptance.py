@@ -102,9 +102,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # conversation and the recipient's current journey.
         # response_events: the recipient's inbound reply, In-Reply-To the
         # campaign email, observed as a provider-reported reply association.
+        # risk_flags: a later campaign email to the bound address hard-bounced,
+        # observed communication risk on the recipient read under the
+        # person's current analytics consent.
         "communications360": (
             "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
-            "policy_state", "profile_links", "response_events",
+            "policy_state", "profile_links", "response_events", "risk_flags",
         ),
         # communications: that roster's explicit journey and session-episode
         # context (the episode the recipient's own web session formed).
@@ -175,7 +178,15 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "provider": {
         "account360": ("evidence_trace",),
-        "support360": ("agents", "callbacks", "case_summary", "evidence_trace", "resolution"),
+        # risk: the provider escalated the ticket before resolving it, an
+        # observed operational Risk360 signal assessed on the exact case.
+        # sla: a tenant-adopted provider policy binds the ticket's reported
+        # first-response timer; journey_links: the provider links the ticket
+        # to the buyer's compiled journey.
+        "support360": (
+            "agents", "callbacks", "case_summary", "evidence_trace", "journey_links",
+            "resolution", "risk", "sla",
+        ),
     },
 }
 
@@ -187,7 +198,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'journeys', 'profiles', 'risk'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
     "commerce360": ('risk',),
-    "communications360": ('agent_authorship', 'risk_flags'),
+    "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
         'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
@@ -206,7 +217,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
     ),
     "support360": (
-        'conversation_history', 'journey_links', 'participants', 'risk', 'sla',
+        'conversation_history', 'participants',
     ),
     "value360": ('confidence',),
 }
