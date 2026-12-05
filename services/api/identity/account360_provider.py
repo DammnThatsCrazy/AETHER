@@ -70,6 +70,14 @@ _MAX_ACCOUNT_MEMBER_PROFILE_CONCURRENCY = 4
 _MAX_ACCOUNT_MEMBER_JOURNEY_FRAMES = 100
 _MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY = 4
 _MAX_ACCOUNT_MEMBER_RISK_FRAMES = 100
+#: Member-risk reasons that mean a member's risk could not be read, as opposed
+#: to a disclosed coverage limit (policy withheld, no risk, roster unknown).
+_ACCOUNT_MEMBER_RISK_READ_FAILURES = frozenset({
+    "account_member_risk_read_unavailable",
+    "account_member_risk_frame_scope_or_contract_invalid",
+    "account_member_risk_evidence_missing",
+    "account_member_risk_membership_scope_not_usable",
+})
 _MAX_ACCOUNT_MEMBER_RISK_CONCURRENCY = 4
 _MAX_ACCOUNT_CONTRACT_RECORDS = 100
 # The canonical identity model distinguishes ``account`` from ``organization``;
@@ -2924,12 +2932,16 @@ class Account360Provider:
         }
         # An evidenced direct account assessment, with a complete member read,
         # is available: unjoined related context, roster completeness and
-        # freshness stay disclosed on its reasons. Anything less is degraded.
+        # freshness stay disclosed on its reasons. A truncated member read, or
+        # one where some member's risk could not be read (reader error,
+        # invalid frame, missing evidence, unusable membership), is degraded.
+        member_read_failed = bool(member_reason_codes & _ACCOUNT_MEMBER_RISK_READ_FAILURES)
         risk_state = (
             "available"
             if direct_assessment_evidenced
             and evidence_refs
             and not (member_risks_read is not None and member_risks_read.truncated)
+            and not member_read_failed
             else "degraded"
         )
         slots[risk_index] = slot.model_copy(

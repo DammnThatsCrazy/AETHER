@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
-  "services/api/identity/": "sha256:fc7a96838f8240bfd9961a7b20740c62b441c4302cb569403aeec086a8bccd16"
+  "services/api/identity/": "sha256:c42d610dac0438f1618a834fc0d23ce20a9ca13f8cd5e4094dccdf44f583bb14"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:02db80848e095def845fde12b376136869a0764332258ab1bbfe2d23d2912506"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
@@ -2690,7 +2690,8 @@ other part matched; only a successful read that found nothing citing the
 observation counts as clean. This applies to Location360's related slots (each emitting a
 `geographic.related.<slot>` claim routed to that slot), Support360
 `participants` and `conversation_history`, Commerce360 product `risk` and
-Account360 `risk` on directly evidenced assessments. Location360 `campaigns`
+Account360 `risk` on directly evidenced assessments (a member whose risk read
+failed keeps it degraded). Location360 `campaigns`
 skips organic touchpoints, whose `campaign_id` is unset until a canonical
 campaign resolves; a blank or malformed campaign id still reads invalid.
 Location360 `journeys` reads the entity's own current journey versions and

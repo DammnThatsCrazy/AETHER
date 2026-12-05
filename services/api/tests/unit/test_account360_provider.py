@@ -1670,6 +1670,42 @@ async def test_account_risk_composes_exact_member_risk_only_after_member_policy_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failure, expected_state", [
+    (None, "available"),
+    ("raise", "degraded"),  # a member's risk read failed
+    ("denied", "available"),  # policy-withheld member is a disclosed limit
+])
+async def test_a_failed_member_risk_read_keeps_account_risk_degraded(failure, expected_state):
+    first = _account_member("member-risk-ok", "human", "edge-risk-ok")
+    second = _account_member("member-risk-x", "human", "edge-risk-x")
+    source = _MembersSource(
+        AccountIdentityRead("resolved", evidence_refs=(IDENTITY_EVIDENCE,),
+                            entity_type="organization"),
+        AccountMembersRead("degraded", TENANT_ID, SUBJECT.id, members=(first, second),
+                           source_as_of="2026-10-17T09:50:00Z"),
+    )
+
+    async def read_member_risk(member, _request):
+        if member.entity_id == second.entity_id and failure == "raise":
+            raise RuntimeError("risk store down")
+        if member.entity_id == second.entity_id and failure == "denied":
+            return _member_risk_frame(member, policy_state="denied")
+        return _member_risk_frame(member)
+
+    frame = await Account360Provider(source, risk_provider=_RiskProvider(_risk_result())).compose(
+        _request(requested_slot_ids=[ACCOUNT_RISK_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_risk_reader=read_member_risk,
+    )
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_RISK_SLOT)
+    assert slot.state == expected_state
+    if failure == "raise":
+        assert "account_member_risk_read_unavailable" in slot.content["memberCoverage"]["reasonCodes"]
+
+
+@pytest.mark.asyncio
 async def test_account_member_risk_fanout_deduplicates_and_obeys_local_cap(
     monkeypatch: pytest.MonkeyPatch,
 ):
