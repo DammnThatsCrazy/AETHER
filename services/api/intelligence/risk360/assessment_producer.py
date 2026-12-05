@@ -188,6 +188,174 @@ async def assess_execution_delegation_denial(
         return None
 
 
+async def assess_reported_agent_risk(
+    *,
+    tenant_id: str,
+    record: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess the exact agent a tenant-reported agent risk signal names.
+
+    The persisted ``obs_agent_risk_signals`` row becomes one observed,
+    unscored ``agentic`` RiskSignal on ``agent:<agent_id>``. Failures are
+    logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_reported_agent_risk
+
+    try:
+        signals = signal_from_reported_agent_risk(record, tenant_id=tenant_id)
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=signals[0].subject_id,
+            new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "reported_agent_risk"})
+        logger.warning("reported agent risk assessment failed: %s", type(exc).__name__)
+        return None
+
+
+async def assess_network_egress_risk(
+    *,
+    tenant_id: str,
+    entity_id: str,
+    payload: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess the person whose SDK event arrived from a datacenter network.
+
+    The ingestion enricher stamps the coarse lookup on ``server_context``; a
+    ready lookup with a datacenter likelihood above zero becomes one inferred
+    geographic RiskSignal on ``entity:<entity_id>`` citing the exact event
+    (``signal_from_geo_lookup``). Residential or unknown networks produce
+    nothing. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_geo_lookup
+
+    try:
+        context = payload.get("server_context") if isinstance(payload, Mapping) else None
+        if not isinstance(context, Mapping) or context.get("enrichment_state") != "ready":
+            return None
+        observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
+        signals = signal_from_geo_lookup(
+            {
+                "state": "ready",
+                "datacenter_likelihood": context.get("datacenter_likelihood") or 0.0,
+                "asn_class": context.get("asn_class"),
+                "provider_database_version": context.get("provider_database_version"),
+            },
+            subject_kind="entity", subject_id=entity_id, tenant_id=tenant_id,
+            observed_at=observed, source_event_id=payload.get("event_id"),
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="entity", subject_id=entity_id,
+            new_signals=signals, observed_at=observed,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "network_egress"})
+        logger.warning("network egress risk assessment failed: %s", type(exc).__name__)
+        return None
+
+
+#: Transfers read per cycle edge; more than one makes the edge ambiguous.
+_MAX_ROUND_TRIP_EDGE_TRANSFERS = 2
+
+
+async def assess_round_trip_flow_paths(
+    *,
+    tenant_id: str,
+    paths: Sequence[Mapping[str, Any]],
+) -> int:
+    """Assess every entity on a completed flow trace's closed transfer cycles.
+
+    A flow-trace path that ends by revisiting one of its nodes
+    (``contains_cycle``) is cut to that closed cycle (a feeder prefix is not
+    part of it) and read back edge by edge against the canonical transfers: each consecutive pair
+    must have exactly one transfer, or the cycle is skipped (ambiguous). The
+    cycle's entities and the cycle path itself each get a derived
+    ``transaction`` signal citing all its transfers
+    (``signals_from_round_trip_transfers``) and a persisted assessment.
+    Returns the number of subjects assessed; failures are logged,
+    never raised.
+    """
+    from intelligence.risk360.signals import signals_from_round_trip_transfers
+    from repositories.repos import TransferRepository
+
+    assessed = 0
+    transfers_repo = TransferRepository()
+    for path in paths:
+        try:
+            nodes = path.get("path_nodes") if isinstance(path, Mapping) else None
+            path_id = path.get("id") if isinstance(path, Mapping) else None
+            if (
+                not path.get("contains_cycle")
+                or path.get("tenant_id") != tenant_id
+                or not isinstance(path_id, str)
+                or not isinstance(nodes, list)
+            ):
+                continue
+            cycle = _closed_cycle_suffix(nodes)
+            if cycle is None:
+                continue
+            transfers: list[Mapping[str, Any]] = []
+            for src, dst in zip(cycle, cycle[1:]):
+                rows = await transfers_repo.find_many(
+                    filters={"tenant_id": tenant_id, "from_entity_id": src, "to_entity_id": dst},
+                    limit=_MAX_ROUND_TRIP_EDGE_TRANSFERS,
+                )
+                if not isinstance(rows, list) or len(rows) != 1:
+                    transfers = []
+                    break
+                transfers.append(rows[0])
+            if not transfers:
+                metrics.increment("risk_assessment_producer_skipped", labels={"source": "round_trip_edge_not_exact"})
+                continue
+            signals = signals_from_round_trip_transfers(
+                cycle, transfers, tenant_id=tenant_id, path_id=path_id,
+            )
+            for signal in signals:
+                if await assess_subject_signals(
+                    tenant_id=tenant_id, subject_kind=signal.subject_kind,
+                    subject_id=signal.subject_id, new_signals=[signal],
+                ):
+                    assessed += 1
+        except Exception as exc:  # noqa: BLE001 - risk production never fails a trace
+            metrics.increment("risk_assessment_producer_failed", labels={"source": "round_trip_transfers"})
+            logger.warning("round trip transfer assessment failed: %s", type(exc).__name__)
+    return assessed
+
+
+def _closed_cycle_suffix(nodes: list[Any]) -> Optional[list[Any]]:
+    """The closed cycle a cyclic trace path ends in, without its feeder prefix.
+
+    A trace keeps the whole anchor-to-cycle path, so X→A→B→A is
+    ``[X, A, B, A]``; the cycle is ``[A, B, A]``. Returns None when the path
+    does not end by revisiting an earlier node or the cycle has fewer than two
+    distinct entities.
+    """
+    if len(nodes) < 3:
+        return None
+    last = nodes[-1]
+    for index, node in enumerate(nodes[:-1]):
+        if node == last:
+            cycle = list(nodes[index:])
+            return cycle if len(cycle) >= 3 else None
+    return None
+
+
+def _parse_observed_at(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
 async def assess_reported_chargeback(
     *,
     tenant_id: str,
@@ -376,6 +544,7 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
-           "assess_event_device_integrity", "assess_recipients_for_persisted_comms_facts",
+           "assess_event_device_integrity", "assess_network_egress_risk",
+           "assess_recipients_for_persisted_comms_facts",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]

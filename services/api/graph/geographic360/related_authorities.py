@@ -42,6 +42,9 @@ class GeographicRelatedAuthorityReader(Protocol):
     ) -> dict[str, dict[str, Any]]: ...
 
 
+#: An exact, complete join reads ``available``; its freshness, coverage, history
+#: or scope limits stay on ``reasonCode`` and ``freshness`` as disclosures. Only a
+#: truncated or incomplete read is ``degraded``.
 def _slot(
     *,
     state: str,
@@ -65,6 +68,20 @@ def _slot(
         "policy": dict(_POLICY_BOUNDARY),
         "canonicalAuthorities": list(authorities),
     }
+
+
+#: Risk part reads that succeeded but found no output citing the observation.
+_RISK_PART_EMPTY_REASONS = frozenset({
+    "no_risk_signal_cites_exact_location_observation",
+    "no_risk_assessment_cites_exact_location_observation",
+})
+
+
+def _risk_part_complete(result: dict[str, Any]) -> bool:
+    """A risk part read is complete when available, or a successful empty read."""
+    if result.get("state") == "available":
+        return True
+    return result.get("state") == "unknown" and result.get("reasonCode") in _RISK_PART_EMPTY_REASONS
 
 
 def _unknown(slot_id: str, reason: str) -> dict[str, Any]:
@@ -242,6 +259,11 @@ class RepositoryGeographicRelatedAuthorityReader:
         for row in listed:
             campaign_id = row.get("campaign_id")
             touchpoint_id = row.get("touchpoint_id")
+            # The touchpoint projector writes campaign_id as None until a
+            # canonical campaign resolves: an organic touchpoint is not a
+            # campaign touchpoint, not an invalid record.
+            if campaign_id is None:
+                continue
             if not isinstance(campaign_id, (str, UUID)) or not str(campaign_id).strip():
                 invalid = True
                 continue
@@ -269,7 +291,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         )
         evidence[source_ref.id] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("campaign_touchpoint_read_truncated" if truncated else "campaign_touchpoint_freshness_unconfigured"),
             content={
                 "joinBasis": "tenant_scoped_touchpoint.source_event_id_equals_location.source_observation_id",
@@ -290,28 +312,49 @@ class RepositoryGeographicRelatedAuthorityReader:
             return _unknown("journey_versions", "journey_profile_subject_kind_unsupported")
         if not event_id:
             return _unknown("journey_versions", "location_source_observation_unavailable")
+        # Journeys compile per activity profile id, which canonical activity
+        # carries as the SDK user id; read the entity's own journeys and those
+        # of the SDK user ids identity resolution currently resolves to this
+        # exact entity (live alias ownership, as Profile360 journeys do). An
+        # unavailable or truncated alias read keeps the join partial.
+        scope_ids = [subject_id]
+        alias_partial = False
+        try:
+            from identity.identity import profile_identity
+
+            alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject_id)
+            scope_ids += [uid for uid in alias_read.user_ids if uid != subject_id]
+            alias_partial = bool(alias_read.truncated or not alias_read.available)
+        except Exception:  # noqa: BLE001 - alias outage keeps the join partial
+            alias_partial = True
+        rows: list[Any] = []
+        source_truncated = False
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
 
-            rows = await JourneyRepository().find_current_for_profile(
-                tenant_id,
-                subject_id,
-                identity_type="profile",
-                limit=RELATED_LOCATION_READ_CAP + 1,
-            )
+            repository = JourneyRepository()
+            for scope_id in scope_ids:
+                scope_rows = await repository.find_current_for_profile(
+                    tenant_id,
+                    scope_id,
+                    identity_type="profile",
+                    limit=RELATED_LOCATION_READ_CAP + 1,
+                )
+                if not isinstance(scope_rows, list):
+                    return _unknown("journey_versions", "journey_read_invalid")
+                if any(
+                    not isinstance(row, dict)
+                    or row.get("tenant_id") != tenant_id
+                    or str(row.get("profile_id") or "") != scope_id
+                    or row.get("is_current") is not True
+                    for row in scope_rows
+                ):
+                    return _unknown("journey_versions", "journey_subject_scope_mismatch")
+                source_truncated = source_truncated or len(scope_rows) > RELATED_LOCATION_READ_CAP
+                rows.extend(scope_rows[:RELATED_LOCATION_READ_CAP])
         except Exception:
             return _unknown("journey_versions", "journey_authority_unavailable")
-        if not isinstance(rows, list):
-            return _unknown("journey_versions", "journey_read_invalid")
-        if any(
-            not isinstance(row, dict)
-            or row.get("tenant_id") != tenant_id
-            or str(row.get("profile_id") or "") != subject_id
-            or row.get("is_current") is not True
-            for row in rows
-        ):
-            return _unknown("journey_versions", "journey_subject_scope_mismatch")
-        truncated = len(rows) > RELATED_LOCATION_READ_CAP
+        truncated = source_truncated or alias_partial or len(rows) > RELATED_LOCATION_READ_CAP
         linked: list[dict[str, Any]] = []
         evidence: dict[str, EvidenceRef] = {}
         invalid = False
@@ -340,14 +383,20 @@ class RepositoryGeographicRelatedAuthorityReader:
         if invalid:
             return _unknown("journey_versions", "journey_event_reference_invalid")
         if not linked:
+            if alias_partial:
+                return _unknown("journey_versions", "journey_profile_alias_read_partial")
             if truncated:
                 return _unknown("journey_versions", "journey_read_truncated")
             return _unknown("journey_versions", "no_journey_contains_exact_location_observation")
         source_ref = _source_event_ref(event_id, None)
         evidence[source_ref.id] = source_ref
         return _slot(
-            state="degraded",
-            reason=("journey_read_truncated" if truncated else "journey_freshness_unconfigured"),
+            state="degraded" if truncated else "available",
+            reason=(
+                "journey_profile_alias_read_partial" if alias_partial
+                else "journey_read_truncated" if truncated
+                else "journey_freshness_unconfigured"
+            ),
             content={
                 "joinBasis": "tenant_scoped_current_journey.event_ids_contains_location.source_observation_id",
                 "locationSpecific": True,
@@ -397,7 +446,7 @@ class RepositoryGeographicRelatedAuthorityReader:
             uri=f"store://identity_profiles/{quote(subject_id, safe='')}",
         )
         return _slot(
-            state="degraded",
+            state="available",
             reason="profile_scope_is_subject_identity_not_place_membership",
             content={
                 "joinBasis": "location_facts.subject_type_and_subject_id_equals_canonical_entity",
@@ -442,9 +491,24 @@ class RepositoryGeographicRelatedAuthorityReader:
             (result["freshness"].get("latestObservedAt") or "" for result in (signals, assessments)),
             default="",
         ) or None
+        # Exact, complete risk reads are available; producer coverage, history
+        # and freshness stay disclosed. A part that failed (authority error,
+        # invalid or out-of-scope records) or was truncated keeps the join
+        # degraded under that part's own reason; only a successful read that
+        # found nothing citing the observation counts as clean.
+        failed_reasons = [
+            result["reasonCode"]
+            for result in (signals, assessments)
+            if not _risk_part_complete(result)
+        ]
+        combined_state = "degraded" if failed_reasons else "available"
         return _slot(
-            state="degraded",
-            reason="location_risk_producer_policy_history_or_freshness_unresolved",
+            state=combined_state,
+            reason=(
+                failed_reasons[0]
+                if failed_reasons
+                else "location_risk_producer_policy_history_or_freshness_unresolved"
+            ),
             content={
                 "locationSpecific": True,
                 "subject": {"kind": subject_kind, "id": subject_id},
@@ -520,7 +584,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         source_ref = _source_event_ref(event_id, None)
         evidence[(source_ref.id, source_ref.source)] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("risk_signal_read_truncated" if truncated else "risk_freshness_or_policy_unresolved"),
             content={
                 "joinBasis": "tenant_scoped_risk_signal.evidence_refs_contains_exact_location.source_observation_id",
@@ -608,7 +672,7 @@ class RepositoryGeographicRelatedAuthorityReader:
             event_id, None
         )
         return _slot(
-            state="degraded",
+            state="degraded" if truncated else "available",
             reason=("risk_assessment_read_truncated" if truncated else "risk_assessment_producer_coverage_unknown"),
             content={"assessments": linked, "truncated": truncated},
             evidence=list(evidence.values()),
@@ -676,7 +740,7 @@ class RepositoryGeographicRelatedAuthorityReader:
         source_ref = _source_event_ref(event_id, None)
         evidence[(source_ref.id, source_ref.source)] = source_ref
         return _slot(
-            state="degraded",
+            state="degraded" if incomplete_reasons or source_truncated else "available",
             reason=(
                 "economic_fact_source_incomplete"
                 if incomplete_reasons

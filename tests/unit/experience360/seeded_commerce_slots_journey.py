@@ -207,7 +207,7 @@ def _journey() -> dict:
     import main
     import repositories.repos as repos
     from connectors.providers.shopify import account as shopify_account
-    from repositories.repos import AdminRepository
+    from repositories.repos import AdminRepository, EntityRepository
 
     # The shop lookup during discovery is answered from the recorded response.
     shopify_account._http_client = lambda: httpx.AsyncClient(
@@ -342,6 +342,15 @@ def _journey() -> dict:
                                      "commerce_order_ref", "silver_table")}
             for row in activity_repo._local_store.values()
         ]
+        # The buyer is also the organization's owner: the tenant registers the
+        # resolved person and records the human MEMBER_OF edge, so Account 360
+        # joins the member's own Profile 360 journeys.
+        if profile_id:
+            if not client.portal.call(lambda: EntityRepository().find_by_id(profile_id)):
+                call("POST", "/v1/entities", {"entity_id": profile_id, "entity_type": "human",
+                                              "display_name": "Seed commerce buyer"})
+            call("POST", f"/v1/entities/{profile_id}/membership",
+                 {"organization_entity_id": ORGANIZATION, "role": "owner"})
         from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
 
         ledger_rows = client.portal.call(

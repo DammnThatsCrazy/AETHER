@@ -12,13 +12,37 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:3a2f00eed8f01b17397bbcb667a9a1e9e6f5c0e534a9818d64eccea3d5847b9d"
+  "CHANGELOG.md": "sha256:67c3ecaebd65edbb2fc6fa7e16ad230fe9d73999c3e2462c76016a637159a198"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Account360 `journeys` stays degraded when any member's own Profile360 journey read was capped or partial.
+- A geographic network-egress RiskSignal's id now includes the SDK event it cites, so two places on the same network class keep separate signals and Location360 `risk` joins each by its own event.
+- Account360 `profiles` and `journeys` are available when the member roster is complete through the graph mutation ledger and every member was read under its own policy; the seeded commerce journey makes the buyer the organization's owner and proves both.
+- Account360 `risk` stays degraded when any member's risk read failed (reader error, invalid frame, missing evidence, unusable membership); policy-withheld members remain a disclosed limit.
+- Social360 `propagation` stays degraded when the graph path reader skipped an edge, endpoint or scope; a repeated place timezone from the same source is not re-recorded, so continued activity never fills the bounded timezone assertion read.
+- Review fixes on the 360 slot wave: identity resolution projects a person vertex only for human subjects (agents and organizations keep their registered type); Location360 activity bins count each observation in one atomic Gold upsert; a failed Risk360 part read keeps the Location360 `risk` join degraded under its own reason; flow-trace cycles reached after a feeder prefix are cut to the closed cycle before assessment; the place timezone now comes from the IP lookup's own zone (`server_context.time_zone`), never the device zone.
+- Staging enables `FEATURE_FLOW_TRACE` (its `on` list and `task_environment`), so `/v1/flow-trace` mounts in staging and traced round trips reach Risk360 `financial_contagion`; production keeps it off.
+- Risk360 `financial_contagion` seeded proof: a traced closed transfer cycle records derived `transaction` risk on each entity and on the cycle path, citing the exact transfers (return-ratio score); unbounded-window contagion-path frames read the current state; `/v1/flow-trace` is classified in the route registry so `FEATURE_FLOW_TRACE` no longer fails startup. The social journey's Alice→Bob→Carol→Alice round trip proves the slot available.
+- Risk360 `poisoning_evidence` seeded proof: an SDK event claiming a canonical campaign id the tenant does not own records `campaign_spoofing` detector evidence on the person, citing the event; the campaign journey's forged link proves the slot available.
+- Location360 `activity_density` seeded proof: a recorded network-egress place materializes a Gold `temporal_heatmap` row per person, canonical location fact, UTC weekday and hour, naming the exact `location_id` and the counted events (redelivery is not double-counted); a complete exact read reads available, proven by the campaign journey.
+- Location360 `normalization` seeded proof: network-egress location facts record their normalizer version, the authority's validation version and the raw SDK event reference; the normalization section no longer maps complete lineage to unknown, and the registry limitation text reflects the recorded lineage.
+- Location360 `timezone` seeded proof: the SDK event that records a network-egress place now asserts its device-reported IANA zone for that exact location fact (the timezone authority previously had no producer); the campaign buyer's landing proves the slot.
+- Location360 `risk` seeded proof: a recorded network-egress place on a datacenter network now becomes the person's inferred geographic RiskSignal and assessment citing the exact SDK event (`signal_from_geo_lookup` previously had no producer); the campaign buyer's hosted-VPN landing proves the slot.
+- Location360 `journeys` seeded proof: the journey compiler records each version's source event ids (`event_ids`, previously never written), and Location360 reads journeys through the entity's resolved SDK user ids, so the campaign buyer's journey joins the landing event's place.
+- Location360 `campaigns` seeded proof: the campaign journey's known customer lands from the newsletter, the landing's network place is recorded keyed by the landing event and joins its canonical campaign touchpoint; organic touchpoints (no canonical campaign yet) are skipped instead of reading invalid.
+- Social360 `syndicates` seeded proof: the profile journey reads Social360 for the person after the governed cohort membership; verified, uncapped membership is available with roster completeness, history and freshness disclosed (a capped scan or membership-read reason stays degraded).
+- Profile360 `syndicates` seeded proof: the profile journey's tenant opts a cohort into Syndicates and adds the person through the governed, consent-checked membership route; the live `MEMBER_OF` ledger edge makes the slot available, with roster completeness and freshness disclosed (a capped scan or unrecognized membership state stays degraded).
+- Profile360 `communications` seeded proof: when every message the exact read returns joins as a consent-bound recipient message (verified provider identity, recorded consent receipt) and nothing is truncated, the slot is available with the recipient-only spine disclosed; the comms journey's campaign recipient proves it.
+- Profile360 `session_history` seeded proof: an exact, complete session read (every resolved session link joins its canonical `analytics_sessions` rollup and identity-owned events, nothing capped or mismatched) is available with roster and timeline completeness kept as disclosed limits; the profile journey's resolved SDK session proves it.
+- Risk360 `policy_flags` seeded proof: in the agentic slots journey the tenant reports agent risk over `POST /v1/observability/agent/risk-signals`; the record becomes an observed, unscored agentic RiskSignal and Agent assessment, and an exact current read (`asOf` or an unbounded window) is available as a reported observation with its limits disclosed (policy evaluation unattested, no policy version, history and coverage unknown).
+- Risk360 `anomaly_events` seeded proof: in the comms journey the tenant's alerting records a Gold `anomaly_alert` on the recipient citing the persisted hard-bounce RiskSignal; the lake route verifies its single event reference and Risk360 reads the alert as an available, evidence-backed anomaly event (detector coverage, cause and severity stay unverified).
+- Social360 `propagation` seeded proof: an exact, complete, certified and chronologically ordered FOLLOWS path read is available (component measurements stay a disclosed limitation; conflicted, untimed, truncated or invalid reads stay degraded), proven from the friend-of-friend in the provider journey.
+- Social360 and Risk360 `social_contagion` seeded proof: the provider journey records the buyer's reported chargeback as source-asserted contagion evidence over an observed FOLLOWS path (friend-of-friend, friend, buyer), and both lenses render it as correlated, never causal. Three producer gaps closed on the way: chargeback RiskSignals take `observed_at` from the reported adjustment time, provider-runtime envelopes stamp `provenance.source_trust` with their credential class, and promoted FOLLOWS edges carry the latest source observation time.
+- Seeded journeys prove Social360 `trust_edges` (an authenticated operator trust assertion) and Risk360 `propagation_paths` (a person's reported X follows read beside their persisted assessment); the slot ledger is at 152/196.
 - Fixed: chargeback risk binds to the matched purchase's own buyer and reuses the persisted adjustment on replay; observed approval decision ids are reserved with a conditional write; `silver_journey_step_facts` has a storage policy.
 - Value360 `financial_risk`: a reported chargeback on an exact canonical purchase is assessed as observed payment risk on the buyer, scored as the disputed share.
 
@@ -55,6 +79,8 @@ source_hashes:
 
 ### Changed
 
+- Identity resolution makes each resolved canonical person a graph vertex (marked `identity_resolved`), so tenants never have to register a person before graph reads such as social paths; a tenant registration through `POST /v1/entities` is marked separately (`tenant_registered`, `registration_source: tenant_api`).
+- Experience360 slots no longer cap exact, complete joins at degraded: Location360 related slots (with per-slot `geographic.related.<slot>` claims), Support360 `participants` and `conversation_history`, Commerce360 product `risk` and directly evidenced Account360 `risk` read available and keep their limit as a disclosed limitation; truncated, incomplete or invalid reads stay degraded.
 - Graph writer inventory reflects the removal of the unused lake graph mutation module and the on-chain action recorder cutover to `GraphMutationGateway`; the legacy identity-resolution repository remains the only allowlisted direct writer, with its cluster, merge-approval, and batch routes disabled pending tenant-safe replacement.
 - Loader URL and API origin are canonicalized (`https://cdn.aether.network/v1.js`, `https://api.aether.io`) and enforced by a domain gate. The two origins remain deliberately separate.
 - A failed site install observes as `degraded`, never `missing`: the record exists and says the install is broken, which is evidence.

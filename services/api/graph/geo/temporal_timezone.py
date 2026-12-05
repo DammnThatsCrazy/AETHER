@@ -212,6 +212,46 @@ class GeoTemporalTimezoneAuthority:
             raise TimezoneAuthorityError("timezone assertion idempotency conflict")
         return existing
 
+    async def open_assertion_covering(
+        self,
+        *,
+        location_id: str,
+        timezone_id: str,
+        source_provider: str,
+    ) -> Optional[dict]:
+        """An open assertion this source already made of this zone for the location.
+
+        A source that keeps observing the same zone at the same place adds no
+        new fact: the open assertion (no ``effective_to``) already covers every
+        later instant. Callers skip re-recording then, so ordinary continued
+        activity never fills the location's bounded assertion read. Returns
+        None when none matches or the assertions cannot be read completely.
+        """
+        try:
+            location_key = _text(location_id, "location_id")
+            zone = _text(timezone_id, "timezone_id")
+            provider = _text(source_provider, "source_provider")
+        except TimezoneAuthorityError:
+            return None
+        location = await self._location_facts.find_by_id(location_key)
+        if not isinstance(location, dict) or not isinstance(location.get("tenant_id"), str):
+            return None
+        rows = await self._assertions.for_location(
+            location["tenant_id"], location_key, limit=TIMEZONE_ASSERTION_READ_CAP + 1
+        )
+        for row in rows:
+            if (
+                isinstance(row, dict)
+                and row.get("tenant_id") == location["tenant_id"]
+                and row.get("location_id") == location_key
+                and row.get("assertion_state") == "asserted"
+                and row.get("timezone_id") == zone
+                and row.get("source_provider") == provider
+                and row.get("effective_to") is None
+            ):
+                return row
+        return None
+
     async def timezone_for_location(
         self,
         *,

@@ -758,6 +758,46 @@ def _label(row: LocationRow) -> str:
     return ", ".join(parts)
 
 
+def _related_slot_claims(
+    request: ProjectionRequest, related_slots: Any
+) -> list[ClaimEnvelope]:
+    """One exact claim per related slot whose join read is available.
+
+    The related reader marks a slot available only for an exact, complete
+    join; its scope, freshness and history limits stay on the slot's reason.
+    """
+    claims: list[ClaimEnvelope] = []
+    if not isinstance(related_slots, dict):
+        return claims
+    for slot_id in sorted(related_slots):
+        slot = related_slots[slot_id]
+        if not isinstance(slot, dict) or slot.get("state") != "available":
+            continue
+        refs = [
+            EvidenceRef.model_validate(raw)
+            for raw in slot.get("evidenceRefs") or []
+            if isinstance(raw, dict)
+        ]
+        if not refs:
+            continue
+        content = slot.get("content") if isinstance(slot.get("content"), dict) else {}
+        join_basis = content.get("joinBasis") or "exact_tenant_scoped_join"
+        claims.append(
+            ClaimEnvelope(
+                id=f"geographic.related.{slot_id}",
+                kind=f"geographic_related_{slot_id}",
+                subject=request.subject,
+                evidenceRefs=refs,
+                claims=[
+                    f"the location's {slot_id} context joins exactly ({join_basis}); "
+                    f"{slot.get('reasonCode') or 'limits disclosed'}"
+                ],
+                domainSlotIds=[slot_id],
+            )
+        )
+    return claims
+
+
 def _primary_row(rows: list[LocationRow]) -> Optional[LocationRow]:
     """The subject's primary "where": highest-priority role, then most recent.
 
@@ -962,15 +1002,17 @@ class Geographic360Provider:
             self._findings_section(request, view, rows),
             ProjectionSection(
                 id="normalization",
+                # Complete recorded lineage is available; partial stays
+                # degraded; no lineage at all is unknown.
                 state=(
-                    "degraded"
-                    if normalization_slot.get("state") == "degraded"
+                    normalization_slot.get("state")
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else "unknown"
                 ),
                 title="Location normalization lineage",
                 content=(
                     normalization_slot
-                    if normalization_slot.get("state") == "degraded"
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else None
                 ),
                 warnings=(
@@ -990,6 +1032,7 @@ class Geographic360Provider:
         )
         if timezone_claim is not None:
             claims.append(timezone_claim)
+        claims.extend(_related_slot_claims(request, related_slots))
 
         return ProjectionResult(
             projectionId=self.projection_id,
@@ -1994,13 +2037,15 @@ def _activity_density_projection(
     if freshness_state == "stale":
         slot_state = "stale"
         reason_code = freshness_reason or "temporal_activity_density_stale"
-    else:
+    elif invalid_or_unscoped or location_link_missing or not read.complete:
         slot_state = "degraded"
-        reason_code = (
-            "temporal_activity_density_read_incomplete"
-            if invalid_or_unscoped or location_link_missing or not read.complete
-            else "temporal_activity_density_location_linked_coverage_partial"
-        )
+        reason_code = "temporal_activity_density_read_incomplete"
+    else:
+        # A complete exact read: every returned bin names the exact canonical
+        # location fact, and the place producer writes every recorded
+        # observation of that fact into its bin.
+        slot_state = "available"
+        reason_code = None
     slot = {
         "state": slot_state,
         "reasonCode": reason_code,
@@ -2587,7 +2632,9 @@ def _normalization_lineage_projection(
             evidenceRefs=evidence_refs,
             claims=[
                 (
-                    "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
+                    "Canonical location facts expose their recorded transformation version, validation version, raw record reference and write timestamp."
+                    if lineage_complete
+                    else "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
                     if any("normalizationVersion" in entry for entry in entries)
                     else "Canonical location facts expose source observation or evidence links, but no transformation version or normalization timestamp; normalization coverage is partial."
                 )

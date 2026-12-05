@@ -39,7 +39,7 @@ import math
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 from urllib.parse import quote
 
@@ -191,6 +191,19 @@ def _field(artifact: Any, name: str, default: Any = None) -> Any:
     if isinstance(artifact, Mapping):
         return artifact.get(name, default)
     return getattr(artifact, name, default)
+
+
+def _signal_observed_at(observed_at: Optional[datetime], reported: Any) -> Optional[datetime]:
+    """The signal's own time: the caller's, else the reported event time (never fabricated)."""
+    if observed_at is not None:
+        return observed_at
+    if not reported:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(reported).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
 
 def _as_observed_at(observed_at: Optional[datetime], fallback: Any = None) -> Optional[str]:
@@ -634,6 +647,61 @@ def signal_from_delegation_denial(
     ]
 
 
+REPORTED_AGENT_RISK_SOURCE = "tenant.reported_agent_risk"
+_REPORTED_AGENT_RISK_STORE = "obs_agent_risk_signals"
+
+
+def signal_from_reported_agent_risk(
+    record: Mapping[str, Any],
+    *,
+    tenant_id: str,
+) -> list[RiskSignal]:
+    """An agent risk signal the tenant's own monitoring reported for one agent.
+
+    ``record`` is the persisted ``obs_agent_risk_signals`` row (``signal_id``,
+    ``agent_id``, ``tenant_id``, ``risk_level``, ``reason_codes``,
+    ``policy_flags``, ``detected_at``). It becomes one ``observed``
+    ``agentic`` signal on ``agent:<agent_id>`` citing that row, with
+    ``score=None``: it says the tenant reported the agent, never that AETHER
+    evaluated a policy or that the agent misbehaved. The reported level is not
+    turned into a score. A row for another tenant, or without an agent or
+    signal id, yields ``[]``.
+    """
+    if not isinstance(record, Mapping) or not tenant_id or record.get("tenant_id") != tenant_id:
+        return []
+    agent_id = str(record.get("agent_id") or "")
+    record_id = str(record.get("signal_id") or "")
+    if not (agent_id and record_id):
+        return []
+    detected_at = record.get("detected_at")
+    if isinstance(detected_at, datetime):
+        detected_at = detected_at.isoformat()
+    ref = EvidenceRef(
+        id=record_id,
+        type="event",
+        source=_REPORTED_AGENT_RISK_STORE,
+        uri=f"store://{_REPORTED_AGENT_RISK_STORE}/{record_id}",
+        observedAt=_as_observed_at(None, detected_at),
+    )
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="reported_agent_risk", tenant_id=tenant_id, subject_kind="agent",
+                subject_id=agent_id, record_id=record_id,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="agent",
+            subject_id=agent_id,
+            risk_dimension=DELEGATION_DENIAL_DIMENSION,
+            claim_state=EpistemicStatus.OBSERVED,
+            evidence_refs=[ref],
+            source=REPORTED_AGENT_RISK_SOURCE,
+            detector_version="reported_agent_risk/1",
+            observed_at=_signal_observed_at(None, detected_at),
+        )
+    ]
+
+
 REPORTED_CHARGEBACK_DIMENSION = "payment"
 REPORTED_CHARGEBACK_SOURCE = "tenant.reported_chargeback"
 
@@ -694,7 +762,7 @@ def signal_from_reported_chargeback(
             source=REPORTED_CHARGEBACK_SOURCE,
             detector_version="reported_chargeback/1",
             score=score,
-            observed_at=observed_at,
+            observed_at=_signal_observed_at(observed_at, occurred_at),
         )
     ]
 
@@ -764,7 +832,7 @@ def signal_from_disputed_product_order(
             evidence_refs=refs,
             source=DISPUTED_PRODUCT_ORDER_SOURCE,
             detector_version="reported_chargeback_product/1",
-            observed_at=observed_at,
+            observed_at=_signal_observed_at(observed_at, occurred_at),
         )
     ]
 
@@ -912,8 +980,13 @@ def signal_from_geo_lookup(
     subject_id: str,
     tenant_id: str,
     observed_at: Optional[datetime] = None,
+    source_event_id: Optional[str] = None,
 ) -> list[RiskSignal]:
     """Adapt a :class:`ingestion.ingestion.geo_provider.GeoLookup` into a signal.
+
+    ``source_event_id`` is the SDK event whose request the lookup enriched; when
+    given, the signal also cites that exact event (Location360 joins a person's
+    place and its risk by that event).
 
     Only a ``ready`` lookup with a genuine datacenter likelihood (>0) yields a
     risk signal: the geographic dimension, ``inferred`` claim (geo enrichment is
@@ -947,6 +1020,18 @@ def signal_from_geo_lookup(
         source="geo.enrichment",
         observedAt=_as_observed_at(observed_at),
     )
+    refs = [ref]
+    event_identity: dict[str, str] = {}
+    if isinstance(source_event_id, str) and source_event_id.strip():
+        refs.append(EvidenceRef(
+            id=source_event_id.strip(),
+            type="event",
+            source="ingestion.sdk_event",
+            observedAt=_as_observed_at(observed_at),
+        ))
+        # Each enriched event is its own observation: signals are upserted by
+        # id, so two places with the same ASN class must not collide.
+        event_identity["source_event_id"] = source_event_id.strip()
     return [
         RiskSignal(
             signal_id=_signal_id(
@@ -959,13 +1044,14 @@ def signal_from_geo_lookup(
                 asn=asn,
                 asn_class=asn_class,
                 likelihood=likelihood,
+                **event_identity,
             ),
             tenant_id=tenant_id,
             subject_kind=subject_kind,
             subject_id=subject_id,
             risk_dimension=GEO_DIMENSION,
             claim_state=EpistemicStatus.INFERRED,
-            evidence_refs=[ref],
+            evidence_refs=refs,
             source="geo.enrichment",
             detector_version=detector_version,
             observed_at=observed_at,
@@ -1375,6 +1461,8 @@ def signals_from_evidence_bundle(
 
 __all__ = [
     "DELEGATION_DENIAL_DIMENSION",
+    "REPORTED_AGENT_RISK_SOURCE",
+    "signal_from_reported_agent_risk",
     "REPORTED_CHARGEBACK_DIMENSION",
     "REPORTED_CHARGEBACK_SOURCE",
     "signal_from_reported_chargeback",
@@ -1402,3 +1490,110 @@ __all__ = [
     "signals_from_evidence_bundle",
     "signals_from_fraud_network_evidence",
 ]
+
+
+ROUND_TRIP_TRANSFER_DIMENSION = "transaction"
+ROUND_TRIP_TRANSFER_SOURCE = "flow_trace.round_trip"
+
+
+def signals_from_round_trip_transfers(
+    path_nodes: list[str],
+    transfers: list[Mapping[str, Any]],
+    *,
+    tenant_id: str,
+    path_id: str,
+) -> list[RiskSignal]:
+    """Each entity on a closed transfer cycle (funds returned to their origin).
+
+    ``path_nodes`` is a flow-trace cycle path (first node == last node) and
+    ``transfers`` is the one exact canonical transfer for each consecutive
+    pair, in order. Every distinct entity on the cycle, and the cycle path
+    itself (``contagion_path:<path_id>``), gets one ``derived``
+    ``transaction`` signal citing all the cycle's transfers. Its score is the
+    measured return ratio: the amount that came back to the origin over the
+    amount that left it (capped at 1), only when every transfer moves the same
+    asset; otherwise ``None``. A round trip is a pattern, never proof of
+    layering or wash activity. Anything but an exact, time-ordered cycle
+    yields ``[]``.
+    """
+    if (
+        not tenant_id
+        or not path_id
+        or len(path_nodes) < 3
+        or path_nodes[0] != path_nodes[-1]
+        or len(transfers) != len(path_nodes) - 1
+    ):
+        return []
+    refs: list[EvidenceRef] = []
+    times: list[datetime] = []
+    amounts: list[float] = []
+    assets: set[str] = set()
+    for (src, dst), transfer in zip(zip(path_nodes, path_nodes[1:]), transfers):
+        transfer_id = transfer.get("transfer_id")
+        occurred = transfer.get("occurred_at")
+        try:
+            occurred_at = datetime.fromisoformat(str(occurred).replace("Z", "+00:00"))
+            amount = float(transfer.get("amount"))
+        except (TypeError, ValueError):
+            return []
+        if (
+            transfer.get("tenant_id") != tenant_id
+            or transfer.get("from_entity_id") != src
+            or transfer.get("to_entity_id") != dst
+            or not isinstance(transfer_id, str)
+            or not transfer_id.strip()
+            or occurred_at.tzinfo is None
+            or not math.isfinite(amount)
+            or amount <= 0
+        ):
+            return []
+        assets.add(str(transfer.get("asset_id") or ""))
+        times.append(occurred_at)
+        amounts.append(amount)
+        refs.append(EvidenceRef(
+            id=transfer_id,
+            type="transaction",
+            source="transfers",
+            observedAt=occurred_at.isoformat(),
+            uri=f"store://transfers/{transfer_id}",
+        ))
+    if any(earlier > later for earlier, later in zip(times, times[1:])):
+        return []
+    score = min(1.0, amounts[-1] / amounts[0]) if len(assets) == 1 and "" not in assets else None
+    observed_at = max(times).isoformat()
+    signals: list[RiskSignal] = []
+    for entity_id in dict.fromkeys(path_nodes):
+        signals.append(RiskSignal(
+            signal_id=_signal_id(
+                producer="round_trip_transfers", tenant_id=tenant_id, subject_kind="entity",
+                subject_id=entity_id, transfer_ids=[r.id for r in refs],
+            ),
+            tenant_id=tenant_id,
+            subject_kind="entity",
+            subject_id=entity_id,
+            risk_dimension=ROUND_TRIP_TRANSFER_DIMENSION,
+            claim_state=EpistemicStatus.DERIVED,
+            evidence_refs=list(refs),
+            source=ROUND_TRIP_TRANSFER_SOURCE,
+            detector_version="round_trip_transfers/1",
+            score=score,
+            observed_at=observed_at,
+        ))
+    # The cycle itself is a contagion-path subject with the same evidence.
+    signals.append(RiskSignal(
+        signal_id=_signal_id(
+            producer="round_trip_transfers", tenant_id=tenant_id, subject_kind="contagion_path",
+            subject_id=path_id, transfer_ids=[r.id for r in refs],
+        ),
+        tenant_id=tenant_id,
+        subject_kind="contagion_path",
+        subject_id=path_id,
+        risk_dimension=ROUND_TRIP_TRANSFER_DIMENSION,
+        claim_state=EpistemicStatus.DERIVED,
+        evidence_refs=list(refs),
+        source=ROUND_TRIP_TRANSFER_SOURCE,
+        detector_version="round_trip_transfers/1",
+        score=score,
+        observed_at=observed_at,
+    ))
+    return signals

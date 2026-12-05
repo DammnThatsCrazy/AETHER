@@ -114,6 +114,74 @@ def _apply_flags() -> None:
     sys.path.insert(0, str(ROOT / "services" / "api"))
 
 
+FRIEND, FRIEND_OF_FRIEND = "seed-buyer-friend-1", "seed-buyer-friend-2"
+SOCIAL_AT, CONTAGION_AT = "2026-11-24T10:00:00Z", "2026-11-24T10:05:00Z"
+
+
+def _seed_social_contagion(call, client) -> str:
+    """Report the buyer's X follows and source-reported contagion evidence.
+
+    friend-of-friend -> friend -> buyer is an observed FOLLOWS path. The
+    tenant then records, through the Social360 evidence route, that its
+    verified TikTok Shop source reported risk along that path: the evidence
+    cites the provider's own product-sync observation (the exact source
+    record) and the buyer's persisted chargeback RiskSignal. It stays a
+    correlated observation; causality is never asserted.
+    """
+    import repositories.repos as repos
+
+    buyer, signal_id = next(
+        (row["subject_id"], row["signal_id"])
+        for row in repos._IN_MEMORY_STORES.get("risk_signals", {}).values()
+        if row.get("subject_kind") == "entity" and row.get("source") == "tenant.reported_chargeback"
+    )
+    source_id, event_id = next(
+        (rights["source_id"], row["event_id"])
+        for row in repos._IN_MEMORY_STORES.get("bronze_sdk_events", {}).values()
+        for rights in [((row.get("payload") or {}).get("observation_envelope") or {}).get("rights") or {}]
+        if rights.get("source_id")
+    )
+    for person, name in ((FRIEND, "Buyer's friend"), (FRIEND_OF_FRIEND, "Friend of the buyer's friend")):
+        call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
+    for person in (buyer, FRIEND, FRIEND_OF_FRIEND):
+        call("POST", "/v1/consent/records", {
+            "user_id": person, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_provider_journey", "mode": "opt_in",
+            "idempotency_key": f"seed-provider-social-consent-{person}"})
+    people = ((buyer, "x:seed-buyer"), (FRIEND, "x:seed-buyer-friend"),
+              (FRIEND_OF_FRIEND, "x:seed-buyer-friend-of-friend"))
+    records = [
+        {"kind": "identity", "provider_record_id": f"acct-{handle}", "occurred_at": SOCIAL_AT,
+         "fields": {"social_identity_id": handle, "provider_account_id": f"acct-{handle}",
+                    "handle": handle.split(":", 1)[1], "account_type": "person",
+                    "verification_state": "self_asserted", "canonical_entity_ref": person}}
+        for person, handle in people
+    ] + [
+        {"kind": "connection", "provider_record_id": f"follow-{index}", "occurred_at": SOCIAL_AT,
+         "fields": {"source_social_identity_ref": source, "target_social_identity_ref": target,
+                    "connection_type": "follow", "observed_at": SOCIAL_AT}}
+        for index, (source, target) in enumerate((
+            ("x:seed-buyer-friend-of-friend", "x:seed-buyer-friend"),
+            ("x:seed-buyer-friend", "x:seed-buyer")))
+    ]
+    call("POST", "/v1/social360/records", {"platform": "x", "records": records})
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        outbox = repos._IN_MEMORY_STORES.get("event_outbox", {})
+        if all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+            break
+        time.sleep(0.25)
+    time.sleep(1.0)
+    call("POST", "/v1/social360/evidence/contagion", {
+        "source_id": source_id, "source_observation_id": event_id,
+        "source_revision_id": f"{event_id}:r1", "source_event_id": event_id,
+        "source_entity_id": FRIEND_OF_FRIEND, "target_entity_id": buyer,
+        "path_entity_ids": [FRIEND_OF_FRIEND, FRIEND, buyer],
+        "observed_at": CONTAGION_AT, "effective_at": CONTAGION_AT,
+        "risk_signal_ids": [signal_id]})
+    return buyer
+
+
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
@@ -362,12 +430,17 @@ def _journey() -> dict:
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
                          "event_outbox", "provider_accounts")
         }
-        for surface, kind, subject_id in (("account360", "entity", ORGANIZATION),
+        buyer = _seed_social_contagion(call, client)
+        # social360:origin reads from the friend-of-friend, where the observed
+        # FOLLOWS paths start (the buyer only has inbound follows).
+        for surface, kind, subject_id in (("social360", "entity", buyer), ("risk360", "entity", buyer),
+                                          ("social360:origin", "entity", FRIEND_OF_FRIEND),
+                                          ("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
-                                          ("commerce360_product", "product", PRODUCT_ID),
-                                          ("commerce360_providerproduct", "product", CATALOG_PROVIDER_PRODUCT_ID)):
+                                          ("commerce360:product", "product", PRODUCT_ID),
+                                          ("commerce360:providerproduct", "product", CATALOG_PROVIDER_PRODUCT_ID)):
             frame = call("POST", "/v1/experience360/frames",
-                         {"surfaceId": surface.split("_")[0], "subject": {"kind": kind, "id": subject_id}})
+                         {"surfaceId": surface.split(":")[0], "subject": {"kind": kind, "id": subject_id}})
             frames[surface] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", []),

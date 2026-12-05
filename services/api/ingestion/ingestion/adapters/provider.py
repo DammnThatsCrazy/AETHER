@@ -124,6 +124,7 @@ class ProviderIngressAdapter(UniversalIngressAdapter):
                 source="provider",
             ))
 
+        credential_class = "VERIFIED_WEBHOOK" if is_webhook else self.credential_class
         return UniversalObservationEnvelope(
             observation=ObservationBlock(
                 observation_id=str(event_id),
@@ -150,9 +151,13 @@ class ProviderIngressAdapter(UniversalIngressAdapter):
             ),
             payload=dict(normalized.get("data") or {}) or None,
             provenance=ProvenanceBlock(
-                credential_class="VERIFIED_WEBHOOK" if is_webhook else self.credential_class,
+                credential_class=credential_class,
                 adapter=self.adapter_id,
                 adapter_version=self.adapter_version,
+                # The provider bridge stores this envelope without the
+                # gateway's stamping, so apply the gateway's rule here: source
+                # trust defaults to the ingress credential class.
+                source_trust=credential_class,
             ),
             lineage=LineageBlock(
                 raw_record_ref=str(normalized.get("source_record_id") or "") or None,

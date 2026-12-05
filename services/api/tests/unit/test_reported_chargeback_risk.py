@@ -39,6 +39,18 @@ def test_chargeback_is_observed_payment_risk_scored_by_disputed_share():
     assert ref.observedAt == "2026-11-24T09:31:00Z"
 
 
+@pytest.mark.parametrize("occurred_at, expected", [
+    ("2026-11-24T09:31:00Z", "2026-11-24T09:31:00+00:00"),
+    ("not-a-time", None),
+    (None, None),
+])
+def test_the_signal_is_observed_when_the_chargeback_occurred(occurred_at, expected):
+    [signal] = signal_from_reported_chargeback(
+        _adjustment(occurred_at=occurred_at), tenant_id=TENANT, subject_id="ent-1", purchase_amount=42.5,
+    )
+    assert (signal.observed_at.isoformat() if signal.observed_at else None) == expected
+
+
 def test_signal_id_is_deterministic():
     a = signal_from_reported_chargeback(_adjustment(), tenant_id=TENANT, subject_id="ent-1", purchase_amount=42.5)
     b = signal_from_reported_chargeback(_adjustment(), tenant_id=TENANT, subject_id="ent-1", purchase_amount=42.5)

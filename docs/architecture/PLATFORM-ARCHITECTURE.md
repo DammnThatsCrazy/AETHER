@@ -54,6 +54,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 20
 toc_depth: 3
 reviewed_source_commits:
+  - commit: "d1173be9"
+    reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. Architecture statements are unchanged."
   - commit: "5bfb9394"
     reason: "Reviewed the shared action-runtime contract hardening: approval level/scope remain enforced while tenant and decision identity stay outer-context bound, and execution-step targets must match the canonical scoped target set."
   - commit: "181af52f4"
@@ -78,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:b3262b802f39ffb65b36cb3b813203066b5029e93dc05e1c0aea8c9ff84c6f40"
+  "packages/shared/": "sha256:2d7ed3da36d2cfd69964de16522ce89350cce638435a96848bf0aac2ef5d1eb2"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -98,22 +100,22 @@ source_hashes:
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:68a15ee4cfcceded9c39347bdd19b0f69606ebcc8ba23f824dc9adee2df73684"
+  "services/api/identity/account360_provider.py": "sha256:998e0187cc360ae3b411135d1bd5748b3b235e2f4579f43825b2e3af03155492"
   "services/api/ingestion/ingestion/replay.py": "sha256:65f898480787b71d14c8f687351844fdf5585cd67664ff5c32699328594b24ce"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:c8510f0b064fa2420515f3c9e69def3dd477ba23e8bb96bc00a6d0eecd69c423"
+  "services/api/intelligence/risk360/provider.py": "sha256:4100b807253e2494b219e76dcc8e684ff3e33dc952ab3f73a34b14023a2714da"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4206bc0c439e1b0bb9b89f0b950267e560ddc0f1c7db3ee3039ab031b263b2cf"
-  "services/api/journeys/support360/": "sha256:99be299b9d4bc7cb20286e0a6c6999e255fae320d449c8032958a251824ad084"
+  "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:bd80f529e31303fe791fe4d07a1eca5ba5954484b3810329299eb2e388c80842"
   "services/api/middleware/middleware.py": "sha256:1896aa7edc0fd7c31073addaa37674ba6e9e831f53be58c17960d74b5bcd5b85"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
-  "services/api/value/commerce/commerce360_provider.py": "sha256:2a4652b8fbbf520aa58845c60dbd381a6e36681e19330877770a050d27cd7ea9"
+  "services/api/value/commerce/commerce360_provider.py": "sha256:ae0a8573f3e980d86b30ed679142ccd5fb45ce3a8073dce8576fa9b64a81457c"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
@@ -829,12 +831,17 @@ id) itself, so the join works in every mutation-gateway mode, including the
 default `off`.
 Risk360 reads versioned poisoning-detector records for exact tenant subjects
 with lifecycle and evidence references; it does not independently verify
-poisoning, detector coverage, source reputation, or freshness.
+poisoning, detector coverage, source reputation, or freshness. The one
+detector today is campaign ownership: an SDK event claiming a canonical
+campaign id the tenant does not own records `campaign_spoofing` evidence on
+the person its SDK user resolves to.
 Risk360's `policy_flags` slot now reads exact tenant-and-Agent records from
-`obs_agent_risk_signals` as reported observations with source evidence. The
-slot remains partial: policy evaluation is unattested, no policy version is
-present, and non-agent, historical, and complete-coverage behavior remains
-unknown. `anomaly_events` now reads exact typed-subject Gold alert records and
+`obs_agent_risk_signals` as reported observations with source evidence. An
+exact current read (`asOf` or an unbounded window) is available with its limits
+disclosed: policy evaluation is unattested, no policy version is present, and
+non-agent, historical, and complete-coverage behavior remains unknown. Each
+reported record also becomes an observed, unscored agentic RiskSignal and
+assessment on the Agent subject. `anomaly_events` now reads exact typed-subject Gold alert records and
 can corroborate an explicit RiskSignal event reference against one tenant
 Bronze SDK event record. It exposes metadata and evidence only; automatic
 detector coverage, cause, severity, complete event coverage, and freshness

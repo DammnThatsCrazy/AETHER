@@ -62,6 +62,8 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
 )
 _MAX_READ_ROWS = 500
 _SOCIAL_PATH_DEPTH = 3
+#: Path-reader reasons that do not mean a path was skipped or a read was partial.
+_SOCIAL_PATH_READ_BENIGN_REASONS = frozenset({"no_bounded_observed_follows_paths"})
 _SOCIAL_PATH_NODE_LIMIT = 100
 _SOCIAL_PATH_EDGE_LIMIT = 500
 _SOCIAL_PATH_RESULT_LIMIT = 50
@@ -2884,8 +2886,13 @@ class Social360Provider(IntelligenceProjectionProvider):
             memberships = []
             evidence_refs = []
             claims = []
-        elif truncated or (result is not None and result.reason) or memberships:
+        elif truncated or (result is not None and result.reason):
             state = "degraded"
+        elif memberships:
+            # Every membership verified against its live MEMBER_OF ledger edge
+            # and nothing capped: available, with roster completeness and
+            # freshness kept as disclosed limitations.
+            state = "available"
         else:
             state = "unknown"
             reason = "social_syndicate_membership_not_observed_completeness_unknown"
@@ -3205,7 +3212,26 @@ class Social360Provider(IntelligenceProjectionProvider):
             reasons.add("canonical_social_propagation_path_validation_failed")
         if path_items:
             reasons.add("social_propagation_component_measurements_unavailable")
-            state = "degraded"
+            # An exact, complete read (every path valid, certified for
+            # propagation analysis and chronologically ordered, nothing
+            # truncated, and no edge, endpoint or scope the graph reader had to
+            # skip) is available; the missing component measurements are the
+            # slot's disclosed limitation, not a defect of the read.
+            source_incomplete = bool(
+                set(result.reason_codes) - _SOCIAL_PATH_READ_BENIGN_REASONS
+            )
+            exact_and_complete = (
+                result.available
+                and not result.truncated
+                and not source_incomplete
+                and not saw_invalid_path
+                and all(
+                    item["propagationAuthority"]["certifiedForPropagationAnalysis"]
+                    and item["timeOrderState"] == "ordered"
+                    for item in path_items
+                )
+            )
+            state = "available" if exact_and_complete else "degraded"
             content: Optional[dict[str, Any]] = {
                 "propagation": {
                     "state": state,

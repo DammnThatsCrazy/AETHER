@@ -19,6 +19,7 @@ the same subject Profile 360 and Geographic 360 read.
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from collections import OrderedDict
 from typing import Any, Optional
 
@@ -59,6 +60,10 @@ def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider:
 
 
 # ── Network egress (stream consumer) ────────────────────────────────────────
+
+#: The coarse-address + finest-region normalizer that turns the enricher's
+#: lookup into a network-egress location fact.
+NETWORK_EGRESS_NORMALIZATION_VERSION = "network_egress_location_fact.v1"
 
 class _RecentSeen:
     """Bounded per-process memory of (tenant, subject, place) seen recently.
@@ -118,11 +123,164 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
                  source_record_id=payload.get("event_id"))
     if fact is None:
         return None
+    event_id = payload.get("event_id")
+    # Transformation lineage: which normalizer produced the fact, and the raw
+    # SDK event record it was normalized from.
+    fact = fact.model_copy(update={
+        "normalization_version": NETWORK_EGRESS_NORMALIZATION_VERSION,
+        "raw_record_ref": f"sdk_event:{event_id}" if isinstance(event_id, str) and event_id else None,
+    })
     outcome = await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
                                          consent_subject_ids=[user_id])
     if outcome is not None and outcome.recorded:
         _recent.mark(key)
+        # The same server lookup can carry a datacenter indicator: once the
+        # place is recorded under the tenant's policy and the person's consent,
+        # that indicator becomes the person's geographic risk, citing this event.
+        from intelligence.risk360.assessment_producer import assess_network_egress_risk
+
+        await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
+        await record_egress_place_timezone(outcome.location_id, payload)
+        await record_location_activity(tenant_id, entity_id, outcome.location_id, payload)
     return outcome
+
+
+#: Prefix of the source provider for a place timezone the network geo lookup
+#: asserted (``network_geo.<provider>``, e.g. ``network_geo.maxmind_geolite2``).
+EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX = "network_geo"
+
+
+async def record_egress_place_timezone(location_id: Optional[str], payload: dict) -> Optional[dict]:
+    """The geo provider's timezone for the network-egress place it located.
+
+    The server's IP lookup that produced the place can also name the place's
+    IANA zone (``server_context.time_zone``, e.g. MaxMind
+    ``location.time_zone``). That is the same source asserting a property of
+    the same place, so it is recorded for the exact canonical location fact,
+    effective from the event's time and citing the event; a repeat of a zone
+    this source already asserts for the place is not recorded again. The device's own
+    zone (``context.timezone``) is never asserted for the place: behind a VPN
+    or proxy the device and the egress place are in different zones. Missing
+    or invalid zones and authority errors record nothing; they never fail
+    ingestion.
+    """
+    server = payload.get("server_context") if isinstance(payload, dict) else None
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    zone = server.get("time_zone") if isinstance(server, dict) else None
+    provider = server.get("provider") if isinstance(server, dict) else None
+    if (
+        not location_id
+        or not isinstance(zone, str)
+        or not zone.strip()
+        or not isinstance(provider, str)
+        or not provider.strip()
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    try:
+        from graph.geo.temporal_timezone import (
+            TimezoneSourceAssertion,
+            geo_temporal_timezone_authority,
+        )
+
+        source_provider = f"{EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX}.{provider.strip()}"
+        # A repeat of a zone this source already asserts for the place adds no
+        # fact; recording it again would only grow the location's assertions
+        # until the bounded read gives up.
+        covering = await geo_temporal_timezone_authority.open_assertion_covering(
+            location_id=location_id, timezone_id=zone.strip(), source_provider=source_provider,
+        )
+        if covering is not None:
+            return covering
+        return await geo_temporal_timezone_authority.record_source_assertion(
+            location_id=location_id,
+            assertion=TimezoneSourceAssertion(
+                timezone_id=zone.strip(),
+                source_provider=source_provider,
+                source_record_id=event_id.strip(),
+                evidence_refs=(event_id.strip(),),
+                observed_at=observed,
+                effective_from=observed,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - a timezone assertion never fails ingestion
+        logger.warning("egress place timezone assertion failed: %s", type(exc).__name__)
+        return None
+
+
+#: Gold temporal heatmap metric for activity recorded at one canonical place.
+LOCATION_ACTIVITY_METRIC_PREFIX = "location_activity"
+LOCATION_ACTIVITY_SOURCE_TAG = "graph.geo.network_egress_activity"
+#: Source events remembered per bin so a redelivered event never counts twice.
+LOCATION_ACTIVITY_EVENT_MEMORY = 200
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+async def record_location_activity(
+    tenant_id: str, entity_id: str, location_id: Optional[str], payload: dict
+) -> Optional[dict]:
+    """Count the recorded place observation in its UTC weekday/hour bin.
+
+    One Gold ``temporal_heatmap`` row per (entity, canonical location fact,
+    UTC weekday, UTC hour). The row names the exact ``location_id`` it counts,
+    and the event that was counted; a redelivered event is not counted again.
+    The count is of recorded place observations (the producer records at most
+    one per person, place and hour), not raw event volume. Errors record
+    nothing and never fail ingestion.
+    """
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    if (
+        not tenant_id
+        or not entity_id
+        or not location_id
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    from datetime import timezone
+
+    observed = observed.astimezone(timezone.utc)
+    day = _WEEKDAYS[observed.weekday()]
+    hour = observed.hour
+    metric_name = f"{LOCATION_ACTIVITY_METRIC_PREFIX}:{location_id}:{day}:{hour:02d}"
+    try:
+        from repositories.lake import gold_temporal_heatmap
+
+        # One atomic statement counts the event and remembers it, so
+        # concurrent observations in the same bin never overwrite each other
+        # and a redelivered event is not counted again.
+        return await gold_temporal_heatmap.increment_counted_event(
+            metric_name=metric_name,
+            entity_id=entity_id,
+            entity_type="entity",
+            tenant_id=tenant_id,
+            event_id=event_id.strip(),
+            value={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            dimensions={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
+            count_field="activity_count",
+            event_memory=LOCATION_ACTIVITY_EVENT_MEMORY,
+        )
+    except Exception:  # noqa: BLE001 - activity density is best-effort
+        logger.warning("location activity materialization failed", exc_info=True)
+        return None
+
+
+def _parse_instant(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 async def location_fact_recorder(event: Any) -> None:

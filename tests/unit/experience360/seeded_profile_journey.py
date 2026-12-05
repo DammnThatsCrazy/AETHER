@@ -191,6 +191,28 @@ def _journey() -> dict:
             # profile from its own events; Signals360 then reads them.
             scan = call("POST", f"/v1/behavioral/scan/{profile_id}")
             diagnostics["behavioral_signals_computed"] = (scan.get("data") or {}).get("signals_computed")
+            # The tenant opts a cohort into Syndicates and adds the person
+            # through the governed membership path: a consent-checked
+            # MEMBER_OF edge through the mutation gateway, then the row.
+            group = call("POST", "/v1/population/groups", {
+                "name": "Seeded early adopters", "population_type": "cohort",
+                "source_tag": "seeded_profile_journey", "consent_purpose": "analytics",
+                "metadata": {"syndicates_group": True,
+                             "syndicates_identity_merge_policy": "union"},
+            })
+            population_id = (group.get("data") or {}).get("id")
+            diagnostics["syndicate_population_created"] = bool(population_id)
+            if population_id:
+                # Membership is processed under the cohort's analytics purpose,
+                # granted by the canonical person.
+                call("POST", "/v1/consent/records", {
+                    "user_id": profile_id, "purposes": ["analytics"], "granted": True,
+                    "source": "seeded_profile_journey", "mode": "opt_in",
+                    "idempotency_key": "seed-syndicate-consent"})
+                call("POST", f"/v1/population/groups/{population_id}/members",
+                     {"entity_ids": [profile_id]})
+                # Social360 reads the same verified membership.
+                reads.append(("social360", "entity", profile_id))
             reads.append(("signals360", "entity", profile_id))
             # The scan's derived signals feed the person's Risk360 assessment.
             reads.append(("risk360", "entity", profile_id))
@@ -228,6 +250,13 @@ def _journey() -> dict:
             })
             diagnostics["intervention_decision"] = ((decision.get("data") or {}).get("record") or {}).get(
                 "decision_state")
+        if profile_id:
+            # The tenant reports the person's X follows from its own systems:
+            # person -> friend -> friend-of-friend is a bounded observed path
+            # Risk360 reads beside the person's persisted assessment.
+            diagnostics["social_ingest"] = _seed_follow_path(call, profile_id)
+            diagnostics["person_vertex"] = client.portal.call(_vertex_markers, profile_id)
+            diagnostics["friend_vertex"] = client.portal.call(_vertex_markers, FRIEND)
         # Signals360 is built around one exact SDK event: read it for the
         # tenant's own tracked product view as well as for the person.
         reads.append(("signals360", "event", "seed-web-evt-2"))
@@ -263,6 +292,60 @@ def _journey() -> dict:
         "frames": frames,
         "diagnostics": diagnostics,
     }
+
+
+FRIEND, FRIEND_OF_FRIEND = "seed-friend-1", "seed-friend-2"
+SOCIAL_AT = "2026-11-21T10:05:00Z"
+
+
+def _seed_follow_path(call, profile_id: str) -> dict:
+    """Bind the person and two friends to X identities and report follows."""
+    for person, name in ((profile_id, None), (FRIEND, "Friend"), (FRIEND_OF_FRIEND, "Friend of friend")):
+        if name:
+            # The friends are tenant-registered; the person is not: identity
+            # resolution already made them a graph vertex.
+            call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": name})
+        call("POST", "/v1/consent/records", {
+            "user_id": person, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_profile_journey", "mode": "opt_in",
+            "idempotency_key": f"seed-social-consent-{person}"})
+    people = ((profile_id, "x:seed-person"), (FRIEND, "x:seed-friend"),
+              (FRIEND_OF_FRIEND, "x:seed-friend-of-friend"))
+    records = [
+        {"kind": "identity", "provider_record_id": f"acct-{handle}", "occurred_at": SOCIAL_AT,
+         "fields": {"social_identity_id": handle, "provider_account_id": f"acct-{handle}",
+                    "handle": handle.split(":", 1)[1], "account_type": "person",
+                    "verification_state": "self_asserted", "canonical_entity_ref": person}}
+        for person, handle in people
+    ] + [
+        {"kind": "connection", "provider_record_id": f"follow-{index}", "occurred_at": SOCIAL_AT,
+         "fields": {"source_social_identity_ref": source, "target_social_identity_ref": target,
+                    "connection_type": "follow", "observed_at": SOCIAL_AT}}
+        for index, (source, target) in enumerate((
+            ("x:seed-person", "x:seed-friend"), ("x:seed-friend", "x:seed-friend-of-friend")))
+    ]
+    ingest = call("POST", "/v1/social360/records", {"platform": "x", "records": records})
+    from repositories.repos import _IN_MEMORY_STORES
+
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+        if all(row.get("status") in {"published", "dead_letter"} for row in outbox.values()):
+            break
+        time.sleep(0.25)
+    time.sleep(2.0)
+    return ingest
+
+
+async def _vertex_markers(entity_id: str) -> dict | None:
+    """Diagnostic: how the person's graph vertex came to exist."""
+    from dependencies.providers import get_graph
+
+    vertex = await get_graph().get_vertex_for_tenant(TENANT, entity_id)
+    if vertex is None:
+        return None
+    return {key: vertex.properties.get(key)
+            for key in ("identity_resolved", "tenant_registered", "registration_source")}
 
 
 async def _section_ref_mismatches(journey_id: str) -> list[dict]:
@@ -353,3 +436,4 @@ if __name__ == "__main__":
     os.environ.setdefault("AETHER_CONTEXT_ENRICHMENT_ENABLED", "true")
     logging.disable(logging.WARNING)
     print("SEEDED_JOURNEY_RESULT " + json.dumps(_journey(), default=str))
+

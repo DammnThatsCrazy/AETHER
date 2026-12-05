@@ -383,6 +383,14 @@ async def observe_risk_signal(req: AgentRiskSignalRequest, request: Request) -> 
     )
     # Legacy compat store (Kyber "risk_signals" count) — written on BOTH paths.
     await AgentRiskSignalRepository().insert(signal.signal_id, signal.model_dump(mode="json"))
+    # The persisted report is observed agentic risk on the exact agent in
+    # Risk360 (never a policy evaluation; never fails the observation).
+    if req.agent_id:
+        from intelligence.risk360.assessment_producer import assess_reported_agent_risk
+
+        await assess_reported_agent_risk(
+            tenant_id=tenant_id, record=signal.model_dump(mode="json"),
+        )
 
     if _use_canonical_spine(tenant_id):
         provider_id = resolve_provider(req.model_dump())

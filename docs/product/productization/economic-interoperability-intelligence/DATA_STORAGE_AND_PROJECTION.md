@@ -18,7 +18,7 @@ source_hashes:
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_derivatives_exposure.py": "sha256:3f3951246bed211847eabf45fd2dc2e6bac882f9fad2c6375a595c7d2149f0db"
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_interop_paths.py": "sha256:ff433ea1c35069666694aee0f0a2a6cef369cf97b0f77ad5c9eb578f6913caea"
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_stablecoin_flows.py": "sha256:33c4eb1dab69dd4a98201761df37c8de1a6a3006f190937920751135308fc2fa"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:ef9e13a3eff4a3c8f3749ed936cf6a6563a710255a9807253da3d7fff7fcd9d1"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:b0449b2889d17dec32d1299a47a14080733b5f424b6ba78153b5836ffc1f4403"
   "services/api/repositories/typed_repo.py": "sha256:a36b2dab7ed5bd305ea6290f564c3003cce24162c0f0450d6b12ddd3e889f52a"
 ---
 

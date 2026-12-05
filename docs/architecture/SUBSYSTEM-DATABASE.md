@@ -82,7 +82,7 @@ source_hashes:
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/lake.py": "sha256:ba4cb42e94ad7934f9063111efbe670be93c48181deaed45f058fc3343fe0109"
+  "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -494,7 +494,7 @@ tenant. Bronze and Silver rollback refuse more than 10,000 matching rows before
 deletion instead of silently truncating the selection. Rollback remains a hard
 delete; it does not create a durable correction or erasure receipt.
 
-Gold records use `GoldRepository.materialize(metric_name, entity_id, value, dimensions)` with optional `lineage_id`, `source_manifest_ids`, and `model_training_eligible` parameters that attach enrichment lineage to Gold artifacts.
+Gold records use `GoldRepository.materialize(metric_name, entity_id, value, dimensions)` with optional `lineage_id`, `source_manifest_ids`, and `model_training_eligible` parameters that attach enrichment lineage to Gold artifacts. Counter rows that many writers update at once (Location360 activity bins) use `GoldRepository.increment_counted_event()` instead: one Postgres upsert adds 1 to the counter and appends the event id to `dimensions.source_event_ids` unless that event is already remembered, so concurrent writers never overwrite each other and a redelivered event is not counted twice. It keys the row with the same `compute_record_id()` formula and never writes into another tenant's row.
 The `IntelligenceAggregator` queries via `get_metrics(entity_id)` and applies
 `?window=30d|60d|90d|lifetime` filtering on the `materialized_at` timestamp.
 

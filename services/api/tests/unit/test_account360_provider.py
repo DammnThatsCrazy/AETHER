@@ -223,6 +223,7 @@ def _member_journey_frame(
     *,
     tenant_id: str = TENANT_ID,
     policy_state: str = "allowed",
+    complete: bool = True,
 ) -> Experience360Frame:
     evidence = EvidenceRef(
         id=f"journey-version-{member.entity_id}",
@@ -248,7 +249,7 @@ def _member_journey_frame(
                 state="available",
                 content={
                     "currentOnly": True,
-                    "complete": True,
+                    "complete": complete,
                     "count": 1,
                     "items": [
                         {
@@ -1584,7 +1585,7 @@ async def test_account_risk_reuses_exact_entity_risk_provider_under_slot_policy(
         source="risk_assessments",
         observedAt="2026-10-17T09:55:00Z",
     )
-    assert slot.state == "degraded"
+    assert slot.state == "available"  # evidenced direct assessment; context limits disclosed
     assert slot.content["scope"] == "direct_account_entity_only"
     assert slot.content["coverage"] == {
         "state": "partial",
@@ -1667,6 +1668,42 @@ async def test_account_risk_composes_exact_member_risk_only_after_member_policy_
     assert slot.content["memberCoverage"]["state"] == "unknown"
     assert slot.freshness.state == "unknown"
     assert "member-risk-denied" not in str(entries)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure, expected_state", [
+    (None, "available"),
+    ("raise", "degraded"),  # a member's risk read failed
+    ("denied", "available"),  # policy-withheld member is a disclosed limit
+])
+async def test_a_failed_member_risk_read_keeps_account_risk_degraded(failure, expected_state):
+    first = _account_member("member-risk-ok", "human", "edge-risk-ok")
+    second = _account_member("member-risk-x", "human", "edge-risk-x")
+    source = _MembersSource(
+        AccountIdentityRead("resolved", evidence_refs=(IDENTITY_EVIDENCE,),
+                            entity_type="organization"),
+        AccountMembersRead("degraded", TENANT_ID, SUBJECT.id, members=(first, second),
+                           source_as_of="2026-10-17T09:50:00Z"),
+    )
+
+    async def read_member_risk(member, _request):
+        if member.entity_id == second.entity_id and failure == "raise":
+            raise RuntimeError("risk store down")
+        if member.entity_id == second.entity_id and failure == "denied":
+            return _member_risk_frame(member, policy_state="denied")
+        return _member_risk_frame(member)
+
+    frame = await Account360Provider(source, risk_provider=_RiskProvider(_risk_result())).compose(
+        _request(requested_slot_ids=[ACCOUNT_RISK_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_risk_reader=read_member_risk,
+    )
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_RISK_SLOT)
+    assert slot.state == expected_state
+    if failure == "raise":
+        assert "account_member_risk_read_unavailable" in slot.content["memberCoverage"]["reasonCodes"]
 
 
 @pytest.mark.asyncio
@@ -2191,3 +2228,98 @@ async def test_repository_account_contract_source_fails_closed_on_invalid_typed_
     assert result.state == "unknown"
     assert result.records == ()
     assert result.reason_codes == ("account_contract_record_typed_value_invalid",)
+
+
+def _complete_roster_source(*members: AccountMember) -> _MembersSource:
+    return _MembersSource(
+        AccountIdentityRead(
+            "resolved",
+            evidence_refs=(IDENTITY_EVIDENCE,),
+            entity_type="organization",
+            tenant_id=TENANT_ID,
+            entity_id=SUBJECT.id,
+        ),
+        AccountMembersRead(
+            "degraded",
+            TENANT_ID,
+            SUBJECT.id,
+            members=members,
+            source_as_of="2026-10-17T09:50:00Z",
+            roster_complete=True,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_member", [None, "member-complete-2"])
+async def test_member_profiles_and_journeys_are_available_only_for_a_fully_read_complete_roster(
+    failing_member: str | None,
+):
+    members = (
+        _account_member("member-complete-1", "human", "membership-complete-1"),
+        _account_member("member-complete-2", "human", "membership-complete-2"),
+    )
+
+    async def read_member(member, _request):
+        if member.entity_id == failing_member:
+            raise RuntimeError("member profile provider unavailable")
+        return _member_journey_frame(member)
+
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_PROFILES_SLOT, ACCOUNT_JOURNEYS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_profile_reader=read_member,
+        member_journey_reader=read_member,
+    )
+
+    slots = {slot.id: slot for slot in frame.slots}
+    profiles, journeys = slots[ACCOUNT_PROFILES_SLOT], slots[ACCOUNT_JOURNEYS_SLOT]
+    if failing_member is None:
+        assert profiles.state == "available"
+        assert profiles.content["coverage"]["state"] == "complete_through_mutation_ledger"
+        assert "account_member_profile_roster_completeness_unknown" not in profiles.reasonCodes
+        assert "account_member_profiles_freshness_sla_unconfigured" in profiles.limitations
+        assert journeys.state == "available"
+        assert journeys.content["coverage"]["state"] == "complete_through_mutation_ledger"
+        assert len(journeys.content["journeys"]) == 2
+        # Historical membership stays a disclosed limit, never asserted.
+        assert "account_member_journey_membership_temporal_scope_unproven" in journeys.limitations
+        assert "account_member_journey_membership_temporal_scope_unproven" not in journeys.reasonCodes
+    else:
+        # One member's read failed: the other still presents, but the slot
+        # cannot claim the whole roster.
+        assert profiles.state == "degraded"
+        assert "account_member_profile_read_unavailable" in profiles.reasonCodes
+        assert "account_member_profile_roster_completeness_unknown" in profiles.reasonCodes
+        assert journeys.state == "degraded"
+        assert "account_member_journey_read_unavailable" in journeys.reasonCodes
+        assert "account_member_journey_roster_completeness_unknown" in journeys.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_a_capped_member_journey_read_keeps_account_journeys_degraded():
+    members = (
+        _account_member("member-capped-1", "human", "membership-capped-1"),
+        _account_member("member-capped-2", "human", "membership-capped-2"),
+    )
+
+    async def read_member(member, _request):
+        # Profile360 hit its page limit for this member's current journeys.
+        return _member_journey_frame(member, complete=member.entity_id != "member-capped-2")
+
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_JOURNEYS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_journey_reader=read_member,
+    )
+
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_JOURNEYS_SLOT)
+    assert slot.state == "degraded"
+    assert len(slot.content["journeys"]) == 2
+    assert slot.content["coverage"]["state"] == "partial"
+    assert "account_member_journey_member_read_partial" in slot.reasonCodes
+    assert "account_member_journey_roster_completeness_unknown" in slot.reasonCodes

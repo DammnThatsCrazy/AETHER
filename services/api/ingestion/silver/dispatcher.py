@@ -451,6 +451,14 @@ async def _resolve_campaign_rows(rows: list[dict[str, Any]], *, table: str) -> N
                 float(result.confidence) if result.confidence is not None else None
             )
             row["campaign_resolution_version"] = result.resolution_version
+            if canonical_hint and result.status == "invalid" and table == _TOUCHPOINT_TABLE:
+                # The event claimed a campaign identity this tenant does not
+                # own: campaign-spoofing poisoning evidence on the person.
+                from intelligence.risk360.poisoning_producer import record_unowned_campaign_claim
+
+                await record_unowned_campaign_claim(
+                    row, canonical_campaign_id=canonical_hint, resolution_status=result.status
+                )
         except Exception as exc:
             logger.warning(
                 "campaign_resolution_error table=%s row=%s: %s",

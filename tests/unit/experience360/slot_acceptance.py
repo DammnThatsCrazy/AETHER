@@ -62,6 +62,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # current consent for the purpose it was written under.
         "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "policy_state",
                       "semantic_summary", "source_links", "topics"),
+        # policy_flags: the tenant reports agent risk over the observability
+        # route; it is read back as an exact current reported observation.
+        "risk360": ("policy_flags",),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -85,6 +88,23 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # conversions: the canonical conversion joined to the campaign through
         # the touchpoints its SDK user ids made (verified identity crosswalk).
         "campaign360": ("attribution", "campaign_identity", "conversions", "evidence_trace"),
+        # campaigns: the newsletter landing's network place, recorded keyed by
+        # the landing event, joins that event's canonical campaign touchpoint.
+        # journeys: the buyer's SDK-user journey (read through the entity's
+        # resolved SDK user ids) records the landing event among its event ids.
+        # risk: the landing's network lookup (a hosted VPN, a datacenter network)
+        # is the person's geographic RiskSignal and assessment citing that event.
+        # timezone: the device's reported IANA zone on the landing event is a
+        # source assertion for the exact place that event recorded.
+        # normalization: the egress fact records its normalizer version, the
+        # authority's validation version, the raw SDK event ref and timestamp.
+        # activity_density: the recorded place counts in its Gold UTC
+        # weekday/hour bin, naming the exact location fact.
+        "location360": ("activity_density", "campaigns", "journeys", "normalization", "risk", "timezone"),
+        # poisoning_evidence: a forged link claims a canonical campaign id the
+        # tenant does not own; resolution rejects it and the claim is
+        # campaign-spoofing detector evidence on the person.
+        "risk360": ("poisoning_evidence",),
         "signals360": ("campaign_links",),
         "value360": ("attribution_credits", "conversion_inventory"),
     },
@@ -113,9 +133,21 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # context (the episode the recipient's own web session formed).
         "journey360": ("communications",),
         "episode360": ("communications",),
+        # anomaly_events: the tenant's alerting records a Gold anomaly_alert
+        # on the recipient citing the persisted hard-bounce RiskSignal; the
+        # lake route verifies its single event reference before writing it.
+        "risk360": ("anomaly_events",),
+        # communications: the recipient's consent-bound campaign messages,
+        # joined by verified provider identity; the recipient-only spine is a
+        # disclosed limitation.
+        "profile360": ("communications",),
     },
     "commerce_slots": {
-        "account360": ("account_summary", "agents", "members", "relationships"),
+        # journeys / profiles: the buyer is the organization's owner, a human
+        # MEMBER_OF edge in the mutation ledger; the complete roster's member
+        # Profile 360 frames and current journeys are each read under policy.
+        "account360": ("account_summary", "agents", "journeys", "members", "profiles",
+                       "relationships"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
@@ -151,7 +183,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # wallets: the tenant's canonical wallet link for the person, read
         # completely (current control and ownership stay unknown).
         "identity360": ("conflicts", "wallets"),
-        "location360": ("evidence_trace", "geo_hierarchy", "place_summary"),
+        # profiles: the location's subject is the exact canonical person; the
+        # scope (identity, not place membership) is disclosed.
+        "location360": ("evidence_trace", "geo_hierarchy", "place_summary", "profiles"),
         "profile360": ("identity_spine", "known_unknown_resolution", "relationships"),
     },
     "profile": {
@@ -160,24 +194,48 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "episode360": ("episode_summary", "evidence_trace", "participants", "sessions", "timeline", "touchpoints"),
         "identity360": ("aliases", "confidence", "devices_sessions", "evidence_trace", "identifier_inventory",
                         "match_evidence", "namespace_map", "policy_redactions"),
-        "profile360": ("evidence_trace", "journey_participation", "risk_summary"),
+        # session_history: the person's resolved SDK session joins its exact
+        # canonical session rollup and events; roster and timeline
+        # completeness stay disclosed limits.
+        # syndicates: the tenant opts a cohort into Syndicates and adds the
+        # person through the governed, consent-checked membership path; the
+        # live MEMBER_OF ledger edge proves it (roster completeness disclosed).
+        "profile360": ("evidence_trace", "journey_participation", "risk_summary", "session_history",
+                       "syndicates"),
+        # syndicates: Social360 reads the same verified cohort membership.
+        "social360": ("syndicates",),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
         # current version's dropoff fact.
         "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
-        "risk360": ("audit_history", "evidence_trace", "interventions", "risk_summary"),
+        # The person's reported X follows (person -> friend -> friend of
+        # friend) are a bounded observed FOLLOWS path beside the assessment.
+        "risk360": ("audit_history", "evidence_trace", "interventions", "propagation_paths",
+                    "risk_summary"),
         "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
                        "source_inventory"),
     },
     "social": {
         # Imported follows between bound people promoted to governed FOLLOWS
         # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
-        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map"),
+        # The tenant operator's authenticated assertion that Bob trusts Alice
+        # is the directional trust edge on Alice.
+        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map",
+                      "trust_edges"),
+        # financial_contagion: Alice -> Bob -> Carol -> Alice transfers close
+        # a cycle; the traced cycle path and each person on it carry derived
+        # transaction risk citing the three exact transfers, after analytics
+        # consent for every path entity (correlated, never causal).
+        "risk360": ("financial_contagion",),
     },
     "provider": {
         "account360": ("evidence_trace",),
+        # risk: the processor's chargeback is observed payment risk on the
+        # catalog product the disputed order named; an exact, complete read is
+        # available with freshness/history/causality disclosed.
+        "commerce360": ("risk",),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
         # sla: a tenant-adopted provider policy binds the ticket's reported
@@ -187,6 +245,15 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
             "agents", "callbacks", "case_summary", "evidence_trace", "journey_links",
             "resolution", "risk", "sla",
         ),
+        # social_contagion: the tenant asserts that the buyer's chargeback
+        # reached them over an observed FOLLOWS path (friend-of-friend ->
+        # friend -> buyer), citing the provider source observation; both
+        # lenses render it as correlated, never causal.
+        # propagation: read from the friend-of-friend, the observed FOLLOWS
+        # path is exact, untruncated, certified for propagation analysis and
+        # in source-time order; component measurements stay a disclosed limit.
+        "risk360": ("social_contagion",),
+        "social360": ("propagation", "social_contagion"),
     },
 }
 
@@ -195,26 +262,19 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('contracts', 'journeys', 'profiles', 'risk'),
+    "account360": ('contracts', 'risk'),
     "campaign360": ('anomalies', 'cohorts_syndicates'),
-    "commerce360": ('risk',),
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
-        'activity_density', 'campaigns', 'journeys', 'normalization', 'profiles', 'risk', 'timezone',
         'value',
     ),
     "memory360": ('embeddings_meta',),
     "profile360": (
-        'communications', 'likely_next_states', 'session_history',
-        'syndicates',
-    ),
-    "risk360": (
-        'anomaly_events', 'financial_contagion', 'poisoning_evidence',
-        'policy_flags', 'propagation_paths', 'social_contagion',
+        'likely_next_states',
     ),
     "social360": (
-        'influence_paths', 'propagation', 'risk_edges', 'social_contagion', 'syndicates', 'trust_edges',
+        'influence_paths', 'risk_edges',
     ),
     "support360": (
         'conversation_history', 'participants',

@@ -14,7 +14,7 @@ reviewed_source_commits:
   - {'commit': '40402de1', 'reason': 'Reviewed 40402de1..journey lifecycle projector (WO-08 dropoffs): the dispatcher gains JourneyLifecycleProjector for journey lifecycle events only; communications projection and the surfaces summarized here are unchanged.'}
   - {'commit': 'ec845504', 'reason': 'Reviewed ec845504..refund adjustments (WO-08 revenue_events): the dispatcher now calls the reported refund/chargeback revenue-adjustment writer after a RevenueProjector result for order_refunded and chargeback_observed; communications projection is unchanged.'}
 source_hashes:
-  "services/api/ingestion/silver/dispatcher.py": "sha256:ef9e13a3eff4a3c8f3749ed936cf6a6563a710255a9807253da3d7fff7fcd9d1"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:b0449b2889d17dec32d1299a47a14080733b5f424b6ba78153b5836ffc1f4403"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
   "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
   "services/api/journeys/comms/state.py": "sha256:a25ee352c7f49dbdd6f19e89701500bf174cc9b7273e497dd1131203db9a704b"

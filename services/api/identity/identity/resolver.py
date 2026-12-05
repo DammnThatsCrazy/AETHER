@@ -96,6 +96,12 @@ def _event_entity_ids(
 
 logger = get_logger("aether.identity.resolver")
 
+# Signals that make a resolved subject an agent or organization, not a person.
+_NON_HUMAN_SUBJECT_SIGNALS = frozenset({
+    IdentitySignalType.AGENT_ID,
+    IdentitySignalType.ORG_ID,
+})
+
 _VERIFIED_OBSERVED_ALIAS_TYPES = {
     IdentitySignalType.EMAIL_OWNERSHIP_VERIFIED: IdentitySignalType.EMAIL_HASH,
     IdentitySignalType.WALLET_SIGNATURE_VERIFIED: IdentitySignalType.WALLET_ADDRESS,
@@ -1245,6 +1251,10 @@ class IdentityResolutionService:
             ),
             is_new_entity=is_new,
             policy_version=policy_version,
+            subject_is_human=not any(
+                getattr(sig, "type", None) in _NON_HUMAN_SUBJECT_SIGNALS
+                for sig in raw_signals
+            ),
         )
 
         graph_edges = await self._graph.write_decision(

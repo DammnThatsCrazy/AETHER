@@ -370,6 +370,7 @@ class JourneyCompiler:
         wallet_ids = list({a.get("wallet_id") for a in activities if a.get("wallet_id")})
         conv_ids = [str(c["conversion_id"]) for c in conversions if c.get("conversion_id")]
         touchpoint_ids = _touchpoint_ids(activities)
+        event_ids = _event_ids(activities)
 
         web3_ids = [str(a.get("activity_id")) for a in activities
                     if a.get("activity_family") == ActivityFamily.web3.value]
@@ -432,6 +433,7 @@ class JourneyCompiler:
             "converted_at": converted_at,
             "conversion_ids": conv_ids,
             "touchpoint_ids": touchpoint_ids,
+            "event_ids": event_ids,
             "entry_touchpoint_id": touchpoint_ids[0] if touchpoint_ids else None,
             "exit_touchpoint_id": touchpoint_ids[-1] if touchpoint_ids else None,
             "session_ids": session_ids,
@@ -665,6 +667,24 @@ def _partition_source_noise(
             continue
         eligible.append(activity)
     return eligible, excluded
+
+
+def _event_ids(activities: list[dict[str, Any]]) -> list[str]:
+    """Return ordered, unique source event ids of the activities in this version.
+
+    The journey contract records them so readers can join a journey version to
+    the exact event that produced a step (Location360, episodes).
+    """
+    result: list[str] = []
+    seen: set[str] = set()
+    for activity in activities:
+        event_id = activity.get("source_event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            continue
+        if event_id not in seen:
+            seen.add(event_id)
+            result.append(event_id)
+    return result
 
 
 def _touchpoint_ids(activities: list[dict[str, Any]]) -> list[str]:

@@ -25,6 +25,7 @@ from seeded_agentic_journey import TENANT, _apply_staging_flags  # noqa: E402
 
 ALICE, BOB, CAROL = "soc-person-1", "soc-person-2", "soc-person-3"
 ALICE_X, BOB_X, CAROL_X = "x:alice", "x:bob", "x:carol"
+FLOWS_TRANSFERS = "/v1/flows/transfers"
 COMMUNITY = "x:community:builders"
 AT = "2026-11-26T09:00:00Z"
 
@@ -114,11 +115,43 @@ def _journey() -> dict:
         ingest = call("POST", "/v1/social360/records", {"platform": "x", "records": _records()})
         _wait_for_outbox()
         time.sleep(2.0)
-        frame = call("POST", "/v1/experience360/frames",
-                     {"surfaceId": "social360", "subject": {"kind": "entity", "id": ALICE}})
-        slots = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
-                  "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
-    return {"steps": steps, "ingest": ingest, "frames": {"social360": slots}}
+        # The tenant operator asserts that Bob trusts Alice (an explicit,
+        # authenticated operator assertion on the exact entity pair).
+        call("POST", "/v1/social360/evidence/trust-edges", {
+            "source_observation_id": "trust-obs-1", "source_revision_id": "trust-rev-1",
+            "source_event_id": "trust-evt-1", "source_entity_id": BOB, "target_entity_id": ALICE,
+            "observed_at": AT, "effective_at": AT,
+            "assertion_note": "Bob vouched for Alice during community onboarding"})
+        # Money goes round: Alice pays Bob, Bob pays Carol, Carol pays Alice
+        # back. The tenant traces Alice's outflows; the closed cycle is
+        # transaction risk on each of the three, citing the three transfers,
+        # and Risk360 reads the cycle as a financial contagion path.
+        for transfer_id, src, dst, amount in (("rt-1", ALICE, BOB, "100.00"),
+                                              ("rt-2", BOB, CAROL, "95.00"),
+                                              ("rt-3", CAROL, ALICE, "90.00")):
+            call("POST", FLOWS_TRANSFERS, {"transfer_id": transfer_id, "from_entity_id": src,
+                                           "to_entity_id": dst, "asset_id": "USD", "amount": amount})
+            time.sleep(0.01)
+        trace = call("POST", "/v1/flow-trace/trace", {"tenant_id": TENANT, "anchor_entity_id": ALICE,
+                                                      "direction": "downstream", "max_hops": 4,
+                                                      "label": "seeded round trip"})
+        trace_id = trace.get("id") or trace.get("trace_id")
+        paths = call("GET", f"/v1/flow-trace/{trace_id}/paths?tenant_id={TENANT}")
+        path_rows = paths.get("paths") or paths.get("data") or paths.get("items") or []
+        cycle_path = next((p.get("id") for p in path_rows if p.get("contains_cycle")), None)
+        frames: dict[str, list[dict]] = {}
+        if cycle_path:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "risk360", "subject": {"kind": "contagion_path", "id": cycle_path}})
+            frames["risk360:contagion_path"] = [
+                {"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
+                 "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
+        for surface in ("social360", "risk360"):
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": surface, "subject": {"kind": "entity", "id": ALICE}})
+            frames[surface] = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
+                                "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
+    return {"steps": steps, "ingest": ingest, "frames": frames, "cycle_path": cycle_path}
 
 
 if __name__ == "__main__":

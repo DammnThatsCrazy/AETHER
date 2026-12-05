@@ -13,7 +13,7 @@ source_hashes:
   "services/api/alembic/versions/20260627_canonical_activity.py": "sha256:aa34efcf5f337e4430e6727001ee26ca8d657b5d6be9ca7de85b7f151ee668d8"
   "services/api/alembic/versions/20260725_ai_referral_attribution.py": "sha256:09bcc2502136159d1b50a74181c1d06a7eed30c57ffc9c15da6e900776196189"
   "services/api/alembic/versions/20261010_economic_operation_journey_refs.py": "sha256:78479dca594fb9ac8f2ce19f317de933afae3ed1211d8c0c45120c9b023ea87a"
-  "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:d071138a2827bef74f573dc1b48cad875803fcadc31e953ed87bab2dc71f9e30"
+  "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:f1f279119325003f1c7ce5b6949c213d976386beb58a45bf8e7232641c775d10"
   "services/api/journeys/measurement/repositories/activity_repo.py": "sha256:9e554dfb4d8f855f3c9a16c228af63c3abcba5f596c2a117094c3d1fde24c6b7"
   "services/api/journeys/measurement/repositories/journey_step_repo.py": "sha256:b6ae724521d9e8aea583549eba3db22d38ca1ef50bcc1be190e0be8eecda9d0d"
   "services/api/journeys/measurement/silver_adapters.py": "sha256:36f66d428285f2139f40ed8c3371edc5c211e134f494be985e6f4f50deecb6ae"
@@ -43,7 +43,7 @@ source_hashes:
 
 - **`canonical_activity`** table: single source of truth for all cross-rail activity
 - **`journey_steps`** table: first-class individually queryable ordered steps
-- **JourneyCompiler v2.0**: consumes all activity families, deterministic sort, cross-rail transition taxonomy, typed profile/cluster/anonymous lineage, and atomic version+step publication
+- **JourneyCompiler v2.0**: consumes all activity families, deterministic sort, cross-rail transition taxonomy, typed profile/cluster/anonymous lineage, and atomic version+step publication; each version records its steps' ordered, unique source event ids (`event_ids`) so readers join a version to the exact event behind a step
 - **Acquisition evidence**: source class, AI/referral mediation, verification, confidence, classifier version, and eligibility flow from canonical activity into eligible journey steps; excluded source noise remains auditable and counted
 - **Silver adapters**: 11 adapter functions covering all silver tables → canonical_activity; the shared `_base` path now also carries canonical-envelope `surface` and the zero-padded `sequence_key` ordering key (populating the previously write-less column the compiler's ORDER BY already used)
 - **API**: `/v1/journeys/{id}/steps`, `/v1/journeys/{id}/transitions`, `/v1/journeys/{id}/explain`, `/v1/journeys/{id}/rebuild`

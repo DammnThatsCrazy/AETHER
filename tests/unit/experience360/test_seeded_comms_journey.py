@@ -141,8 +141,10 @@ def test_messages_keep_the_server_resolved_recipient_and_its_current_consent(jou
 
 def test_the_recipients_profile_shows_their_messages(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["profile360:recipient"]}
-    # Recipient-side message history only: degraded, never unknown.
-    assert slots["communications"]["state"] == "degraded"
+    # Every message joins as a consent-bound recipient message: available,
+    # with the recipient-only history kept as a disclosed limitation.
+    assert slots["communications"]["state"] == "available"
+    assert "slot_disclosed_limitations" in slots["communications"]["reasonCodes"]
     assert slots["communications"]["evidenceRefs"] >= 1
 
 
@@ -161,3 +163,15 @@ def test_a_hard_bounce_is_communication_risk_on_the_bound_recipient(journey):
     assert journey["diagnostics"]["comms_bounce"]["communications"] == 1
     [risk] = [s for s in journey["frames"]["communications360:recipient"] if s["id"] == "risk_flags"]
     assert risk["state"] == "available", risk
+
+
+def test_the_bounce_alert_is_an_evidence_backed_anomaly_event(journey):
+    """The tenant's alerting materialized an anomaly_alert on the recipient
+    citing the hard-bounce RiskSignal; Risk360 reads it as an available
+    anomaly event bound to that signal's exact event reference."""
+    assert journey["diagnostics"]["bounce_signal_found"] is True
+    dimensions = journey["diagnostics"]["anomaly_alert"]["dimensions"]
+    assert dimensions["source_event_source"] == "services/api/journeys/comms/silver_comms_facts"
+    slot = next(s for s in journey["frames"]["risk360:recipient"] if s["id"] == "anomaly_events")
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 2, slot

@@ -1959,7 +1959,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['entity_registry', 'graph', 'journeys'],
         description: 'Current human member journey participation joined through exact MEMBER_OF graph evidence and independently policy-approved Profile360 journey slots.',
-        disclosedLimitations: ['Current journey participation is joined through exact observed human membership and per-member Profile360 policy; historical membership, roster completeness, direct account journey ownership, and a freshness SLA remain unknown.'],
+        disclosedLimitations: ['Current journey participation is joined through exact observed human membership and per-member Profile360 policy. When the member roster is complete through Aether\'s mutation ledger and every human member\'s journeys are read, participation covers every member declared to Aether; historical membership, direct account journey ownership, and a freshness SLA remain unknown.'],
         id: 'journeys',
         projectionBindings: [],
         requirement: 'required'
@@ -1975,7 +1975,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['entity_registry', 'graph', 'identity'],
         description: 'Profile views for validated account members with each profile policy independently applied.',
-        disclosedLimitations: ['Bounded exact-member Profile360 frames now run under per-member policy; roster completeness and a profile freshness SLA remain unknown.'],
+        disclosedLimitations: ['Bounded exact-member Profile360 frames run under per-member policy. When the member roster is complete through Aether\'s mutation ledger and every member\'s frame is read, the profiles cover every member declared to Aether; members never declared to Aether and a profile freshness SLA remain unknown.'],
         id: 'profiles',
         projectionBindings: [],
         requirement: 'required'
@@ -4384,7 +4384,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['context_capsules', 'geo_observations', 'geo_temporal_timezone_assertions', 'gold_temporal_heatmap', 'locations'],
         description: 'Tenant-scoped heatmap density bins only when an explicit location_id or source_observation_id names the exact canonical location fact.',
-        disclosedLimitations: ['Exact-linked heatmap bins carry both Gold and location-fact evidence. Aggregate-only bins remain unknown; location-specific coverage, freshness, and privacy policy evaluation remain unestablished.'],
+        disclosedLimitations: ['Exact-linked heatmap bins carry both Gold and location-fact evidence; a complete read where every bin names the exact location fact reads available. Counts are recorded place observations (at most one per person, place and hour), not raw event volume. Aggregate-only bins remain unknown; spatial density and privacy policy evaluation remain unestablished.'],
         id: 'activity_density',
         projectionBindings: [
           {
@@ -4505,7 +4505,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['locations'],
         description: 'Canonical location-fact source links, capsule transformation version, and materialization time; raw record and validation lineage are explicit unknowns.',
-        disclosedLimitations: ['Capsule transformation version and location-fact materialization timestamp are recorded separately from schema version. Validation version, raw record reference, complete lineage, and freshness remain unknown.'],
+        disclosedLimitations: ['Transformation version and location-fact materialization timestamp are recorded separately from schema version; network-egress facts also record the location authority\'s validation version and the raw SDK event reference. Facts from sources without full lineage stay partial, and freshness remains unknown.'],
         id: 'normalization',
         projectionBindings: [
           {

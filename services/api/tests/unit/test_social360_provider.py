@@ -348,7 +348,31 @@ async def test_entity_projection_is_tenant_scoped_and_emits_typed_fact_evidence(
 
 
 @pytest.mark.asyncio
-async def test_syndicates_slot_requires_exact_active_ledger_evidence_and_stays_partial():
+@pytest.mark.parametrize("truncated,reason", [(True, None), (False, "social_syndicate_membership_state_unrecognized")])
+async def test_syndicates_slot_stays_degraded_when_the_scan_is_incomplete(truncated, reason):
+    reader = FakeSocialSyndicateMembershipReader(
+        SocialSyndicateMembershipRead(
+            tenant_id=TENANT,
+            entity_id="entity-a",
+            rows=[_syndicate_membership()],
+            available=True,
+            scope_known=True,
+            truncated=truncated,
+            reason=reason,
+        )
+    )
+    provider = Social360Provider(
+        source=FakeSocialSource({"identity": [_identity("identity-a", "entity-a", "social-a")]}),
+        consent_reader=_allow_consent,
+        syndicate_membership_reader=reader,
+    )
+    result = await provider.project(_request(include_sections=["syndicates"]), _context())
+    section = next(section for section in result.sections if section.id == "syndicates")
+    assert section.state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_syndicates_slot_requires_exact_active_ledger_evidence():
     membership = _syndicate_membership()
     reader = FakeSocialSyndicateMembershipReader(
         SocialSyndicateMembershipRead(
@@ -368,7 +392,8 @@ async def test_syndicates_slot_requires_exact_active_ledger_evidence_and_stays_p
     result = await provider.project(_request(include_sections=["syndicates"]), _context())
 
     section = next(section for section in result.sections if section.id == "syndicates")
-    assert section.state == "degraded"
+    # Verified, uncapped membership is available; coverage stays disclosed.
+    assert section.state == "available"
     assert section.content["coverage"] == "unknown"
     assert section.content["complete"] is False
     assert section.content["memberships"] == [
@@ -2373,3 +2398,55 @@ async def test_agent_social_risk_reader_uses_social360_consent_and_shared_eviden
                                         risk_context_edge_reader=edge_reader, risk_signal_reader=signal_reader)
     denied = await read_agent_social_risk_context(tenant_id=TENANT, canonical_agent_id="entity-a", provider=denied_provider)
     assert denied == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("times, truncated, source_reasons, expected_state, expected_order", [
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False, (), "available", "ordered"),
+    (("2026-10-21T10:00:00Z", "2026-10-20T10:00:00Z"), False, (), "degraded", "conflicted"),
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), True, (), "degraded", "ordered"),
+    # Another branch the reader skipped (missing edge evidence) is a partial read.
+    (("2026-10-20T10:00:00Z", "2026-10-21T10:00:00Z"), False,
+     ("canonical_social_path_edge_evidence_unavailable",), "degraded", "ordered"),
+])
+async def test_an_exact_complete_ordered_propagation_read_is_available(
+    times, truncated, source_reasons, expected_state, expected_order
+):
+    """Missing component measurements are the slot's disclosed limitation; only
+    conflicted order, truncation or invalid paths keep the read degraded."""
+    edges = (
+        _observed_edge("entity-a", "entity-b", "observation-ab", observed_at=times[0]),
+        _observed_edge("entity-b", "entity-c", "observation-bc", observed_at=times[1]),
+    )
+    edge_refs = tuple(
+        (
+            EvidenceRef(id=f"follow:{a}:{b}", type="relationship", source="entity_graph"),
+            EvidenceRef(id=obs, type="event", source="relationship_facts"),
+        )
+        for a, b, obs in (("entity-a", "entity-b", "observation-ab"),
+                          ("entity-b", "entity-c", "observation-bc"))
+    )
+    path_reader = FakeSocialGraphPathReader(
+        SocialGraphPathRead(
+            TENANT,
+            "entity-a",
+            paths=(SocialObservedPath(
+                ("entity-a", "entity-b", "entity-c"), edge_refs, edges,
+                tuple(value.replace("Z", "+00:00") for value in times),
+            ),),
+            truncated=truncated,
+            reason_codes=source_reasons,
+        )
+    )
+    result = await Social360Provider(
+        source=FakeSocialSource(),
+        consent_reader=_allow_consent,
+        social_graph_path_reader=path_reader,
+    ).project(_request(include_sections=["propagation"]), _context())
+    section = result.sections[0]
+    assert section.state == expected_state
+    assert "social_propagation_component_measurements_unavailable" in section.warnings
+    path = section.content["propagation"]["paths"][0]
+    assert path["timeOrderState"] == expected_order
+    assert section.content["propagation"]["componentValuesIncluded"] is False
+    assert section.content["propagation"]["causalContagionEstablished"] is False

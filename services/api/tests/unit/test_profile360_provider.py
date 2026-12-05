@@ -403,7 +403,10 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "communications", TENANT, "entity", USER_ID, 100, WINDOW_START
     )
     section = _section(result, "interactions")
-    assert section.state == "degraded"
+    # An exact, complete recipient read is available; the recipient-only
+    # spine stays a disclosed limitation.
+    assert section.state == "available"
+    assert section.content["reasonCodes"] == ["profile_communication_recipient_message_spine_only"]
     assert section.canonicalAuthorityRefs == ["communication_facts"]
     assert section.content["coverage"] == "recipient_message_spine_with_recorded_consent_only"
     assert section.content["complete"] is False
@@ -429,6 +432,28 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "governance.consent.authority",
     }
     assert "private@example.invalid" not in str(section.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["sender_only", "truncated"])
+async def test_profile_communications_stay_degraded_when_the_read_is_incomplete(variant):
+    rows = [_communication_message()]
+    if variant == "sender_only":
+        rows.append(_communication_message(
+            recipient_entity_id=None, sender_entity_id=USER_ID, consent_state="unknown",
+        ))
+    source = _FakeProfileSource(
+        communications=CommunicationRead(
+            rows=rows, available=True, scope_known=True,
+            truncated=variant == "truncated",
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["interactions"])
+    )
+    section = _section(result, "interactions")
+    assert section.state == "degraded"
+    assert len(section.content["items"]) == 1
 
 
 @pytest.mark.asyncio
@@ -1100,6 +1125,74 @@ async def test_resolved_session_identity_projects_partial_profile_history_withou
     assert slot.state == "degraded"
     assert slot.evidenceRefs[0].source == "identity_source_identities"
     assert slot.provenance[0].projectionId == "profile360"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drop", [None, "rollup", "events", "foreign_event"])
+async def test_an_exact_complete_session_read_is_available(drop):
+    class _SessionSource(_FakeProfileSource):
+        async def resolved_session_identities(self, tenant_id, subject, *, limit):
+            return SessionIdentityRead(
+                rows=[{
+                    "id": "source-identity-12",
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": USER_ID,
+                    "status": "resolved",
+                    "source_system_id": "sdk-system",
+                    "source_namespace": "sdk:site-a",
+                    "session_id": "session-exact",
+                    "first_seen_at": "2026-05-01T00:00:00Z",
+                    "last_seen_at": "2026-05-02T00:00:00Z",
+                }],
+                available=True,
+                scope_known=True,
+            )
+
+        async def analytics_session_rollups(self, tenant_id, session_ids, *, limit):
+            rows = [] if drop == "rollup" else [{
+                "tenant_id": TENANT,
+                "session_id": "session-exact",
+                "record_type": "analytics_session",
+                "id": "analytics-session-row-2",
+                "first_seen_at": "2026-05-01T12:00:00Z",
+                "last_seen_at": "2026-05-01T12:05:00Z",
+                "event_count": 1,
+                "page_views": 1,
+                "last_event_type": "page_view",
+            }]
+            return SessionRollupRead(rows=rows, available=True, scope_known=True)
+
+        async def session_events(self, tenant_id, subject, session_ids, *, limit, start, end):
+            rows = [] if drop == "events" else [{
+                "tenant_id": TENANT,
+                "canonical_entity_id": USER_ID,
+                "event_id": "event-session-2",
+                "event_type": "page_view",
+                "session_id": "session-exact",
+                "occurred_at": "2026-05-01T12:00:00Z",
+            }]
+            if drop == "foreign_event":
+                rows.append({
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": "another-entity",
+                    "event_id": "event-session-foreign",
+                    "event_type": "page_view",
+                    "session_id": "session-exact",
+                    "occurred_at": "2026-05-01T12:01:00Z",
+                })
+            return EventRead(
+                rows=rows, available=True, scope_known=True, canonical_subject_id=USER_ID
+            )
+
+    result = await _project(
+        Profile360Provider(_SessionSource()), _request(include_sections=["sessions"])
+    )
+    section = _section(result, "sessions")
+    assert section.state == ("available" if drop is None else "degraded")
+    # Completeness stays a disclosed limitation either way.
+    assert section.content["complete"] is False
+    assert section.content["timeline"]["complete"] is False
+    assert "profile_session_roster_completeness_unknown" in section.content["reasonCodes"]
 
 
 @pytest.mark.asyncio
@@ -2339,7 +2432,39 @@ async def test_repository_syndicate_read_rejects_inactive_state_on_live_edge(mon
 
 
 @pytest.mark.asyncio
-async def test_profile_syndicates_exposes_verified_partial_membership_with_evidence():
+@pytest.mark.parametrize("truncated,reason", [(True, None), (False, "profile_syndicate_membership_state_unrecognized")])
+async def test_profile_syndicates_stay_degraded_when_the_scan_is_incomplete(truncated, reason):
+    source = _FakeProfileSource(
+        syndicates=SyndicateMembershipRead(
+            rows=[
+                SyndicateMembership(
+                    tenant_id=TENANT,
+                    entity_id=USER_ID,
+                    population_id="population-syndicate-1",
+                    population_type="community",
+                    joined_at="2026-05-21T12:00:00Z",
+                    evidence_ref=EvidenceRef(
+                        id="mutation-membership-1",
+                        type="relationship",
+                        source="graph_mutation_ledger",
+                        observedAt="2026-05-21T12:00:00Z",
+                    ),
+                )
+            ],
+            available=True,
+            scope_known=True,
+            truncated=truncated,
+            reason=reason,
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["syndicates"])
+    )
+    assert _section(result, "syndicates").state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_profile_syndicates_exposes_verified_membership_with_evidence():
     source = _FakeProfileSource(
         syndicates=SyndicateMembershipRead(
             rows=[
@@ -2367,7 +2492,9 @@ async def test_profile_syndicates_exposes_verified_partial_membership_with_evide
     )
 
     section = _section(result, "syndicates")
-    assert section.state == "degraded"
+    # Verified, uncapped membership is available; roster completeness stays a
+    # disclosed limitation.
+    assert section.state == "available"
     assert section.content["memberships"][0]["membershipState"] == "active"
     assert section.content["memberships"][0]["evidenceRef"]["id"] == (
         "mutation-membership-1"

@@ -1119,3 +1119,40 @@ async def test_conflicting_country_and_jurisdiction_surface_findings():
     findings = {f["code"] for f in _sections(result)["findings"].content["findings"]}
     assert "geographic360.conflicting_country" in findings
     assert "geographic360.jurisdiction_conflict" in findings
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lineage", "state", "reason"),
+    [
+        ({"normalization_version": "network_egress_location_fact.v1",
+          "validation_version": "location_fact_authority.c3-1",
+          "raw_record_ref": "sdk_event:evt-1",
+          "normalization_timestamp": T_RECENT}, "available", None),
+        ({"normalization_version": "network_egress_location_fact.v1",
+          "normalization_timestamp": T_RECENT},
+         "degraded", "location_normalization_source_lineage_partial"),
+    ],
+)
+async def test_complete_normalization_lineage_is_available(lineage, state, reason):
+    import dataclasses
+
+    row = dataclasses.replace(
+        _fact("loc-lineage", provider="deterministic_test", source_observation_id="evt-1"),
+        **lineage,
+    )
+    provider = Geographic360Provider(reader=_FakeGeoReader({
+        ("entity", "ent-portland"): _view("entity", "ent-portland", _posture(facts=(row,))),
+    }))
+    request = _request()
+    result = await provider.project(request, await _context(request))
+
+    sections = _sections(result)
+    normalization = sections["state"].content["requiredSlots"]["normalization"]
+    assert normalization["state"] == state
+    assert normalization["reasonCode"] == reason
+    # The bound section carries the same state, never hiding complete lineage.
+    assert sections["normalization"].state == state
+    assert sections["normalization"].content == normalization
+    claim = next(c for c in result.claims if c.id == "normalization.location_fact_lineage")
+    assert ("remain partial" in claim.claims[0]) is (state != "available")

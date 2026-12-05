@@ -101,3 +101,10 @@ def test_memory_writes_cite_a_write_time_consent_decision(journey):
     facts = journey["facts"]
     assert facts["memory_source_count"] == 2
     assert facts["memory_policy_bound"] is True
+
+
+def test_reported_agent_risk_reads_back_as_current_policy_flags(journey):
+    slot = _slots(journey, "risk360")["policy_flags"]
+    assert slot["state"] == "available"
+    assert slot["evidenceCount"] > 0
+    assert "slot_disclosed_limitations" in slot["reasonCodes"]

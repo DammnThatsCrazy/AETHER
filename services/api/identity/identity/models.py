@@ -356,6 +356,10 @@ class IdentityResolutionDecision:
     restatement_job_id: Optional[str] = None
     restatement_error: Optional[str] = None
     policy_version: str = "1.0.0"
+    # True only when the resolved subject is a person (no agent or org
+    # identifier among the decision's signals). Gates the person-vertex
+    # projection so agents and organizations never get an Entity vertex.
+    subject_is_human: bool = False
 
 
 @dataclass

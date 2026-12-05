@@ -70,6 +70,14 @@ _MAX_ACCOUNT_MEMBER_PROFILE_CONCURRENCY = 4
 _MAX_ACCOUNT_MEMBER_JOURNEY_FRAMES = 100
 _MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY = 4
 _MAX_ACCOUNT_MEMBER_RISK_FRAMES = 100
+#: Member-risk reasons that mean a member's risk could not be read, as opposed
+#: to a disclosed coverage limit (policy withheld, no risk, roster unknown).
+_ACCOUNT_MEMBER_RISK_READ_FAILURES = frozenset({
+    "account_member_risk_read_unavailable",
+    "account_member_risk_frame_scope_or_contract_invalid",
+    "account_member_risk_evidence_missing",
+    "account_member_risk_membership_scope_not_usable",
+})
 _MAX_ACCOUNT_MEMBER_RISK_CONCURRENCY = 4
 _MAX_ACCOUNT_CONTRACT_RECORDS = 100
 # The canonical identity model distinguishes ``account`` from ``organization``;
@@ -302,6 +310,9 @@ class AccountMemberProfilesRead:
     reason_codes: tuple[str, ...] = ()
     source_as_of: Optional[str] = None
     truncated: bool = False
+    # Every member of a ledger-complete roster was read under its own
+    # policy with no fan-out truncation or per-member failure.
+    complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -315,6 +326,9 @@ class AccountMemberJourneysRead:
     reason_codes: tuple[str, ...] = ()
     source_as_of: Optional[str] = None
     truncated: bool = False
+    # Every member of a ledger-complete roster was read under its own
+    # policy with no fan-out truncation or per-member failure.
+    complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -1685,7 +1699,6 @@ class Account360Provider:
         evidence_refs: list[EvidenceRef] = []
         provenance: list[Experience360ProjectionProvenance] = []
         reasons = set(members_read.reason_codes)
-        reasons.add("account_member_profile_roster_completeness_unknown")
         if fanout_truncated:
             reasons.add("account_member_profile_fanout_truncated")
 
@@ -1744,6 +1757,14 @@ class Account360Provider:
                 }
             )
 
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and not fanout_truncated
+            and len(profile_entries) == len(ordered_members)
+        )
+        if not complete:
+            reasons.add("account_member_profile_roster_completeness_unknown")
         if not profile_entries:
             return AccountMemberProfilesRead(
                 "unknown",
@@ -1759,6 +1780,7 @@ class Account360Provider:
             reason_codes=tuple(sorted(reasons)),
             source_as_of=members_read.source_as_of,
             truncated=fanout_truncated,
+            complete=complete,
         )
 
     @staticmethod
@@ -1820,6 +1842,9 @@ class Account360Provider:
         selected_members = human_members[:_MAX_ACCOUNT_MEMBER_JOURNEY_FRAMES]
         fanout_truncated = len(human_members) > len(selected_members)
         semaphore = asyncio.Semaphore(_MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY)
+        # Members whose own journey read was capped or partial: their journeys
+        # still present, but the account cannot claim every member's journeys.
+        partially_read_members: set[str] = set()
 
         async def read_one(
             member: AccountMember,
@@ -1878,6 +1903,8 @@ class Account360Provider:
             raw_items = content["items"]
             if not raw_items:
                 return None, (), (), "account_member_journey_profile_items_not_observed"
+            if content.get("complete") is not True or journey_slot.state != "available":
+                partially_read_members.add(member.entity_id)
             if len(raw_items) > 100:
                 return None, (), (), "account_member_journey_profile_item_limit_exceeded"
 
@@ -1971,10 +1998,10 @@ class Account360Provider:
         evidence_refs: list[EvidenceRef] = []
         provenance: list[Experience360ProjectionProvenance] = []
         reasons = set(members_read.reason_codes)
-        reasons.add("account_member_journey_membership_temporal_scope_unproven")
-        reasons.add("account_member_journey_roster_completeness_unknown")
         if fanout_truncated:
             reasons.add("account_member_journey_fanout_truncated")
+        if partially_read_members:
+            reasons.add("account_member_journey_member_read_partial")
 
         for result, refs, lines, reason in results:
             if reason is not None:
@@ -1986,6 +2013,18 @@ class Account360Provider:
             evidence_refs.extend(refs)
             provenance.extend(lines)
 
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and not fanout_truncated
+            and len(journeys) == len(human_members)
+        )
+        if not complete:
+            reasons.add("account_member_journey_roster_completeness_unknown")
+        # Current membership is joined to current participation only; whether
+        # the member belonged to the account when an older journey happened
+        # stays unproven either way.
+        reasons.add("account_member_journey_membership_temporal_scope_unproven")
         if not journeys:
             return AccountMemberJourneysRead(
                 "unknown",
@@ -2001,6 +2040,7 @@ class Account360Provider:
             reason_codes=tuple(sorted(reasons)),
             source_as_of=members_read.source_as_of,
             truncated=fanout_truncated,
+            complete=complete,
         )
 
     @staticmethod
@@ -2541,25 +2581,34 @@ class Account360Provider:
         for item in profiles_read.provenance:
             if item not in provenance:
                 provenance.append(item)
-        reasons.update(
-            {
-                "account_member_profile_roster_completeness_unknown",
-                "account_member_profiles_freshness_sla_unconfigured",
-            }
+        complete = profiles_read.complete and not (
+            reasons - {"account_member_profile_roster_completeness_unknown"}
         )
+        # A freshness SLA is a disclosed limit: on a complete read it stays a
+        # limitation, never a reason that holds the slot below available.
+        disclosed = {"account_member_profiles_freshness_sla_unconfigured"}
+        if not complete:
+            reasons.update({"account_member_profile_roster_completeness_unknown", *disclosed})
         content = {
             "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
             "membershipRelation": "MEMBER_OF",
             "profiles": list(profiles_read.profiles),
-            "coverage": {
-                "state": "partial",
-                "profilesReturned": len(profiles_read.profiles),
-                "reason": "account_member_profile_roster_completeness_unknown",
-            },
+            "coverage": (
+                {
+                    "state": "complete_through_mutation_ledger",
+                    "profilesReturned": len(profiles_read.profiles),
+                }
+                if complete
+                else {
+                    "state": "partial",
+                    "profilesReturned": len(profiles_read.profiles),
+                    "reason": "account_member_profile_roster_completeness_unknown",
+                }
+            ),
         }
         slots[profile_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": content,
                 "claims": [],
                 "provenance": provenance,
@@ -2569,11 +2618,11 @@ class Account360Provider:
                     sourceAsOf=profiles_read.source_as_of,
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(set([*slot.limitations, *reasons])),
+                "limitations": sorted(set([*slot.limitations, *reasons, *disclosed])),
                 "reasonCodes": sorted(set([*slot.reasonCodes, *reasons])),
             }
         )
@@ -2648,13 +2697,23 @@ class Account360Provider:
         for item in journeys_read.provenance:
             if item not in provenance:
                 provenance.append(item)
-        reasons.update(
-            {
-                "account_member_journey_membership_temporal_scope_unproven",
+        complete = journeys_read.complete and not (
+            reasons
+            - {
                 "account_member_journey_roster_completeness_unknown",
-                "account_member_journeys_freshness_sla_unconfigured",
+                "account_member_journey_membership_temporal_scope_unproven",
             }
         )
+        # Current-membership-to-current-participation is what the slot claims;
+        # historical membership and a freshness SLA are disclosed limits.
+        disclosed = {
+            "account_member_journey_membership_temporal_scope_unproven",
+            "account_member_journeys_freshness_sla_unconfigured",
+        }
+        if complete:
+            reasons -= disclosed
+        else:
+            reasons.update({"account_member_journey_roster_completeness_unknown", *disclosed})
         existing_reasons = set(slot.reasonCodes) - {
             "account_journey_membership_authority_not_joined",
             "slot_provider_not_connected",
@@ -2667,15 +2726,22 @@ class Account360Provider:
             "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
             "association": "current_member_to_current_journey_participation",
             "journeys": list(journeys_read.journeys),
-            "coverage": {
-                "state": "partial",
-                "membersReturned": len(journeys_read.journeys),
-                "reason": "account_member_journey_roster_completeness_unknown",
-            },
+            "coverage": (
+                {
+                    "state": "complete_through_mutation_ledger",
+                    "membersReturned": len(journeys_read.journeys),
+                }
+                if complete
+                else {
+                    "state": "partial",
+                    "membersReturned": len(journeys_read.journeys),
+                    "reason": "account_member_journey_roster_completeness_unknown",
+                }
+            ),
         }
         slots[journeys_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": content,
                 "claims": [],
                 "provenance": provenance,
@@ -2685,11 +2751,11 @@ class Account360Provider:
                     sourceAsOf=journeys_read.source_as_of,
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(existing_limitations | reasons),
+                "limitations": sorted(existing_limitations | reasons | disclosed),
                 "reasonCodes": sorted(existing_reasons | reasons),
             }
         )
@@ -2922,9 +2988,23 @@ class Account360Provider:
                 "reason": "account_risk_related_entity_join_not_available",
             },
         }
+        # An evidenced direct account assessment, with a complete member read,
+        # is available: unjoined related context, roster completeness and
+        # freshness stay disclosed on its reasons. A truncated member read, or
+        # one where some member's risk could not be read (reader error,
+        # invalid frame, missing evidence, unusable membership), is degraded.
+        member_read_failed = bool(member_reason_codes & _ACCOUNT_MEMBER_RISK_READ_FAILURES)
+        risk_state = (
+            "available"
+            if direct_assessment_evidenced
+            and evidence_refs
+            and not (member_risks_read is not None and member_risks_read.truncated)
+            and not member_read_failed
+            else "degraded"
+        )
         slots[risk_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": risk_state,
                 "content": content,
                 "claims": risk_claims,
                 "provenance": provenance,

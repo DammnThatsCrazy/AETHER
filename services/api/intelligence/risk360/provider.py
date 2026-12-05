@@ -1370,11 +1370,12 @@ class Risk360Provider:
             request.asOf is not None
             or context.asOf is not None
             or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
+            or request.temporalMode in {"as_of", "compare", "relative"}
         ):
             # The stored flow paths and latest entity risk outputs do not share
             # a bitemporal snapshot. Suppress both direct and joined current
-            # facts for a historical/windowed contagion-path request.
+            # facts for a historical/windowed contagion-path request. An
+            # unbounded window (no timeRange) is the frame's current read.
             assessment, assessment_degraded = None, False
             signals, signals_degraded = [], False
             source_provenance, source_provenance_degraded = [], False
@@ -4424,7 +4425,7 @@ class Risk360Provider:
             request.asOf is not None
             or context.asOf is not None
             or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
+            or request.temporalMode in {"as_of", "compare", "relative"}
         ):
             return None, False, "financial_flow_risk_bitemporal_history_unavailable"
 
@@ -4880,12 +4881,10 @@ class Risk360Provider:
             return [], True, "agent_policy_flag_tenant_context_mismatch"
         if subject.kind != "agent":
             return [], False, "exact_agent_subject_required"
-        if (
-            request.asOf is not None
-            or context.asOf is not None
-            or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
-        ):
+        # An unbounded window (how frames read the present) is a current read;
+        # any anchored or historical read is refused, as the legacy table has
+        # no bitemporal completeness contract.
+        if not _is_current_subject_read(request, context):
             return [], False, "agent_policy_flag_bitemporal_history_unavailable"
 
         reader = getattr(self._sources, "agent_policy_flag_observations", None)
