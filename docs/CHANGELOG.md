@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:96554fd985f9026af34a717c811bc726b79a2798d4d6a71bdf11af529385c072"
+  "CHANGELOG.md": "sha256:67c3ecaebd65edbb2fc6fa7e16ad230fe9d73999c3e2462c76016a637159a198"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Account360 `journeys` stays degraded when any member's own Profile360 journey read was capped or partial.
 - A geographic network-egress RiskSignal's id now includes the SDK event it cites, so two places on the same network class keep separate signals and Location360 `risk` joins each by its own event.
 - Account360 `profiles` and `journeys` are available when the member roster is complete through the graph mutation ledger and every member was read under its own policy; the seeded commerce journey makes the buyer the organization's owner and proves both.
 - Account360 `risk` stays degraded when any member's risk read failed (reader error, invalid frame, missing evidence, unusable membership); policy-withheld members remain a disclosed limit.

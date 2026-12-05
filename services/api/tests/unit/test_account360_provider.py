@@ -223,6 +223,7 @@ def _member_journey_frame(
     *,
     tenant_id: str = TENANT_ID,
     policy_state: str = "allowed",
+    complete: bool = True,
 ) -> Experience360Frame:
     evidence = EvidenceRef(
         id=f"journey-version-{member.entity_id}",
@@ -248,7 +249,7 @@ def _member_journey_frame(
                 state="available",
                 content={
                     "currentOnly": True,
-                    "complete": True,
+                    "complete": complete,
                     "count": 1,
                     "items": [
                         {
@@ -2295,3 +2296,30 @@ async def test_member_profiles_and_journeys_are_available_only_for_a_fully_read_
         assert journeys.state == "degraded"
         assert "account_member_journey_read_unavailable" in journeys.reasonCodes
         assert "account_member_journey_roster_completeness_unknown" in journeys.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_a_capped_member_journey_read_keeps_account_journeys_degraded():
+    members = (
+        _account_member("member-capped-1", "human", "membership-capped-1"),
+        _account_member("member-capped-2", "human", "membership-capped-2"),
+    )
+
+    async def read_member(member, _request):
+        # Profile360 hit its page limit for this member's current journeys.
+        return _member_journey_frame(member, complete=member.entity_id != "member-capped-2")
+
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_JOURNEYS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_journey_reader=read_member,
+    )
+
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_JOURNEYS_SLOT)
+    assert slot.state == "degraded"
+    assert len(slot.content["journeys"]) == 2
+    assert slot.content["coverage"]["state"] == "partial"
+    assert "account_member_journey_member_read_partial" in slot.reasonCodes
+    assert "account_member_journey_roster_completeness_unknown" in slot.reasonCodes

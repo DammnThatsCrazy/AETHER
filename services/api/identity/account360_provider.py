@@ -1842,6 +1842,9 @@ class Account360Provider:
         selected_members = human_members[:_MAX_ACCOUNT_MEMBER_JOURNEY_FRAMES]
         fanout_truncated = len(human_members) > len(selected_members)
         semaphore = asyncio.Semaphore(_MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY)
+        # Members whose own journey read was capped or partial: their journeys
+        # still present, but the account cannot claim every member's journeys.
+        partially_read_members: set[str] = set()
 
         async def read_one(
             member: AccountMember,
@@ -1900,6 +1903,8 @@ class Account360Provider:
             raw_items = content["items"]
             if not raw_items:
                 return None, (), (), "account_member_journey_profile_items_not_observed"
+            if content.get("complete") is not True or journey_slot.state != "available":
+                partially_read_members.add(member.entity_id)
             if len(raw_items) > 100:
                 return None, (), (), "account_member_journey_profile_item_limit_exceeded"
 
@@ -1995,6 +2000,8 @@ class Account360Provider:
         reasons = set(members_read.reason_codes)
         if fanout_truncated:
             reasons.add("account_member_journey_fanout_truncated")
+        if partially_read_members:
+            reasons.add("account_member_journey_member_read_partial")
 
         for result, refs, lines, reason in results:
             if reason is not None:
