@@ -2227,3 +2227,71 @@ async def test_repository_account_contract_source_fails_closed_on_invalid_typed_
     assert result.state == "unknown"
     assert result.records == ()
     assert result.reason_codes == ("account_contract_record_typed_value_invalid",)
+
+
+def _complete_roster_source(*members: AccountMember) -> _MembersSource:
+    return _MembersSource(
+        AccountIdentityRead(
+            "resolved",
+            evidence_refs=(IDENTITY_EVIDENCE,),
+            entity_type="organization",
+            tenant_id=TENANT_ID,
+            entity_id=SUBJECT.id,
+        ),
+        AccountMembersRead(
+            "degraded",
+            TENANT_ID,
+            SUBJECT.id,
+            members=members,
+            source_as_of="2026-10-17T09:50:00Z",
+            roster_complete=True,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_member", [None, "member-complete-2"])
+async def test_member_profiles_and_journeys_are_available_only_for_a_fully_read_complete_roster(
+    failing_member: str | None,
+):
+    members = (
+        _account_member("member-complete-1", "human", "membership-complete-1"),
+        _account_member("member-complete-2", "human", "membership-complete-2"),
+    )
+
+    async def read_member(member, _request):
+        if member.entity_id == failing_member:
+            raise RuntimeError("member profile provider unavailable")
+        return _member_journey_frame(member)
+
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_PROFILES_SLOT, ACCOUNT_JOURNEYS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_profile_reader=read_member,
+        member_journey_reader=read_member,
+    )
+
+    slots = {slot.id: slot for slot in frame.slots}
+    profiles, journeys = slots[ACCOUNT_PROFILES_SLOT], slots[ACCOUNT_JOURNEYS_SLOT]
+    if failing_member is None:
+        assert profiles.state == "available"
+        assert profiles.content["coverage"]["state"] == "complete_through_mutation_ledger"
+        assert "account_member_profile_roster_completeness_unknown" not in profiles.reasonCodes
+        assert "account_member_profiles_freshness_sla_unconfigured" in profiles.limitations
+        assert journeys.state == "available"
+        assert journeys.content["coverage"]["state"] == "complete_through_mutation_ledger"
+        assert len(journeys.content["journeys"]) == 2
+        # Historical membership stays a disclosed limit, never asserted.
+        assert "account_member_journey_membership_temporal_scope_unproven" in journeys.limitations
+        assert "account_member_journey_membership_temporal_scope_unproven" not in journeys.reasonCodes
+    else:
+        # One member's read failed: the other still presents, but the slot
+        # cannot claim the whole roster.
+        assert profiles.state == "degraded"
+        assert "account_member_profile_read_unavailable" in profiles.reasonCodes
+        assert "account_member_profile_roster_completeness_unknown" in profiles.reasonCodes
+        assert journeys.state == "degraded"
+        assert "account_member_journey_read_unavailable" in journeys.reasonCodes
+        assert "account_member_journey_roster_completeness_unknown" in journeys.reasonCodes

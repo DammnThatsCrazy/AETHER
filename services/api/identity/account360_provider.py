@@ -310,6 +310,9 @@ class AccountMemberProfilesRead:
     reason_codes: tuple[str, ...] = ()
     source_as_of: Optional[str] = None
     truncated: bool = False
+    # Every member of a ledger-complete roster was read under its own
+    # policy with no fan-out truncation or per-member failure.
+    complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -323,6 +326,9 @@ class AccountMemberJourneysRead:
     reason_codes: tuple[str, ...] = ()
     source_as_of: Optional[str] = None
     truncated: bool = False
+    # Every member of a ledger-complete roster was read under its own
+    # policy with no fan-out truncation or per-member failure.
+    complete: bool = False
 
 
 @dataclass(frozen=True)
@@ -1693,7 +1699,6 @@ class Account360Provider:
         evidence_refs: list[EvidenceRef] = []
         provenance: list[Experience360ProjectionProvenance] = []
         reasons = set(members_read.reason_codes)
-        reasons.add("account_member_profile_roster_completeness_unknown")
         if fanout_truncated:
             reasons.add("account_member_profile_fanout_truncated")
 
@@ -1752,6 +1757,14 @@ class Account360Provider:
                 }
             )
 
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and not fanout_truncated
+            and len(profile_entries) == len(ordered_members)
+        )
+        if not complete:
+            reasons.add("account_member_profile_roster_completeness_unknown")
         if not profile_entries:
             return AccountMemberProfilesRead(
                 "unknown",
@@ -1767,6 +1780,7 @@ class Account360Provider:
             reason_codes=tuple(sorted(reasons)),
             source_as_of=members_read.source_as_of,
             truncated=fanout_truncated,
+            complete=complete,
         )
 
     @staticmethod
@@ -1979,8 +1993,6 @@ class Account360Provider:
         evidence_refs: list[EvidenceRef] = []
         provenance: list[Experience360ProjectionProvenance] = []
         reasons = set(members_read.reason_codes)
-        reasons.add("account_member_journey_membership_temporal_scope_unproven")
-        reasons.add("account_member_journey_roster_completeness_unknown")
         if fanout_truncated:
             reasons.add("account_member_journey_fanout_truncated")
 
@@ -1994,6 +2006,18 @@ class Account360Provider:
             evidence_refs.extend(refs)
             provenance.extend(lines)
 
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and not fanout_truncated
+            and len(journeys) == len(human_members)
+        )
+        if not complete:
+            reasons.add("account_member_journey_roster_completeness_unknown")
+        # Current membership is joined to current participation only; whether
+        # the member belonged to the account when an older journey happened
+        # stays unproven either way.
+        reasons.add("account_member_journey_membership_temporal_scope_unproven")
         if not journeys:
             return AccountMemberJourneysRead(
                 "unknown",
@@ -2009,6 +2033,7 @@ class Account360Provider:
             reason_codes=tuple(sorted(reasons)),
             source_as_of=members_read.source_as_of,
             truncated=fanout_truncated,
+            complete=complete,
         )
 
     @staticmethod
@@ -2549,25 +2574,34 @@ class Account360Provider:
         for item in profiles_read.provenance:
             if item not in provenance:
                 provenance.append(item)
-        reasons.update(
-            {
-                "account_member_profile_roster_completeness_unknown",
-                "account_member_profiles_freshness_sla_unconfigured",
-            }
+        complete = profiles_read.complete and not (
+            reasons - {"account_member_profile_roster_completeness_unknown"}
         )
+        # A freshness SLA is a disclosed limit: on a complete read it stays a
+        # limitation, never a reason that holds the slot below available.
+        disclosed = {"account_member_profiles_freshness_sla_unconfigured"}
+        if not complete:
+            reasons.update({"account_member_profile_roster_completeness_unknown", *disclosed})
         content = {
             "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
             "membershipRelation": "MEMBER_OF",
             "profiles": list(profiles_read.profiles),
-            "coverage": {
-                "state": "partial",
-                "profilesReturned": len(profiles_read.profiles),
-                "reason": "account_member_profile_roster_completeness_unknown",
-            },
+            "coverage": (
+                {
+                    "state": "complete_through_mutation_ledger",
+                    "profilesReturned": len(profiles_read.profiles),
+                }
+                if complete
+                else {
+                    "state": "partial",
+                    "profilesReturned": len(profiles_read.profiles),
+                    "reason": "account_member_profile_roster_completeness_unknown",
+                }
+            ),
         }
         slots[profile_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": content,
                 "claims": [],
                 "provenance": provenance,
@@ -2577,11 +2611,11 @@ class Account360Provider:
                     sourceAsOf=profiles_read.source_as_of,
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(set([*slot.limitations, *reasons])),
+                "limitations": sorted(set([*slot.limitations, *reasons, *disclosed])),
                 "reasonCodes": sorted(set([*slot.reasonCodes, *reasons])),
             }
         )
@@ -2656,13 +2690,23 @@ class Account360Provider:
         for item in journeys_read.provenance:
             if item not in provenance:
                 provenance.append(item)
-        reasons.update(
-            {
-                "account_member_journey_membership_temporal_scope_unproven",
+        complete = journeys_read.complete and not (
+            reasons
+            - {
                 "account_member_journey_roster_completeness_unknown",
-                "account_member_journeys_freshness_sla_unconfigured",
+                "account_member_journey_membership_temporal_scope_unproven",
             }
         )
+        # Current-membership-to-current-participation is what the slot claims;
+        # historical membership and a freshness SLA are disclosed limits.
+        disclosed = {
+            "account_member_journey_membership_temporal_scope_unproven",
+            "account_member_journeys_freshness_sla_unconfigured",
+        }
+        if complete:
+            reasons -= disclosed
+        else:
+            reasons.update({"account_member_journey_roster_completeness_unknown", *disclosed})
         existing_reasons = set(slot.reasonCodes) - {
             "account_journey_membership_authority_not_joined",
             "slot_provider_not_connected",
@@ -2675,15 +2719,22 @@ class Account360Provider:
             "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
             "association": "current_member_to_current_journey_participation",
             "journeys": list(journeys_read.journeys),
-            "coverage": {
-                "state": "partial",
-                "membersReturned": len(journeys_read.journeys),
-                "reason": "account_member_journey_roster_completeness_unknown",
-            },
+            "coverage": (
+                {
+                    "state": "complete_through_mutation_ledger",
+                    "membersReturned": len(journeys_read.journeys),
+                }
+                if complete
+                else {
+                    "state": "partial",
+                    "membersReturned": len(journeys_read.journeys),
+                    "reason": "account_member_journey_roster_completeness_unknown",
+                }
+            ),
         }
         slots[journeys_index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": content,
                 "claims": [],
                 "provenance": provenance,
@@ -2693,11 +2744,11 @@ class Account360Provider:
                     sourceAsOf=journeys_read.source_as_of,
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(existing_limitations | reasons),
+                "limitations": sorted(existing_limitations | reasons | disclosed),
                 "reasonCodes": sorted(existing_reasons | reasons),
             }
         )

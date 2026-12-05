@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:d32b7b08755443c0ca1fa6850ef5e928b00a49312760fd187f4e08bdcc2b101f"
+  "CHANGELOG.md": "sha256:67dbea8370462cf82cd83c2358f518185b6f752e9fb54bf246e986c0c7ad2f9f"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Account360 `profiles` and `journeys` are available when the member roster is complete through the graph mutation ledger and every member was read under its own policy; the seeded commerce journey makes the buyer the organization's owner and proves both.
 - Account360 `risk` stays degraded when any member's risk read failed (reader error, invalid frame, missing evidence, unusable membership); policy-withheld members remain a disclosed limit.
 - Social360 `propagation` stays degraded when the graph path reader skipped an edge, endpoint or scope; a repeated place timezone from the same source is not re-recorded, so continued activity never fills the bounded timezone assertion read.
 - Review fixes on the 360 slot wave: identity resolution projects a person vertex only for human subjects (agents and organizations keep their registered type); Location360 activity bins count each observation in one atomic Gold upsert; a failed Risk360 part read keeps the Location360 `risk` join degraded under its own reason; flow-trace cycles reached after a feeder prefix are cut to the closed cycle before assessment; the place timezone now comes from the IP lookup's own zone (`server_context.time_zone`), never the device zone.

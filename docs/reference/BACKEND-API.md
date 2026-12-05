@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
-  "services/api/identity/": "sha256:c42d610dac0438f1618a834fc0d23ce20a9ca13f8cd5e4094dccdf44f583bb14"
+  "services/api/identity/": "sha256:498f824d96c8de028ce7a4d4f7d2143e178d7ee1db9aa2ae1f1cf8ac39238ee0"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:02db80848e095def845fde12b376136869a0764332258ab1bbfe2d23d2912506"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
@@ -2257,8 +2257,14 @@ treated as contract identity. Contract obligation, history, and freshness
 coverage remain partial.
 Account360's `profiles` slot follows
 tenant-scoped `MEMBER_OF` edges to exact entity-registry members and requests
-each member's Profile360 frame under that member's own policy; incomplete
-membership coverage remains degraded, and denied profile slots are omitted.
+each member's Profile360 frame under that member's own policy; denied profile
+slots are omitted. Its `journeys` slot reads each current human member's
+Profile360 `journey_participation` the same way. Either slot is available only
+when the member roster is complete through the graph mutation ledger and every
+member's frame was read (no fan-out truncation, reader failure or policy
+withholding); otherwise it stays degraded. A profile freshness SLA, and for
+`journeys` historical membership and direct account journey ownership, stay
+disclosed limitations.
 Profile360's required `risk_summary` slot reuses Risk360 assessment and evidence
 only for exact tenant, subject-kind, and subject-ID matches on entity and Agent
 subjects. Its freshness stays unknown until the Risk360 source reports a
