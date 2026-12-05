@@ -30,8 +30,20 @@ def test_the_geo_signal_cites_the_exact_event_when_given():
         subject_kind="entity", subject_id="entity-1", tenant_id="t1",
     )
     assert all(ref.id != "evt-landing" for ref in without[0].evidence_refs)
-    # The signal id does not depend on the event: one indicator per network.
-    assert without[0].signal_id == signals[0].signal_id
+    # Each enriched event is its own observation: signals are upserted by id,
+    # so a second place on the same network class must not replace the first
+    # place's event evidence (Location360 joins risk by that exact event).
+    other = signal_from_geo_lookup(
+        {"state": "ready", "asn_class": "datacenter", "datacenter_likelihood": 0.6},
+        subject_kind="entity", subject_id="entity-1", tenant_id="t1",
+        source_event_id="evt-second-place",
+    )
+    assert len({signals[0].signal_id, other[0].signal_id, without[0].signal_id}) == 3
+    assert signal_from_geo_lookup(
+        {"state": "ready", "asn_class": "datacenter", "datacenter_likelihood": 0.6},
+        subject_kind="entity", subject_id="entity-1", tenant_id="t1",
+        source_event_id="evt-landing",
+    )[0].signal_id == signals[0].signal_id
 
 
 @pytest.mark.asyncio

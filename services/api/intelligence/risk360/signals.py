@@ -1021,6 +1021,7 @@ def signal_from_geo_lookup(
         observedAt=_as_observed_at(observed_at),
     )
     refs = [ref]
+    event_identity: dict[str, str] = {}
     if isinstance(source_event_id, str) and source_event_id.strip():
         refs.append(EvidenceRef(
             id=source_event_id.strip(),
@@ -1028,6 +1029,9 @@ def signal_from_geo_lookup(
             source="ingestion.sdk_event",
             observedAt=_as_observed_at(observed_at),
         ))
+        # Each enriched event is its own observation: signals are upserted by
+        # id, so two places with the same ASN class must not collide.
+        event_identity["source_event_id"] = source_event_id.strip()
     return [
         RiskSignal(
             signal_id=_signal_id(
@@ -1040,6 +1044,7 @@ def signal_from_geo_lookup(
                 asn=asn,
                 asn_class=asn_class,
                 likelihood=likelihood,
+                **event_identity,
             ),
             tenant_id=tenant_id,
             subject_kind=subject_kind,

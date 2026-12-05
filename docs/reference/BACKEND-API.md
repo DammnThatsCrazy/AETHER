@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
   "services/api/identity/": "sha256:498f824d96c8de028ce7a4d4f7d2143e178d7ee1db9aa2ae1f1cf8ac39238ee0"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
-  "services/api/intelligence/": "sha256:02db80848e095def845fde12b376136869a0764332258ab1bbfe2d23d2912506"
+  "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
   "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2708,7 +2708,8 @@ records each version's ordered, unique source event ids (`event_ids`).
 A recorded network-egress place on a datacenter network (datacenter
 likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
-residential networks produce nothing.
+residential networks produce nothing. The signal id includes that event, so a
+second place on the same network class never replaces the first place's signal.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and

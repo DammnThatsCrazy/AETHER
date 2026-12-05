@@ -52,7 +52,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:f9566db0167163366f777e57cf9e63452ab47e9115868025b70c5f891ff7777e"
+  "services/api/intelligence/risk360/": "sha256:3ff534851215c35ef39bc8e215b89b4fd1c345d1c92a2f938e53c7e9714db051"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
@@ -792,7 +792,8 @@ becomes one inferred `geographic` RiskSignal (`geo.enrichment`) on
 `entity:<id>`, scored with that likelihood and citing the exact SDK event, and
 the person is assessed. Residential or unknown networks produce nothing, no
 raw IP is stored, and a risk-store outage never fails ingestion. Location360
-`risk` joins that signal and assessment to the place by the same event.
+`risk` joins that signal and assessment to the place by the same event; the
+signal id includes the event, so each place keeps its own signal.
 
 A reported chargeback is also recorded on each persisted catalog product its
 purchase named, as observed, unscored `payment` risk on `product:<id>`
