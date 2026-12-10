@@ -54,7 +54,7 @@ source_hashes:
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:3ff534851215c35ef39bc8e215b89b4fd1c345d1c92a2f938e53c7e9714db051"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
-  "services/api/journeys/communication360/": "sha256:97f152ca2312b224df50de740a1353e7034a2315475564fc220772b86233adc1"
+  "services/api/journeys/communication360/": "sha256:e5b560528ffc27f57354ecdcbd40466eb70926bdbb8b643e15d2df2e37d5c8f0"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:94d098ab1dc7a1abd3dd884345078e3a6a3fc27249894969377c9c76215a0261"
@@ -585,7 +585,7 @@ covering the recorded event, and both canonical fact and trusted provider role
 evidence. Loose agent, principal, or actor references do not qualify.
 Historical requests keep authorship unknown until participant-role replay is
 available; signed provider rosters alone do not establish canonical
-Conversation membership or complete authorship.
+Conversation membership or complete authorship. The slot reads available on an Agent frame when every observed agent author binding resolves to an exact tenant delegation (by grant id, or by a unique provider delegation reference in the grant metadata) and that delegation's `communication.author` scope on the thread is decided, allowed or denied, at the binding's event time with no capped read. Author roster completeness, current action authority and freshness stay disclosed limitations; any unknown decision keeps the slot degraded.
 
 For Agent360 and Execution360, the delegation engine now records an explicit
 timezone-aware `evaluated_at` on the action/resource-scoped decision log. The
