@@ -49,6 +49,7 @@ ORDER_ID = "5770001"
 COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
 PRODUCT_ID = "seed-product-1"
 SUPPORT_CASE, SUPPORT_AGENT = "ticket-1001", "seed-support-agent"
+HELPDESK_ACCOUNT, HELPDESK_REQUESTER = "seed-helpdesk-1", "seed-helpdesk-requester-1"
 # A product the provider owns: synced from TikTok Shop's product search (served
 # locally, no network), then also viewed through the SDK, which must not
 # displace the provider revision.
@@ -364,6 +365,43 @@ def _journey() -> dict:
             "source_revision_id": "assign-1-r1", "source_event_id": "ticket-evt-2",
             "event_type": "support_agent_assigned", "agent_entity_id": SUPPORT_AGENT,
             "source_observed_at": "2026-11-22T11:01:00Z", "effective_at": "2026-11-22T11:01:00Z"})
+        # The helpdesk's requester record is identity evidence; the tenant
+        # resolves it to the buyer's canonical profile, then the helpdesk
+        # reports the buyer's message on the ticket: a support communication
+        # fact on the exact case connection and source case id (support360
+        # conversation_history).
+        buyer_profile = (call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data")
+                         or {}).get("canonical_entity_id")
+        # The ticket's own provider reports its messages.
+        HELPDESK = PRODUCTS_IDENTITY_KEY
+        helpdesk = {"provider": HELPDESK, "provider_account_id": HELPDESK_ACCOUNT,
+                    "provider_profile_id": HELPDESK_REQUESTER}
+        call("POST", "/v1/comms/webhook", {"provider": HELPDESK, "events": [{
+            "event_type": f"{HELPDESK}.profile", "external_id": HELPDESK_REQUESTER,
+            "occurred_at": "2026-11-22T10:59:00Z",
+            "properties": {**helpdesk, "recipient_email": "buyer@seed-provider.example"},
+        }]})
+        requester_identity = next(
+            row["identity_id"]
+            for row in call("GET", "/v1/comms/identities/provisional")["data"]["items"]
+            if row.get("provider_profile_id") == HELPDESK_REQUESTER)
+        call("POST", f"/v1/comms/identities/{requester_identity}/resolve",
+             {"canonical_entity_id": buyer_profile})
+        # The buyer's analytics consent, recorded for the canonical person the
+        # communication consent gate evaluates.
+        call("POST", "/v1/consent/records", {
+            "user_id": buyer_profile, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_provider_journey_helpdesk", "mode": "opt_in",
+            "idempotency_key": "seed-provider-consent-helpdesk",
+        })
+        call("POST", "/v1/comms/webhook", {"provider": HELPDESK, "events": [{
+            "event_type": "message_received_observed", "external_id": "ticket-msg-1",
+            "occurred_at": "2026-11-22T11:00:30Z",
+            "properties": {**helpdesk, "message_category": "support", "channel": "message",
+                           "source_connector_id": products_connection,
+                           "support_case_id": SUPPORT_CASE,
+                           "external_message_id": "ticket-msg-1"},
+        }]})
         call("POST", "/v1/support/cases/callbacks/ingest", {
             "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
             "source_event_id": "ticket-evt-3", "event_type": "support_callback_scheduled",

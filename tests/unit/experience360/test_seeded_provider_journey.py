@@ -205,6 +205,18 @@ def test_the_ticket_carries_its_policy_bound_sla_and_journey_link(journey):
     assert slots["journey_links"]["evidenceRefs"] >= 1
 
 
+def test_the_ticket_shows_the_buyers_support_message(journey):
+    """The ticket's provider reported the buyer's message with the exact case
+    connection and source case id, from a requester identity the tenant bound
+    to the buyer under their analytics consent. The case conversation reads
+    complete and evidence-backed; bodies stay suppressed and source-history
+    completeness stays disclosed."""
+    slot = _slots(journey, "support360")["conversation_history"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 1
+    assert "slot_disclosed_limitations" in slot["reasonCodes"]
+
+
 def test_the_buyers_chargeback_reads_as_correlated_social_contagion(journey):
     """The tenant asserted that the buyer's reported chargeback travelled an
     observed FOLLOWS path (friend-of-friend -> friend -> buyer), citing the
