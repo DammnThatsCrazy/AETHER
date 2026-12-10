@@ -2323,3 +2323,79 @@ async def test_a_capped_member_journey_read_keeps_account_journeys_degraded():
     assert slot.content["coverage"]["state"] == "partial"
     assert "account_member_journey_member_read_partial" in slot.reasonCodes
     assert "account_member_journey_roster_completeness_unknown" in slot.reasonCodes
+
+
+def _unassessed_risk_result(subject: ProjectionSubject) -> ProjectionResult:
+    """Risk360 read the subject and holds no assessment for it."""
+    return ProjectionResult(
+        projectionId="risk360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id=section_id,
+                state="missing",
+                content=None,
+                warnings=["no risk assessment exists for the subject"],
+            )
+            for section_id in ("summary", "state")
+        ],
+        claims=[],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second_member, expected_state, expected_reason", [
+    # No assessment exists for the second member: a disclosed coverage gap.
+    ("unassessed", "available", "account_member_risk_not_assessed"),
+    # The second member's risk could not be read: degraded.
+    ("raise", "degraded", "account_member_risk_read_unavailable"),
+])
+async def test_account_risk_reads_from_a_member_assessment_without_a_direct_one(
+    second_member, expected_state, expected_reason,
+):
+    assessed = _account_member("member-risk-assessed", "human", "edge-risk-assessed")
+    other = _account_member("member-risk-other", "agent", "edge-risk-other")
+    source = _MembersSource(
+        AccountIdentityRead("resolved", evidence_refs=(IDENTITY_EVIDENCE,),
+                            entity_type="organization"),
+        AccountMembersRead("degraded", TENANT_ID, SUBJECT.id, members=(assessed, other),
+                           source_as_of="2026-10-17T09:50:00Z"),
+    )
+
+    async def read_member_risk(member, _request):
+        if member.entity_id == assessed.entity_id:
+            return _member_risk_frame(member)
+        if second_member == "raise":
+            raise RuntimeError("risk store down")
+        subject = ProjectionSubject(kind="agent", id=member.entity_id)
+        return compose_experience360_frame(
+            Experience360FrameRequest(surfaceId="risk360", tenantId=TENANT_ID, subject=subject,
+                                      includeEvidence=True, requestedSlotIds=["risk_summary"]),
+            [_unassessed_risk_result(subject)],
+            frame_policy=Experience360PolicyDisposition(state="allowed"),
+            policy_by_slot={"risk_summary": Experience360PolicyDisposition(state="allowed")},
+        )
+
+    frame = await Account360Provider(
+        source, risk_provider=_RiskProvider(_unassessed_risk_result(SUBJECT)),
+    ).compose(
+        _request(requested_slot_ids=[ACCOUNT_RISK_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_risk_reader=read_member_risk,
+    )
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_RISK_SLOT)
+    assert slot.state == expected_state, slot.reasonCodes
+    assert expected_reason in slot.content["memberCoverage"]["reasonCodes"]
+    assert slot.content["summary"] is None
+    assert [entry["member"]["id"] for entry in slot.content["memberRiskContext"]] == [
+        "member-risk-assessed"
+    ]
+    assert {"risk-member-risk-assessed", "edge-risk-assessed"} <= {
+        ref.id for ref in slot.evidenceRefs
+    }

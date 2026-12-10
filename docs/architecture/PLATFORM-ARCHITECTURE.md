@@ -100,7 +100,7 @@ source_hashes:
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:998e0187cc360ae3b411135d1bd5748b3b235e2f4579f43825b2e3af03155492"
+  "services/api/identity/account360_provider.py": "sha256:f0d854177bb3eae300826ad3b407bbb03b6020b8024b8bab384ae95545db2659"
   "services/api/ingestion/ingestion/replay.py": "sha256:65f898480787b71d14c8f687351844fdf5585cd67664ff5c32699328594b24ce"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -931,7 +931,9 @@ closed. Validated receipt scope and operation-time policy remain required.
 Workflow definition-to-run linkage, complete actor and step coverage, workflow-wide approval authority,
 policy, and freshness remain unknown. Account360 adds bounded member Risk360 frames from
 exact tenant-owned `MEMBER_OF` edges after account-slot and per-member policy
-checks; roster completeness, temporal reads, related-account aggregation, and
+checks; a member's evidenced assessment alone makes account risk available, an
+unassessed member is a disclosed gap and a failed member read keeps it degraded;
+roster completeness, temporal reads, related-account aggregation, and
 freshness remain unknown. Communications360 reads exact-subject RiskSignals for
 resolved agents and sources and mapped recipient entities. Source and recipient
 reads require current analytics consent. The agent path now also requires an

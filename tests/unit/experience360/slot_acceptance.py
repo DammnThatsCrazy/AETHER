@@ -164,8 +164,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # journeys / profiles: the buyer is the organization's owner, a human
         # MEMBER_OF edge in the mutation ledger; the complete roster's member
         # Profile 360 frames and current journeys are each read under policy.
+        # risk: the owner's evidenced Risk360 assessment is the organization's
+        # member risk; the unassessed agent member stays disclosed.
         "account360": ("account_summary", "agents", "journeys", "members", "profiles",
-                       "relationships"),
+                       "relationships", "risk"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
@@ -284,7 +286,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('contracts', 'risk'),
+    "account360": ('contracts',),
     "location360": (
         'value',
     ),

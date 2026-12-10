@@ -2136,6 +2136,10 @@ class Account360Provider:
             risk_slot = risk_slots[0]
             if risk_slot.policyDisposition.state not in {"allowed", "not_applicable"}:
                 return None, "account_member_risk_policy_withheld_or_unknown"
+            if risk_slot.state == "missing":
+                # Risk360 read the member and holds no assessment for it: a
+                # disclosed coverage gap, not a failed read.
+                return None, "account_member_risk_not_assessed"
             risk_refs = _unique_evidence_refs(
                 [
                     *risk_slot.evidenceRefs,
@@ -2988,15 +2992,17 @@ class Account360Provider:
                 "reason": "account_risk_related_entity_join_not_available",
             },
         }
-        # An evidenced direct account assessment, with a complete member read,
-        # is available: unjoined related context, roster completeness and
-        # freshness stay disclosed on its reasons. A truncated member read, or
-        # one where some member's risk could not be read (reader error,
-        # invalid frame, missing evidence, unusable membership), is degraded.
+        # Account risk is the evidenced direct account assessment and/or any
+        # member's evidenced Risk360 assessment. With a complete member read it
+        # is available: unassessed members, unjoined related context, roster
+        # completeness and freshness stay disclosed on its reasons. A truncated
+        # member read, or one where some member's risk could not be read
+        # (reader error, invalid frame, missing evidence, unusable membership),
+        # is degraded.
         member_read_failed = bool(member_reason_codes & _ACCOUNT_MEMBER_RISK_READ_FAILURES)
         risk_state = (
             "available"
-            if direct_assessment_evidenced
+            if (direct_assessment_evidenced or member_risks)
             and evidence_refs
             and not (member_risks_read is not None and member_risks_read.truncated)
             and not member_read_failed

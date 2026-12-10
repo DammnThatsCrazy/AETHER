@@ -166,3 +166,14 @@ def test_the_reported_chargeback_is_assessed_payment_risk_on_the_buyer(journey):
     assert journey["diagnostics"]["refund_accepted"] == 2
     slots = _slots(journey, "value360:profile")
     assert slots["financial_risk"]["state"] == "available"
+
+
+def test_the_organizations_risk_reads_from_its_owners_assessment(journey):
+    """The organization has no direct risk assessment; its human owner (an exact
+    MEMBER_OF member) has an evidenced Risk360 assessment, so account risk reads
+    available. The storefront agent member has no assessment, which stays a
+    disclosed coverage gap rather than a failed read."""
+    slot = _slots(journey, "account360")["risk"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 1
+    assert "account_member_risk_not_assessed" in slot["reasonCodes"]
