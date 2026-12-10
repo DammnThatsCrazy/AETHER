@@ -50,7 +50,7 @@ source_hashes:
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
-  "services/api/identity/": "sha256:3a9b3b1046a9ec23800bb8f24702883afc71fc3eedf5c8d3defb26cd58f7b4b0"
+  "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:5d3ace8a8126378add8cd0fc2587d7d1fe69afd0ea02c0d6493d193532ffb7c5"
   "services/api/journeys/": "sha256:700676a456dbb21b2bf728e4b0a434abfd718058704e55d882c6cd2945e23da5"
@@ -2340,6 +2340,13 @@ binding. When every returned message joins that way and the read is not
 truncated, the slot is available, with the recipient-only spine disclosed;
 a skipped sender-side, unbound or unconsented message, or a truncated read,
 keeps it degraded.
+The prediction writer resolves each input event under the exact canonical
+entity. When one is missing there, it also reads events recorded under the SDK
+user ids that currently resolve to that entity. A crosswalk that is unavailable
+or truncated never widens the lookup, and an event stamped to another entity
+never counts. A predicted state written `stage:<stage_id>` must name a stage in
+the tenant's current journey stage definition, and that definition version is
+cited as `journey_stage_definitions` evidence. Other state codes are unchanged.
 Profile360 `likely_next_states` rechecks the recorded inference decision and,
 for session models, the exact current identity binding before returning a
 prediction. It reads outcome truth only through the exact tenant, prediction
