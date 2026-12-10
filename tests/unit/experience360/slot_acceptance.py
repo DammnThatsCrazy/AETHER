@@ -132,9 +132,14 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # risk_flags: a later campaign email to the bound address hard-bounced,
         # observed communication risk on the recipient read under the
         # person's current analytics consent.
+        # agent_authorship: the roster binds the tenant's sending agent as the
+        # thread's author on the recipient's behalf; the recipient's
+        # delegation (communication.author on that thread) resolves by its
+        # provider reference and is allowed at the binding's event time.
         "communications360": (
-            "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
-            "policy_state", "profile_links", "response_events", "risk_flags",
+            "agent_authorship", "campaign_links", "evidence_trace", "journey_links",
+            "message_inventory", "participants", "policy_state", "profile_links",
+            "response_events", "risk_flags",
         ),
         # communications: that roster's explicit journey and session-episode
         # context (the episode the recipient's own web session formed).
@@ -270,7 +275,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'risk'),
-    "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (
         'value',

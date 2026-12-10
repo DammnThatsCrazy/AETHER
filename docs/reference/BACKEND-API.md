@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:ed87bb6eee6865e4f916851a375e63367af863830132826904934d7088f09ea8"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
-  "services/api/journeys/": "sha256:0c4ff6fcd9a2e0cedf28dae5b9c7ff1b630eabdc45956b5db0e77f89fe443bb1"
+  "services/api/journeys/": "sha256:b2e6f7f79b13c7864c368f9f0cf30c231671a1e926f98ea6bcbb3940bc6400a7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
@@ -2230,7 +2230,7 @@ Communication360 Agent authorship requires an exact tenant-owned canonical
 Agent author binding with provider scope, event-time role validity, and trusted
 source evidence. Historical authorship remains unknown until participant-role
 replay is available, and provider conversation scope does not establish
-canonical Conversation membership.
+canonical Conversation membership. The slot reads available on an Agent frame when every observed agent author binding resolves to an exact tenant delegation (by grant id, or by a unique provider delegation reference in the grant metadata) and that delegation's `communication.author` scope on the thread is decided, allowed or denied, at the binding's event time with no capped read. Author roster completeness, current action authority and freshness stay disclosed limitations; any unknown decision keeps the slot degraded.
 
 Frame responses retain slot state, evidence/provenance, freshness, quality,
 policy, and actor/authority metadata where canonical sources support them.

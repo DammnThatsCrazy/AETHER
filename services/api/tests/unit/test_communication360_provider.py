@@ -721,6 +721,101 @@ async def test_claims_include_each_spine_message(spine_source: FakeSource) -> No
     assert claim_ids == {"timeline.m1", "timeline.m2", "timeline.m3"}
 
 
+class _AgentOneReader:
+    async def resolve(self, tenant_id: str, source_agent_ref: str):
+        return AgentIdentityRead(
+            state="resolved",
+            canonical_agent_entity_id="agent-1",
+            evidence=(EvidenceRef(id="agent-1", type="entity", source="entities"),),
+        )
+
+
+class _GrantStore:
+    def __init__(self, grants: dict | None = None, *, fail: bool = False) -> None:
+        self.grants = grants or {}
+        self.fail = fail
+
+    async def find_by_id(self, grant_id: str):
+        if self.fail:
+            raise RuntimeError("delegation store down")
+        return self.grants.get(grant_id)
+
+    async def find_many(self, *, filters: dict, limit: int):
+        return [grant for grant in self.grants.values()
+                if grant["grantee_entity_id"] == filters["grantee_entity_id"]][:limit]
+
+
+def _author_grant(**overrides) -> dict:
+    grant = {
+        "delegation_id": "grant-1", "tenant_id": TENANT_A,
+        "grantor_entity_id": "principal-1", "grantee_entity_id": "agent-1",
+        "scope": {"actions": ["communication.author"],
+                  "resources": ["communication:provider-a:account-7:provider-conversation-9"]},
+        "starts_at": "2026-09-03T09:00:00Z", "created_at": "2026-09-03T09:00:00Z",
+    }
+    grant.update(overrides)
+    return grant
+
+
+def _delegated_author_fact(fact_id: str = "delegated-author-binding") -> dict:
+    fact = _signed_agent_author_fact(fact_id, principal_entity_id="principal-1")
+    fact["payload"]["delegation_grant_id"] = "grant-1"
+    return fact
+
+
+async def _agent_authorship(facts: list[dict], store: _GrantStore) -> dict:
+    provider = Communication360Provider(
+        sources=FakeSource(facts=facts),
+        agent_identity_reader=_AgentOneReader(),
+        delegation_repository=store,
+    )
+    request, context = await _make_context(
+        ProviderRegistry(), subject=ProjectionSubject(kind="agent", id="agent-1"),
+    )
+    result = await provider.project(request, context)
+    return next(section for section in result.sections if section.id == "summary").content[
+        "requiredSlotCoverage"
+    ]["agent_authorship"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("grant", [
+    _author_grant(),
+    # A grant outside the thread is a complete decision too: denied.
+    _author_grant(scope={"actions": ["communication.author"], "resources": ["communication:x:y:z"]}),
+])
+async def test_agent_authorship_available_when_every_author_has_an_event_time_decision(grant) -> None:
+    coverage = await _agent_authorship([_delegated_author_fact()], _GrantStore({"grant-1": grant}))
+
+    assert coverage["state"] == "available"
+    assert coverage["reason"] == (
+        "observed_agent_author_bindings_with_exact_event_time_delegation_decisions"
+    )
+    assert coverage["limitations"] == [
+        "agent_author_roster_completeness_unknown",
+        "agent_current_action_authority_not_evaluated",
+        "agent_authorship_freshness_sla_unconfigured",
+    ]
+    assert any(ref["id"] == "grant-1" for ref in coverage["evidenceRefs"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("facts, store", [
+    # No delegation reference recorded: the decision is unknown.
+    ([_signed_agent_author_fact("unreferenced", principal_entity_id="principal-1")],
+     _GrantStore({"grant-1": _author_grant()})),
+    # The delegation authority is unavailable.
+    ([_delegated_author_fact()], _GrantStore(fail=True)),
+    # The referenced grant is another principal's.
+    ([_delegated_author_fact()], _GrantStore({"grant-1": _author_grant(grantor_entity_id="other")})),
+])
+async def test_agent_authorship_stays_partial_without_complete_delegation_decisions(facts, store) -> None:
+    coverage = await _agent_authorship(facts, store)
+
+    assert coverage["state"] == "degraded"
+    assert "limitations" not in coverage
+
+
 @pytest.mark.parametrize(
     ("raw_category", "expected_category"),
     [

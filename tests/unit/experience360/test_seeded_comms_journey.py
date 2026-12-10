@@ -93,6 +93,12 @@ def test_the_recipients_reply_is_a_response_event(journey, key):
     assert slots["response_events"]["evidenceRefs"] >= 1
 
 
+def test_the_delegated_agent_authorship_is_available(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["communications360:agent"]}
+    assert slots["agent_authorship"]["state"] == "available"
+    assert slots["agent_authorship"]["evidenceRefs"] >= 2
+
+
 def test_the_journey_shows_its_communications(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
     assert slots["communications"]["state"] == "available"

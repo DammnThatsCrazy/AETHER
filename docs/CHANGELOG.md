@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:13f8a848b09f259a32d47e30c1a996e88283e232cc3538219e648417eda86dae"
+  "CHANGELOG.md": "sha256:9e38f60a31879bc42afeb6fc56842753d68b8f3fbc80eec2c7d026a340060f8d"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Communication360 Agent authorship reads available when every observed agent author binding has an exact event-time delegation decision (allowed or denied) and no read was capped; roster completeness, current authority and freshness stay disclosed. The seeded comms journey proves it with a delegated sending agent on the thread.
 - Staging turns on Cluster Targeting Intelligence (`AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED`) and classifies `/v1/targeting-intelligence` in the route registry (the API refused to boot with the flag on otherwise); the seeded campaign journey derives an exclusion-leakage finding and Campaign360 `anomalies` is proven available.
 - Campaign360 `anomalies` reads available when the exact targeting-leakage and campaign Risk360 reads both complete and record an output; `cohorts_syndicates` reads available when every explicit audience link, membership and relationship read resolves (seeded campaign journey links a consented buyer cluster).
 - Account360 `journeys` stays degraded when any member's own Profile360 journey read was capped or partial.

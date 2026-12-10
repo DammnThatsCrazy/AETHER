@@ -56,6 +56,9 @@ CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
 PROVIDER = "klaviyo"
 PROVIDER_ACCOUNT = "seed-klaviyo-account-1"
 PROVIDER_PROFILE = "seed-klaviyo-profile-1"
+AGENT_ENTITY = "seed-comms-agent-1"
+AGENT_PROFILE = "seed-klaviyo-agent-profile-1"
+DELEGATION_REF = "seed-klaviyo-delegation-1"
 LIFECYCLE = (
     ("evt-sent", "email_sent", "2026-11-25T08:00:00+00:00"),
     ("evt-delivered", "email_delivered", "2026-11-25T08:00:05+00:00"),
@@ -173,6 +176,31 @@ def _journey() -> dict:
                            if row.get("provider_profile_id") == PROVIDER_PROFILE)
         call("POST", f"/v1/comms/identities/{identity_id}/resolve",
              {"canonical_entity_id": profile_id})
+        # The tenant's sending agent writes on the recipient's behalf: its ESP
+        # sender profile resolves to an agent entity, and the recipient's
+        # delegation grants it communication.author on this thread.
+        call("POST", "/v1/entities", {"entity_id": AGENT_ENTITY, "entity_type": "agent",
+                                      "display_name": "Seed sending agent"})
+        call("POST", "/v1/comms/webhook", {"provider": PROVIDER, "events": [{
+            "event_type": f"{PROVIDER}.profile", "external_id": AGENT_PROFILE,
+            "occurred_at": "2026-11-25T07:59:30+00:00",
+            "properties": {"provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                           "provider_profile_id": AGENT_PROFILE,
+                           "recipient_email": "agent@seed.example"},
+        }]})
+        provisional = call("GET", "/v1/comms/identities/provisional")["data"]["items"]
+        agent_identity_id = next(row["identity_id"] for row in provisional
+                                 if row.get("provider_profile_id") == AGENT_PROFILE)
+        call("POST", f"/v1/comms/identities/{agent_identity_id}/resolve",
+             {"canonical_entity_id": AGENT_ENTITY})
+        call("POST", "/v1/delegations", {
+            "grantor_entity_id": profile_id, "grantee_entity_id": AGENT_ENTITY,
+            "scope": {"actions": ["communication.author"],
+                      "resources": [f"communication:{PROVIDER}:{PROVIDER_ACCOUNT}:{THREAD}"]},
+            "starts_at": "2026-11-25T08:00:00+00:00",
+            "metadata": {"provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                         "provider_delegation_ref": DELEGATION_REF},
+        })
         # The recipient's email marketing opt-in, recorded for the canonical
         # person the communication consent gate evaluates.
         call("POST", "/v1/consent/records", {
@@ -279,13 +307,20 @@ def _journey() -> dict:
 
         roster = {
             "conversation_id": THREAD, "provider_account_id": PROVIDER_ACCOUNT,
-            "completeness_state": "complete", "expected_binding_count": 1,
+            "completeness_state": "complete", "expected_binding_count": 2,
             "completeness_evidence_refs": [evidence("seed-roster-snapshot-1")],
             "bindings": [{
                 "binding_id": "seed-binding-recipient-1",
                 "source_identity": {"provider_profile_id": PROVIDER_PROFILE},
                 "role": "actor", "valid_from": "2026-11-25T08:00:00+00:00",
                 "evidence_refs": [evidence("seed-roster-role-1")],
+            }, {
+                "binding_id": "seed-binding-agent-author-1",
+                "source_identity": {"provider_profile_id": AGENT_PROFILE},
+                "role": "author", "valid_from": "2026-11-25T08:00:00+00:00",
+                "principal_source_identity": {"provider_profile_id": PROVIDER_PROFILE},
+                "provider_delegation_ref": DELEGATION_REF,
+                "evidence_refs": [evidence("seed-roster-role-2")],
             }],
             "membership": {"conversation_id": CONVERSATION, "external_thread_id": THREAD,
                            "evidence_refs": [evidence("seed-roster-membership-1")]},
@@ -329,6 +364,9 @@ def _journey() -> dict:
             ("profile360:recipient", "profile360", "entity", profile_id),
             ("communications360:conversation", "communications360", "thread", CONVERSATION),
             ("communications360:reply", "communications360", "message", REPLY),
+            # The delegated sending agent's own view: its author bindings and
+            # their event-time delegation decisions.
+            ("communications360:agent", "communications360", "agent", AGENT_ENTITY),
         ]
         if recipient_entity:
             reads.append(("risk360:recipient", "risk360", "entity", recipient_entity))
