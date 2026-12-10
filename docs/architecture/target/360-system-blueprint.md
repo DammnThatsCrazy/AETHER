@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:75fecfcdf189e451163f4bde1b2cc57167e6a7a2365bfea921c07caed8649374"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:2dacd67350a4b6c73102c08144bda655f2d88e14daec873da1924420e375c6d0"
 ---
 
 # 360 System Blueprint

@@ -12051,7 +12051,7 @@
             }
           ],
           "disclosedLimitations": [
-            "Metadata is bounded and always degraded when present because vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown."
+            "Metadata is bounded: vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown. A complete exact read of reported metadata joined to its cards and write-time policy is available; an incomplete read stays degraded."
           ]
         },
         {

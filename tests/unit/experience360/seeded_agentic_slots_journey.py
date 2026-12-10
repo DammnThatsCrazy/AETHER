@@ -179,6 +179,18 @@ def _journey() -> dict:
             "title": "Search reception", "summary": "Mixed reception in searches about the agent.",
             "source_memory_ids": ["mem_slots_agent_search_1"], "purpose": "agent",
         })
+        # The tenant's embedding producer reports the vector it wrote for that
+        # card: model, dimensions, store namespace and its own receipt. AETHER
+        # decides consent at write time; vector existence is not re-verified.
+        call("POST", "/v1/semantic/memory/embeddings/metadata", {
+            "embedding_id": "emb_slots_agent_card_1", "subject_ref": AGENT,
+            "card_ids": ["card_slots_agent_1"], "provider_id": "tenant-embedder",
+            "model_id": "text-embedding-seed", "model_version": "2026-11",
+            "dimensions": 768, "vector_store": "tenant-vectors", "namespace": "agent-memory",
+            "vector_ref": "tenant-vectors://agent-memory/card_slots_agent_1",
+            "producer_receipt_id": "seed-embed-receipt-1", "purpose": "agent",
+            "observed_at": "2026-11-21T12:00:00+00:00",
+        })
 
         # The tenant's own monitoring reports a policy flag on the agent: an
         # observed risk signal (never a policy evaluation by AETHER).

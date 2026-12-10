@@ -31,7 +31,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:75fecfcdf189e451163f4bde1b2cc57167e6a7a2365bfea921c07caed8649374"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:2dacd67350a4b6c73102c08144bda655f2d88e14daec873da1924420e375c6d0"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -551,7 +551,8 @@ touchpoints now resolve only explicitly recorded episode touchpoint IDs, with
 legacy records, complete link inventory, policy, freshness, and attribution
 links unknown; Risk360 anomaly events have only exact Gold alert and optional
 Bronze event evidence, without detector coverage or cause; and Memory360
-embedding metadata is degraded (vector existence and provider inventory unknown). Timing and
+embedding metadata is available only on a complete exact read (vector existence and provider
+inventory stay disclosed unknowns; an incomplete read is degraded). Timing and
 generic identifiers are not used to invent these links.
 The Value360 risk binding now requests only Risk360's narrow `financial_risk`
 section, excluding unrelated findings, poisoning evidence, policy flags, and

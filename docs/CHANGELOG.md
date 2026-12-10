@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:8d5170d0fad9a1db3b6083dd15df432b9eaad44d2c4998935199be2b06c5336c"
+  "CHANGELOG.md": "sha256:a3261902b358fe6831b5355110c408ef01dd6101fa674a5e15b0e6166bcdc486"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Memory360 embedding metadata reads available on a complete exact read (every reported row joined to its cards and write-time consent decision, nothing truncated); vector existence, provider inventory and freshness stay disclosed. The seeded agentic journey reports an embedding for the agent's context card.
 - Journey360 recommended actions: `POST /v1/journeys/{journey_id}/action-intents` records a governed, non-executable action intent on the current version with server-derived version, step and actor evidence. The Journey provider now accepts intent step evidence from the canonical journey step store (it previously checked a source the writer never produced, so no intent could be read). The seeded comms journey proves the slot.
 - Communication360 Agent authorship reads available when every observed agent author binding has an exact event-time delegation decision (allowed or denied) and no read was capped; roster completeness, current authority and freshness stay disclosed. The seeded comms journey proves it with a delegated sending agent on the thread.
 - Staging turns on Cluster Targeting Intelligence (`AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED`) and classifies `/v1/targeting-intelligence` in the route registry (the API refused to boot with the flag on otherwise); the seeded campaign journey derives an exclusion-leakage finding and Campaign360 `anomalies` is proven available.

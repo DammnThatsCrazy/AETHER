@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
   "services/api/identity/": "sha256:ed87bb6eee6865e4f916851a375e63367af863830132826904934d7088f09ea8"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
-  "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
+  "services/api/intelligence/": "sha256:50dcd71b5ba36ff99b45cc8301fa0bc7efad050867ea30b264621dbc39b23445"
   "services/api/journeys/": "sha256:ef9f8bf08d29dfb81e781ff99acd3363cfe94d866de6d444b509df74a30ff973"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2669,8 +2669,10 @@ the subject currently consents to it; AETHER records and persists its
 denied decision refuses the write (403) and an unreachable authority fails
 closed (503); a memory cannot cite a caller-supplied decision, while a card or
 embedding names exactly one of `purpose` or an existing `policy_decision_ref`.
-Memory360 `embeddings_meta` stays degraded when present (vector existence and
-provider inventory are unknown). These gaps need tenant-scoped source records with evidence and policy/freshness
+Memory360 `embeddings_meta` is available when every reported metadata row on an
+untruncated page joins its cards and write-time consent decision; vector
+existence, provider inventory and freshness stay disclosed limitations, and an
+incomplete read stays degraded. These gaps need tenant-scoped source records with evidence and policy/freshness
 semantics before providers can connect them.
 
 WO-08 slot work (seeded public-route proofs in `tests/unit/experience360/`):

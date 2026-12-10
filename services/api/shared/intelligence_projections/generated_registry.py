@@ -4632,7 +4632,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("consent_policy_decisions", "semantic_context_cards", "semantic_embedding_metadata"),
                 "description": "Append-only exact tenant/subject embedding producer metadata linked through canonical context cards and source evidence.",
-                "disclosedLimitations": ("Metadata is bounded and always degraded when present because vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown.",),
+                "disclosedLimitations": ("Metadata is bounded: vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown. A complete exact read of reported metadata joined to its cards and write-time policy is available; an incomplete read stays degraded.",),
                 "id": "embeddings_meta",
                 "projectionBindings": [
                     {

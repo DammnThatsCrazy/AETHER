@@ -60,8 +60,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # consent decision AETHER recorded at write time.
         # policy_state: that write-time decision plus the agent subject's
         # current consent for the purpose it was written under.
-        "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "policy_state",
-                      "semantic_summary", "source_links", "topics"),
+        # embeddings_meta: the tenant's embedding producer reports the vector
+        # it wrote for that card, joined to the card and its write-time
+        # consent decision (vector existence is a disclosed limitation).
+        "memory360": ("cards", "conflicts", "decay", "embeddings_meta", "evidence_trace",
+                      "memories", "policy_state", "semantic_summary", "source_links", "topics"),
         # policy_flags: the tenant reports agent risk over the observability
         # route; it is read back as an exact current reported observation.
         "risk360": ("policy_flags",),
@@ -281,7 +284,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "location360": (
         'value',
     ),
-    "memory360": ('embeddings_meta',),
     "profile360": (
         'likely_next_states',
     ),
