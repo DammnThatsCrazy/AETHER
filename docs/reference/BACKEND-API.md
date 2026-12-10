@@ -52,11 +52,11 @@ source_hashes:
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
-  "services/api/intelligence/": "sha256:5d3ace8a8126378add8cd0fc2587d7d1fe69afd0ea02c0d6493d193532ffb7c5"
-  "services/api/journeys/": "sha256:700676a456dbb21b2bf728e4b0a434abfd718058704e55d882c6cd2945e23da5"
+  "services/api/intelligence/": "sha256:7fe501c733b51106601dcc6fe65208eff8796d8c337ec7b4f34dd938872d442a"
+  "services/api/journeys/": "sha256:9f614f5491a8107e71cae26563d9993a1206ccfabd0aabd248dc2fab463faa41"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:c99b3a94a95a5fa4c37b85da00f3741ccce4aabf782ae8daa495071333f26908"
+  "services/api/value/": "sha256:283889eab26b1ebd3b415b5a9d06875379048fe1a3b847adadfd9e5259d3b797"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2287,7 +2287,9 @@ no amounts). It is bound to an account only when the subscription's
 `metadata.aether_account_id` names an existing `account` or `organization`
 entity in the same tenant; untagged subscriptions stay unbound and never reach
 Account360. A newer Stripe event replaces an older one; a redelivery never
-regresses it. Subscription events never become funding sessions. A complete,
+regresses it. Distinct events with the same one-second `created` resolve by
+lifecycle order (deleted, then updated, then created), then a terminal status,
+then event id, so any delivery order converges. Subscription events never become funding sessions. A complete,
 timestamped, untruncated contract read is available, with the freshness SLA
 disclosed (`account_contract_freshness_sla_unconfigured`).
 Account360's `profiles` slot follows
@@ -2612,7 +2614,10 @@ from shared devices. After the Silver writer stores identity sightings with a
 device id (`login_succeeded`, `signup_completed`, `sso_observed`,
 `identity_verified`, `device_registered`), two people resolved from distinct
 SDK users on that device are promoted as an undirected edge, provided their
-sightings come from at least two independent `context.surface` values. Each person
+sightings come from at least two independent `context.surface` values (persisted
+on `silver_identity_evidence_facts.surface` since revision
+`20261212_silver_identity_evidence_surface`; earlier rows carry none and do not
+count). Each person
 then receives an `identity` RiskSignal (source `shared_device_context`) citing
 that edge's own sighting event ids. With analytics consent for both endpoints,
 the slot is available as correlated context. Policy, freshness, trust,
@@ -2684,7 +2689,7 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
-Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at`; an open request window is the campaign lifetime (start date to end date or now, UTC days; the registry's `start_at`/`end_at` are read as those days). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. Attributed revenue requires each active credit's run completion to be no earlier than its conversion's last adjustment. The slot binds Campaign360's own `performance` section (state `available` only when the attributed outcome is measured and spend is complete, `degraded` when either is partial), so unrelated Economic360 aggregates no longer cap it; Economic360 claims carry only Economic360's own slot ids and are rejected if requested for Campaign360 `performance`.
+Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at`; an open request window is the campaign lifetime (start date to end date or now, UTC days; the registry's `start_at`/`end_at` are read as those days). Every totaled spend row must also lie inside that window; a row past it keeps spend partial (`campaign_spend_rows_extend_beyond_attested_window`). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. Attributed revenue requires each active credit's run completion to be no earlier than its conversion's last adjustment. The slot binds Campaign360's own `performance` section (state `available` only when the attributed outcome is measured and spend is complete, `degraded` when either is partial), so unrelated Economic360 aggregates no longer cap it; Economic360 claims carry only Economic360's own slot ids and are rejected if requested for Campaign360 `performance`.
 
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
@@ -2951,7 +2956,9 @@ Commerce360
 catalog revisions. Provider product syncs carry each variant's price, currency,
 `available` flag and stock onto its offer revision; when every live offer
 reports price, currency and `availableForSale` the slot is available, with
-per-offer terms and an `offer_terms` claim each. It is the provider snapshot at
+per-offer terms and an `offer_terms` claim each. Replaying a revision stored
+before these terms existed fills only the terms it never carried; its other
+fields never change. It is the provider snapshot at
 the revision's `observedAt`, not live inventory. Location360 `timezone` reads only explicit source
 assertions recorded for the exact canonical location fact. When the server's
 IP lookup that located a network-egress place also names that place's IANA
@@ -4151,7 +4158,7 @@ Unified cross-rail journey compilation — Web2, Web3, agent, x402, and campaign
 | GET | `/v1/journeys/{id}/transitions` | Transition type summary between steps |
 | GET | `/v1/journeys/{id}/explain` | Identity evidence and confidence explanation |
 | POST | `/v1/journeys/{id}/rebuild` | Trigger a manual journey recompile |
-| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it |
+| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it. A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version; `409` if the pointer keeps moving after five attempts |
 | GET | `/v1/journeys/stage-definitions/current` | The tenant's current stage definition version (404 when none is declared) |
 | GET | `/v1/profiles/{profile_id}/unified-journey` | Current journey for a profile (Profile360 integration) |
 | POST | `/v1/web3/status-change` | Receive a Web3 tx status update from the chain indexer; updates `canonical_activity` and triggers journey rebuilds |
