@@ -151,6 +151,13 @@ _EVENT_RANK = {
     "customer.subscription.updated": 2,
     "customer.subscription.deleted": 3,
 }
+MAX_WRITE_ATTEMPTS = 5
+
+
+class SubscriptionContractConflict(RuntimeError):
+    """Concurrent events kept moving the stored contract; the delivery should retry."""
+
+
 _TERMINAL_STATUSES = frozenset({"cancelled", "expired"})
 
 
@@ -197,15 +204,6 @@ async def record_stripe_subscription_event(
     observed_at = _instant(created)
     repo = repository or AccountSubscriptionContractRepository()
     record_id = f"{PROVIDER}:{tenant_id}:{terms['subscription_id']}"
-    existing = await repo.find_by_id(record_id)
-    if (
-        isinstance(existing, dict)
-        and existing.get("tenant_id") == tenant_id
-        and isinstance(existing.get("source_event_created"), (int, float))
-        and isinstance(created, (int, float))
-        and not _supersedes(existing, event_type, provider_event_id, created, terms)
-    ):
-        return existing
     account_id = await _account_entity(tenant_id, terms.pop("account_ref"))
     subscription_id = terms.pop("subscription_id")
     row = {
@@ -220,13 +218,38 @@ async def record_stripe_subscription_event(
         "source_event_created": created if isinstance(created, (int, float)) else None,
         "updated_at": observed_at,
     }
-    return await repo.insert(record_id, row)
+    # The ordering decision and the write are one compare-and-set: the row is
+    # created only if absent, or replaced only while it still holds the event
+    # this call compared against. Two overlapping webhooks therefore cannot
+    # both pass ``_supersedes`` on the same stored row and let the older one
+    # land last; the loser re-reads and re-decides.
+    for _ in range(MAX_WRITE_ATTEMPTS):
+        existing = await repo.find_by_id(record_id)
+        if not isinstance(existing, dict) or existing.get("tenant_id") != tenant_id:
+            if existing is None and await repo.insert_if_absent(record_id, dict(row), tenant_id):
+                return dict(row)
+            if existing is not None:
+                return None  # a row this tenant does not own is never replaced
+            continue
+        if (
+            isinstance(existing.get("source_event_created"), (int, float))
+            and isinstance(created, (int, float))
+            and not _supersedes(existing, event_type, provider_event_id, created, terms)
+        ):
+            return existing
+        expected = {"source_event_id": existing.get("source_event_id")}
+        if await repo.replace_if_matches(
+            record_id, {**row, "created_at": existing.get("created_at")}, tenant_id, expected,
+        ):
+            return {**row, "created_at": existing.get("created_at")}
+    raise SubscriptionContractConflict(f"subscription {subscription_id} changed concurrently; retry")
 
 
 __all__ = [
     "ACCOUNT_METADATA_KEY",
     "AccountSubscriptionContractRepository",
     "SUBSCRIPTION_EVENT_TYPES",
+    "SubscriptionContractConflict",
     "contract_terms",
     "record_stripe_subscription_event",
 ]

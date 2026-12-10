@@ -34,6 +34,9 @@ DEFINITION_SOURCE = "journey_stage_definitions"
 MAX_STAGES = 20
 MAX_MATCHERS_PER_STAGE = 25
 MAX_RECORD_ATTEMPTS = 5
+# Version ids already taken past the current pointer (a declaration that
+# wrote its version row but never moved the pointer) are skipped, not retried.
+MAX_VERSION_PROBES = 64
 _STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 _ROLES = {role.value for role in JourneyAcquisitionRole}
 
@@ -144,22 +147,34 @@ class JourneyStageDefinitionRepository(TenantOwnedRepository):
         # overlapping declarations can never share (or rewrite) a version id.
         # The current pointer moves by compare-and-set from the version that
         # was read; a writer that loses either race re-reads and tries again.
+        next_version = 1
         for _ in range(MAX_RECORD_ATTEMPTS):
             previous = await self.current(tenant_id)
-            version = int(previous.get("version") or 0) + 1 if previous else 1
-            version_id = f"jsd_{_digest(tenant_id, str(version))}"
-            payload = {
-                "tenant_id": tenant_id,
-                "version": version,
-                "version_id": version_id,
-                "stages": stages,
-                "declared_by": declared_by,
-                "declared_at": declared_at.isoformat(),
-            }
-            if not await repo.insert_if_absent(
-                version_id, {**payload, "definition_id": version_id}, tenant_id
-            ):
-                continue
+            version = max(int(previous.get("version") or 0) + 1 if previous else 1, next_version)
+            payload: dict[str, Any] = {}
+            # An occupied id is either a concurrent writer's version (whose
+            # pointer move then fails our compare-and-set below) or an orphan
+            # left by an interrupted declaration. Either way the next free id
+            # is above it, so allocation advances instead of re-deriving the
+            # same occupied id from the pointer forever.
+            for _probe in range(MAX_VERSION_PROBES):
+                version_id = f"jsd_{_digest(tenant_id, str(version))}"
+                payload = {
+                    "tenant_id": tenant_id,
+                    "version": version,
+                    "version_id": version_id,
+                    "stages": stages,
+                    "declared_by": declared_by,
+                    "declared_at": declared_at.isoformat(),
+                }
+                if await repo.insert_if_absent(
+                    version_id, {**payload, "definition_id": version_id}, tenant_id
+                ):
+                    break
+                version += 1
+            else:
+                raise StageDefinitionConflict("no free stage definition version id; retry")
+            next_version = version + 1
             pointer = {**payload, "definition_id": current_id}
             if previous is None:
                 moved = await repo.insert_if_absent(current_id, pointer, tenant_id)

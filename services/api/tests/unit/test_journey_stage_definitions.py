@@ -118,9 +118,32 @@ def test_overlapping_declarations_never_share_or_rewrite_a_version(monkeypatch):
 
     a, b = asyncio.run(run())
     assert a["version_id"] != b["version_id"]
-    assert (a["version"], b["version"]) == (1, 2)
+    # The loser's stale read leaves one never-current version row (v2); its
+    # retry allocates above it instead of re-deriving an occupied id.
+    assert (a["version"], b["version"]) == (1, 3)
     view = repo.for_tenant("tenant-race")
     stored_a = asyncio.run(view.find_by_id(a["version_id"]))
     assert [s["stage_id"] for s in stored_a["stages"]] == ["a"]
     current = asyncio.run(original_current(repo, "tenant-race"))
     assert current["version_id"] == b["version_id"]
+
+
+def test_orphaned_version_rows_do_not_block_later_declarations():
+    """A declaration that wrote its version row but never moved the pointer."""
+    from journeys.stages import definitions as d
+    from repositories.repos import _IN_MEMORY_STORES
+
+    _IN_MEMORY_STORES.pop(d.DEFINITIONS_TABLE, None)
+    repo = d.JourneyStageDefinitionRepository()
+    definition = d.JourneyStageDefinitionInput.model_validate(DEFINITION)
+    first = asyncio.run(repo.record("t-orphan", definition, declared_by="u1"))
+    view = repo.for_tenant("t-orphan")
+    for version in (2, 3, 4, 5, 6, 7):  # more orphans than MAX_RECORD_ATTEMPTS
+        version_id = f"jsd_{d._digest('t-orphan', str(version))}"
+        assert asyncio.run(view.insert_if_absent(version_id, {
+            "tenant_id": "t-orphan", "version": version, "version_id": version_id,
+            "definition_id": version_id, "stages": [],
+        }, "t-orphan"))
+    later = asyncio.run(repo.record("t-orphan", definition, declared_by="u2"))
+    assert (first["version"], later["version"]) == (1, 8)
+    assert asyncio.run(repo.current("t-orphan"))["version_id"] == later["version_id"]

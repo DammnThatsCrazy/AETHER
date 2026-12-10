@@ -53,10 +53,10 @@ source_hashes:
   "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:7fe501c733b51106601dcc6fe65208eff8796d8c337ec7b4f34dd938872d442a"
-  "services/api/journeys/": "sha256:9f614f5491a8107e71cae26563d9993a1206ccfabd0aabd248dc2fab463faa41"
+  "services/api/journeys/": "sha256:c3670e6a886be30726ca6219d602f1016db538f625d57fdd944795c8f0fef3dd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:283889eab26b1ebd3b415b5a9d06875379048fe1a3b847adadfd9e5259d3b797"
+  "services/api/value/": "sha256:6dce7f6dd48e764ee68d124495bedbd8e9b38f352f49281a3adb722cbd1df50b"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2289,7 +2289,7 @@ entity in the same tenant; untagged subscriptions stay unbound and never reach
 Account360. A newer Stripe event replaces an older one; a redelivery never
 regresses it. Distinct events with the same one-second `created` resolve by
 lifecycle order (deleted, then updated, then created), then a terminal status,
-then event id, so any delivery order converges. Subscription events never become funding sessions. A complete,
+then event id, so any delivery order converges. The ordering check and the write are one compare-and-set on the stored row, so of two overlapping webhooks for the same subscription an older one can never land last; a delivery that keeps losing that race fails so the provider retries it. Subscription events never become funding sessions. A complete,
 timestamped, untruncated contract read is available, with the freshness SLA
 disclosed (`account_contract_freshness_sla_unconfigured`).
 Account360's `profiles` slot follows
@@ -4158,7 +4158,7 @@ Unified cross-rail journey compilation — Web2, Web3, agent, x402, and campaign
 | GET | `/v1/journeys/{id}/transitions` | Transition type summary between steps |
 | GET | `/v1/journeys/{id}/explain` | Identity evidence and confidence explanation |
 | POST | `/v1/journeys/{id}/rebuild` | Trigger a manual journey recompile |
-| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it. A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version; `409` if the pointer keeps moving after five attempts |
+| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it. A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version. Version ids already taken above the current pointer (a declaration interrupted after writing its version row) are skipped, so an orphaned version never blocks later declarations; `409` if the pointer keeps moving after five attempts |
 | GET | `/v1/journeys/stage-definitions/current` | The tenant's current stage definition version (404 when none is declared) |
 | GET | `/v1/profiles/{profile_id}/unified-journey` | Current journey for a profile (Profile360 integration) |
 | POST | `/v1/web3/status-change` | Receive a Web3 tx status update from the chain indexer; updates `canonical_activity` and triggers journey rebuilds |

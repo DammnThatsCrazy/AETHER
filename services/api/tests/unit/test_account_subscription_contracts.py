@@ -47,6 +47,21 @@ class _Repo:
         self.rows[record_id] = dict(row)
         return self.rows[record_id]
 
+    async def insert_if_absent(self, record_id, row, tenant_id):
+        if record_id in self.rows:
+            return False
+        self.rows[record_id] = dict(row)
+        return True
+
+    async def replace_if_matches(self, record_id, row, tenant_id, expected):
+        stored = self.rows.get(record_id)
+        if stored is None or stored.get("tenant_id") != tenant_id:
+            return False
+        if any(stored.get(k) != v for k, v in expected.items()):
+            return False
+        self.rows[record_id] = dict(row)
+        return True
+
 
 @pytest.fixture
 def accounts(monkeypatch):
@@ -165,3 +180,36 @@ async def test_same_second_create_and_delete_converge_on_the_deletion(accounts, 
     # A redelivery of the same deletion changes nothing.
     again = await contracts.record_stripe_subscription_event(TENANT, repository=repo, **delete)
     assert again["source_event_id"] == "evt_b"
+
+
+@pytest.mark.asyncio
+async def test_an_older_event_racing_a_newer_cancellation_never_lands_last(accounts):
+    """Both webhooks read the same stored row; the older one must lose its write."""
+    repo = _Repo()
+    create = dict(event_type="customer.subscription.created", provider_event_id="evt_a",
+                  payload=_event(_subscription(), event_id="evt_a", created=1761984100))
+    update = dict(event_type="customer.subscription.updated", provider_event_id="evt_b",
+                  payload=_event(_subscription(), event_id="evt_b", created=1761984200,
+                                 event_type="customer.subscription.updated"))
+    cancel = dict(event_type="customer.subscription.deleted", provider_event_id="evt_c",
+                  payload=_event(_subscription(status="canceled", ended_at=1761984300),
+                                 event_id="evt_c", created=1761984300,
+                                 event_type="customer.subscription.deleted"))
+    await contracts.record_stripe_subscription_event(TENANT, repository=repo, **create)
+
+    original_find = repo.find_by_id
+    raced = {"done": False}
+
+    async def find_then_race(record_id):
+        snapshot = await original_find(record_id)
+        if not raced["done"]:
+            # The cancellation commits after the update read the row.
+            raced["done"] = True
+            await contracts.record_stripe_subscription_event(TENANT, repository=repo, **cancel)
+        return snapshot
+
+    repo.find_by_id = find_then_race
+    row = await contracts.record_stripe_subscription_event(TENANT, repository=repo, **update)
+    stored = next(iter(repo.rows.values()))
+    assert (stored["contract_status"], stored["source_event_id"]) == ("cancelled", "evt_c")
+    assert row["source_event_id"] == "evt_c"
