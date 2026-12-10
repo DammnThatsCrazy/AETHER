@@ -40,6 +40,8 @@ ANONYMOUS = "seed-campaign-anon-1"
 USER = os.environ.get("WORLD_USER", "seed-campaign-user-1")
 SESSION = "seed-campaign-session-1"
 #: A well-formed canonical campaign UUID the seeded tenant does not own.
+MARKOV_HISTORY_CONVERTING = 1000
+MARKOV_HISTORY_NULL = 200
 FORGED_CAMPAIGN_ID = "00000000-0000-4000-8000-00000000f0f0"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
 TARGET_CLUSTER = "seed-campaign-cluster-prospects"
@@ -232,6 +234,38 @@ def _journey() -> dict:
                 break
             time.sleep(0.5)
 
+        # The tenant trains its Markov chain on its own journey history (the
+        # buyer's converting path plus earlier journeys over the same channels,
+        # converting and not), then runs Markov attribution for each campaign
+        # conversion: the run records the training version, and each credit
+        # carries the chain's training coverage as its model confidence.
+        from journeys.measurement.repositories.journey_repo import JourneyRepository
+
+        async def _seed_history() -> list[str]:
+            repo = JourneyRepository()
+            current = await repo.list_current(TENANT, limit=200)
+            paths = [list(j.get("channel_sequence") or []) for j in current
+                     if j.get("conversion_ids") and j.get("channel_sequence")]
+            path = paths[0] if paths else []
+            if path:
+                for i in range(MARKOV_HISTORY_CONVERTING + MARKOV_HISTORY_NULL):
+                    converted = i < MARKOV_HISTORY_CONVERTING
+                    await repo.create_version({
+                        "tenant_id": TENANT, "journey_id": f"seed-markov-history-{i}",
+                        "journey_state": "closed",
+                        "channel_sequence": path if converted else path[:1] + ["direct"],
+                        "conversion_ids": [f"seed-markov-history-conv-{i}"] if converted else [],
+                    })
+            return path
+
+        markov_path = client.portal.call(_seed_history)
+        markov_training = call("POST", "/v1/attribution/markov/train", {})["data"]
+        markov_runs = [
+            call("POST", "/v1/attribution/runs",
+                 {"conversion_id": conversion_id, "model_type": "markov"})["data"]
+            for conversion_id in sorted(wanted)
+        ] if markov_training.get("state") == "trained" else []
+
         # The tenant declares who the campaign must not reach (existing
         # customers), snapshots eligibility, then records what the ad provider
         # reported reaching. The provider reached the excluded cluster, so the
@@ -306,6 +340,10 @@ def _journey() -> dict:
     return {"steps": steps, "batch_accepted": batch.get("accepted"),
             "batch_events": batch.get("events"), "conversions": len(conversions),
             "attribution_runs": attribution_runs, "leakage_findings": leakage_findings,
+            "markov_path": markov_path, "markov_training_state": markov_training.get("state"),
+            "markov_runs": [{"model_type": r.get("model_type"), "model_version": r.get("model_version"),
+                             "status": r.get("status"), "model_confidence": r.get("model_confidence")}
+                            for r in markov_runs],
             "frames": frames}
 
 

@@ -6589,7 +6589,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "attribution_credits", "attribution_runs", "canonical_conversions", "model_governance"),
-                "description": "Evidence-linked, model-reported attribution confidence only; not a calibrated estimate of realized value or ROI.",
+                "description": "Evidence-linked, model-reported attribution confidence only (for Markov runs, the share of credited touchpoints whose channel the tenant's trained chain covers); not a calibrated estimate of realized value or ROI.",
                 "disclosedLimitations": ("Exact conversion/run/credit-linked model-reported confidence binds model_governance through durable exact tenant/run/config snapshot lineage and authenticated administrator approval or rejection with actor, permission and authorization-time provenance. A separately identified value-credit-temporal-eligibility.v1 evaluation rejoins bounded canonical credit, conversion and touchpoint samples and validates its manifest and temporal eligibility metric; it does not calibrate model-reported confidence. Missing, changed, conflicting, future or truncated evidence remains unknown. Confidence calibration remains unvalidated; independent attribution correctness, causal value, credit-weight validity, historical config immutability, applicability to realized value and complete producer coverage remain unknown.",),
                 "id": "confidence",
                 "projectionBindings": [

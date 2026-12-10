@@ -53,10 +53,10 @@ source_hashes:
   "services/api/identity/": "sha256:b149a280bb5a02a882a21676f2eaaf93ff4027f64fd1bd8f46105b907b985b93"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:50dcd71b5ba36ff99b45cc8301fa0bc7efad050867ea30b264621dbc39b23445"
-  "services/api/journeys/": "sha256:ef9f8bf08d29dfb81e781ff99acd3363cfe94d866de6d444b509df74a30ff973"
+  "services/api/journeys/": "sha256:a0a5f94653a843f0ee2c36284c8443dacad1935ecf53e11aa515bae7891c01eb"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:d0e375ee846fe1f2daea0350e0f5f5424620bb8a1835f2fa04eca0c6ae4ffaec"
+  "services/api/value/": "sha256:94eae9e3b91ee7fd4b404b4643e8a65b36c265ff60e91744448f9a9657cee1d9"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -1180,6 +1180,28 @@ mutate attribution history. Credit revenue is in the conversion's normalized
 currency (USD: native amount × the conversion's recorded `exchange_rate`); a
 conversion whose currency has no known FX rate is attributed with null revenue
 and excluded from the revenue totals rather than counted 1:1.
+
+**Tenant Markov attribution:**
+
+`POST /v1/attribution/markov/train` trains the tenant's Markov removal-effect
+model from its own current journey versions (at most 50,000): each journey's
+`channel_sequence`, reduced to channels, is one path, converting when the
+version records a canonical conversion. It persists one record per tenant
+(`attribution_markov_models`) with a `state` of `trained`, `insufficient_data`
+(fewer than 1,000 converting journeys) or `source_truncated` (the read passed
+the bound), an exact `model_version` (`markov-` plus a hash of the training
+paths), the journey counts and the normalized removal effect per channel.
+
+`POST /v1/attribution/runs` with `model_type: "markov"` uses that record: the
+run records its `model_version` and training counts in the model snapshot, and
+the run and each credit carry `model_confidence`, the share of credited
+touchpoints whose channel the trained chain covers (training coverage, not
+calibrated accuracy). A tenant without a trained record is refused with
+`markov_model_not_trained` before a run is created; a conversion none of whose
+channels the chain covers fails the run with
+`markov_model_covers_no_conversion_channel` rather than silently using the
+position-based fallback. Automatic conversion attribution keeps its default
+model.
 
 **Legacy SourceInfo response shape remains compatible:**
 ```json

@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR attribution repository diff: bounded credit reads and exact active journey-run joins were added; run creation, failure status, and this recovery procedure are unchanged."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:6c33e3ba20f8e1c28e94fee0ed766c51c34a10e3384548bb018b30e82f66ecf9"
+  "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:a9189c9e2c5f877b472701b4926bf1473c8357ef4592c40f6cc7c81796d0163e"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:04ebfa2e19aaf0049b481b41f309f0e02716e1746099a4fc056188cf537ae792"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -79,11 +79,13 @@ unverified: only a score marked `server_derived` on its row counts.
    | `invalid_conversion_timestamp` | The conversion's `occurred_at` is missing or cannot be parsed, so the engine cannot anchor the lookback window. |
    | `touchpoint_missing` in `exclusion_reasons` | A journey referenced a touchpoint row that could not be loaded. The touchpoint is excluded; this is not by itself a failed-run reason. |
    | `Attribution run <id> disappeared before completion` | The repository could not complete the run row created by the engine. Inspect repository and database logs for the same run ID. |
+   | `markov_model_covers_no_conversion_channel` | A `markov` run's touchpoint channels are all absent from the tenant's trained chain, so the run fails instead of using the position-based fallback. |
    | Any other `failure_reason` | The engine stores the caught exception text, truncated to 500 characters; it does not normalize these into a fixed error-code set. Correlate the text with backend logs. |
 
    Some request errors happen before a run row is created: a conversion that is
    missing for the tenant, not attribution-eligible, or an explicitly requested
-   model configuration that cannot be found. A missing requested model config
+   model configuration that cannot be found, or a `markov` request from a
+   tenant without a trained Markov record (`markov_model_not_trained`). A missing requested model config
    fails before a first run; a recompute without an override reuses the prior
    run's model snapshot.
 
@@ -111,6 +113,7 @@ unverified: only a score marked `server_derived` on its row counts.
 | Missing touchpoint rows | Inspect `excluded_touchpoint_ids` and `exclusion_reasons`; repair source data as appropriate. Missing touchpoints are excluded and do not alone fail the run. |
 | Empty `input_touchpoint_ids` for a profile conversion | Profile conversions read touchpoints by canonical id and by each SDK user id verified to resolve to that entity alone; an unresolved, ambiguous, or truncated crosswalk is not widened. Resolve the identity and re-run. |
 | Explicit model config unavailable | Restore the config or choose a valid model config. Recomputes without an override reuse the prior run's immutable snapshot. |
+| `markov_model_not_trained` or `markov_model_covers_no_conversion_channel` | Train the tenant chain with `POST /v1/attribution/markov/train` and check its `state`: training needs at least 1,000 converting current journeys and a read within the 50,000-journey bound, and the chain covers only channels seen in that history. Otherwise run the conversion with a non-Markov model. |
 | Transient dependency/database exception | Resolve the exception shown in `failure_reason` and correlated logs, then re-trigger the conversion. |
 | Credit-weight reconciliation log | Inspect measurement logs and model behavior; the current engine logs this condition but does not mark the run failed for it. |
 | Old/missing source classifier version | Run tenant-scoped source-classification repair in Kyber, then verify the linked recomputed run and reconciliation |

@@ -39,7 +39,8 @@ MUST_BE_AVAILABLE = {
     # observation that reached the excluded cluster.
     "campaign360": {"anomalies", "attribution", "campaign_identity", "cohorts_syndicates",
                     "evidence_trace"},
-    "value360": {"campaign_and_attribution_context"},
+    # confidence: the Markov runs' training coverage on their exact credits.
+    "value360": {"campaign_and_attribution_context", "confidence"},
 }
 MUST_PRESENT = {
     "campaign360": {
@@ -64,13 +65,13 @@ MUST_PRESENT = {
 }
 #: Slots whose own read is complete but finds nothing for this campaign: no
 #: completed payment on a supported Web2/Web3 rail (the payment-rails producer
-#: is off in staging) and no model-reported attribution confidence. They read
+#: is off in staging). They read
 #: ``empty`` rather than being capped by an unrelated source (AI execution cost
 #: has no campaign scope).
 #: ``measured_outcomes`` reads the durable outcome-truth store, which holds
 #: outcomes only for paid, reconciled orders; this campaign's SDK conversions
 #: carry no payment ledger, so the exact subject read finds no outcome rows.
-MUST_BE_EMPTY = {"value360": {"confidence", "measured_outcomes", "web2_value", "web3_value"}}
+MUST_BE_EMPTY = {"value360": {"measured_outcomes", "web2_value", "web3_value"}}
 
 
 @pytest.fixture(scope="module")
@@ -101,11 +102,27 @@ def test_every_step_succeeds_and_the_session_converts_and_attributes(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
     assert journey["batch_accepted"] == 5, journey["batch_events"]
     # order_completed and the generic conversion are both canonical, and each
-    # was attributed automatically (no POST /v1/attribution/runs).
+    # was attributed automatically (the default runs need no
+    # POST /v1/attribution/runs; only the Markov runs below are requested).
     assert journey["conversions"] == 2
     assert journey["attribution_runs"] == ["complete", "complete"]
     # The provider reached the one excluded cluster: one leakage finding.
     assert journey["leakage_findings"] == 1
+
+
+def test_markov_runs_report_their_training_version_and_coverage(journey):
+    # The tenant trained its chain on its own journey history; each campaign
+    # conversion's Markov run records that exact training version, and the
+    # chain covers every attributed channel, so coverage (model confidence) is 1.
+    assert journey["markov_training_state"] == "trained"
+    assert journey["markov_path"]
+    runs = journey["markov_runs"]
+    assert len(runs) == 2
+    versions = {run["model_version"] for run in runs}
+    assert len(versions) == 1 and next(iter(versions)).startswith("markov-")
+    assert all(run["model_type"] == "markov" and run["status"] == "complete" for run in runs)
+    assert all(run["model_confidence"] == 1.0 for run in runs)
+    assert _states(journey, "value360")["confidence"]["state"] == "available"
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))

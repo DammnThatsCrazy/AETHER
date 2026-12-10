@@ -150,6 +150,16 @@ class AttributionEngine:
         engaged_view_threshold_ms = int(
             model_config.get("engaged_view_threshold_ms", 0)
         )
+        # Markov runs use the tenant's persisted trained chain: the run records
+        # that exact training version, and an untrained tenant is refused rather
+        # than silently attributed by the position-based fallback.
+        markov_model = None
+        markov_record: dict[str, Any] = {}
+        if effective_model == "markov":
+            from journeys.measurement.engine.markov_training import load_trained_model
+
+            markov_model, markov_record = await load_trained_model(tenant_id)
+            effective_model_version = str(markov_record["model_version"])
         model_config_snapshot = {
             **model_config,
             "model_config_id": (
@@ -163,6 +173,17 @@ class AttributionEngine:
             "fraud_policy": effective_fraud_policy,
             "direct_traffic_policy": effective_direct_policy,
             "engaged_view_threshold_ms": engaged_view_threshold_ms,
+            **(
+                {
+                    "markov_training": {
+                        "converting_journeys": markov_record.get("converting_journeys"),
+                        "null_journeys": markov_record.get("null_journeys"),
+                        "trained_at": markov_record.get("trained_at"),
+                    }
+                }
+                if markov_model is not None
+                else {}
+            ),
         }
 
         # 2. Create pending run
@@ -299,7 +320,11 @@ class AttributionEngine:
             )
 
             # 6. Run attribution model
-            result = await _resolver.resolve(
+            resolver = _resolver
+            if markov_model is not None:
+                resolver = AttributionResolver(_resolver.config)
+                resolver.register_model(markov_model)
+            result = await resolver.resolve(
                 user_id=profile_id or conversion_id,
                 event={
                     "event_type": "conversion",
@@ -317,6 +342,18 @@ class AttributionEngine:
                     effective_view_lookback_hours,
                 ),
             )
+
+            model_confidence: Optional[float] = None
+            if markov_model is not None:
+                from journeys.measurement.engine.markov_training import training_coverage
+
+                if result.model_used != "markov":
+                    # The chain covers none of these channels: the model fell
+                    # back, so this is not a Markov attribution.
+                    raise ValueError("markov_model_covers_no_conversion_channel")
+                model_confidence = training_coverage(
+                    [credit.touchpoint.channel for credit in result.credits], markov_model,
+                )
 
             # 7. Build credit rows
             # Normalized-currency revenue (see the run's ``currency`` above).
@@ -381,6 +418,8 @@ class AttributionEngine:
                     "identity_confidence": (
                         decision_identity_confidence(tp_meta) if tp_meta else None
                     ),
+                    # Markov runs: the run's training coverage (null otherwise).
+                    "model_confidence": model_confidence,
                     "credit_weight": str(weight),
                     "attributed_conversion_count": str(weight),
                     "attributed_gross_revenue": _scaled(weight, gross_revenue),
@@ -414,6 +453,11 @@ class AttributionEngine:
                     "completed_at": datetime.now(timezone.utc).isoformat(),
                     "credit_total": str(total_weight),
                     "unattributed_credit": str(unattributed),
+                    **(
+                        {"model_confidence": model_confidence}
+                        if model_confidence is not None
+                        else {}
+                    ),
                     "input_touchpoint_ids": input_touchpoint_ids,
                     "excluded_touchpoint_ids": excluded_ids,
                     "exclusion_reasons": exclusion_reasons,

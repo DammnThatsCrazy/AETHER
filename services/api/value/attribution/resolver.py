@@ -388,6 +388,10 @@ class AttributionResolver:
         for model in defaults:
             self._models[model.name] = model
 
+    def register_model(self, model: AttributionModel) -> None:
+        """Register (or replace) one model under its own name."""
+        self._models[model.name] = model
+
     def get_model(self, name: str) -> AttributionModel:
         """Look up a model by name.  Raises ``KeyError`` if not found."""
         if name not in self._models:

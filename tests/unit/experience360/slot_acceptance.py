@@ -116,7 +116,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # campaign-spoofing detector evidence on the person.
         "risk360": ("poisoning_evidence",),
         "signals360": ("campaign_links",),
-        "value360": ("attribution_credits", "conversion_inventory"),
+        "value360": ("attribution_credits", "confidence", "conversion_inventory"),
     },
     "comms": {
         "campaign360": ("evidence_trace", "touchpoints"),
@@ -298,7 +298,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "social360": (
         'influence_paths', 'risk_edges',
     ),
-    "value360": ('confidence',),
 }
 
 

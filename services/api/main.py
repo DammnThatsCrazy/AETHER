@@ -167,6 +167,7 @@ Routes:
     GET  /v1/attribution/runs                  List attribution runs
     POST /v1/attribution/runs                  Trigger attribution run
     POST /v1/attribution/backfills             Schedule attribution backfill
+    POST /v1/attribution/markov/train          Train the tenant Markov attribution model
     GET  /v1/spend                             List spend records
     POST /v1/spend/imports                     Manual spend import
     GET  /v1/measurement/overview              Measurement quality overview

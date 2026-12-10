@@ -8420,7 +8420,7 @@
         {
           "id": "confidence",
           "requirement": "required",
-          "description": "Evidence-linked, model-reported attribution confidence only; not a calibrated estimate of realized value or ROI.",
+          "description": "Evidence-linked, model-reported attribution confidence only (for Markov runs, the share of credited touchpoints whose channel the tenant's trained chain covers); not a calibrated estimate of realized value or ROI.",
           "canonicalAuthorityRefs": [
             "ai_execution_facts",
             "attribution_credits",

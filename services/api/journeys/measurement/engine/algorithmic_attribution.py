@@ -64,6 +64,34 @@ class MarkovAttributionModel(AttributionModel):
         self._training_journey_count = 0
         self._fallback = PositionBasedModel()
 
+    # ── Persisted model ─────────────────────────────────────────────────────
+
+    @classmethod
+    def from_removal_effects(
+        cls, removal_effects: dict[str, float], *, training_journey_count: int
+    ) -> "MarkovAttributionModel":
+        """Rebuild a trained model from its persisted, normalized removal effects."""
+        model = cls()
+        effects = {
+            str(channel): float(weight)
+            for channel, weight in removal_effects.items()
+            if isinstance(channel, str) and channel and isinstance(weight, (int, float))
+            and 0.0 <= float(weight) <= 1.0
+        }
+        if effects and training_journey_count >= _MIN_CONVERTING_JOURNEYS:
+            model._removal_effects = effects
+            model._trained = True
+            model._training_journey_count = int(training_journey_count)
+        return model
+
+    @property
+    def trained(self) -> bool:
+        return self._trained
+
+    @property
+    def removal_effects(self) -> dict[str, float]:
+        return dict(self._removal_effects)
+
     # ── Training API ────────────────────────────────────────────────────────
 
     def train(
@@ -128,7 +156,7 @@ class MarkovAttributionModel(AttributionModel):
             return await self._fallback.attribute(touchpoints)
 
         if not touchpoints:
-            return AttributionResult(touchpoints=[], credits={}, model=self.name)
+            return AttributionResult(credits=[], model_used=self.name, total_credit=0.0)
 
         channel_weights: dict[int, float] = {}
         unmatched: list[int] = []
