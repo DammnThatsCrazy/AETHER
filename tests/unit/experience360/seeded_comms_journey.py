@@ -95,6 +95,21 @@ def _wait_for_outbox(repos) -> None:
     time.sleep(3.0)
 
 
+
+def _settled_journey_steps(call, journey_id: str) -> list[dict]:
+    """The journey's steps once two reads a rebuild window apart agree."""
+    deadline = time.monotonic() + 20
+    previous = None
+    steps: list[dict] = []
+    while time.monotonic() < deadline:
+        steps = call("GET", f"/v1/journeys/{journey_id}/steps").get("data") or []
+        current = tuple(sorted(str(step.get("step_id")) for step in steps))
+        if current and current == previous:
+            return steps
+        previous = current
+        time.sleep(2.0)
+    return steps
+
 def _journey() -> dict:
     from fastapi.testclient import TestClient
 
@@ -358,7 +373,11 @@ def _journey() -> dict:
             # The tenant's operator recommends a follow-up on the journey's
             # current version, citing the step it responds to. The intent is
             # recorded only; it cannot dispatch anything.
-            journey_steps = call("GET", f"/v1/journeys/{journey_id}/steps").get("data") or []
+            # Journey rebuilds are debounced, so a late rebuild (the reply's
+            # step) could move the current version after the intent is
+            # recorded. Wait until the step set holds still across a rebuild
+            # window before citing it.
+            journey_steps = _settled_journey_steps(call, journey_id)
             step_ids = [step["step_id"] for step in journey_steps if step.get("step_id")][:1]
             if step_ids:
                 intent = call("POST", f"/v1/journeys/{journey_id}/action-intents", {
