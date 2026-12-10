@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:62452cd273a50e636dc5e83caa2f98e6e5c7cae17ae8f22aeb0908cbb5b52c53"
+  "packages/shared/": "sha256:445873517ce0ee61b5d76f88dc7cee73c53665a5d80289699941b9c0f8d1da6e"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -120,7 +120,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
+  "services/api/value/economic/economic360_provider.py": "sha256:98c7673517a21f6a49324c69727a5be52db631f7f8591895f3ae0bce3597e64e"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -1105,6 +1105,27 @@ from the Silver dispatcher after the revenue projection). An event that names
 no order, has no canonical purchase, or reports another currency writes
 nothing; amounts are never converted. The row is an adjustment observation, not
 recognized revenue.
+Value360 `reconciliation` matches by exact IDs only. A canonical purchase
+conversion carries its commerce order reference (`order_id`) and the first
+completed payment's provider record ID (`payment_id`). Each such row is
+matched to the commerce ledger when the ledger holds that order with one
+amount and currency equal to the row's gross value, exactly one payment with
+that record ID of the same amount and currency, no other completed payment for
+the order, and refunds equal to the row's refund value. The subject reads
+`reconciled` only when every purchase row matches on a complete ledger read
+and complete conversion inventory and no ledger order lacks an economic row;
+unmatched rows carry their reason (`additional_completed_payment`,
+`amount_mismatch`, `currency_mismatch`, `ledger_payment_missing`, ...) and
+orphan ledger orders are listed. Aggregate computed results carry no order IDs
+and are not matched; amounts are never converted; settlement finality is not
+established.
+Journey360 `stages` reads the tenant's declared stage taxonomy
+(`PUT /v1/journeys/stage-definitions`, versioned in
+`journey_stage_definitions`). A step enters the stage that lists its activity
+type, else the stage that lists its typed v3.0 source role; each stage's
+boundary is its first step. Stages are reached, `not_reached` (only on a
+complete current-version step inventory) or unknown; stages are never inferred
+and historical definition versions are not replayed.
 Value360's `web2_value` and `web3_value` slots now classify only exact
 order-linked completed payment facts. Web2 requires an explicit supported card,
 ACH, wire, SEPA, or bank-transfer rail. Web3 requires an explicit crypto flow or

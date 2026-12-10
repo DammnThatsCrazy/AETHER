@@ -88,12 +88,16 @@ def test_sdk_order_activity_carries_order_ref_and_validated_campaign(journey):
         if row["silver_table"] == "silver_revenue_facts"
     ]
     # The order, the shop's later refund and the reported chargeback: one
-    # commerce activity each, all naming the same order and campaign.
-    assert commerce == [{
+    # commerce activity each, all naming the same order and campaign. The
+    # second buyer's order carries no campaign context.
+    assert [row for row in commerce if row["profile_id"] == "seed-commerce-buyer-1"] == [{
         "activity_family": "commerce", "profile_id": "seed-commerce-buyer-1",
         "campaign_id": journey["campaign_id"], "commerce_order_ref": ORDER_REF,
         "silver_table": "silver_revenue_facts",
     }] * 3
+    second = [row for row in commerce if row["profile_id"] == "seed-commerce-buyer-2"]
+    assert len(second) == 1 and second[0]["campaign_id"] is None
+    assert second[0]["commerce_order_ref"] not in {None, ORDER_REF}
 
 
 def test_storefront_agent_membership_is_in_the_mutation_ledger(journey):
@@ -197,3 +201,25 @@ def test_the_organizations_value_is_its_members_own_value(journey):
     assert slot["state"] == "available", slot
     assert slot["evidenceRefs"] >= 2
     assert "projection_provider_degraded" not in slot["reasonCodes"]
+
+
+def test_the_second_buyers_purchase_reconciles_to_the_commerce_ledger(journey):
+    """The second buyer's purchase conversion carries the Shopify order ref and
+    the Stripe payment ID; the ledger holds that order with exactly one
+    completed payment of the same amount and currency, so the row matches and
+    the subject is reconciled."""
+    slot = _slots(journey, "value360:buyer2")["reconciliation"]
+    assert slot["state"] == "available", slot
+    claims = journey["diagnostics"]["reconciliation_claims"]["value360:buyer2"]
+    assert "purchase_conversion_reconciled_to_commerce_ledger" in claims
+
+
+def test_an_order_paid_twice_is_never_reconciled(journey):
+    """The first buyer's order has a card payment and an onramp payment, both
+    completed, so its conversion row is not matched and the subject stays
+    unreconciled with the reason named."""
+    slot = _slots(journey, "value360:profile")["reconciliation"]
+    assert slot["state"] != "available", slot
+    assert "purchase_conversion_additional_completed_payment" in slot["reasonCodes"]
+    claims = journey["diagnostics"]["reconciliation_claims"]["value360:profile"]
+    assert "purchase_conversion_reconciled_to_commerce_ledger" not in claims

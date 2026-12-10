@@ -42,6 +42,13 @@ from journeys.measurement.episodes.related_authorities import (
     JourneySourceRoleMarker,
 )
 from shared.contracts_models.epistemic import EpistemicStatus
+from journeys.stages.definitions import (
+    DEFINITION_SOURCE,
+    JourneyStageDefinitionInput,
+    JourneyStageDefinitionRepository,
+    definition_evidence_uri,
+    map_steps_to_stages,
+)
 from graph.operational_intelligence.models import EvidenceRef, PageInfo
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope,
@@ -3032,11 +3039,15 @@ class Episode360Provider:
             and after is None
             and before is None
         )
+        stage_definition = (
+            await _load_stage_definition(request.tenantId) if steps_available else None
+        )
         stage_context = _journey_stage_context(
             steps=rendered_steps,
             step_refs=step_refs,
             steps_available=steps_available,
             step_inventory_complete=step_inventory_complete,
+            stage_definition=stage_definition,
         )
 
         agent_interventions = _journey_agent_intervention_context(
@@ -5144,7 +5155,9 @@ def _build_journey_sections(
         "stages": ProjectionSection(
             id="stages",
             state=(
-                "degraded"
+                "available"
+                if stage_context["state"] == "available"
+                else "degraded"
                 if stage_context["state"] in {"partial", "degraded"}
                 else "empty"
                 if stage_context["state"] == "empty"
@@ -5396,8 +5409,14 @@ def _journey_stage_context(
     step_refs: list[EvidenceRef],
     steps_available: bool,
     step_inventory_complete: bool,
+    stage_definition: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Type supported source-role markers while leaving stage boundaries unknown.
+    """Type supported source-role markers and map steps onto declared stages.
+
+    Without a tenant stage definition, stage boundaries stay unknown. With one,
+    every evidenced current-version step enters at most one declared stage
+    (``journeys/stages/definitions.py``); stage completeness is established
+    only on a complete step inventory.
 
     The current canonical step row carries a versioned source-classifier role.
     Only the closed version-3.0 vocabulary is typed here. The inventory
@@ -5514,10 +5533,38 @@ def _journey_stage_context(
         if steps_available
         else "unavailable"
     )
+    stage_map: Optional[dict[str, Any]] = None
+    definition_ref: Optional[EvidenceRef] = None
+    if steps_available and isinstance(stage_definition, dict):
+        definition_ref = _stage_definition_ref(stage_definition)
+        stage_map = map_steps_to_stages(
+            stage_definition,
+            steps,
+            typed_roles_by_step={
+                observation["stepId"]: observation["typedRole"]
+                for observation in observations
+                if observation.get("typedRole") and observation.get("stepId")
+            },
+            evidence_step_ids=set(refs_by_step_id),
+            inventory_complete=step_inventory_complete,
+        )
     if not steps_available:
         state = "unknown"
         coverage = "unknown"
         reason = "journey_step_authority_unavailable"
+    elif stage_map is not None:
+        if stage_map["unevidencedStageStepCount"]:
+            state = "degraded"
+            coverage = "tenant_declared_stage_definition"
+            reason = "a_step_entering_a_declared_stage_lacks_exact_step_evidence"
+        elif step_inventory_complete:
+            state = "available"
+            coverage = "tenant_declared_stage_definition"
+            reason = "declared_stages_mapped_onto_complete_current_version_step_inventory"
+        else:
+            state = "partial"
+            coverage = "tenant_declared_stage_definition"
+            reason = "declared_stages_mapped_onto_bounded_step_page;unreached_stages_unknown"
     elif invalid_role or missing_evidence or untyped_role_count:
         state = "degraded"
         coverage = "untyped_source_role_markers"
@@ -5550,10 +5597,42 @@ def _journey_stage_context(
         "roleTaxonomyState": role_taxonomy_state,
         "roleTaxonomyAuthority": "services/api/journeys/traffic/classifier.py:SOURCE_CLASSIFIER_VERSION",
         "roleTaxonomyVersion": "3.0" if typed_role_count else None,
-        "stageTaxonomyState": "unknown",
-        "stageTaxonomyReason": "source_role_markers_do_not_define_business_stage_boundaries",
-        "stageCompletenessState": "unknown",
-        "stageCompletenessReason": "no_canonical_business_stage_inventory_or_boundary_authority",
+        "stageTaxonomyState": "available" if stage_map is not None else "unknown",
+        "stageTaxonomyReason": (
+            "tenant_declared_stage_definition"
+            if stage_map is not None
+            else "no_tenant_stage_definition_declared"
+        ),
+        "stageCompletenessState": (
+            "unknown"
+            if stage_map is None
+            else "complete"
+            if step_inventory_complete and not stage_map["unevidencedStageStepCount"]
+            else "partial"
+        ),
+        "stageCompletenessReason": (
+            "no_tenant_stage_definition_declared"
+            if stage_map is None
+            else "every_current_version_step_checked_against_declared_stages"
+            if step_inventory_complete
+            else "bounded_step_page_cannot_establish_unreached_stages"
+        ),
+        "stageDefinition": (
+            {
+                "versionId": stage_definition.get("version_id"),
+                "version": stage_definition.get("version"),
+                "declaredAt": stage_definition.get("declared_at"),
+                "authority": DEFINITION_SOURCE,
+                "evidenceRefs": [definition_ref.model_dump(mode="json", exclude_none=True)],
+            }
+            if stage_map is not None and definition_ref is not None
+            else None
+        ),
+        "declaredStages": stage_map["stages"] if stage_map is not None else [],
+        "unstagedStepCount": stage_map["unstagedStepCount"] if stage_map is not None else None,
+        "reachedInDeclaredOrder": (
+            stage_map["reachedInDeclaredOrder"] if stage_map is not None else None
+        ),
         "inventoryComplete": step_inventory_complete,
         "roleMarkerInventory": {
             "state": marker_inventory_state,
@@ -5573,8 +5652,95 @@ def _journey_stage_context(
         "stageObservations": observations,
         # A complete empty step inventory is evidence only that this source
         # recorded no explicit role markers; it does not prove no stages exist.
-        "evidenceRefs": observed_refs if observations else complete_refs if step_inventory_complete else [],
+        "evidenceRefs": (
+            [definition_ref.model_dump(mode="json", exclude_none=True)]
+            + (complete_refs if step_inventory_complete else observed_refs)
+            if stage_map is not None and definition_ref is not None
+            else observed_refs if observations else complete_refs if step_inventory_complete else []
+        ),
     }
+
+
+async def _load_stage_definition(tenant_id: str) -> Optional[dict[str, Any]]:
+    """The tenant's current declared stage definition, or None."""
+    try:
+        definition = await JourneyStageDefinitionRepository().current(tenant_id)
+    except Exception:  # noqa: BLE001 - an unreadable definition leaves stages unknown
+        return None
+    if not isinstance(definition, dict) or not definition.get("version_id"):
+        return None
+    try:
+        JourneyStageDefinitionInput.model_validate({"stages": definition.get("stages")})
+    except Exception:  # noqa: BLE001 - a malformed stored definition is not used
+        return None
+    return definition
+
+
+def _stage_definition_ref(definition: dict[str, Any]) -> EvidenceRef:
+    return EvidenceRef(
+        id=str(definition["version_id"]),
+        type="document",
+        source=DEFINITION_SOURCE,
+        observedAt=_journey_timestamp(definition.get("declared_at")),
+        uri=definition_evidence_uri(definition),
+    )
+
+
+def _declared_stage_claims(
+    request: ProjectionRequest,
+    journey_id: str,
+    version_id: str,
+    steps: list[dict[str, Any]],
+    stage_context: dict[str, Any],
+    stage_slots: list[str],
+) -> list[ClaimEnvelope]:
+    definition = stage_context["stageDefinition"]
+    try:
+        definition_ref = EvidenceRef.model_validate(definition["evidenceRefs"][0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return []
+    step_refs = {
+        ref.id: ref for ref in (_journey_step_ref(row) for row in steps) if ref is not None
+    }
+    complete = stage_context.get("stageCompletenessState") == "complete"
+    claims = [
+        ClaimEnvelope(
+            id=f"episode360:{journey_id}:{version_id}:stage-definition:{definition['versionId']}",
+            kind="tenant_declared_journey_stage_definition",
+            subject=request.subject,
+            evidenceRefs=[definition_ref],
+            claims=[
+                f"The tenant declared {len(stage_context['declaredStages'])} ordered journey "
+                f"stages (definition version {definition.get('version')}); "
+                + ("every current-version step was checked against them."
+                   if complete else "only a bounded step page was checked against them.")
+            ],
+            claimState=EpistemicStatus.OBSERVED,
+            domainSlotIds=stage_slots,
+        )
+    ]
+    for stage in stage_context["declaredStages"]:
+        if stage.get("status") != "reached":
+            continue
+        boundary = step_refs.get(stage.get("boundaryStepId") or "")
+        if boundary is None:
+            continue
+        claims.append(
+            ClaimEnvelope(
+                id=f"episode360:{journey_id}:{version_id}:stage:{stage['stageId']}",
+                kind="journey_declared_stage_reached",
+                subject=request.subject,
+                evidenceRefs=[definition_ref, boundary],
+                claims=[
+                    f"Step {stage['boundaryStepId']!r} entered declared stage "
+                    f"{stage['stageId']!r} by its {stage['matchedBy']}; the stage is the "
+                    "tenant's definition, not an inferred business outcome."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=stage_slots,
+            )
+        )
+    return claims
 
 
 def _unknown_journey_slot_coverage(
@@ -5746,6 +5912,8 @@ def _journey_required_slot_coverage(
             "stageTaxonomyReason": stage_context["stageTaxonomyReason"],
             "stageCompletenessState": stage_context["stageCompletenessState"],
             "stageCompletenessReason": stage_context["stageCompletenessReason"],
+            "stageDefinition": stage_context.get("stageDefinition"),
+            "declaredStages": stage_context.get("declaredStages", []),
             "roleMarkerInventory": stage_context["roleMarkerInventory"],
             "evidenceRefs": stage_context["evidenceRefs"],
         },
@@ -5910,6 +6078,10 @@ def _build_journey_claims(
                 domainSlotIds=["agent_interventions"],
             )
         )
+    if stage_slots and stage_context.get("stageDefinition"):
+        claims.extend(_declared_stage_claims(
+            request, journey_id, version_id, steps, stage_context, stage_slots,
+        ))
     if stage_slots:
         for observation in stage_context["stageObservations"]:
             if len(claims) >= 201:

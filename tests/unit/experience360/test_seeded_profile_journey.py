@@ -217,3 +217,17 @@ def test_resolution_makes_the_person_a_vertex_and_registration_is_marked(journey
     assert person == {"identity_resolved": True, "tenant_registered": None, "registration_source": None}
     assert (friend["tenant_registered"], friend["registration_source"]) == (True, "tenant_api")
     assert friend["identity_resolved"] is None
+
+
+def test_declared_stages_map_the_journey_steps(journey: dict) -> None:
+    """The tenant declares browse, purchase and retention. The journey's page
+    views enter browse and its purchase enters purchase; with the complete step
+    inventory checked, retention is established as not reached."""
+    assert journey["stage_definition_version"] == 1
+    statuses = {stage["stageId"]: stage["status"] for stage in journey["declared_stages"]}
+    assert statuses == {"browse": "reached", "purchase": "reached", "retention": "not_reached"}
+    assert all(stage["matchedBy"] == "activity_type"
+               for stage in journey["declared_stages"] if stage["status"] == "reached")
+    stages = next(slot for slot in journey["frames"]["journey360"] if slot["id"] == "stages")
+    assert stages["state"] == "available", stages
+    assert "slot_partial_implementation" not in stages["reasonCodes"]

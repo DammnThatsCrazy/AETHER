@@ -4141,8 +4141,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("events", "evidence", "journeys"),
                 "description": "Versioned source-role markers on exact current-version journey steps, with typed v3.0 role and event evidence; business stages remain distinct.",
+                "disclosedLimitations": ("Stages are the tenant's declared taxonomy (PUT /v1/journeys/stage-definitions): a step enters the stage listing its activity type, else its typed v3.0 source role. Stages are not inferred, unreached stages are established only on a complete current-version step inventory, and historical definition versions are not replayed.",),
                 "id": "stages",
-                "partialImplementationReason": "Exact v3.0 role markers and a bounded, fully evidenced current-version marker inventory are available. No canonical business-stage definition or boundary authority exists, so stage taxonomy and stage completeness remain unknown.",
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -6700,10 +6700,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "commerce", "currency_value_normalization", "economic_facts", "evidence", "payments"),
-                "description": "Separate source-native economic and commerce observations with exact settlement-to-payment references; cross-source reconciliation remains explicit.",
+                "description": "Purchase conversion rows reconciled to the commerce ledger by exact order and payment IDs, amount and currency, with unmatched rows and orphan ledger orders listed.",
+                "disclosedLimitations": ("Reconciliation is exact-ID only: each purchase conversion row is matched to the commerce ledger by its order and payment IDs with the same amount, refund and currency. The subject is reconciled only when every row matches on a complete ledger read and complete conversion inventory, with no ledger order left without an economic row. Aggregate computed results carry no order IDs and are not matched; an order with more than one completed payment is never reconciled; amounts are not converted between currencies; settlement finality is not established.",),
                 "id": "reconciliation",
                 "implementationCrosswalk": ("value_source_reconciliation_observations",),
-                "partialImplementationReason": "Subject-scoped economic rows and exact order-linked commerce facts remain separate observations. Settlement-to-payment links require the explicit provider payment ID and same commerce order reference; only native USD identity normalization is accepted. Economic records lack exact order, payment, and settlement IDs, so cross-source matching, non-USD commerce normalization, reconciled totals, and completeness remain unavailable.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",

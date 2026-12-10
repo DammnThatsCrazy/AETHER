@@ -219,8 +219,24 @@ def _journey() -> dict:
             ("profile360", "entity", profile_id), ("identity360", "entity", profile_id),
             ("location360", "entity", profile_id),
         ] if profile_id else []
+        journey_steps: list[dict] = []
+        stage_definition: dict = {}
         if journey_id:
+            # The tenant declares its journey stages; Journey360 maps this
+            # journey's exact steps onto them. Retention is never reached.
+            stage_definition = call("PUT", "/v1/journeys/stage-definitions", {"stages": [
+                {"stage_id": "browse", "name": "Browse", "activity_types": ["page_view"]},
+                {"stage_id": "purchase", "name": "Purchase",
+                 "activity_types": ["conversion_purchase", "order_completed"]},
+                {"stage_id": "retention", "name": "Retention",
+                 "activity_types": ["subscription_renewed", "repeat_purchase"]},
+            ]}).get("data") or {}
             reads.append(("journey360", "journey", journey_id))
+            listed = call("GET", f"/v1/journeys/{journey_id}/steps?limit=200")
+            journey_steps = [
+                {k: row.get(k) for k in ("step_position", "activity_type", "activity_family", "journey_role")}
+                for row in (listed.get("data") or [])
+            ]
         if profile_id:
             # The tenant's behavioral scan derives signal observations for the
             # profile from its own events; Signals360 then reads them.
@@ -299,6 +315,7 @@ def _journey() -> dict:
             diagnostics["section_ref_mismatches"] = client.portal.call(
                 _section_ref_mismatches, journey_id)
         episode_ids: list[str] = []
+        declared_stages: list[dict] = []
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
@@ -312,6 +329,13 @@ def _journey() -> dict:
                     if episode.get("episodeId")
                 })
                 reads.extend(("episode360", "episode", episode_id) for episode_id in episode_ids[:1])
+            if surface == "journey360":
+                stage_slot = next((slot for slot in frame["slots"] if slot["id"] == "stages"), {})
+                declared_stages = [
+                    {k: stage.get(k) for k in ("stageId", "status", "boundaryStepId", "matchedBy")}
+                    for section in ((stage_slot.get("content") or {}).get("sections") or [])
+                    for stage in ((section.get("content") or {}).get("declaredStages") or [])
+                ]
             frames[surface if kind != "event" else f"{surface}:event"] = [
                 {"id": slot["id"], "state": slot["state"],
                  "reasonCodes": slot.get("reasonCodes", [])}
@@ -324,6 +348,9 @@ def _journey() -> dict:
         "batch_events": batch.get("events"),
         "profile_id": profile_id,
         "journey_id": journey_id,
+        "journey_steps": journey_steps,
+        "stage_definition_version": stage_definition.get("version"),
+        "declared_stages": declared_stages,
         "frames": frames,
         "diagnostics": diagnostics,
     }

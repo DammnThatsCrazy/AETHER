@@ -1926,6 +1926,10 @@ def _render_conversion_inventory_record(
         "conversionSource": "conversion_source",
         "sourceConnectorId": "source_connector_id",
         "sourceEventId": "source_event_id",
+        # Exact ledger identifiers the commerce conversion producer stamps:
+        # the commerce order reference and the provider payment record id.
+        "orderId": "order_id",
+        "paymentId": "payment_id",
     }
     record: dict[str, Any] = {}
     for output, source in field_map.items():
@@ -2964,10 +2968,158 @@ def _web3_payment_legs(
     return legs
 
 
+def _reconcile_conversions_to_ledger(
+    subject: ProjectionSubject,
+    conversion_inventory: Optional[dict[str, Any]],
+    commerce_facts: list[dict[str, Any]],
+) -> tuple[dict[str, Any], list[ClaimEnvelope]]:
+    """Match purchase conversions to ledger facts by exact order and payment id.
+
+    A purchase conversion row carries the commerce order reference
+    (``orderId``) and the provider payment record id (``paymentId``). A row is
+    ``matched`` only when exactly one ledger order amount and currency exists
+    for that reference and equals the row's gross value and currency, exactly
+    one ledger payment with that record id names the same order and carries
+    the same amount and currency, and the row's refund value equals the
+    ledger's refunds for the order. Amounts are compared in their native
+    currency; nothing is converted. Ledger orders with no purchase conversion
+    are listed, never matched by amount or time.
+    """
+    rows: list[dict[str, Any]] = []
+    claims: list[ClaimEnvelope] = []
+    records = (
+        conversion_inventory.get("records")
+        if isinstance(conversion_inventory, dict)
+        else None
+    )
+    by_order: dict[str, list[dict[str, Any]]] = {}
+    for fact in commerce_facts:
+        by_order.setdefault(fact["commerceOrderRef"], []).append(fact)
+    seen_orders: set[str] = set()
+    for record in records if isinstance(records, list) else []:
+        if not isinstance(record, dict) or record.get("conversionType") != "purchase":
+            continue
+        order_id = record.get("orderId")
+        payment_id = record.get("paymentId")
+        gross = _to_decimal(record.get("grossValue"))
+        refund = _to_decimal(record.get("refundValue")) or Decimal("0")
+        currency = str(record.get("currency") or "").strip().upper()
+        row: dict[str, Any] = {
+            "conversionId": record.get("conversionId"),
+            "orderId": order_id,
+            "paymentId": payment_id,
+            "grossValue": record.get("grossValue"),
+            "refundValue": record.get("refundValue"),
+            "currency": currency or None,
+        }
+        if not order_id or not payment_id:
+            rows.append({**row, "state": "no_exact_ledger_ids"})
+            continue
+        seen_orders.add(order_id)
+        facts = by_order.get(order_id, [])
+        orders = {
+            (_to_decimal(fact["amount"]), fact["currency"].upper())
+            for fact in facts if fact["kind"] == "order"
+        }
+        payments = [
+            fact for fact in facts
+            if fact["kind"] == "payment" and fact["sourceRecordId"] == payment_id
+        ]
+        other_completed = [
+            fact for fact in facts
+            if fact["kind"] == "payment"
+            and fact["sourceRecordId"] != payment_id
+            and str(fact.get("lifecycleState") or "").lower() in {"completed", "settled"}
+        ]
+        refunds = [fact for fact in facts if fact["kind"] == "refund"]
+        ledger_refund = sum((abs(_to_decimal(f["amount"]) or Decimal("0")) for f in refunds), Decimal("0"))
+        if not orders:
+            state = "ledger_order_missing"
+        elif len(orders) != 1:
+            state = "ledger_order_amount_ambiguous"
+        elif len(payments) != 1:
+            state = "ledger_payment_missing" if not payments else "ledger_payment_ambiguous"
+        elif other_completed:
+            # A second completed payment for the same order is a possible
+            # double charge; the ledger never sums payments into order value.
+            state = "additional_completed_payment"
+        else:
+            order_amount, order_currency = next(iter(orders))
+            payment = payments[0]
+            if gross is None or order_currency != currency or payment["currency"].upper() != currency:
+                state = "currency_mismatch"
+            elif order_amount != gross or _to_decimal(payment["amount"]) != gross:
+                state = "amount_mismatch"
+            elif any(f["currency"].upper() != currency for f in refunds) or ledger_refund != refund:
+                state = "refund_mismatch"
+            else:
+                state = "matched"
+        matched_facts = [f for f in facts if f["kind"] == "order"] + payments + other_completed + refunds
+        row.update({
+            "state": state,
+            "ledgerFactIds": [fact["factId"] for fact in matched_facts],
+        })
+        rows.append(row)
+        if state != "matched":
+            continue
+        try:
+            conversion_ref = EvidenceRef.model_validate((record.get("evidenceRefs") or [])[0])
+        except (IndexError, TypeError, ValueError):
+            continue
+        ledger_refs = [
+            EvidenceRef.model_validate(raw)
+            for fact in matched_facts for raw in fact["evidenceRefs"]
+        ]
+        claims.append(
+            ClaimEnvelope(
+                id="reconciliation.order." + hashlib.sha256(
+                    f"{subject.kind}:{subject.id}:{order_id}".encode("utf-8")
+                ).hexdigest()[:32],
+                kind="purchase_conversion_reconciled_to_commerce_ledger",
+                subject=subject,
+                evidenceRefs=[conversion_ref, *ledger_refs],
+                claims=[
+                    f"purchase conversion for order {order_id} records {record.get('grossValue')} "
+                    f"{currency} gross and {record.get('refundValue') or '0'} refunded; the "
+                    f"commerce ledger order and payment {payment_id} record the same amounts "
+                    "in the same currency. Settlement finality is not established."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=[VALUE_RECONCILIATION_SLOT_ID, VALUE_EVIDENCE_TRACE_SLOT_ID],
+            )
+        )
+    orphans = sorted(
+        order_ref for order_ref, facts in by_order.items()
+        if order_ref not in seen_orders and any(f["kind"] == "order" for f in facts)
+    )
+    unmatched = [row for row in rows if row["state"] != "matched"]
+    reason = (
+        "ledger_orders_without_purchase_conversion"
+        if orphans
+        else f"purchase_conversion_{unmatched[0]['state']}"
+        if unmatched
+        else "conversion_inventory_or_ledger_read_incomplete"
+        if rows
+        else "no_purchase_conversion_for_subject"
+    )
+    return (
+        {
+            "basis": "exact_commerce_order_ref_and_provider_payment_id",
+            "rows": rows,
+            "matchedCount": sum(1 for row in rows if row["state"] == "matched"),
+            "ledgerOrdersWithoutEconomicRecord": orphans,
+            "reason": reason,
+        },
+        claims,
+    )
+
+
 def _value_reconciliation_observations(
     subject: ProjectionSubject,
     records: list[dict[str, Any]],
     operation_evidence: Optional[dict[str, Any]],
+    *,
+    conversion_inventory: Optional[dict[str, Any]] = None,
 ) -> tuple[dict[str, Any], list[ClaimEnvelope]]:
     """Expose source-side currency/reconciliation facts without cross-source math.
 
@@ -3300,10 +3452,51 @@ def _value_reconciliation_observations(
         if isinstance(operation_evidence, dict)
         else "unknown"
     )
-    has_evidence = bool(commerce_facts or economic_records)
+    order_matches, order_claims = _reconcile_conversions_to_ledger(
+        subject, conversion_inventory, commerce_facts,
+    )
+    claims.extend(order_claims)
+    # The same completeness rule the commerce value producer applies: an
+    # explicit non-truncated read with no reason, read error, invalid ledger
+    # record or unresolved/invalid order reference.
+    ledger_complete = (
+        isinstance(operation_evidence, dict)
+        and operation_evidence.get("join_basis") == expected_join_basis
+        and operation_evidence.get("evidence_truncated") is False
+        and not operation_evidence.get("reason")
+        and not operation_evidence.get("ledger_read_errors")
+        and not operation_evidence.get("invalid_ledger_records")
+        and not operation_evidence.get("unresolved_order_references")
+        and not operation_evidence.get("invalid_order_reference_count")
+    )
+    inventory_complete = (
+        isinstance(conversion_inventory, dict)
+        and conversion_inventory.get("completeness") == "complete"
+    )
+    reconciled = (
+        bool(order_matches["rows"])
+        and ledger_complete
+        and inventory_complete
+        and all(row["state"] == "matched" for row in order_matches["rows"])
+        and not order_matches["ledgerOrdersWithoutEconomicRecord"]
+    )
+    has_evidence = bool(commerce_facts or economic_records or order_matches["rows"])
     return (
         {
-            "state": "partial" if has_evidence else "unknown",
+            "state": "available" if reconciled else "partial" if has_evidence else "unknown",
+            "reason": (
+                "every_purchase_conversion_matches_its_ledger_order_and_payment_by_exact_id"
+                if reconciled
+                else order_matches["reason"]
+                if not ledger_complete or not inventory_complete or order_matches["rows"]
+                else None
+            ),
+            "orderReconciliation": {
+                **order_matches,
+                "state": "reconciled" if reconciled else "unreconciled",
+                "ledgerReadComplete": ledger_complete,
+                "conversionInventoryComplete": inventory_complete,
+            },
             "subject": {"kind": subject.kind, "id": subject.id},
             "joinBasis": expected_join_basis
             if isinstance(operation_evidence, dict)
@@ -3315,8 +3508,13 @@ def _value_reconciliation_observations(
             "settlementPaymentLinks": settlement_payment_links,
             "economicRecords": economic_records,
             "crossSourceMatch": {
-                "state": "unavailable",
-                "reason": "economic_records_do_not_retain_exact_commerce_order_payment_or_settlement_ids",
+                "state": "exact_order_and_payment_ids" if order_matches["rows"] else "unavailable",
+                "reason": (
+                    "purchase_conversions_matched_to_ledger_by_commerce_order_ref_and_provider_payment_id"
+                    if order_matches["rows"]
+                    else "no_purchase_conversion_with_exact_ledger_ids_for_subject"
+                ),
+                "aggregateEconomicRecords": "computed_aggregates_carry_no_order_ids_and_are_not_matched",
             },
             "limitations": [
                 "commerce_facts_remain_separate_source_observations",
@@ -3530,6 +3728,7 @@ class Economic360Provider:
             request.subject,
             tenant_filtered,
             operation_evidence,
+            conversion_inventory=conversion_inventory,
         )
         operation_evidence_partial = bool(
             operation_evidence

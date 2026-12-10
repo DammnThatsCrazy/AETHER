@@ -52,11 +52,11 @@ source_hashes:
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:3a9b3b1046a9ec23800bb8f24702883afc71fc3eedf5c8d3defb26cd58f7b4b0"
   "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
-  "services/api/intelligence/": "sha256:d8dc4f180a2b4218930c6280574977a9010b5fa6b727f249be07c4ece067a2c9"
-  "services/api/journeys/": "sha256:0ea02aee0f10f33d5b75cd5c926629c63376127805b6f0c4e0849b2e65bc0894"
+  "services/api/intelligence/": "sha256:5d3ace8a8126378add8cd0fc2587d7d1fe69afd0ea02c0d6493d193532ffb7c5"
+  "services/api/journeys/": "sha256:d067540de18834b5ebe9646725a79bd1614839ce525735b4fe7b48c444e4e151"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:d96caa8f2901b66fcb0d2b6b1fa1e11d0f61a9f8be6d858aa3a1512072fffb45"
+  "services/api/value/": "sha256:1f7dd2cdecc451f3c97c1d263bf6e60f98c4c65bc1f41d4c9aa44f1479175efd"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -4144,10 +4144,12 @@ Unified cross-rail journey compilation — Web2, Web3, agent, x402, and campaign
 | GET | `/v1/journeys/{id}/transitions` | Transition type summary between steps |
 | GET | `/v1/journeys/{id}/explain` | Identity evidence and confidence explanation |
 | POST | `/v1/journeys/{id}/rebuild` | Trigger a manual journey recompile |
+| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it |
+| GET | `/v1/journeys/stage-definitions/current` | The tenant's current stage definition version (404 when none is declared) |
 | GET | `/v1/profiles/{profile_id}/unified-journey` | Current journey for a profile (Profile360 integration) |
 | POST | `/v1/web3/status-change` | Receive a Web3 tx status update from the chain indexer; updates `canonical_activity` and triggers journey rebuilds |
 
-**Permissions:** `read` for GET endpoints; `write` required for `/v1/web3/status-change` and `/v1/journeys/{id}/rebuild`
+**Permissions:** `read` for GET endpoints; `write` required for `/v1/web3/status-change`, `/v1/journeys/{id}/rebuild` and `PUT /v1/journeys/stage-definitions`
 
 ---
 

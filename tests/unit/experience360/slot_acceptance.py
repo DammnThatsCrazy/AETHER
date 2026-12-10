@@ -191,8 +191,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # order, so it is a revenue adjustment on that exact canonical purchase.
         # financial_risk: the reported chargeback on that purchase is observed
         # payment risk on the buyer, scored as the disputed share and assessed.
-        "value360": ("evidence_trace", "financial_risk", "ltv", "revenue_events", "value_summary",
-                     "web2_value", "web3_value"),
+        # reconciliation: the second buyer's purchase conversion matches the
+        # commerce ledger by exact order and payment IDs, amount and currency
+        # (value360:buyer2). The first buyer pays twice (card + onramp), so
+        # that order is never reconciled.
+        "value360": ("evidence_trace", "financial_risk", "ltv", "reconciliation", "revenue_events",
+                     "value_summary", "web2_value", "web3_value"),
         # The buyer's session episode: the paid order's own SDK event is an
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
@@ -242,8 +246,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "location360": ("value",),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
-        # current version's dropoff fact.
-        "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
+        # current version's dropoff fact. stages: the tenant declares browse,
+        # purchase and retention; the journey's page views and purchase enter
+        # the first two and retention is not reached on the complete inventory.
+        "journey360": ("dropoffs", "episodes", "evidence_trace", "stages", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
         # The person's reported X follows (person -> friend -> friend of

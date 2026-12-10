@@ -12,7 +12,7 @@ source_hashes:
   "apps/kyber-web/src/pages/measurement/journey-explorer-page.tsx": "sha256:c6a5887e51223aee851e1ed4b500f484e183d78d9565d0774819fe2d9093a362"
   "services/api/alembic/versions/20261010_economic_operation_journey_refs.py": "sha256:78479dca594fb9ac8f2ce19f317de933afae3ed1211d8c0c45120c9b023ea87a"
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:f1f279119325003f1c7ce5b6949c213d976386beb58a45bf8e7232641c775d10"
-  "services/api/journeys/measurement/routes/journeys.py": "sha256:0a209eb79aeec93bdcc563f8c26d69144407a9081771743923226b2ba03f506c"
+  "services/api/journeys/measurement/routes/journeys.py": "sha256:6bd9f4365c6482cd06921f6135ee006251b3c0fe07bd927c9bdacea05266e70e"
   "services/api/journeys/measurement/routes/kyber.py": "sha256:c5099fa9fda2a8158cb896ce583a0f56d7c1b12d03def1c780f5f046a50253a2"
 ---
 

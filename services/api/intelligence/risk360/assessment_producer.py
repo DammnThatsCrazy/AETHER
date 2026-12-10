@@ -19,6 +19,7 @@ signals keep ``score=None`` (the pipeline never promotes them to scores).
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from shared.temporal.instant import assume_utc
 from typing import Any, Mapping, Optional, Sequence
 
 from shared.logger.logger import get_logger, metrics
@@ -346,13 +347,13 @@ def _closed_cycle_suffix(nodes: list[Any]) -> Optional[list[Any]]:
 
 def _parse_observed_at(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else assume_utc(value)
     if isinstance(value, str) and value.strip():
         try:
             parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
         except ValueError:
             return None
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed.tzinfo else assume_utc(parsed)
     return None
 
 

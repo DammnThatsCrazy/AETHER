@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:cfa85913145ebcb749872cbfb33e9a843a57d195e69f854fe3ab88941fe91943"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:325b92d00e8f2a81e36ae95df9e4f68aa7c9803b982845715fcabfb03d4134d6"
 ---
 
 # 360 System Blueprint
@@ -162,10 +162,10 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 3 carry a build gap and 137 carry only
+Of 196 required slots, 1 carries a build gap and 139 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
-with evidence (the WO-08 slot acceptance ledger). **15 of 18 surfaces**
+with evidence (the WO-08 slot acceptance ledger). **17 of 18 surfaces**
 have no build gap today.
 
 | Surface | Required | Build gaps | Slots with a build gap | Disclosure only |
@@ -175,10 +175,10 @@ have no build gap today.
 | Episode360 | 11 | 0 | none | 7 |
 | Profile360 | 13 | 0 | none | 9 |
 | Identity360 | 10 | 0 | none | 2 |
-| Journey360 | 11 | 1 | stages | 8 |
+| Journey360 | 11 | 0 | none | 9 |
 | Communications360 | 11 | 0 | none | 8 |
 | Risk360 | 12 | 0 | none | 12 |
-| Value360 | 11 | 1 | reconciliation | 10 |
+| Value360 | 11 | 0 | none | 11 |
 | Social360 | 10 | 0 | none | 7 |
 | Campaign360 | 11 | 1 | performance | 5 |
 | Signals360 | 10 | 0 | none | 10 |

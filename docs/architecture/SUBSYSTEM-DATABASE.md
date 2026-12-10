@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:999d4818885dc9917f6d61da0a92e4397ec26ee37240af1cad4e6acbd3ad9bac"
+  "config/storage_policies.yaml": "sha256:56bc5b6fcf380bfc10ecd42a46fe1beb17931947f6f37ac4c34102cfaeabe130"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -592,6 +592,10 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   the provider-runtime bridge observed) and `source_reliability_evaluations`
   (the latest evaluation per tenant and source, read by Risk360
   `source_trust`). Both are standard-tier, hard-delete.
+- `20261211_journey_stage_definitions` adds the `BaseRepository` table
+  `journey_stage_definitions`: immutable versions of a tenant's declared
+  journey stage taxonomy plus one current pointer per tenant, read by
+  Journey360 `stages`. Standard-tier, hard-delete.
 - Graph history (C2) adds two `BaseRepository` tables:
   `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
   `enforce` by a passing parity run, with `last_parity_failed`) and

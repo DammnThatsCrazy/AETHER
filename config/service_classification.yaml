@@ -166,6 +166,7 @@ services:
   silver: {class: core, stage: normalization, reason: "Bronze to typed Silver fact normalization"}
   stablecoin: {class: experimental, stage: intake, reason: "bounded stablecoin observation domain"}
   stablecoins: {class: experimental, stage: intake, reason: "canonical stablecoin intelligence domain"}
+  stages: {class: core, stage: intelligence, reason: "tenant-declared journey stage taxonomy read by Journey360 stages"}
   storage_lifecycle: {class: core, stage: control-plane, reason: "object-backed Bronze storage lifecycle workers"}
   suggestions: {class: beta, stage: action, reason: "OODA suggestion intelligence"}
   support360: {class: beta, stage: product, reason: "tenant-scoped support case and workflow intelligence projection"}

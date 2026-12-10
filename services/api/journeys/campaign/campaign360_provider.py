@@ -18,6 +18,7 @@ import asyncio
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from shared.temporal.instant import assume_utc
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Optional, Protocol
@@ -900,7 +901,7 @@ def _campaign_calendar_bound(value: Any, *, end: bool) -> Optional[datetime]:
     if parsed is not None:
         return parsed
     try:
-        day = datetime.strptime(value[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        day = assume_utc(datetime.strptime(value[:10], "%Y-%m-%d"))
     except ValueError:
         return None
     return day + timedelta(days=1) if end else day

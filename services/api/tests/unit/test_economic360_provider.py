@@ -2160,7 +2160,8 @@ async def test_value_reconciliation_exposes_separate_exact_source_observations(
     assert reconciliation["economicRecords"][0]["amountUsd"] == "11.00"
     assert reconciliation["crossSourceMatch"] == {
         "state": "unavailable",
-        "reason": "economic_records_do_not_retain_exact_commerce_order_payment_or_settlement_ids",
+        "reason": "no_purchase_conversion_with_exact_ledger_ids_for_subject",
+        "aggregateEconomicRecords": "computed_aggregates_carry_no_order_ids_and_are_not_matched",
     }
     assert "subject_economic_and_commerce_amounts_are_not_compared_or_aggregated" in (
         reconciliation["limitations"]

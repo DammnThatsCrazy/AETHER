@@ -40,6 +40,7 @@ import math
 import hashlib
 import json
 from datetime import datetime, timezone
+from shared.temporal.instant import assume_utc
 from typing import Any, Mapping, Optional
 from urllib.parse import quote
 
@@ -203,7 +204,7 @@ def _signal_observed_at(observed_at: Optional[datetime], reported: Any) -> Optio
         parsed = datetime.fromisoformat(str(reported).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo is not None else assume_utc(parsed)
 
 
 def _as_observed_at(observed_at: Optional[datetime], fallback: Any = None) -> Optional[str]:

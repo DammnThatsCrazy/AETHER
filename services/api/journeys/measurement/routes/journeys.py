@@ -57,6 +57,55 @@ class RebuildRequest(BaseModel):
     trigger_reason: str = "manual"
 
 
+# ── Tenant-declared journey stages ────────────────────────────────────────────
+
+@router.put("/stage-definitions")
+async def declare_stage_definition(request: Request, body: dict):
+    """Declare the tenant's ordered journey stages (a new immutable version).
+
+    Each stage lists the step activity types and/or typed source roles that
+    enter it; a value may belong to one stage only. Journey360 ``stages`` maps
+    each journey's exact current-version steps onto the current version.
+    """
+    from pydantic import ValidationError
+    from journeys.stages.definitions import (
+        JourneyStageDefinitionInput, JourneyStageDefinitionRepository,
+    )
+
+    tenant = _require_tenant(request)
+    tenant.require_permission("write")
+    try:
+        definition = JourneyStageDefinitionInput.model_validate(body)
+    except ValidationError as exc:
+        raise BadRequestError(
+            "; ".join(str(error.get("msg")) for error in exc.errors()[:5])
+        ) from exc
+    declared_by = str(getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None)
+                      or "tenant")
+    record = await JourneyStageDefinitionRepository().record(
+        tenant.tenant_id, definition, declared_by=declared_by,
+    )
+    return APIResponse(data={
+        "version_id": record.get("version_id"), "version": record.get("version"),
+        "stages": record.get("stages"), "declared_at": record.get("declared_at"),
+    }).to_dict()
+
+
+@router.get("/stage-definitions/current")
+async def current_stage_definition(request: Request):
+    """The tenant's current declared journey stages."""
+    from journeys.stages.definitions import JourneyStageDefinitionRepository
+
+    tenant = _require_tenant(request)
+    record = await JourneyStageDefinitionRepository().current(tenant.tenant_id)
+    if record is None:
+        raise NotFoundError("Journey stage definition")
+    return APIResponse(data={
+        "version_id": record.get("version_id"), "version": record.get("version"),
+        "stages": record.get("stages"), "declared_at": record.get("declared_at"),
+    }).to_dict()
+
+
 # ── Journey list and detail ───────────────────────────────────────────────────
 
 @router.get("")
