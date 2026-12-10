@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | open — next after WO-08; designed with questions first (see below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | open — design decisions recorded 2026-12-10 (see below); build next |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -124,6 +124,40 @@ identity evidence, and principal-level risk fan-out. What is not established:
 
 Process: identify what is needed, how and why, design with questions, then
 build. Not started until WO-08 is complete.
+
+### WO-13 design decisions (2026-12-10)
+
+1. **Agent crosswalk: exact bindings only.** A source agent reference joins
+   a canonical agent only through a registered deployment key or a recorded
+   identity-binding row (the existing source-to-canonical resolver). Reviewer
+   continuity decisions stay context and never bind. Unjoined references stay
+   visible as gaps.
+2. **Wallet control: signed proof only.** Aether says a person controls a
+   wallet only with a verified wallet-signature proof bound to that person.
+   Otherwise the wallet is "used in this task" and key control is never
+   implied.
+3. **Self-reports are candidates.** Agent-side or user reports from vendors
+   without a telemetry feed (Grok today) show as "reported, unverified". They
+   become proven links only when an independent record (order, payment, venue
+   fill) matches by exact object reference or correlation token.
+4. **Bring-your-own-model query: narrowed.** It stays as an optional,
+   read-only way to investigate the human → delegation → agent → action graph
+   through the same governed reads, with no writes and no new data access.
+5. **Timeline: Profile 360 and Agent 360.** One shared builder. Profile 360
+   shows it for the person across all their agents; Agent 360 shows the same
+   rows filtered to one agent. Proven links, candidates and gaps appear side
+   by side.
+6. **Certified chains: all three.** Claude → wallet → Hyperliquid, Claude →
+   wallet → Polymarket, and a shopping agent → Shopify/Stripe, each seeded in
+   CI first, then live on staging at the credential step. The aim is the
+   widest coverage of applications and surfaces.
+7. **Findings: evidence, no verdict.** A suspicious-activity finding shows
+   lineage, shared infrastructure, actions, evidence and competing hypotheses
+   as "unusual" or "unexplained". Only a reviewer can record a conclusion such
+   as malicious.
+8. **Near-in-time is unlinked.** A wallet transaction close in time to an
+   agent task, with no exact reference or token, is listed beside the task as
+   "near in time, not linked", with the gap reason, and never as caused by it.
 
 ## Decisions (2026-11-24)
 
