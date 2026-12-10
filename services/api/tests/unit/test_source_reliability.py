@@ -61,3 +61,25 @@ def test_evaluations_are_tenant_scoped():
     asyncio.run(sr.record_outcomes_and_evaluate(
         "t1", [("src-1", f"e{i}", "accepted", None) for i in range(3)], observed_at=NOW))
     assert asyncio.run(sr.SourceReliabilityEvaluationRepository().latest("t2", "src-1")) is None
+
+
+def test_read_applies_window_and_observation_order_before_the_cap():
+    repo = sr.SourceIngestionOutcomeRepository()
+
+    async def seed():
+        # A retried outcome created first but re-observed now must still count,
+        # while newer-created rows outside the window must not fill the page.
+        await repo.record("t1", source_id="src-1", event_id="old-retried", outcome="rejected",
+                          reason="r", observed_at=NOW - timedelta(days=60))
+        for i in range(5):
+            await repo.record("t1", source_id="src-1", event_id=f"expired-{i}", outcome="accepted",
+                              reason=None, observed_at=NOW - timedelta(days=40 + i))
+        await repo.record("t1", source_id="src-1", event_id="old-retried", outcome="rejected",
+                          reason="r", observed_at=NOW - timedelta(hours=1))
+        return await repo.list_for_source(
+            "t1", "src-1", limit=2,
+            observed_from=NOW - sr.EVALUATION_WINDOW, observed_through=NOW,
+        )
+
+    rows = asyncio.run(seed())
+    assert [row["event_id"] for row in rows] == ["old-retried"]

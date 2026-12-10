@@ -28,6 +28,7 @@ attributable to a source and are not counted.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -109,21 +110,69 @@ class SourceIngestionOutcomeRepository(TenantOwnedRepository):
         )
 
     async def list_for_source(
-        self, tenant_id: str, source_id: str, *, limit: int
+        self,
+        tenant_id: str,
+        source_id: str,
+        *,
+        limit: int,
+        observed_from: Optional[datetime] = None,
+        observed_through: Optional[datetime] = None,
     ) -> list[dict[str, Any]]:
-        rows = await self.for_tenant(tenant_id).find_many(
-            filters={"tenant_id": tenant_id, "source_id": source_id},
-            limit=limit,
-            sort_by="created_at",
-            sort_order="desc",
-        )
-        return [
-            row
-            for row in rows
-            if isinstance(row, dict)
-            and row.get("tenant_id") == tenant_id
-            and row.get("source_id") == source_id
-        ]
+        """Newest-observed outcomes for one source, window applied before the cap.
+
+        ``record`` refreshes ``observed_at`` on a retried outcome while keeping
+        the row's ``created_at``, so the read orders by observation time (not
+        creation) and filters the evaluation window first; otherwise expired
+        rows could fill the page and hide current outcomes.
+        """
+        lower = observed_from.astimezone(timezone.utc) if observed_from else None
+        upper = observed_through.astimezone(timezone.utc) if observed_through else None
+        pool = await self._ensure_pool()
+        if pool is None:
+            candidates = []
+            for row in self._store.values():
+                if not (
+                    isinstance(row, dict)
+                    and row.get("tenant_id") == tenant_id
+                    and row.get("source_id") == source_id
+                ):
+                    continue
+                observed = _instant(row.get("observed_at"))
+                if observed is None:
+                    continue
+                if (lower and observed < lower) or (upper and observed > upper):
+                    continue
+                candidates.append((observed, str(row.get("outcome_id") or ""), row))
+            candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            return [dict(row) for _, _, row in candidates[:limit]]
+        await self._ensure_table()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""SELECT data FROM {OUTCOMES_TABLE}
+                   WHERE tenant_id = $1
+                     AND data->>'source_id' = $2
+                     AND ($3::timestamptz IS NULL OR (data->>'observed_at')::timestamptz >= $3)
+                     AND ($4::timestamptz IS NULL OR (data->>'observed_at')::timestamptz <= $4)
+                   ORDER BY (data->>'observed_at')::timestamptz DESC, id DESC
+                   LIMIT $5""",
+                tenant_id,
+                source_id,
+                lower,
+                upper,
+                limit,
+            )
+        out: list[dict[str, Any]] = []
+        for record in rows:
+            data = record["data"]
+            if isinstance(data, str):
+                data = json.loads(data)
+            if (
+                isinstance(data, dict)
+                and data.get("tenant_id") == tenant_id
+                and data.get("source_id") == source_id
+            ):
+                out.append(data)
+        return out
 
 
 class SourceReliabilityEvaluationRepository(TenantOwnedRepository):
@@ -186,7 +235,11 @@ async def evaluate_source_reliability(
     evaluated_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     window_start = evaluated_at - EVALUATION_WINDOW
     rows = await SourceIngestionOutcomeRepository().list_for_source(
-        tenant_id, source_id, limit=MAX_EVALUATED_OUTCOMES + 1,
+        tenant_id,
+        source_id,
+        limit=MAX_EVALUATED_OUTCOMES + 1,
+        observed_from=window_start,
+        observed_through=evaluated_at,
     )
     truncated = len(rows) > MAX_EVALUATED_OUTCOMES
     in_window: list[tuple[datetime, dict[str, Any]]] = []
