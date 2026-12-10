@@ -204,7 +204,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("communication360", "economic360", "episode360", "outcome360", "population360"),
         "optionalProjectionDependencies": [],
         "inputRefs": ("EntityRef", "EvidenceRef", "FilterExpression", "GraphResult", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("anomalies", "evidence", "findings", "outcomes", "state", "summary"),
+        "outputSections": ("anomalies", "evidence", "findings", "outcomes", "performance", "state", "summary"),
         "supportedTemporalModes": ("compare", "relative", "window"),
         "surfaceIds": ("campaign360", "comparison_workbench"),
         "capabilityKeys": ("campaign360.explore", "campaign360.read"),
@@ -2383,7 +2383,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
     "campaign360": {
         "backendCapabilities": {
             "required": ("experience360.evidence.provenance", "experience360.frame.compose", "experience360.freshness.evaluate", "experience360.policy.evaluate", "experience360.tenant_scope.enforce"),
-            "projectionCapabilityKeys": ("campaign360.explore", "campaign360.read", "communication360.explore", "communication360.read", "economic360.explore", "economic360.read", "outcome360.explore", "outcome360.read"),
+            "projectionCapabilityKeys": ("campaign360.explore", "campaign360.read", "communication360.explore", "communication360.read", "outcome360.explore", "outcome360.read"),
             "providerCapabilityStatus": "registry_requirements_not_route_attestation"
         },
         "blueprintContract": {
@@ -2507,22 +2507,16 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "canonicalAuthorityRefs": ("ai_execution_facts", "attribution_credits", "canonical_conversions", "commerce", "economic_facts", "outcome_facts", "payments", "spend_records"),
+                "canonicalAuthorityRefs": ("attribution_credits", "canonical_conversions", "spend_records"),
                 "description": "Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown.",
+                "disclosedLimitations": ("Performance is the campaign's own join: attributed revenue is active attribution credits on exact tenant conversion records, and spend is complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime). ROAS is derived only when complete spend and attributed gross revenue share one currency; amounts are never converted. Unattributed conversions are outside the join, attribution is the tenant's active model rather than causal lift, and ROI stays unknown because no campaign cost and return definition is attested.",),
                 "id": "performance",
-                "partialImplementationReason": "Campaign360 reads campaign spend as complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime) and derives ROAS when complete spend and attributed gross revenue share one currency. The slot's primary Economic360 binding still degrades for campaign subjects: its summary reports partial LTV conversion coverage and a bound section is missing, so the slot cannot be available. ROI stays unknown; unattributed conversions stay outside the outcome join.",
                 "projectionBindings": [
                     {
                         "projectionId": "campaign360",
-                        "role": "supporting",
-                        "subjectKinds": ("campaign",),
-                        "sectionIds": ("state",)
-                    },
-                    {
-                        "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("campaign",),
-                        "sectionIds": ("evidence", "outcomes", "summary")
+                        "sectionIds": ("performance", "state")
                     }
                 ],
                 "requirement": "required"
@@ -2598,10 +2592,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                     "maxAgeSeconds": 86400,
                     "watermarkAuthorities": ("campaign_touchpoints",)
                 },
-                "performance": {
-                    "maxAgeSeconds": 86400,
-                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
-                },
                 "source_classification": {
                     "maxAgeSeconds": 86400,
                     "watermarkAuthorities": ("campaign_touchpoints",)
@@ -2640,12 +2630,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "providerImplementationState": "implemented"
             },
             {
-                "projectionId": "economic360",
-                "role": "primary",
-                "bindingStatus": "catalog_only",
-                "providerImplementationState": "implemented"
-            },
-            {
                 "projectionId": "outcome360",
                 "role": "primary",
                 "bindingStatus": "catalog_only",
@@ -2653,7 +2637,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("ai_execution_facts", "attribution_credits", "campaign_facts", "campaign_population_link_events", "campaign_touchpoints", "canonical_conversions", "cluster_definitions", "cluster_membership", "cohort_membership", "commerce", "communication_facts", "economic_facts", "events", "journeys", "measurement_contract", "observations", "outcome_facts", "payments", "population_definitions", "relationship_facts", "risk_outputs", "source_facts", "source_provenance", "spend_records", "targeting_leakage_findings", "touchpoints"),
+            "canonicalAuthorities": ("attribution_credits", "campaign_facts", "campaign_population_link_events", "campaign_touchpoints", "canonical_conversions", "cluster_definitions", "cluster_membership", "cohort_membership", "communication_facts", "events", "journeys", "measurement_contract", "observations", "outcome_facts", "population_definitions", "relationship_facts", "risk_outputs", "source_facts", "source_provenance", "spend_records", "targeting_leakage_findings", "touchpoints"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },

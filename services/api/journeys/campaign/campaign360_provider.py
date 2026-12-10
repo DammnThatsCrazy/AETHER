@@ -70,6 +70,7 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
     "findings",
     "anomalies",
     "outcomes",
+    "performance",
     "state",
     "summary",
 )
@@ -907,6 +908,24 @@ def _campaign_calendar_bound(value: Any, *, end: bool) -> Optional[datetime]:
     return day + timedelta(days=1) if end else day
 
 
+def _campaign_calendar_day(record: dict[str, Any], date_key: str, instant_key: str) -> Any:
+    """A campaign's calendar date, from the API shape or the registry row.
+
+    The campaign API presents ``start_date``/``end_date``; the canonical
+    registry row stores ``start_at``/``end_at`` instants. The registry instant
+    is read as its UTC calendar day, as ``registry_campaign_view`` presents it,
+    so both shapes give the same inclusive-day window.
+    """
+    value = record.get(date_key)
+    if value not in (None, ""):
+        return value
+    instant = record.get(instant_key)
+    if isinstance(instant, datetime):
+        aware = _parse_temporal_value(instant)
+        return aware.date().isoformat() if aware is not None else None
+    return instant
+
+
 def _required_spend_window(
     temporal: "_TemporalScope", campaign_record: Optional[dict[str, Any]], now: datetime
 ) -> tuple[Optional[datetime], Optional[datetime], Optional[str]]:
@@ -916,12 +935,16 @@ def _required_spend_window(
     campaign's lifetime: its start date, and its end date or now.
     """
     record = campaign_record if isinstance(campaign_record, dict) else {}
-    start = temporal.start or _campaign_calendar_bound(record.get("start_date"), end=False)
+    start = temporal.start or _campaign_calendar_bound(
+        _campaign_calendar_day(record, "start_date", "start_at"), end=False
+    )
     if start is None:
         return None, None, "campaign_start_unknown_for_open_spend_window"
     end = temporal.end
     if end is None:
-        campaign_end = _campaign_calendar_bound(record.get("end_date"), end=True)
+        campaign_end = _campaign_calendar_bound(
+            _campaign_calendar_day(record, "end_date", "end_at"), end=True
+        )
         end = campaign_end if campaign_end is not None and campaign_end < now else now
     if end <= start:
         return None, None, "campaign_spend_window_empty"
@@ -2069,7 +2092,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                         "communication content remains governed by communication360",
                         "conversion records are joined only through exact active campaign attribution credits; unattributed conversions remain outside this view",
                         "explicit campaign-population links are operator asserted; broader cohort and syndicate membership remains unknown",
-                        "campaign spend coverage is not attested, so full-period totals and ROAS remain unknown",
+                        "campaign spend is complete only inside the importer's campaign-wide coverage attestations; outside them full-period totals and ROAS remain unknown",
                         "exact campaign Risk360 assessments and targeting leakage findings have separate partial coverage; source anomalies and campaign risk producer completeness remain unresolved",
                         "actor attribution, delegation, and authority are not resolved by this provider",
                         "current campaign state is not a historical snapshot",
@@ -2087,6 +2110,23 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                     else "unknown"
                 ),
                 campaign_anomaly_context,
+            ),
+            # performance: the campaign's own attributed outcome, attested
+            # spend and ROAS, in a section whose state is only that join's,
+            # so the slot is not held by unrelated economic aggregates.
+            _section(
+                "performance",
+                (
+                    "available"
+                    if campaign_performance_context.get("state") == "available"
+                    else "degraded"
+                    if campaign_performance_context.get("state") == "partial"
+                    else "unknown"
+                ),
+                {
+                    **campaign_performance_context,
+                    "domainSlotIds": [SLOT_PERFORMANCE],
+                },
             ),
             _section(
                 "outcomes",
@@ -5093,3 +5133,4 @@ __all__ = [
     "RowsRead",
     "register_provider",
 ]
+

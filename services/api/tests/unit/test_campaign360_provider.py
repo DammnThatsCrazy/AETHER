@@ -2251,3 +2251,44 @@ async def test_campaign_spend_coverage_never_vouches_past_its_attestation_time()
     spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
     assert spend["complete"] is False
     assert spend["reason"] == "campaign_spend_coverage_does_not_span_window"
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_reads_the_registry_lifetime_instants() -> None:
+    """The canonical registry row stores ``start_at``/``end_at`` instants, not
+    the API's date strings; they bound the open window as UTC calendar days."""
+    source = _coverage_source(
+        [_attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")], start_date=None
+    )
+    record = dict(source.campaign_result.record)
+    record.pop("start_date", None)
+    record.pop("end_date", None)
+    record["start_at"] = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    record["end_at"] = datetime(2026, 10, 31, tzinfo=timezone.utc)
+    source.campaign_result = CampaignRead(record=record, available=True)
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is True
+    assert spend["coverageAttestation"]["requiredWindow"] == {
+        "start": "2026-10-01T00:00:00+00:00",
+        "end": "2026-11-01T00:00:00+00:00",
+        "source": "campaign_lifetime",
+    }
+
+
+@pytest.mark.asyncio
+async def test_performance_section_carries_only_the_performance_join_state() -> None:
+    complete = await Campaign360Provider(_coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z"),
+    ])).project(_request(), _context())
+    section = _section(complete, "performance")
+    assert section.state == "available"
+    assert section.content["domainSlotIds"] == ["performance"]
+    assert section.content["roas"]["state"] == "available"
+
+    gap = await Campaign360Provider(_coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-10-10T00:00:00Z"),
+    ])).project(_request(), _context())
+    assert _section(gap, "performance").state == "degraded"

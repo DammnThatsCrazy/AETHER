@@ -31,7 +31,7 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 |---|---|---|---:|---:|---:|---:|---:|---|---|
 | [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 0 | 0 | 4 | `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
 | [Agent 360](#agent-360) | source_aligned | `agent`, `entity` | 11 | 11/11 | 0 | 0 | 5 | `agent360`, `communication360`, `economic360`, `execution360`, `outcome360`, `relationship360`, `risk360` | — |
-| [Campaign360](#campaign360) | source_aligned | `campaign` | 11 | 11/11 | 1 | 0 | 0 | `campaign360`, `communication360`, `economic360`, `outcome360` | — |
+| [Campaign360](#campaign360) | source_aligned | `campaign` | 11 | 11/11 | 0 | 0 | 0 | `campaign360`, `communication360`, `outcome360` | — |
 | [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `product`, `offer` | 11 | 11/11 | 0 | 0 | 0 | `commerce360` | — |
 | [Communications 360](#communications-360) | source_aligned | `message`, `thread`, `profile`, `campaign`, `episode`, `agent`, `journey`, `source` | 11 | 11/11 | 0 | 0 | 0 | `communication360` | — |
 | [Episode 360](#episode-360) | source_aligned | `episode`, `entity`, `campaign` | 11 | 11/11 | 0 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
@@ -188,7 +188,7 @@ Governed view of canonical campaign identity, source classification, signals, to
 | `conversions` | required |  | `attribution_credits`, `canonical_conversions`, `measurement_contract`, `outcome_facts` | `campaign360` (primary): subjects `campaign`; `outcomes`; `outcome360` (primary): subjects `campaign`; `outcomes`, `evidence` | — | Disclosed: 1 limitation(s) | Exact canonical conversion rows reached through active attribution credits scoped to the canonical campaign, preserving conversion and credit evidence. |
 | `evidence_trace` | required |  | `attribution_credits`, `campaign_facts`, `campaign_touchpoints`, `journeys`, `touchpoints` | `campaign360` (primary): subjects `campaign`; `evidence` | — | — | Source evidence references supporting the campaign frame and its claims. |
 | `journeys` | required |  | `journeys` | `campaign360` (primary): subjects `campaign`; `evidence`, `state` | — | — | Current journey versions that explicitly reference this canonical campaign. |
-| `performance` | required |  | `ai_execution_facts`, `attribution_credits`, `canonical_conversions`, `commerce`, `economic_facts`, `outcome_facts`, `payments`, `spend_records` | `economic360` (primary): subjects `campaign`; `summary`, `evidence`, `outcomes`; `campaign360` (supporting): subjects `campaign`; `state` | — | Partial: `Campaign360 reads campaign spend as complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime) and derives ROAS when complete spend and attributed gross revenue share one currency. The slot's primary Economic360 binding still degrades for campaign subjects: its summary reports partial LTV conversion coverage and a bound section is missing, so the slot cannot be available. ROI stays unknown; unattributed conversions stay outside the outcome join.` | Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown. |
+| `performance` | required |  | `attribution_credits`, `canonical_conversions`, `spend_records` | `campaign360` (primary): subjects `campaign`; `performance`, `state` | — | Disclosed: 1 limitation(s) | Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown. |
 | `signal_sources` | required |  | `events`, `observations`, `source_facts` | `campaign360` (primary): subjects `campaign`; `state` | — | Disclosed: 1 limitation(s) | Tenant-scoped signal and source observations associated with the campaign. |
 | `source_classification` | required |  | `campaign_touchpoints`, `source_facts`, `source_provenance` | `campaign360` (primary): subjects `campaign`; `state`, `evidence` | — | Disclosed: 1 limitation(s) | Canonical classification of the source that asserted or synchronized campaign evidence. |
 | `touchpoints` | required |  | `campaign_touchpoints`, `communication_facts`, `touchpoints` | `campaign360` (primary): subjects `campaign`; `evidence`, `state`; `communication360` (supporting): subjects `campaign`; `timeline`, `interactions`, `evidence` | — | — | Campaign touchpoints with linked, policy-governed communication evidence. |
@@ -199,7 +199,6 @@ Governed view of canonical campaign identity, source classification, signals, to
 |---|---|---|---|
 | `campaign360` | `catalog_only` (primary) | `in_flight` | `campaign360.read`, `campaign360.explore` |
 | `communication360` | `catalog_only` (supporting) | `implemented` | `communication360.read`, `communication360.explore` |
-| `economic360` | `catalog_only` (primary) | `implemented` | `economic360.read`, `economic360.explore` |
 | `outcome360` | `catalog_only` (primary) | `implemented` | `outcome360.read`, `outcome360.explore` |
 
 ### Direct surface-provider bindings
@@ -210,11 +209,11 @@ Governed view of canonical campaign identity, source classification, signals, to
 
 ### Authority and governance contract
 
-Canonical authorities: `ai_execution_facts`, `attribution_credits`, `campaign_facts`, `campaign_population_link_events`, `campaign_touchpoints`, `canonical_conversions`, `cluster_definitions`, `cluster_membership`, `cohort_membership`, `commerce`, `communication_facts`, `economic_facts`, `events`, `journeys`, `measurement_contract`, `observations`, `outcome_facts`, `payments`, `population_definitions`, `relationship_facts`, `risk_outputs`, `source_facts`, `source_provenance`, `spend_records`, `targeting_leakage_findings`, `touchpoints`.
+Canonical authorities: `attribution_credits`, `campaign_facts`, `campaign_population_link_events`, `campaign_touchpoints`, `canonical_conversions`, `cluster_definitions`, `cluster_membership`, `cohort_membership`, `communication_facts`, `events`, `journeys`, `measurement_contract`, `observations`, `outcome_facts`, `population_definitions`, `relationship_facts`, `risk_outputs`, `source_facts`, `source_provenance`, `spend_records`, `targeting_leakage_findings`, `touchpoints`.
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 
-Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `anomalies` 86400s (risk_outputs), `cohorts_syndicates` 86400s (relationship_facts), `evidence_trace` 86400s (campaign_touchpoints), `performance` 86400s (ai_execution_facts, economic_facts), `source_classification` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints, communication_facts).
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Per-slot maximum ages are evaluated against tenant source watermarks: `anomalies` 86400s (risk_outputs), `cohorts_syndicates` 86400s (relationship_facts), `evidence_trace` 86400s (campaign_touchpoints), `source_classification` 86400s (campaign_touchpoints), `touchpoints` 86400s (campaign_touchpoints, communication_facts).
 
 Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
 

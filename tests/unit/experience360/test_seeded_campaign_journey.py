@@ -183,9 +183,11 @@ def test_value_observations_report_their_own_state(journey):
 def test_the_importer_attests_the_campaigns_complete_spend(journey):
     """The ad importer delivers November spend for both platforms and attests
     the ledger complete for the campaign's whole run (the spend coverage
-    watermark). The performance slot still waits on Economic360's campaign
-    summary, so it stays short of available."""
+    watermark). The campaign's stored lifetime (its registry start and end)
+    bounds the open window, the active credits carry their run completion,
+    so the performance slot reads available with its limits disclosed."""
     assert journey["spend_coverage"] == "attested"
     performance = {s["id"]: s for s in journey["frames"]["campaign360"]}["performance"]
-    assert performance["state"] != "available"
-    assert "slot_partial_implementation" in performance["reasonCodes"]
+    assert performance["state"] == "available", performance
+    assert "slot_partial_implementation" not in performance["reasonCodes"]
+    assert "slot_disclosed_limitations" in performance["reasonCodes"]

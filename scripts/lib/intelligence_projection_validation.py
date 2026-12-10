@@ -281,6 +281,8 @@ _OUTPUT_SECTIONS = frozenset(
         "interactions",
         "journeys",
         "anomalies",
+        # Campaign360's own attributed-outcome, attested-spend and ROAS join.
+        "performance",
         "normalization",
         "stages",
         "paths",

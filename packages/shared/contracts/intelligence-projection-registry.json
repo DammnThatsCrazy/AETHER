@@ -1785,7 +1785,8 @@
         "evidence",
         "outcomes",
         "findings",
-        "anomalies"
+        "anomalies",
+        "performance"
       ],
       "supportedTemporalModes": [
         "window",
@@ -9720,32 +9721,16 @@
           "requirement": "required",
           "description": "Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown.",
           "canonicalAuthorityRefs": [
-            "ai_execution_facts",
             "attribution_credits",
             "canonical_conversions",
-            "commerce",
-            "economic_facts",
-            "outcome_facts",
-            "payments",
             "spend_records"
           ],
           "projectionBindings": [
             {
-              "projectionId": "economic360",
+              "projectionId": "campaign360",
               "role": "primary",
               "sectionIds": [
-                "summary",
-                "evidence",
-                "outcomes"
-              ],
-              "subjectKinds": [
-                "campaign"
-              ]
-            },
-            {
-              "projectionId": "campaign360",
-              "role": "supporting",
-              "sectionIds": [
+                "performance",
                 "state"
               ],
               "subjectKinds": [
@@ -9753,7 +9738,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Campaign360 reads campaign spend as complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime) and derives ROAS when complete spend and attributed gross revenue share one currency. The slot's primary Economic360 binding still degrades for campaign subjects: its summary reports partial LTV conversion coverage and a bound section is missing, so the slot cannot be available. ROI stays unknown; unattributed conversions stay outside the outcome join."
+          "disclosedLimitations": [
+            "Performance is the campaign's own join: attributed revenue is active attribution credits on exact tenant conversion records, and spend is complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime). ROAS is derived only when complete spend and attributed gross revenue share one currency; amounts are never converted. Unattributed conversions are outside the join, attribution is the tenant's active model rather than causal lift, and ROI stays unknown because no campaign cost and return definition is attested."
+          ]
         },
         {
           "id": "anomalies",
@@ -9819,12 +9806,6 @@
           "providerImplementationState": "implemented"
         },
         {
-          "projectionId": "economic360",
-          "role": "primary",
-          "bindingStatus": "catalog_only",
-          "providerImplementationState": "implemented"
-        },
-        {
           "projectionId": "outcome360",
           "role": "primary",
           "bindingStatus": "catalog_only",
@@ -9833,7 +9814,6 @@
       ],
       "sourceOfTruth": {
         "canonicalAuthorities": [
-          "ai_execution_facts",
           "attribution_credits",
           "campaign_facts",
           "campaign_population_link_events",
@@ -9842,15 +9822,12 @@
           "cluster_definitions",
           "cluster_membership",
           "cohort_membership",
-          "commerce",
           "communication_facts",
-          "economic_facts",
           "events",
           "journeys",
           "measurement_contract",
           "observations",
           "outcome_facts",
-          "payments",
           "population_definitions",
           "relationship_facts",
           "risk_outputs",
@@ -9898,13 +9875,6 @@
               "relationship_facts"
             ]
           },
-          "performance": {
-            "maxAgeSeconds": 86400,
-            "watermarkAuthorities": [
-              "ai_execution_facts",
-              "economic_facts"
-            ]
-          },
           "anomalies": {
             "maxAgeSeconds": 86400,
             "watermarkAuthorities": [
@@ -9940,8 +9910,6 @@
           "campaign360.read",
           "communication360.explore",
           "communication360.read",
-          "economic360.explore",
-          "economic360.read",
           "outcome360.explore",
           "outcome360.read"
         ],

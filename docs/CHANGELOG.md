@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:b8b1d206a9fb74a8ceec5abaed840b186d657993cc567e339faa72cfff762d87"
+  "CHANGELOG.md": "sha256:1993a9e34a45efb1b9a06a93e6f5b8646e12ebd353efe4c6135ddd8b59f10385"
 ---
 # Changelog
 
@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 - Spend imports can attest campaign-wide coverage (`POST /v1/spend/imports` `coverage`, stored in the new `spend_coverage_attestations` table only when every record landed): the spend ledger's coverage watermark. Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its attestation time (an open window is the campaign lifetime), reports spend totals and derives ROAS when attributed gross revenue shares the one currency. The slot keeps its build gap: its primary Economic360 campaign binding still degrades.
+- Campaign360 `performance` drops the last build gap: it binds Campaign360's own `performance` section (attributed outcome, attested spend, ROAS) instead of Economic360 aggregates. Two fixes make it read its data: the spend window now reads the registry's `start_at`/`end_at`, and local campaign credit summaries carry each run's completion, model type and version as the SQL join does.
 - Journey360 `stages` and Value360 `reconciliation` drop their build gaps. Stages read the tenant's declared taxonomy (new `PUT /v1/journeys/stage-definitions` and `GET /v1/journeys/stage-definitions/current`, versioned in the new `journey_stage_definitions` table): a step enters the stage listing its activity type, else its typed source role. Reconciliation matches each purchase conversion to the commerce ledger by exact order and payment IDs, amount, refund and currency; an order with a second completed payment is never reconciled and amounts are never converted.
 - Risk360 `agent_amplification` and `source_trust` drop their build gaps. Amplification reads delegated transfer fan-out: five or more distinct recipients of an agent's transfers under one delegation's grant window become a cited, unscored agentic RiskSignal. Source trust reads a recorded reliability evaluation from provider-bridge ingestion outcomes (new tables `source_ingestion_outcomes` and `source_reliability_evaluations`, migration `20261210_source_reliability`). The seeded agentic and provider journeys read both slots available.
 - Staging turns on `IG_COMMERCE_LAYER`, mounting `/v1/commerce` (now classified in the route registry; production stays off). Commerce360 `intent` drops its build gap and reads available once a signed-in tenant user declares intent for the exact product or offer; SKU/checkout intent, agent writers and freshness are disclosed limits. The seeded provider journey declares purchase intent for its synced provider product.

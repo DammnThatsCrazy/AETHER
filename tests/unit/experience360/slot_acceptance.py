@@ -99,8 +99,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # cohorts_syndicates: the buyer cluster linked as the campaign audience,
         # its definition revision and the consented buyer's MEMBER_OF ledger
         # membership all resolved for the exact tenant.
+        # performance: the importer attests the campaign's November spend
+        # complete across platforms, the active Markov credits carry their run
+        # completion on exact conversions, so attributed revenue and complete
+        # spend in one currency give the campaign's ROAS.
         "campaign360": ("anomalies", "attribution", "campaign_identity", "cohorts_syndicates",
-                        "conversions", "evidence_trace"),
+                        "conversions", "evidence_trace", "performance"),
         # campaigns: the newsletter landing's network place, recorded keyed by
         # the landing event, joins that event's canonical campaign touchpoint.
         # journeys: the buyer's SDK-user journey (read through the entity's
