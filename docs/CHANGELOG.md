@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:d2695273d8048f4046ae4555e3ff06c6266ebb487c888be2af831fbc3711fb00"
+  "CHANGELOG.md": "sha256:b18a511b0d9273be0df753a45eda5e31a2fd798aee844707fd4d40fe83e03d9c"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Support360 `participants` is proven available in the seeded provider journey: the ticket message carries the provider's signed, complete roster for the ticket thread on the connection's selected account, with the requester bound to the buyer as its participant.
 - Support360 `conversation_history` is proven available in the seeded provider journey: the ticket's provider reports the buyer's message on the exact case connection and source case id, from a requester identity the tenant bound to the buyer under their analytics consent.
 - Memory360 embedding metadata reads available on a complete exact read (every reported row joined to its cards and write-time consent decision, nothing truncated); vector existence, provider inventory and freshness stay disclosed. The seeded agentic journey reports an embedding for the agent's context card.
 - Journey360 recommended actions: `POST /v1/journeys/{journey_id}/action-intents` records a governed, non-executable action intent on the current version with server-derived version, step and actor evidence. The Journey provider now accepts intent step evidence from the canonical journey step store (it previously checked a source the writer never produced, so no intent could be read). The seeded comms journey proves the slot.

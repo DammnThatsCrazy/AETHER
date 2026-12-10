@@ -217,6 +217,15 @@ def test_the_ticket_shows_the_buyers_support_message(journey):
     assert "slot_disclosed_limitations" in slot["reasonCodes"]
 
 
+def test_the_ticket_lists_its_signed_roster_participant(journey):
+    """The ticket message carried the provider's signed, complete roster for the
+    ticket thread on the connection's selected account; the requester bound to
+    the buyer reads as the case participant."""
+    slot = _slots(journey, "support360")["participants"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 1
+
+
 def test_the_buyers_chargeback_reads_as_correlated_social_contagion(journey):
     """The tenant asserted that the buyer's reported chargeback travelled an
     observed FOLLOWS path (friend-of-friend -> friend -> buyer), citing the

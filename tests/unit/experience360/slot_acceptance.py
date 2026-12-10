@@ -260,10 +260,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # first-response timer; journey_links: the provider links the ticket
         # to the buyer's compiled journey; conversation_history: the ticket's
         # provider reports the buyer's message on the exact case connection
-        # and source case id.
+        # and source case id; participants: that message carries the
+        # provider's signed roster for the ticket thread on the connection's
+        # selected account.
         "support360": (
             "agents", "callbacks", "case_summary", "conversation_history",
-            "evidence_trace", "journey_links", "resolution", "risk", "sla",
+            "evidence_trace", "journey_links", "participants", "resolution", "risk", "sla",
         ),
         # social_contagion: the tenant asserts that the buyer's chargeback
         # reached them over an observed FOLLOWS path (friend-of-friend ->
@@ -292,7 +294,6 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "social360": (
         'influence_paths', 'risk_edges',
     ),
-    "support360": ('participants',),
     "value360": ('confidence',),
 }
 

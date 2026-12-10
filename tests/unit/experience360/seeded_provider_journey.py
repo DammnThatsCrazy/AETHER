@@ -49,7 +49,7 @@ ORDER_ID = "5770001"
 COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
 PRODUCT_ID = "seed-product-1"
 SUPPORT_CASE, SUPPORT_AGENT = "ticket-1001", "seed-support-agent"
-HELPDESK_ACCOUNT, HELPDESK_REQUESTER = "seed-helpdesk-1", "seed-helpdesk-requester-1"
+HELPDESK_REQUESTER, HELPDESK_THREAD = "seed-helpdesk-requester-1", "ticket-1001-thread"
 # A product the provider owns: synced from TikTok Shop's product search (served
 # locally, no network), then also viewed through the SDK, which must not
 # displace the provider revision.
@@ -374,7 +374,7 @@ def _journey() -> dict:
                          or {}).get("canonical_entity_id")
         # The ticket's own provider reports its messages.
         HELPDESK = PRODUCTS_IDENTITY_KEY
-        helpdesk = {"provider": HELPDESK, "provider_account_id": HELPDESK_ACCOUNT,
+        helpdesk = {"provider": HELPDESK, "provider_account_id": ACCOUNT_ID,
                     "provider_profile_id": HELPDESK_REQUESTER}
         call("POST", "/v1/comms/webhook", {"provider": HELPDESK, "events": [{
             "event_type": f"{HELPDESK}.profile", "external_id": HELPDESK_REQUESTER,
@@ -394,14 +394,43 @@ def _journey() -> dict:
             "source": "seeded_provider_journey_helpdesk", "mode": "opt_in",
             "idempotency_key": "seed-provider-consent-helpdesk",
         })
-        call("POST", "/v1/comms/webhook", {"provider": HELPDESK, "events": [{
+        # The message carries the provider's signed roster for the ticket
+        # thread on the connection's selected account: the requester bound to
+        # the buyer is its one participant (support360 participants).
+        from governance.security.integration_security import sign_payload
+
+        comms_secret = call("POST", "/v1/comms/webhook-secret")["data"]["webhook_secret"]
+
+        def roster_evidence(ref: str) -> dict:
+            return {"id": ref, "type": "event", "source": HELPDESK,
+                    "observedAt": "2026-11-22T11:00:30+00:00"}
+
+        message_body = json.dumps({"provider": HELPDESK, "events": [{
             "event_type": "message_received_observed", "external_id": "ticket-msg-1",
             "occurred_at": "2026-11-22T11:00:30Z",
             "properties": {**helpdesk, "message_category": "support", "channel": "message",
                            "source_connector_id": products_connection,
                            "support_case_id": SUPPORT_CASE,
+                           "external_thread_id": HELPDESK_THREAD,
                            "external_message_id": "ticket-msg-1"},
-        }]})
+            "participant_roster": {
+                "conversation_id": HELPDESK_THREAD, "provider_account_id": ACCOUNT_ID,
+                "completeness_state": "complete", "expected_binding_count": 1,
+                "completeness_evidence_refs": [roster_evidence("ticket-roster-snapshot-1")],
+                "bindings": [{
+                    "binding_id": "ticket-binding-requester-1",
+                    "source_identity": {"provider_profile_id": HELPDESK_REQUESTER},
+                    "role": "actor", "valid_from": "2026-11-22T11:00:00+00:00",
+                    "evidence_refs": [roster_evidence("ticket-roster-role-1")],
+                }],
+            },
+        }]}).encode()
+        signed_message = client.request("POST", "/v1/comms/webhook", content=message_body, headers={
+            **sign_payload(comms_secret, message_body), "Content-Type": "application/json"})
+        steps.append({"step": "POST /v1/comms/webhook (signed)", "status": signed_message.status_code})
+        if signed_message.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": "POST /v1/comms/webhook (signed)",
+                                         "body": signed_message.text[:500], "steps": steps}))
         call("POST", "/v1/support/cases/callbacks/ingest", {
             "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
             "source_event_id": "ticket-evt-3", "event_type": "support_callback_scheduled",
