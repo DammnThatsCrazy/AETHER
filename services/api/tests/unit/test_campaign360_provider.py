@@ -2292,3 +2292,30 @@ async def test_performance_section_carries_only_the_performance_join_state() -> 
         _attestation("2026-10-01T00:00:00Z", "2026-10-10T00:00:00Z"),
     ])).project(_request(), _context())
     assert _section(gap, "performance").state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_campaign_spend_rows_outside_the_attested_window_keep_spend_partial() -> None:
+    # October is attested, but a November row is also summed: the attestation
+    # does not vouch for it, so totals and ROAS must not read complete.
+    source = _coverage_source([_attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")])
+    november = {
+        "spend_record_id": "spend-nov", "tenant_id": "tenant-a", "campaign_id": CAMPAIGN_ID,
+        "period_start": "2026-11-03T00:00:00Z", "period_end": "2026-11-04T00:00:00Z",
+        "total_cost": "50.00", "billing_currency": "USD", "normalized_currency": "USD",
+    }
+    source.spend_result = CampaignSpendRead(
+        rows=[*source.spend_result.rows, november],
+        available=True,
+        reason="campaign_spend_coverage_not_attested",
+    )
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    assert _slot(result, "performance")["state"] == "partial"
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is False
+    assert spend["totalsByCurrency"] == {}
+    assert spend["coverageAttestation"]["reason"] == "campaign_spend_rows_extend_beyond_attested_window"
+    assert spend["coverageAttestation"]["rowsOutsideWindow"] == 1
+    assert not any(claim.kind == "campaign_roas" for claim in result.claims)

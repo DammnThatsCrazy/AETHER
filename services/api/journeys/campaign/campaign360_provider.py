@@ -4156,8 +4156,15 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         temporal: _TemporalScope,
         evidence_by_key: dict[tuple[str, str], EvidenceRef],
         spend_refs: list[EvidenceRef],
+        spend_records: Optional[list[dict[str, Any]]] = None,
     ) -> tuple[dict[str, Any], bool]:
-        """Decide whether attested coverage spans the required spend window."""
+        """Decide whether attested coverage spans the required spend window.
+
+        Coverage only vouches for the window it checked, so every spend row
+        being totaled must also lie inside that same effective window (an
+        open request window is the campaign lifetime); a row reaching past it
+        is spend the attestation does not cover.
+        """
         start, end, window_reason = _required_spend_window(
             temporal, campaign_record, datetime.now(timezone.utc)
         )
@@ -4216,6 +4223,24 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         context["invalidAttestationCount"] = invalid
         covered = any(lo <= start and hi >= end for lo, hi in merged)
         if covered:
+            outside = 0
+            for record in spend_records or []:
+                period_start = _parse_temporal_value(record.get("periodStart"))
+                period_end = _parse_temporal_value(record.get("periodEnd"))
+                if (
+                    period_start is None
+                    or period_end is None
+                    or period_start < start
+                    or period_end > end
+                ):
+                    outside += 1
+            if outside:
+                context.update(
+                    state="partial",
+                    reason="campaign_spend_rows_extend_beyond_attested_window",
+                    rowsOutsideWindow=outside,
+                )
+                return context, False
             context.update(state="attested", reason=None)
             return context, True
         context.update(
@@ -4447,6 +4472,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                 temporal=temporal,
                 evidence_by_key=evidence_by_key,
                 spend_refs=spend_refs,
+                spend_records=spend_records,
             )
             source_complete = (
                 (spend_read.complete or coverage_complete)
