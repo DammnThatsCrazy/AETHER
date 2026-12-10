@@ -1,0 +1,280 @@
+"""One timeline of what a person's agents did, shared by Profile 360 and Agent 360.
+
+The persistent subject is the human and the authority they granted; the model
+or vendor only describes how work was performed. This builder joins, for one
+principal (Profile 360) or one canonical agent (Agent 360):
+
+    principal → agent (lineage) → task (exact source binding) → correlation
+    chain (observations and verdicts) → accounts and wallets used → effects
+
+and returns proven links, candidates and gaps side by side. The rules are the
+WO-13 design decisions (2026-12-10):
+
+* **Exact agent bindings only.** A task joins a canonical agent only when its
+  source agent reference resolves through the tenant's deployment registry and
+  an explicit tenant-admin binding (or is the canonical agent id itself). An
+  agent with no such binding is a gap, never a guess.
+* **Wallet control needs a signed proof.** A wallet is "controlled" by the
+  person only when an active wallet-signature link binds it to that person.
+  Otherwise it is "used in this task" and key control is never implied.
+* **Self-reports are candidates.** An agent-runtime record is a claim. It is
+  "reported, unverified" until an independent record (system of record, tool
+  bridge, authority issuer) links to it by exact object reference, correlation
+  token or signed request.
+* **Near in time is not linked.** A record joined only by time is listed
+  beside the task as "near in time, not linked", with the gap reason.
+
+The builder reads only; it writes nothing and never invents a link.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Optional, Protocol
+
+TIMELINE_CONTRACT_VERSION = "1"
+MAX_AGENTS = 50
+MAX_TASKS = 200
+
+# Evidence classes that prove a link (mirrors PRINCIPAL_PROOF_EVIDENCE_CLASSES
+# for the classes the correlation join rules emit).
+_PROVEN_CLASSES = frozenset({"DETERMINISTIC_BINDING", "CRYPTOGRAPHICALLY_ATTESTED"})
+_INDEPENDENT_ROLES = frozenset({"system_of_record", "tool_bridge", "authority_issuer", "network_observer"})
+_WALLET_PREFIX = "wallet:"
+
+NEAR_IN_TIME_GAP = "joined only by time: no exact object reference or correlation token links it to the task"
+UNBOUND_AGENT_GAP = "agent has no exact source binding: tasks it reported cannot be attributed to it"
+
+
+class TimelineReads(Protocol):
+    """Read surface the builder needs; every method is tenant-scoped."""
+
+    async def agents_for_principal(
+        self, tenant_id: str, principal_entity_id: str, limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Lineage rows (``agent_entity_id``, ``attribution_class``) and truncation."""
+
+    async def source_refs_for_agent(self, tenant_id: str, agent_entity_id: str) -> Optional[set[str]]:
+        """Source agent refs exactly bound to the canonical agent; None if unreadable."""
+
+    async def tasks_for_agent_refs(
+        self, tenant_id: str, agent_refs: set[str], limit: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Registered correlation tasks whose ``agent_ref`` is in ``agent_refs``."""
+
+    async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+        """The correlation chain for one task (see CorrelationService.chain_for_task)."""
+
+    async def proven_wallets(self, tenant_id: str, principal_entity_id: str) -> Optional[set[str]]:
+        """``wallet:<address>`` refs with an active signature proof for the person; None if unreadable."""
+
+
+@dataclass
+class AgentTimeline:
+    tenant_id: str
+    principal_entity_id: Optional[str]
+    agent_entity_id: Optional[str]
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    gaps: list[dict[str, Any]] = field(default_factory=list)
+    truncated: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        counts: dict[str, int] = {}
+        for row in self.rows:
+            counts[row["link"]] = counts.get(row["link"], 0) + 1
+        return {
+            "contract_version": TIMELINE_CONTRACT_VERSION,
+            "tenant_id": self.tenant_id,
+            "principal_entity_id": self.principal_entity_id,
+            "agent_entity_id": self.agent_entity_id,
+            "rows": self.rows,
+            "gaps": self.gaps,
+            "counts": dict(sorted(counts.items())),
+            "truncated": self.truncated,
+        }
+
+
+def wallet_ref(address: str) -> str:
+    """Canonical wallet actor ref; EVM-style hex addresses compare case-insensitively."""
+    value = address.strip()
+    if value.startswith(_WALLET_PREFIX):
+        value = value[len(_WALLET_PREFIX):]
+    return _WALLET_PREFIX + (value.lower() if value.lower().startswith("0x") else value)
+
+
+async def build_agent_timeline(
+    tenant_id: str,
+    reads: TimelineReads,
+    *,
+    principal_entity_id: Optional[str] = None,
+    agent_entity_id: Optional[str] = None,
+    max_agents: int = MAX_AGENTS,
+    max_tasks: int = MAX_TASKS,
+) -> AgentTimeline:
+    """Build the timeline for a person (all their agents) or for one agent."""
+    if not tenant_id or not (principal_entity_id or agent_entity_id):
+        raise ValueError("tenant_id and a principal or agent subject are required")
+    timeline = AgentTimeline(tenant_id, principal_entity_id, agent_entity_id)
+
+    agents: list[dict[str, Any]]
+    if principal_entity_id:
+        agents, truncated = await reads.agents_for_principal(tenant_id, principal_entity_id, max_agents)
+        timeline.truncated |= truncated
+        if agent_entity_id:
+            agents = [a for a in agents if a.get("agent_entity_id") == agent_entity_id]
+            if not agents:
+                timeline.gaps.append({"kind": "agent_not_in_principal_lineage", "agent_entity_id": agent_entity_id})
+                return timeline
+    else:
+        agents = [{"agent_entity_id": agent_entity_id, "attribution_class": None}]
+
+    wallets: Optional[set[str]] = set()
+    if principal_entity_id:
+        wallets = await reads.proven_wallets(tenant_id, principal_entity_id)
+        if wallets is None:
+            timeline.gaps.append({"kind": "wallet_proofs_unreadable",
+                                  "reason": "wallet control cannot be shown; wallets are listed as used only"})
+        else:
+            wallets = {wallet_ref(w) for w in wallets}
+
+    for agent in agents[:max_agents]:
+        canonical = agent.get("agent_entity_id")
+        if not isinstance(canonical, str) or not canonical:
+            continue
+        refs = await reads.source_refs_for_agent(tenant_id, canonical)
+        if refs is None:
+            timeline.gaps.append({"kind": "agent_binding_unreadable", "agent_entity_id": canonical})
+            continue
+        refs = {r for r in refs if isinstance(r, str) and r.strip()} | {canonical}
+        tasks, truncated = await reads.tasks_for_agent_refs(tenant_id, refs, max_tasks)
+        timeline.truncated |= truncated
+        tasks = [t for t in tasks if t.get("agent_ref") in refs]
+        if not tasks and refs == {canonical}:
+            timeline.gaps.append({"kind": "agent_unbound", "agent_entity_id": canonical,
+                                  "reason": UNBOUND_AGENT_GAP})
+            continue
+        for task in sorted(tasks, key=lambda t: (str(t.get("issued_at") or ""), str(t.get("task_ref")))):
+            chain = await reads.chain_for_task(tenant_id, str(task["task_ref"]))
+            _append_task_rows(timeline, agent, task, chain, wallets)
+
+    timeline.rows.sort(key=lambda r: (str(r.get("occurred_at") or ""), r["agent_entity_id"], r["row_id"]))
+    return timeline
+
+
+def _append_task_rows(
+    timeline: AgentTimeline,
+    agent: dict[str, Any],
+    task: dict[str, Any],
+    chain: Optional[dict[str, Any]],
+    wallets: Optional[set[str]],
+) -> None:
+    canonical = agent["agent_entity_id"]
+    task_ref = str(task["task_ref"])
+    base = {
+        "agent_entity_id": canonical,
+        "attribution_class": agent.get("attribution_class"),
+        "task_ref": task_ref,
+        "agent_platform": task.get("agent_platform"),
+    }
+    timeline.rows.append({
+        **base,
+        "row_id": f"task:{task_ref}",
+        "kind": "task",
+        "link": "proven",
+        "occurred_at": task.get("issued_at"),
+        "basis": "task registered through Aether with a signed correlation token",
+        # A principal the agent names is a declaration, never proof.
+        "declared_principal_ref": task.get("declared_principal_ref"),
+    })
+    if chain is None:
+        timeline.gaps.append({"kind": "task_chain_unavailable", "task_ref": task_ref})
+        return
+    timeline.truncated |= bool(chain.get("truncated"))
+
+    proven = [link for link in chain.get("proven_links") or [] if link.get("evidence_class") in _PROVEN_CLASSES]
+    proven_ids = {link["from"] for link in proven} | {link["to"] for link in proven}
+    nodes = {n["observation_id"]: n for n in chain.get("observations") or []}
+    linked_roles: dict[str, set[str]] = {}
+    for link in proven:
+        for a, b in ((link["from"], link["to"]), (link["to"], link["from"])):
+            if b in nodes:
+                linked_roles.setdefault(a, set()).add(nodes[b]["source_role"])
+
+    for obs_id, node in nodes.items():
+        if node.get("kind") == "task_registered":
+            continue
+        role = node.get("source_role")
+        if role == "agent_runtime":
+            corroborated = bool(linked_roles.get(obs_id, set()) & _INDEPENDENT_ROLES)
+            link_state = "reported_corroborated" if corroborated else "reported_unverified"
+            kind = "agent_report"
+        elif obs_id in proven_ids:
+            link_state, kind = "proven", _kind_for_role(role)
+        else:
+            continue
+        timeline.rows.append({
+            **base,
+            "row_id": f"obs:{obs_id}",
+            "kind": kind,
+            "link": link_state,
+            "occurred_at": node.get("occurred_at"),
+            "observation_id": obs_id,
+            "source_role": role,
+            "provider_family": node.get("provider_family"),
+            "wallets": _wallet_usage(node.get("actor_refs") or [], wallets),
+        })
+
+    for link in chain.get("unproven_links") or []:
+        inside, outside = (link["from"], link["to"]) if link["from"] in nodes else (link["to"], link["from"])
+        node = nodes.get(outside) or {}
+        near = link.get("key_kind") == "time_window" or link.get("evidence_class") == "TEMPORALLY_CORRELATED"
+        timeline.rows.append({
+            **base,
+            "row_id": f"verdict:{link['verdict_id']}",
+            "kind": "nearby_record" if near else "candidate_record",
+            "link": "near_in_time_not_linked" if near else link.get("status") or "candidate",
+            "occurred_at": node.get("occurred_at"),
+            "observation_id": outside,
+            "related_observation_id": inside,
+            "evidence_class": link.get("evidence_class"),
+            "reason": link.get("reason"),
+            "gap": NEAR_IN_TIME_GAP if near else "candidate only: evidence is weaker than an exact reference",
+        })
+
+    for message in chain.get("gaps") or []:
+        timeline.gaps.append({"kind": "chain_role_missing", "task_ref": task_ref, "reason": message})
+
+
+def _kind_for_role(role: Optional[str]) -> str:
+    return {
+        "system_of_record": "effect",
+        "tool_bridge": "tool_call",
+        "authority_issuer": "authorization",
+        "network_observer": "network_observation",
+    }.get(role or "", "observation")
+
+
+def _wallet_usage(actor_refs: Iterable[str], wallets: Optional[set[str]]) -> list[dict[str, Any]]:
+    usage = []
+    for ref in actor_refs:
+        if not isinstance(ref, str) or not ref.startswith(_WALLET_PREFIX):
+            continue
+        canonical = wallet_ref(ref)
+        if wallets is not None and canonical in wallets:
+            usage.append({"wallet": canonical, "relationship": "controlled_by_person",
+                          "basis": "active wallet-signature proof bound to the person"})
+        else:
+            usage.append({"wallet": canonical, "relationship": "used_in_task",
+                          "basis": "provider-reported actor; key control not shown"})
+    return usage
+
+
+__all__ = [
+    "AgentTimeline",
+    "NEAR_IN_TIME_GAP",
+    "TIMELINE_CONTRACT_VERSION",
+    "TimelineReads",
+    "UNBOUND_AGENT_GAP",
+    "build_agent_timeline",
+    "wallet_ref",
+]

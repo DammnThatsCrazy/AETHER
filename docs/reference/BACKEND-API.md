@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
+  "services/api/actions/": "sha256:4ee707e386e2cd44503cd9e343b9a880e346bef0138f40ca12265fe4902cffd6"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -4836,6 +4836,17 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.
 - `POST /mcp` is an MCP endpoint (JSON-RPC 2.0) with the `aether_register_task`, `aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain` tools.
+
+Chain observations include their provider-reported `actor_refs` (for example `wallet:<address>`), which name who the provider says acted and never imply key control.
+
+The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read through `GovernedTimelineReads`) builds one evidence-graded timeline for a person across all their agents, or the same rows filtered to one agent. Lineage gives the person's agents. A registered task joins an agent only when its source agent reference is the canonical agent ID or is bound by an active tenant-admin binding, so an agent with no such binding is listed as a gap. Each row carries a `link` state:
+
+- `proven`: an independent record joined by an exact reference, correlation token or signed request.
+- `reported_corroborated` or `reported_unverified`: an agent-runtime record, depending on whether an independent record links to it by proof.
+- `near_in_time_not_linked`: a record joined only by time, listed with the gap reason.
+- `candidate`: any other weaker match.
+
+Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
 
 Only links with proof-class evidence project to the graph, as `CORRELATED_ACROSS_SOURCES` edges. See `docs/architecture/blueprints/universal-connector-runtime/agent-source-roles.md`.
 

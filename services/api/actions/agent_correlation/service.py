@@ -232,6 +232,9 @@ class CorrelationService:
                 "kind": row["kind"],
                 "provider_family": row["observation"]["provider_family"],
                 "occurred_at": row["occurred_at"],
+                # Provider-reported actors (e.g. ``wallet:<address>``): who the
+                # provider says acted, never proof of who controls the account.
+                "actor_refs": list(row["observation"].get("actor_refs") or []),
             }
             for v in await self.verdicts.for_observation(tenant_id, obs_id):
                 link = {

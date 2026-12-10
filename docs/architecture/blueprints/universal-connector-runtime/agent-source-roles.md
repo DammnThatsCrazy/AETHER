@@ -38,7 +38,7 @@ source_hashes:
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
   "services/api/actions/agent_correlation/routes.py": "sha256:6cc7bbf489ed282446b32fddbf8d8ca348aa26286b8173fb0160d723de5e7067"
-  "services/api/actions/agent_correlation/service.py": "sha256:b8bf7252ce075d8f503da63a474956b20b4e9d1bb32cfc57b3acd6780ee33880"
+  "services/api/actions/agent_correlation/service.py": "sha256:5c23fa1f216554248651e0381a262d92401ccac3179465a75e08a2381727fa7c"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -323,6 +323,12 @@ incomplete, so a transient graph outage does not lose a proven link.
 
 The chain view lists, for each role, a gap message when no observation of that
 role is linked. An answer never implies coverage it does not have.
+
+Each chain observation also carries its provider-reported `actor_refs` (for
+example `wallet:<address>`). They say who the provider reports as acting, not
+who controls the account; the WO-13 person timeline
+(`actions/agent_attribution/timeline.py`) shows a wallet as controlled by a
+person only with an active wallet-signature link bound to that person.
 
 ## Verified bindings
 
