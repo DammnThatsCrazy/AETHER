@@ -50,9 +50,9 @@ source_hashes:
   "services/api/connectors/": "sha256:ee9e86f1c1af18bba6eece338d86bdf2930f0f02d7fc690d453a5639a703d8ef"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
-  "services/api/identity/": "sha256:5f8373d3364520928674506cbec587a820e2dab1e999527e2cd81c77c88371b7"
+  "services/api/identity/": "sha256:3a9b3b1046a9ec23800bb8f24702883afc71fc3eedf5c8d3defb26cd58f7b4b0"
   "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
-  "services/api/intelligence/": "sha256:69df8203031a23a228cac9842a7f8eca25ce3289386c25351aabbf39b6214c79"
+  "services/api/intelligence/": "sha256:ac394909e8776c27042dfaa0db1ac8fb3b56ce0d79fc53cc0b43eb2f35a2f95e"
   "services/api/journeys/": "sha256:a0a5f94653a843f0ee2c36284c8443dacad1935ecf53e11aa515bae7891c01eb"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2382,6 +2382,12 @@ policy, and every message must cite exactly one canonical comms fact. The slot
 is available only when the member roster is complete and every member's read
 succeeds; otherwise it is degraded with the reason. Delivery completeness, the
 recipient spine and a freshness SLA remain disclosed limitations.
+Account360's required `value` slot reads each current human member's own
+Value360 `value_summary` under that member's policy: the Economic360 summary
+must be bound to that exact member with a USD total and its value evidence. The
+slot is available, with the members' USD sum, only when the roster is complete
+and every member's rollup is complete; these are members' own observed order
+values, not account-attributed revenue.
 Journey360's required `communications` slot now consumes Communication360
 evidence and interactions only for tenant-scoped canonical facts whose typed
 `journey_id` or `journey_ids` contains the exact requested journey ID. Message
@@ -2682,6 +2688,13 @@ evidence refs and one claim per traced signal. The slot is available only when
 the signal read is complete and every signal is traced; a signal that declares
 no source events (translator signals, identity and source-shadow engines) or an
 event that is not found leaves it degraded with the reason.
+
+Signals360 `freshness` says whether each engine signal still reflects the
+person's recorded events: a signal is `current` when no analytics event was
+recorded for the exact entity in the tenant after it was computed, and
+`behind` otherwise, with its age against the surface's 900-second threshold and
+one claim per evaluated signal. Translator signals have no computation time
+against the event record, so a subject with them stays degraded.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the

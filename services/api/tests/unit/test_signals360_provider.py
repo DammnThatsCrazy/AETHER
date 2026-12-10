@@ -644,7 +644,7 @@ async def test_signals360_projects_only_tenant_scoped_translator_records() -> No
     assert all(sections[slot_id].content["reasonCode"] for slot_id in unsupported)
     assert sections["freshness"].state == "degraded"
     assert sections["freshness"].content["sourceFreshnessState"] == "unknown"
-    assert sections["freshness"].content["freshnessThresholdSeconds"] is None
+    assert sections["freshness"].content["freshnessThresholdSeconds"] == 900
     assert sections["evidence_trace"].state == "degraded"
     assert sections["evidence_trace"].content["sourceEventEvidenceState"] == "not_joined"
     assert (
@@ -1900,9 +1900,9 @@ async def test_repository_signal_source_events_keep_only_exact_tenant_and_entity
                 {"tenant_id": TENANT_A, "canonical_entity_id": ENTITY_ID,
                  "event_id": "ev-1", "occurred_at": "2026-11-26T09:00:00Z"},
                 {"tenant_id": TENANT_A, "canonical_entity_id": ENTITY_ID,
-                 "event_id": "ev-unrequested"},
+                 "event_id": "ev-unrequested", "created_at": "2026-11-26T09:30:00Z"},
                 {"tenant_id": "tenant-other", "canonical_entity_id": ENTITY_ID,
-                 "event_id": "ev-2"},
+                 "event_id": "ev-2", "created_at": "2026-11-26T11:00:00Z"},
             ]
 
     monkeypatch.setattr(repos, "AnalyticsRepository", Analytics)
@@ -1914,6 +1914,8 @@ async def test_repository_signal_source_events_keep_only_exact_tenant_and_entity
     assert read.available is True
     assert read.complete is False  # the cross-tenant row is dropped, not matched
     assert read.observed_at == {"ev-1": "2026-11-26T09:00:00+00:00"}
+    # Only the exact tenant's rows set the entity's newest recorded event time.
+    assert read.newest_recorded_at == "2026-11-26T09:30:00+00:00"
 
 
 def test_behavioral_engines_record_the_event_ids_they_read() -> None:
@@ -1930,3 +1932,67 @@ def test_behavioral_engines_record_the_event_ids_they_read() -> None:
     assert source.count("source_events=_source_event_ids(events)") == source.count(
         "analytics.query_events("
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("newest", "verdict"),
+    [("2026-11-26T09:59:00+00:00", "current"), ("2026-11-26T10:05:00+00:00", "behind")],
+)
+async def test_signals360_freshness_compares_signals_with_the_newest_recorded_event(
+    newest: str, verdict: str
+) -> None:
+    rows = (_engine_row("engine-a", ["ev-1"]),)  # computed 2026-11-26T10:00:00Z
+    events = SignalSourceEventsRead(
+        TENANT_A, ENTITY_ID, {"ev-1": None}, True, True, newest_recorded_at=newest
+    )
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), events)
+    result = await Signals360Provider(source=source).project(_request(), _context())
+    freshness = _sections(result)["freshness"]
+
+    assert freshness.state == "available", freshness.content
+    assert freshness.content["sourceFreshnessState"] == verdict
+    entry = freshness.content["derivedSignalTimestamps"][0]
+    assert entry["computedAt"] == "2026-11-26T10:00:00+00:00"
+    assert entry["newestRecordedEventAt"] == newest
+    assert entry["withinThreshold"] in (True, False)
+    claims = [c for c in result.claims if c.domainSlotIds == ["freshness"]]
+    assert [c.id for c in claims] == ["signals360.signal_freshness.engine-a"]
+
+
+@pytest.mark.asyncio
+async def test_signals360_freshness_degrades_without_event_recency_or_for_translator_signals() -> None:
+    engine = _engine_row("engine-a", ["ev-1"])
+    no_recency = FakeSourceEventSignalSource(
+        SignalSummaryRead((engine,), True, True),
+        SignalSourceEventsRead(TENANT_A, ENTITY_ID, {"ev-1": None}, True, True),
+    )
+    freshness = _sections(
+        await Signals360Provider(source=no_recency).project(_request(), _context())
+    )["freshness"]
+    assert freshness.state == "degraded"
+    assert freshness.content["reasonCode"] == "analytics_event_recency_not_observed"
+
+    mixed = FakeSourceEventSignalSource(
+        SignalSummaryRead((engine, _row("AT_RISK_OF_CHURN:entity-a:1")), True, True),
+        SignalSourceEventsRead(
+            TENANT_A, ENTITY_ID, {"ev-1": None}, True, True,
+            newest_recorded_at="2026-11-26T09:00:00+00:00",
+        ),
+    )
+    freshness = _sections(await Signals360Provider(source=mixed).project(_request(), _context()))[
+        "freshness"
+    ]
+    assert freshness.state == "degraded"
+    assert freshness.content["reasonCode"] == "signal_computation_time_not_recorded"
+    assert freshness.content["sourceFreshnessState"] == "unknown"
+
+
+def test_signals360_freshness_threshold_matches_the_surface_contract() -> None:
+    from intelligence.signals.signals360_provider import _SIGNAL_FRESHNESS_MAX_AGE_SECONDS
+    from shared.intelligence_projections.generated_registry import (
+        PRODUCT_360_SURFACE_DEFINITIONS,
+    )
+
+    policy = PRODUCT_360_SURFACE_DEFINITIONS["signals360"]["freshnessPolicy"]
+    assert policy["maxAgeSeconds"] == _SIGNAL_FRESHNESS_MAX_AGE_SECONDS

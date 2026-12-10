@@ -31,7 +31,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:3dc08e07ccdb9d6ce7fbb20de615cfb41aebcbc05db922c1a370ad6544caad38"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:99c406e611a989abc2e9344ed0bf1dd62724f6d1dd73840b682cb7946b0f71cc"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -46,7 +46,7 @@ source_hashes:
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
-  "services/api/identity/account360_provider.py": "sha256:b9d1265e741d3760056a9e66e2be69f082b160d618e05cc1165b31df3969a6c4"
+  "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -57,7 +57,7 @@ source_hashes:
   "services/api/journeys/communication360/": "sha256:e5b560528ffc27f57354ecdcbd40466eb70926bdbb8b643e15d2df2e37d5c8f0"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:a151042463419d7f958c3c5249b2e8ba0570d07f29b6ca763944a6ccc80df13e"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:dec51828a20956eced48ee639ec52728730b087462c161c6843b0fe210bd689e"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -222,7 +222,9 @@ no completeness watermark) and no edge is `unknown`. Account360's `communication
 current human members joined through exact `MEMBER_OF` evidence, reading each
 member's own policy-checked Profile360 messages; it is available only for a
 complete roster with every member read. Delivery completeness, the recipient
-spine and freshness remain disclosed limitations.
+spine and freshness remain disclosed limitations. Account360 `value` likewise
+reads each member's own policy-checked Value360 value summary and sums the USD
+totals only for a complete roster of complete rollups.
 Value360's `confidence` slot now carries Economic360 model confidence only when
 the score and model type/version are present. It remains model-reported and
 uncalibrated for realized value or ROI. Exact run/config lineage and durable

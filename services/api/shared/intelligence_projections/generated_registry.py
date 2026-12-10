@@ -1883,10 +1883,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts"),
-                "description": "Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.",
+                "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts", "entity_registry", "graph"),
+                "description": "Each current human member's own observed value from their policy-checked Value360 value summary, joined through exact MEMBER_OF graph evidence, with the members' USD sum when every member's rollup is complete.",
+                "disclosedLimitations": ("Members' values are each member's own observed USD order value (gross less refunds) read under that member's policy; they are not account-attributed revenue, and membership is current, not proven for when a purchase happened. Non-USD orders, historical replay and a freshness SLA remain unknown.",),
                 "id": "value",
-                "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -5672,10 +5672,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("behavioral_signals",),
-                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
+                "canonicalAuthorityRefs": ("behavioral_signals", "events"),
+                "description": "Whether each stored behavioral-engine signal still reflects the entity's recorded analytics events, and its age against the contract threshold.",
+                "disclosedLimitations": ("A signal is current when no analytics event was recorded for the exact entity in this tenant after the signal was computed, read from the 1000 most recently recorded events. Translator-derived signals carry no computation time against the event record, so a subject with them stays degraded; freshness says whether a signal reflects the recorded events, not whether its conclusion is still right.",),
                 "id": "freshness",
-                "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",

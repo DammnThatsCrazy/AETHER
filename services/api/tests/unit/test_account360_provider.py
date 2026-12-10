@@ -2615,3 +2615,151 @@ async def test_account_communications_without_a_reader_disclose_why():
         None, _account_member("member-comms-1", "human", "membership-comms-1"))
     assert slot.state != "available"
     assert "account_member_communication_reader_unavailable" in slot.reasonCodes
+
+
+# ── Account value: member fan-out through Value360 ────────────────────────
+
+from identity.account360_provider import ACCOUNT_VALUE_SLOT  # noqa: E402
+
+
+def _member_value_frame(
+    member: AccountMember,
+    *,
+    total_usd: str = "42.5",
+    rollup_status: str = "complete",
+    subject_id: str | None = None,
+) -> Experience360Frame:
+    value_ref = EvidenceRef(
+        id=f"value-{member.entity_id}",
+        type="model_output",
+        source="services/api/value/economic/computed_results",
+        uri="store://computed_results/measurement.net_value",
+    )
+    subject = ProjectionSubject(kind="entity", id=member.entity_id)
+    request = Experience360FrameRequest(
+        surfaceId="value360",
+        tenantId=TENANT_ID,
+        subject=subject,
+        includeEvidence=True,
+        requestedSlotIds=["value_summary"],
+    )
+    result = ProjectionResult(
+        projectionId="economic360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id="summary",
+                state="available",
+                content={
+                    "subject": {"kind": "entity", "id": subject_id or member.entity_id},
+                    "total_usd": total_usd,
+                    "native_currency": "USD",
+                    "rollup_status": rollup_status,
+                    "valueEvidenceRefIds": [value_ref.id],
+                },
+                canonicalAuthorityRefs=["economic_facts"],
+            )
+        ],
+        claims=[
+            ClaimEnvelope(
+                id=f"summary.total_value_observed.{member.entity_id}",
+                kind="economic_rollup",
+                subject=subject,
+                evidenceRefs=[value_ref],
+                claims=["entity-scoped trusted USD economic total observed"],
+                claimState="observed",
+                domainSlotIds=["value_summary"],
+            )
+        ],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+    return compose_experience360_frame(
+        request,
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot={"value_summary": Experience360PolicyDisposition(state="allowed")},
+    )
+
+
+async def _account_value(reader, *members):
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_VALUE_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_value_reader=reader,
+    )
+    return next(slot for slot in frame.slots if slot.id == ACCOUNT_VALUE_SLOT)
+
+
+def test_member_value_fixture_composes_an_available_value_summary():
+    frame = _member_value_frame(_account_member("member-value-1", "human", "membership-value-1"))
+    slot = next(slot for slot in frame.slots if slot.id == "value_summary")
+    assert slot.state == "available", slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_value_sums_every_human_members_own_value():
+    members = (
+        _account_member("member-value-1", "human", "membership-value-1"),
+        _account_member("member-value-2", "human", "membership-value-2"),
+        _account_member("member-value-agent", "agent", "membership-value-agent"),
+    )
+    read = []
+
+    async def reader(member, _request):
+        read.append(member.entity_id)
+        total = "42.5" if member.entity_id == "member-value-1" else "7.25"
+        return _member_value_frame(member, total_usd=total)
+
+    slot = await _account_value(reader, *members)
+    assert slot.state == "available", slot.reasonCodes
+    assert sorted(read) == ["member-value-1", "member-value-2"]
+    assert slot.content["memberTotalUsd"] == "49.75"
+    assert [m["totalUsd"] for m in slot.content["members"]] == ["42.5", "7.25"]
+    ref_ids = {ref.id for ref in slot.evidenceRefs}
+    assert {"value-member-value-1", "value-member-value-2", "membership-value-1"} <= ref_ids
+    assert "account_member_value_observed_order_value_not_attributed" in slot.limitations
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["raise", "rollup_partial", "other_subject", "no_total"])
+async def test_an_incomplete_member_value_read_withholds_the_account_total(bad):
+    members = (
+        _account_member("member-value-1", "human", "membership-value-1"),
+        _account_member("member-value-2", "human", "membership-value-2"),
+    )
+
+    async def reader(member, _request):
+        if member.entity_id == "member-value-2":
+            if bad == "raise":
+                raise RuntimeError("value provider unavailable")
+            if bad == "rollup_partial":
+                return _member_value_frame(member, rollup_status="partial")
+            if bad == "other_subject":
+                return _member_value_frame(member, subject_id="someone-else")
+            return _member_value_frame(member, total_usd="not-a-number")
+        return _member_value_frame(member)
+
+    slot = await _account_value(reader, *members)
+    assert slot.state == "degraded"
+    assert slot.content["memberTotalUsd"] is None
+    assert slot.content["coverage"]["state"] == "partial"
+    expected = {
+        "raise": "account_member_value_read_unavailable",
+        "rollup_partial": "account_member_value_member_rollup_incomplete",
+        "other_subject": "account_member_value_summary_subject_mismatch",
+        "no_total": "account_member_value_usd_total_missing",
+    }[bad]
+    assert expected in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_value_without_a_reader_discloses_why():
+    slot = await _account_value(
+        None, _account_member("member-value-1", "human", "membership-value-1"))
+    assert slot.state != "available"
+    assert "account_member_value_reader_unavailable" in slot.reasonCodes

@@ -186,3 +186,14 @@ def test_the_organizations_stripe_subscription_is_its_contract(journey):
     slot = _slots(journey, "account360")["contracts"]
     assert slot["state"] == "available", slot
     assert slot["evidenceRefs"] == 1
+
+
+def test_the_organizations_value_is_its_members_own_value(journey):
+    """The organization's only human member is the buyer. The buyer's own
+    Value360 value summary (the paid order less its refund, in USD) is read
+    under the buyer's policy, so account value reads available as the members'
+    sum. The storefront agent is not a human member and adds nothing."""
+    slot = _slots(journey, "account360")["value"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] >= 2
+    assert "projection_provider_degraded" not in slot["reasonCodes"]

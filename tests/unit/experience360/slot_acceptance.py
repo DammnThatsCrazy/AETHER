@@ -173,8 +173,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # member risk; the unassessed agent member stays disclosed.
         # contracts: the organization's Stripe subscription, tagged by the
         # tenant with the exact account id, arrives as a signed webhook.
+        # value: the buyer member's own policy-checked Value360 value summary,
+        # summed in USD across the complete member roster.
         "account360": ("account_summary", "agents", "contracts", "journeys", "members",
-                       "profiles", "relationships", "risk"),
+                       "profiles", "relationships", "risk", "value"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
@@ -247,8 +249,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                     "risk_summary"),
         # Each behavioral-engine signal records the analytics events it read;
         # every one is found for the person in the tenant (evidence_trace).
-        "signals360": ("classification", "evidence_trace", "linked_entities", "normalization",
-                       "signal_summary", "source_inventory"),
+        # No event was recorded for the person after the scan (freshness).
+        "signals360": ("classification", "evidence_trace", "freshness", "linked_entities",
+                       "normalization", "signal_summary", "source_inventory"),
     },
     "social": {
         # Imported follows between bound people promoted to governed FOLLOWS

@@ -164,6 +164,13 @@ def test_the_scans_signals_trace_back_to_the_persons_recorded_events(journey):
     assert slots["evidence_trace"]["state"] == "available", slots["evidence_trace"]
 
 
+def test_the_scans_signals_reflect_every_event_recorded_before_them(journey):
+    """No analytics event was recorded for the person after the behavioral
+    scan computed its signals, so Signals360 freshness reads them current."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["signals360"]}
+    assert slots["freshness"]["state"] == "available", slots["freshness"]
+
+
 def test_the_visits_network_place_is_recorded_for_the_person(journey):
     """The visit arrived from one public address the fixture geo table places
     in San Francisco. With network-egress places enabled and the person's
