@@ -245,8 +245,19 @@ class CommerceProductOfferCatalogRepository:
         pool = await self._pool()
         if pool is None:
             existing = self._local_offers.get(key)
-            if existing is not None and not _same_content(existing, payload):
-                raise ValueError("offer source revision id reused with different content")
+            if existing is not None:
+                if not _same_content(existing, payload):
+                    raise ValueError("offer source revision id reused with different content")
+                enriched = {
+                    **existing,
+                    **{
+                        k: payload[k]
+                        for k in _ENRICHMENT_FIELDS
+                        if existing.get(k) is None and payload.get(k) is not None
+                    },
+                }
+                self._local_offers[key] = enriched
+                return CommerceOfferRecord.model_validate(enriched)
             self._local_offers[key] = payload
             return offer
 
@@ -288,12 +299,45 @@ class CommerceProductOfferCatalogRepository:
                 offer.offer_id,
                 offer.source_revision_id,
             )
-        if existing is None:
-            raise RuntimeError("offer revision write did not persist")
-        stored = _json_object(existing["data"])
-        if not _same_content(stored, payload):
-            raise ValueError("offer source revision id reused with different content")
-        return CommerceOfferRecord.model_validate(stored)
+            if existing is None:
+                raise RuntimeError("offer revision write did not persist")
+            stored = _json_object(existing["data"])
+            if not _same_content(stored, payload):
+                raise ValueError("offer source revision id reused with different content")
+            backfill = {
+                key: payload[key]
+                for key in _ENRICHMENT_FIELDS
+                if stored.get(key) is None and payload.get(key) is not None
+            }
+            if not backfill:
+                return CommerceOfferRecord.model_validate(stored)
+            # Same revision, enriched: fill only the terms it never carried.
+            # The update is conditional on the row still holding what was
+            # read, so a concurrent enrichment is never overwritten.
+            enriched = {**stored, **backfill}
+            updated = await conn.fetchrow(
+                """UPDATE commerce_catalog_offers SET data=$4::jsonb
+                   WHERE tenant_id=$1 AND offer_id=$2 AND revision_id=$3
+                     AND data=$5::jsonb
+                   RETURNING data""",
+                offer.tenant_id,
+                offer.offer_id,
+                offer.source_revision_id,
+                json.dumps(enriched),
+                json.dumps(stored),
+            )
+            if updated is None:
+                latest = await conn.fetchrow(
+                    """SELECT data FROM commerce_catalog_offers
+                       WHERE tenant_id=$1 AND offer_id=$2 AND revision_id=$3""",
+                    offer.tenant_id,
+                    offer.offer_id,
+                    offer.source_revision_id,
+                )
+                if latest is None:
+                    raise RuntimeError("offer revision disappeared during enrichment")
+                return CommerceOfferRecord.model_validate(_json_object(latest["data"]))
+            return CommerceOfferRecord.model_validate(_json_object(updated["data"]))
 
     async def get_product(
         self, tenant_id: str, product_id: str, *, as_of: Optional[datetime] = None

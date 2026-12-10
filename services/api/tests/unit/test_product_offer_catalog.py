@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -290,3 +291,58 @@ async def test_a_stored_revision_without_terms_accepts_a_replay_that_adds_them()
     changed = type(_offer())(**{**_offer().model_dump(), "title": "Renamed"})
     with pytest.raises(ValueError):
         await repository.record_offer(changed)
+
+
+class _OfferReplayConnection:
+    """Stores one offer revision; INSERT conflicts, UPDATE is conditional."""
+
+    def __init__(self, product_data: dict[str, Any], stored_offer: dict[str, Any]) -> None:
+        self.product_data = product_data
+        self.stored_offer = dict(stored_offer)
+        self.updates: list[tuple[Any, ...]] = []
+
+    async def fetchrow(self, query: str, *args: Any) -> Any:
+        if "INSERT INTO commerce_catalog_offers" in query:
+            return None
+        if query.lstrip().startswith("UPDATE commerce_catalog_offers"):
+            self.updates.append(args)
+            if json.loads(args[4]) != self.stored_offer:
+                return None
+            self.stored_offer = json.loads(args[3])
+            return {"data": self.stored_offer}
+        if "FROM commerce_catalog_offers" in query:
+            return {"data": self.stored_offer}
+        return {"data": self.product_data}
+
+    async def fetch(self, query: str, *args: Any) -> list[Any]:
+        return []
+
+
+@pytest.mark.asyncio
+async def test_postgres_replay_backfills_terms_the_stored_revision_never_carried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored = _offer().model_dump(mode="json")
+    connection = _OfferReplayConnection(_product().model_dump(mode="json"), stored)
+    pool = _FakePool(connection)  # type: ignore[arg-type]
+
+    async def get_fake_pool() -> _FakePool:
+        return pool
+
+    monkeypatch.setattr(catalog, "_LOCAL", False)
+    monkeypatch.setattr(catalog, "get_pool", get_fake_pool)
+    repository = CommerceProductOfferCatalogRepository()
+    replay = type(_offer())(**{**_offer().model_dump(), "price_amount": "39.00",
+                               "price_currency": "USD", "available_for_sale": True,
+                               "inventory_quantity": 4})
+
+    result = await repository.record_offer(replay)
+
+    assert len(connection.updates) == 1
+    assert (result.price_currency, result.available_for_sale, result.inventory_quantity) == (
+        "USD", True, 4)
+    assert connection.stored_offer["price_currency"] == "USD"
+    # Immutable fields are untouched and a second replay changes nothing.
+    assert connection.stored_offer["title"] == stored["title"]
+    await repository.record_offer(replay)
+    assert len(connection.updates) == 1
