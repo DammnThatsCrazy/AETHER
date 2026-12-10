@@ -146,3 +146,22 @@ def test_a_subscription_event_is_never_a_funding_session():
     adapter = StripeOnrampAdapter()
     [event] = adapter.parse_webhook(TENANT, _event(_subscription()), "hash")
     assert adapter.normalize_to_funding_session(TENANT, event) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", ["create_first", "delete_first"])
+async def test_same_second_create_and_delete_converge_on_the_deletion(accounts, order):
+    repo = _Repo()
+    create = dict(event_type="customer.subscription.created", provider_event_id="evt_a",
+                  payload=_event(_subscription(), event_id="evt_a", created=1761984100))
+    delete = dict(event_type="customer.subscription.deleted", provider_event_id="evt_b",
+                  payload=_event(_subscription(status="canceled", ended_at=1761984100),
+                                 event_id="evt_b", created=1761984100,
+                                 event_type="customer.subscription.deleted"))
+    first, second = (create, delete) if order == "create_first" else (delete, create)
+    await contracts.record_stripe_subscription_event(TENANT, repository=repo, **first)
+    row = await contracts.record_stripe_subscription_event(TENANT, repository=repo, **second)
+    assert (row["contract_status"], row["source_event_id"]) == ("cancelled", "evt_b")
+    # A redelivery of the same deletion changes nothing.
+    again = await contracts.record_stripe_subscription_event(TENANT, repository=repo, **delete)
+    assert again["source_event_id"] == "evt_b"

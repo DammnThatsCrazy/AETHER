@@ -141,6 +141,45 @@ async def _account_entity(tenant_id: str, account_ref: Optional[str]) -> Optiona
     return None
 
 
+
+# Stripe ``created`` has one-second resolution, so a create followed by an
+# update or a deletion can share it. A tie between distinct events resolves by
+# lifecycle order (deleted > updated > created), then by a terminal contract
+# state, then by event id, so every redelivery order converges on one row.
+_EVENT_RANK = {
+    "customer.subscription.created": 1,
+    "customer.subscription.updated": 2,
+    "customer.subscription.deleted": 3,
+}
+_TERMINAL_STATUSES = frozenset({"cancelled", "expired"})
+
+
+def _supersedes(
+    existing: dict[str, Any],
+    event_type: str,
+    provider_event_id: str,
+    created: float,
+    terms: dict[str, Any],
+) -> bool:
+    """Whether this event should replace the stored contract row."""
+    stored_created = existing["source_event_created"]
+    if created != stored_created:
+        return created > stored_created
+    stored_event_id = str(existing.get("source_event_id") or "")
+    if provider_event_id == stored_event_id:
+        return False  # the same event redelivered
+    new_key = (
+        _EVENT_RANK.get(event_type, 0),
+        terms.get("contract_status") in _TERMINAL_STATUSES,
+        provider_event_id,
+    )
+    stored_key = (
+        _EVENT_RANK.get(str(existing.get("source_event_type") or ""), 0),
+        existing.get("contract_status") in _TERMINAL_STATUSES,
+        stored_event_id,
+    )
+    return new_key > stored_key
+
 async def record_stripe_subscription_event(
     tenant_id: str, *, event_type: str, provider_event_id: str, payload: dict[str, Any],
     repository: Optional[AccountSubscriptionContractRepository] = None,
@@ -164,7 +203,7 @@ async def record_stripe_subscription_event(
         and existing.get("tenant_id") == tenant_id
         and isinstance(existing.get("source_event_created"), (int, float))
         and isinstance(created, (int, float))
-        and existing["source_event_created"] >= created
+        and not _supersedes(existing, event_type, provider_event_id, created, terms)
     ):
         return existing
     account_id = await _account_entity(tenant_id, terms.pop("account_ref"))
