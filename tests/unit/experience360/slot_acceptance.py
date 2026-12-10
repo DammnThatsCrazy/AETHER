@@ -247,9 +247,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Imported follows between bound people promoted to governed FOLLOWS
         # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
         # The tenant operator's authenticated assertion that Bob trusts Alice
-        # is the directional trust edge on Alice.
-        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map",
-                      "trust_edges"),
+        # is the directional trust edge on Alice. influence_paths: each promoted
+        # FOLLOWS edge is measured (M7 relationship fidelity, staging shadow mode)
+        # on its own follow evidence, so every hop of Alice -> Bob -> Carol
+        # carries a bound measurement.
+        "social360": ("communities", "evidence_trace", "influence_paths", "multi_hop_paths",
+                      "relationship_map", "trust_edges"),
         # financial_contagion: Alice -> Bob -> Carol -> Alice transfers close
         # a cycle; the traced cycle path and each person on it carry derived
         # transaction risk citing the three exact transfers, after analytics
@@ -296,7 +299,7 @@ AWAITING_PROOF: dict[str, tuple[str, ...]] = {
         'likely_next_states',
     ),
     "social360": (
-        'influence_paths', 'risk_edges',
+        'risk_edges',
     ),
 }
 

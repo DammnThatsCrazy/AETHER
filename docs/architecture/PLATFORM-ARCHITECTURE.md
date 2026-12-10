@@ -1192,6 +1192,9 @@ per-hop RelationshipFidelity components only when every vector evidence ID
 matches the exact graph edge's relationship-fact evidence. Completeness,
 freshness, actual influence, trust, and causal contagion remain unknown; the
 `social_contagion`, `trust_edges`, and `risk_edges` slots remain unbound.
+(2026-12-10: FOLLOWS promotion now persists each edge's fidelity vector on the
+edge's own follow evidence when `AETHER_RELATIONSHIP_FIDELITY_MODE` is enabled,
+staging `shadow`; a complete read with every hop measured is available.)
 Workflow360 `triggers` now resolves only exact tenant events referenced by
 run-linked AgentExecution `triggered_by_event_id` values when the event
 authority reports an available read. Rows returned alongside an unavailable

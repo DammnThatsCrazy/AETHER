@@ -160,6 +160,10 @@ runtime:
       # WO-01 retention: the retention authority's decision beside the storage
       # retention sweep, recorded only (the sweep runs on staging).
       RIGHTS_RETENTION_ROLLOUT: shadow
+      # WO-08 decision: relationship-fidelity vectors measured on promoted
+      # FOLLOWS edges are persisted (observe/compare only, never enforced), so
+      # Social360 influence paths carry per-hop measurements. Production stays off.
+      AETHER_RELATIONSHIP_FIDELITY_MODE: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.

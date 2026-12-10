@@ -197,6 +197,21 @@ output does not establish actual influence, trust, or causal contagion. The
 `social_contagion`, `trust_edges`, and `risk_edges` slots remain unbound. The
 projection remains `in_flight` and this slice makes no release-readiness claim.
 
+**WO-08 (2026-12-10) — measured FOLLOWS edges.** The relationship-fidelity
+coordinator now has a runtime caller: each FOLLOWS edge that
+`services/social360/follows_promotion.py` promotes (or finds already present)
+is measured for the exact directed pair on the edge's own supporting follow
+observations over a fixed 30-day window, so every evidence ID on the persisted
+vector is a relationship fact on that edge. Persistence follows
+`AETHER_RELATIONSHIP_FIDELITY_MODE`, which staging sets to `shadow` (persisted,
+observe/compare only, never enforced); production stays `off`. A measurement
+failure never fails promotion. With every hop measured and a complete,
+untruncated read, the `influence` section is `available`; bounded completeness,
+unknown freshness and the absence of any influence, trust or causal claim stay
+disclosed in the content and the slot limitation. An unmeasured or unbound hop,
+an invalid path, an observation-order conflict or a truncated read still
+degrades it.
+
 Rollout is flag-gated (`AETHER_SOCIAL360_ENABLED=false`,
 `AETHER_RELATIONSHIP_MOTIFS_ENABLED=false`,
 `AETHER_RELATIONSHIP_FIDELITY_MODE=off`, `AETHER_PATH_FIDELITY_ENABLED=false`,

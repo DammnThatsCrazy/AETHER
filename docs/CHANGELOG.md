@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:3c3766e57a444e7a03a2e6f3eb9f4eb03d33f9b9488c6bb2a22612fd8b0a6c31"
+  "CHANGELOG.md": "sha256:c81551015235c05dbb6d0ed851c9a825beebb2a8ffb6193925e483675c841e83"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Social360 `influence_paths` reads measured FOLLOWS hops: each promoted (or existing) FOLLOWS edge is measured by the relationship-fidelity coordinator on the edge's own follow evidence (30-day window), persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is enabled (staging now `shadow`, production `off`), and a complete influence read whose every hop carries a bound measurement is available, with completeness and freshness disclosed.
 - Value360 `confidence` reads Markov training coverage: `POST /v1/attribution/markov/train` trains and persists the tenant's Markov chain from its own current journeys (`attribution_markov_models`; trained only on at least 1,000 converting journeys and a complete read), `markov` attribution runs record that exact training version and stamp each run and credit with the share of credited touchpoints the chain covers, and an untrained tenant or an uncovered conversion is refused instead of silently falling back.
 - Account360 `contracts` reads billing-provider subscriptions: a signed Stripe `customer.subscription.*` webhook becomes the account's contract record when the tenant tagged the subscription with the exact account id (`metadata.aether_account_id`, an existing account or organization entity); terms are typed and money-free, subscription events never become funding sessions, and a complete read is available with the freshness SLA disclosed. Proven in the seeded commerce journey.
 - Location360 `value` joins a canonical purchase whose own SDK event is the place's source observation (read under the entity and the SDK user ids that currently resolve to it), beside economic facts citing that event; a partial alias read or failed purchase read keeps it degraded or unknown. Proven available in the seeded profile journey, where the person later buys from a second city.

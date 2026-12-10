@@ -3067,7 +3067,12 @@ bounded `influence` section. It joins tenant-scoped directed FOLLOWS paths to
 persisted per-hop RelationshipFidelity measurements only when all vector
 evidence IDs match the exact graph edge's relationship-fact evidence; path
 completeness, freshness, actual influence, trust, and causal contagion remain
-unknown. Workflow360 `triggers` resolves allowlisted event metadata only for
+unknown. Since 2026-12-10 the measurements have a producer: `POST
+/v1/social360/records` measures each promoted (or existing) FOLLOWS edge on its
+own follow evidence through the relationship-fidelity coordinator (30-day
+window; persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is not `off`, which
+staging sets to `shadow`), and a complete read whose every hop is measured is
+`available`, with completeness and freshness disclosed. Workflow360 `triggers` resolves allowlisted event metadata only for
 exact tenant events referenced by run-linked AgentExecutions. That stored
 reference does not prove event causation or complete trigger coverage. The
 changes add no HTTP routes and leave both projections partial. Execution360

@@ -3575,9 +3575,12 @@ class Social360Provider(IntelligenceProjectionProvider):
         if saw_invalid_path:
             reasons.add("canonical_social_influence_path_validation_failed")
         if path_items:
-            # Path enumeration is bounded and M7 has no Social360 freshness SLA.
-            reasons.add("social_influence_path_completeness_or_freshness_unknown")
-            state = "degraded"
+            # Path enumeration is bounded and M7 has no Social360 freshness SLA:
+            # both are disclosed (content completeness/freshness "unknown" and
+            # the slot's limitation), as for multi-hop paths. A complete read
+            # whose every hop carries a bound measurement is available; an
+            # unmeasured hop, invalid path, time conflict or truncation degrades.
+            state = "degraded" if result.truncated or reasons else "available"
             content: Optional[dict[str, Any]] = {
                 "influencePaths": {
                     "state": state,

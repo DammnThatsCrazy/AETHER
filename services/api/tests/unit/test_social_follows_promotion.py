@@ -98,3 +98,51 @@ def test_the_edge_carries_the_latest_aware_observation_time() -> None:
         valid_from="2026-12-01T00:00:00+00:00", claim_ceiling="observed", promotion_policy="p",
         observed_at="2026-11-27T06:00:00+00:00")
     assert edge_from_assertion(assertion).properties["observed_at"] == "2026-11-27T06:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_a_promoted_follow_is_measured_on_its_own_edge_evidence(monkeypatch):
+    from services.social360 import follows_promotion
+
+    calls = []
+
+    class _Coordinator:
+        async def run_for_relationship(self, **kwargs):
+            calls.append(kwargs)
+
+            class _Result:
+                persisted = True
+
+            return _Result()
+
+    import identity.relationship_intelligence.coordinator as coordinator
+
+    monkeypatch.setattr(coordinator, "RelationshipSpineCoordinator", _Coordinator)
+    measured = await follows_promotion._measure_fidelity(
+        "t-fid", "ent-a", "ent-b", ["evt-follow-1"], "2026-12-01T10:00:00+00:00", "x",
+    )
+    assert measured is True
+    run = calls[0]
+    assert run["relationship_ref"] == "ent-a::ent-b"
+    assert (run["source_entity_id"], run["target_entity_id"]) == ("ent-a", "ent-b")
+    assert [o.observation_id for o in run["observations"]] == ["evt-follow-1"]
+    assert run["observations"][0].direction == "outgoing"
+    assert run["window_seconds"] == follows_promotion.FIDELITY_WINDOW_DAYS * 86400.0
+
+
+@pytest.mark.asyncio
+async def test_a_measurement_failure_never_fails_promotion(monkeypatch):
+    from services.social360 import follows_promotion
+    import identity.relationship_intelligence.coordinator as coordinator
+
+    class _Broken:
+        async def run_for_relationship(self, **kwargs):
+            raise RuntimeError("substrate down")
+
+    monkeypatch.setattr(coordinator, "RelationshipSpineCoordinator", _Broken)
+    assert await follows_promotion._measure_fidelity(
+        "t-fid", "ent-a", "ent-b", ["evt-follow-1"], "2026-12-01T10:00:00+00:00", None,
+    ) is False
+    assert await follows_promotion._measure_fidelity(
+        "t-fid", "ent-a", "ent-b", [], "2026-12-01T10:00:00+00:00", None,
+    ) is False

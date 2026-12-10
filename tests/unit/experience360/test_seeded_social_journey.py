@@ -34,6 +34,18 @@ def test_every_record_is_accepted_and_both_identities_bind(journey):
     # The development session is a server-held credential and both people exist.
     assert journey["ingest"]["identity_bindings_kept"] == 3
     assert journey["ingest"]["identity_bindings_dropped"] == 0
+    assert journey["ingest"]["follows_promoted"] == 3
+
+
+def test_every_influence_path_hop_carries_a_bound_fidelity_measurement(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["social360"]}
+    influence = slots["influence_paths"]
+    # Available only when every hop's persisted M7 vector cites that edge's own
+    # follow evidence; completeness, freshness and causality stay disclosed.
+    assert influence["state"] == "available", influence["reasonCodes"]
+    assert influence["evidenceCount"] > 0
+    assert not any(code.startswith("relationship_fidelity") for code in influence["reasonCodes"])
+    assert "slot_disclosed_limitations" in influence["reasonCodes"]
 
 
 def test_slot_acceptance_proofs_hold(journey):

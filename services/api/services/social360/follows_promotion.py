@@ -17,6 +17,14 @@ self-referencing or unknown endpoints promote nothing. The verdict comes from
 :func:`project_assertion` (idempotent, gated by the relationship-promotion
 rollout flag). Unfollows and other connection types are not promoted here.
 Failures never fail ingestion.
+
+Each promoted (or already present) edge is then measured: the M7
+relationship-fidelity coordinator runs for the exact directed pair on the
+edge's own supporting follow observations, so every evidence id on the
+persisted vector is a relationship fact on that graph edge (the binding
+Social360 ``influence_paths`` requires). The observation window is a fixed
+``FIDELITY_WINDOW_DAYS``. Persistence follows ``AETHER_RELATIONSHIP_FIDELITY_MODE``
+(off unless enabled); a measurement failure never fails promotion.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ logger = get_logger("aether.social360.follows_promotion")
 
 _FOLLOW_TOKENS = frozenset({"follows", "following", "follow"})
 _IDENTITY_TABLE = "silver_social_identity_facts"
+FIDELITY_WINDOW_DAYS = 30
 
 
 async def _silver_binding(tenant_id: str, social_identity_id: str) -> Optional[str]:
@@ -51,6 +60,42 @@ async def _silver_binding(tenant_id: str, social_identity_id: str) -> Optional[s
     return next(iter(bound)) if len(bound) == 1 else None
 
 
+async def _measure_fidelity(
+    tenant_id: str, source: str, target: str, evidence_ids: list[str], observed_at: str,
+    platform: Optional[str],
+) -> bool:
+    """Persist the pair's fidelity vector over the edge's own follow evidence."""
+    try:
+        from identity.relationship_intelligence.coordinator import (
+            RelationshipSpineCoordinator,
+            materialize_observations,
+            relationship_ref_for,
+        )
+
+        observations = materialize_observations(
+            [
+                {"observation_id": evidence_id, "predicate": "FOLLOWS", "direction": "outgoing",
+                 "source_key": f"social.{platform}" if platform else "", "observed_at": observed_at}
+                for evidence_id in evidence_ids
+            ]
+        )
+        if not observations:
+            return False
+        result = await RelationshipSpineCoordinator().run_for_relationship(
+            tenant_id=tenant_id,
+            relationship_ref=relationship_ref_for(source, target),
+            source_entity_id=source,
+            target_entity_id=target,
+            observations=observations,
+            window_seconds=FIDELITY_WINDOW_DAYS * 86400.0,
+        )
+        return bool(result.persisted)
+    except Exception as exc:  # noqa: BLE001 - measurement never fails promotion
+        metrics.increment("social_follows_fidelity_failed")
+        logger.warning("follows fidelity measurement failed: %s", type(exc).__name__)
+        return False
+
+
 async def promote_follows(
     tenant_id: str,
     connections: Iterable[dict[str, Any]],
@@ -67,7 +112,8 @@ async def promote_follows(
     from shared.relationship_spine.evidence import EvidenceGroup, Observation
     from shared.relationship_spine.promotion import evaluate_promotion, project_assertion
 
-    counts = {"projected": 0, "existing": 0, "unbound": 0, "not_promoted": 0, "disabled": 0}
+    counts = {"projected": 0, "existing": 0, "unbound": 0, "not_promoted": 0, "disabled": 0,
+              "measured": 0}
     for record in connections:
         fields = record.get("fields") or {}
         token = str(fields.get("connection_type") or "").strip().lower()
@@ -109,6 +155,11 @@ async def promote_follows(
             continue
         counts["projected" if status == "projected" else "existing" if status == "skipped_existing"
                else "disabled"] += 1
+        if status in {"projected", "skipped_existing"} and await _measure_fidelity(
+            tenant_id, source, target, [str(ref) for ref in assertion.evidence_refs if str(ref)],
+            observed_at, platform,
+        ):
+            counts["measured"] += 1
     metrics.increment("social_follows_promoted_total", counts["projected"])
     return counts
 
