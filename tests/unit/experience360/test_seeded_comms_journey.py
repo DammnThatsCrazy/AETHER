@@ -105,6 +105,13 @@ def test_the_journey_shows_its_communications(journey):
     assert slots["communications"]["evidenceRefs"] >= 1
 
 
+def test_the_journey_shows_the_operators_recommended_action(journey):
+    assert journey["diagnostics"]["action_intent_recorded"] is True
+    slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
+    assert slots["recommended_actions"]["state"] == "available"
+    assert slots["recommended_actions"]["evidenceRefs"] >= 2
+
+
 def test_the_session_episode_shows_its_communications(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["episode360"]}
     assert slots["communications"]["state"] == "available"

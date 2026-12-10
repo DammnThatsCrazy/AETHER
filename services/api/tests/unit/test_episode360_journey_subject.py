@@ -152,7 +152,7 @@ async def test_journey_dispatch_claims_require_exact_authority_and_isolate_evide
         "occurred_at": "2026-10-16T09:30:00Z", "recorded_at": "2026-10-16T09:31:00Z",
         "evidence_refs": [
             {"id": VERSION_ID, "type": "event", "source": "journey_versions", "uri": f"store://journey_versions/{VERSION_ID}"},
-            {"id": "step-1", "type": "event", "source": "journey_steps", "uri": "store://journey_steps/step-1"},
+            {"id": "step-1", "type": "event", "source": "services/api/journeys/measurement/repositories/journey_step_repo.py:journey_steps", "uri": "store://journey_steps/step-1"},
         ],
     }
 

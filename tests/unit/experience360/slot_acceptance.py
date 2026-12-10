@@ -143,7 +143,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         # communications: that roster's explicit journey and session-episode
         # context (the episode the recipient's own web session formed).
-        "journey360": ("communications",),
+        # recommended_actions: the operator records a non-executable follow-up
+        # intent on the journey's current version, citing one of its steps
+        # (POST /v1/journeys/{id}/action-intents).
+        "journey360": ("communications", "recommended_actions"),
         "episode360": ("communications",),
         # anomaly_events: the tenant's alerting records a Gold anomaly_alert
         # on the recipient citing the persisted hard-bounce RiskSignal; the
@@ -275,7 +278,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'risk'),
-    "journey360": ('recommended_actions',),
     "location360": (
         'value',
     ),

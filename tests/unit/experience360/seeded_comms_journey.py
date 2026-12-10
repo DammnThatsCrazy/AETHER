@@ -353,6 +353,20 @@ def _journey() -> dict:
         }]})["data"]
         diagnostics["replies"] = replies
         _wait_for_outbox(repos)
+        if journey_id:
+            # The tenant's operator recommends a follow-up on the journey's
+            # current version, citing the step it responds to. The intent is
+            # recorded only; it cannot dispatch anything.
+            journey_steps = call("GET", f"/v1/journeys/{journey_id}/steps").get("data") or []
+            step_ids = [step["step_id"] for step in journey_steps if step.get("step_id")][:1]
+            if step_ids:
+                intent = call("POST", f"/v1/journeys/{journey_id}/action-intents", {
+                    "recommendation_id": "seed-rec-follow-up-1",
+                    "action_key": "send_follow_up", "action_type": "send_message",
+                    "label": "Send a follow-up to the replying recipient",
+                    "step_ids": step_ids,
+                })
+                diagnostics["action_intent_recorded"] = bool((intent.get("data") or {}).get("record_id"))
         reads = [
             ("communications360:campaign", "communications360", "campaign", campaign_id),
             ("communications360:message", "communications360", "message", MESSAGE),

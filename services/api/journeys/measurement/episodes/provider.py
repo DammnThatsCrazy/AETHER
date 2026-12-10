@@ -5000,7 +5000,7 @@ def _journey_action_intent_context(
         action_step_refs = [
             ref for ref in record.evidence_refs
             if ref.id in step_ids
-            and ref.source == "journey_steps"
+            and ref.source == _JOURNEY_STEP_SOURCE
             and ref.uri == f"store://journey_steps/{ref.id}"
         ]
         if not version_refs or not action_step_refs:

@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:ed87bb6eee6865e4f916851a375e63367af863830132826904934d7088f09ea8"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
-  "services/api/journeys/": "sha256:b2e6f7f79b13c7864c368f9f0cf30c231671a1e926f98ea6bcbb3940bc6400a7"
+  "services/api/journeys/": "sha256:ef9f8bf08d29dfb81e781ff99acd3363cfe94d866de6d444b509df74a30ff973"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
@@ -4653,6 +4653,8 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 A successful redemption also queues the internal `journey.handoff_continuation` job. The rebuilt journey spans both devices: the activity of every anonymous ID linked by redeemed handoffs is compiled into one journey, owned by the root (the source of the oldest handoff). The redeemed end's standalone anonymous journey stops being current. `GET /v1/journeys?profile_id=<anonymous id>` for the root returns it. No identity is merged.
 
 `POST /v1/journeys/{journey_id}/rebuild` rebuilds the journey's own identity type: anonymous, profile or cluster.
+
+`POST /v1/journeys/{journey_id}/action-intents` (write) records a governed, non-executable action recommendation on the journey's current version: `recommendation_id`, `action_key`, `action_type`, `label`, one to twenty `step_ids`, optional `policy_decision_ref` and `occurred_at`. The version, step evidence and actor are server-derived; every cited step must belong to the current version (400 otherwise), a missing or non-current journey is 404, and re-recording the same recommendation and action key on a version with different content is 409. Journey360 `recommended_actions` reads these intents; the intent cannot authorize or dispatch anything.
 
 ### Journey activity rebuilds (flag `JOURNEY_ACTIVITY_REBUILD_ENABLED`)
 
