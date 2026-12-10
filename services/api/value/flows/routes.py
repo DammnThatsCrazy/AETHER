@@ -102,6 +102,12 @@ async def record_transfer(
         tx_hash=body.tx_hash,
         metadata=body.metadata,
     )
+    if body.attributed_agent_id and body.delegation_id:
+        # A transfer an agent made under a delegation: Risk360 checks that
+        # agent's fan-out under the grant (agent_amplification).
+        from intelligence.risk360.assessment_producer import assess_delegated_transfer_fanout
+
+        await assess_delegated_transfer_fanout(tenant_id=tenant.tenant_id, transfer=record)
 
     try:
         await GraphMutationGateway(graph_client=graph).apply(edge_intent(

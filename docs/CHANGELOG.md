@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:d6d333877295e2ad16ab78fe2c1727fc159f1c51bdbdaabd8328e94cd40d6dae"
+  "CHANGELOG.md": "sha256:23f6c610f96fb69764452b0ed57279560823deaf863653ca160566b1647892b4"
 ---
 # Changelog
 
@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 - Spend imports can attest campaign-wide coverage (`POST /v1/spend/imports` `coverage`, stored in the new `spend_coverage_attestations` table only when every record landed): the spend ledger's coverage watermark. Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its attestation time (an open window is the campaign lifetime), reports spend totals and derives ROAS when attributed gross revenue shares the one currency. The slot keeps its build gap: its primary Economic360 campaign binding still degrades.
+- Risk360 `agent_amplification` and `source_trust` drop their build gaps. Amplification reads delegated transfer fan-out: five or more distinct recipients of an agent's transfers under one delegation's grant window become a cited, unscored agentic RiskSignal. Source trust reads a recorded reliability evaluation from provider-bridge ingestion outcomes (new tables `source_ingestion_outcomes` and `source_reliability_evaluations`, migration `20261210_source_reliability`). The seeded agentic and provider journeys read both slots available.
 - Staging turns on `IG_COMMERCE_LAYER`, mounting `/v1/commerce` (now classified in the route registry; production stays off). Commerce360 `intent` drops its build gap and reads available once a signed-in tenant user declares intent for the exact product or offer; SKU/checkout intent, agent writers and freshness are disclosed limits. The seeded provider journey declares purchase intent for its synced provider product.
 - Commerce360 `availability_price` is available when every live offer carries the provider snapshot's terms: provider product syncs now record each variant's price, currency, `available` flag and stock on its offer revision (TikTok Shop SKU stock included), and Commerce360 reports them per offer with an `offer_terms` claim each. A replayed revision that adds terms to one stored without them is accepted.
 - Account360 communications tests follow the member fan-out contract: the slot has no direct Communication360 binding, so the stale binding assertions were updated.

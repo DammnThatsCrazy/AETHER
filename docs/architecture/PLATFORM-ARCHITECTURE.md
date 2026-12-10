@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:b3b43068663a81468127c4574a3dbbf73f5bf58599804d659dd7712ff786434c"
+  "packages/shared/": "sha256:62452cd273a50e636dc5e83caa2f98e6e5c7cae17ae8f22aeb0908cbb5b52c53"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -105,7 +105,7 @@ source_hashes:
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:4100b807253e2494b219e76dcc8e684ff3e33dc952ab3f73a34b14023a2714da"
+  "services/api/intelligence/risk360/provider.py": "sha256:bb868971fa49a94c661e2c215cd5c92cc627df954a99765e5acaca1f9b09bc79"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:1e236169f665fa2da54b3e76fd892699380ee7b70d939de56d8b533dbb2f4b02"
@@ -850,6 +850,8 @@ poisoning, detector coverage, source reputation, or freshness. The one
 detector today is campaign ownership: an SDK event claiming a canonical
 campaign id the tenant does not own records `campaign_spoofing` evidence on
 the person its SDK user resolves to.
+Risk360 `agent_amplification` reads delegated transfer fan-out. When `POST /v1/flows/transfers` records a transfer carrying both `attributed_agent_id` and `delegation_id`, the agent's transfers under that delegation are read (at most 200; a truncated read assesses nothing). Five or more distinct recipients inside the grant window (from `starts_at`, before `ends_at` and `revoked_at`) become one derived, unscored `agentic` RiskSignal on the Agent, citing the delegation and each transfer. It counts observed fan-out; it does not show abuse, and other amplification paths (messages, tool calls, sub-agents) are not read.
+Risk360 `source_trust` reads a recorded reliability evaluation. The provider-runtime bridge records each event's ingestion outcome (accepted, duplicate, or rejected with `ingress_decision_denied`) against the rights-admitted source (`provider-account:<connection>:<account>`) in `source_ingestion_outcomes`, then re-evaluates that source over the last 30 days (at most 1000 outcomes) into `source_reliability_evaluations`: fewer than 3 outcomes is `insufficient_evidence`; a rejected share above 5% is `degraded` and above 25% `unreliable`; a duplicate share above 50% is `degraded`; any open or acknowledged poisoning evidence is `unreliable`. A classified evaluation becomes a derived `data_quality` RiskSignal and assessment on the `source` subject, and Risk360 reads it as a `source_reliability_evaluation` claim citing up to 50 outcome records. It says how the source's deliveries fared at ingestion, not that their content is true; SDK-only sources are not evaluated.
 Risk360's `policy_flags` slot now reads exact tenant-and-Agent records from
 `obs_agent_risk_signals` as reported observations with source evidence. An
 exact current read (`asOf` or an unbounded window) is available with its limits

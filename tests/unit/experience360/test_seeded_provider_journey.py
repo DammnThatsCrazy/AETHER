@@ -100,15 +100,19 @@ def test_signed_order_webhook_reaches_bronze_outbox_and_silver_revenue(journey):
     webhook = journey["webhook"]
     assert webhook["accepted"] is True and webhook["verified"] is True
     assert webhook["record_count"] == 1 and webhook["event_count"] == 1
-    # The signed order webhook plus the one synced provider product.
-    assert journey["stores"]["bronze_provider_records"] == 2
+    # Two signed order webhooks (the redelivery is a duplicate) plus the one
+    # synced provider product.
+    assert journey["stores"]["bronze_provider_records"] == 3
     assert journey["stores"]["rights_decisions"] >= 1
     assert {"status": "published", "event_type": "commerce.order.paid"} in journey["outbox"]
-    by_surface = {row["surface"]: row for row in journey["revenue"]}
+    refs_by_surface = {}
+    for row in journey["revenue"]:
+        refs_by_surface.setdefault(row["surface"], set()).add(row["commerce_order_ref"])
     # The provider order is the authoritative Silver order record; the SDK
-    # order carries the same reference and owns the canonical activity.
-    assert by_surface["provider"]["commerce_order_ref"] == ORDER_REF
-    assert by_surface["web"]["commerce_order_ref"] == ORDER_REF
+    # order carries the same reference and owns the canonical activity. The
+    # second provider order has no SDK twin.
+    assert ORDER_REF in refs_by_surface["provider"]
+    assert refs_by_surface["web"] == {ORDER_REF}
 
 
 def test_sdk_product_view_fills_the_catalog_gap(journey):
@@ -271,3 +275,18 @@ def test_declared_purchase_intent_reads_available_on_the_provider_product(journe
     assert intent["state"] == "available", intent
     assert intent["evidenceRefs"] >= 1
     assert "slot_partial_implementation" not in intent["reasonCodes"]
+
+
+def test_the_webhook_source_reads_a_recorded_reliability_evaluation(journey: dict) -> None:
+    """The shop's webhook source delivered two orders and one duplicate. The
+    bridge recorded each outcome against the rights-admitted source, and Risk360
+    source_trust reads the source's evaluation with those outcomes as evidence."""
+    source = journey["trusted_source"]
+    outcomes = sorted(outcome for source_id, outcome, _ in journey["source_outcomes"]
+                      if source_id == source)
+    assert outcomes == ["accepted", "accepted", "duplicate"]
+    slot = _slots(journey, "risk360:source")["source_trust"]
+    assert slot["state"] == "available", slot
+    # The three recorded outcomes, plus the assessment's own citation.
+    assert slot["evidenceRefs"] >= 3
+    assert "slot_partial_implementation" not in slot["reasonCodes"]

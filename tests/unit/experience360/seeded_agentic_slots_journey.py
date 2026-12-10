@@ -200,6 +200,17 @@ def _journey() -> dict:
             "policy_flags": ["unverified_pricing_claim"],
         })
 
+        # The agent moves funds under its delegation to five distinct
+        # recipients: delegated transfer fan-out, a derived agentic signal on
+        # the agent citing the grant and every transfer (risk360
+        # agent_amplification).
+        for index in range(5):
+            call("POST", "/v1/flows/transfers", {
+                "transfer_id": f"slots-fanout-transfer-{index}", "from_entity_id": OWNER,
+                "to_entity_id": f"slots-recipient-{index}", "asset_id": "usd",
+                "amount": "25.00", "attributed_agent_id": AGENT, "delegation_id": DELEGATION,
+            })
+
         reads = list(READS) + [("risk360", "agent", AGENT)]
         for surface, kind, subject_id in reads:
             frame = call("POST", "/v1/experience360/frames",

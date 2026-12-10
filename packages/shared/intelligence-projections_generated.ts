@@ -5309,8 +5309,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['bronze_sdk_events', 'computation', 'entity_graph', 'evidence', 'flow_trace_paths', 'flow_traces', 'graph', 'relationship_facts', 'risk_assessments', 'risk_intervention_records', 'risk_outputs', 'risk_signals', 'social_relationship_evidence_events', 'transfers'],
         description: 'Persisted agentic delegation abuse signal only for exact agent subject.',
+        disclosedLimitations: ['Amplification is delegated transfer fan-out: an agent\'s transfers under one recorded, active delegation reaching five distinct recipients, cited delegation and transfer by transfer. It is a derived, unscored pattern for review, never proof of abuse; fan-out outside transfers (sub-agent spawning, messaging) is not read.'],
         id: 'agent_amplification',
-        partialImplementationReason: 'Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot.',
         projectionBindings: [
           {
             projectionId: 'risk360',
@@ -5571,8 +5571,8 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       {
         canonicalAuthorityRefs: ['bronze_sdk_events', 'computation', 'entity_graph', 'flow_trace_paths', 'flow_traces', 'graph', 'relationship_facts', 'risk_assessments', 'risk_intervention_records', 'risk_signals', 'social_relationship_evidence_events', 'source_provenance', 'transfers'],
         description: 'Gateway stamped ingress classification for an exact source subject; reliability remains unknown.',
+        disclosedLimitations: ['Source trust is a recorded reliability evaluation from the source\'s own ingestion outcomes over 30 days (accepted, duplicate and rejected records through the provider bridge, plus open poisoning evidence), classified reliable, degraded or unreliable by a fixed rule; at least three outcomes are required. It is not a calibrated reputation score, records rejected before rights admission are not attributable to a source, and SDK-only sources are not evaluated.'],
         id: 'source_trust',
-        partialImplementationReason: 'Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available.',
         projectionBindings: [
           {
             projectionId: 'risk360',

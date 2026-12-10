@@ -61,6 +61,10 @@ class EventBridge:
         bronze_rows: list[BronzeSDKEvent] = []
         outbox_rows: list[OutboxEvent] = []
         commerce_orders: list[AetherEvent] = []
+        # Per-source ingestion outcomes (accepted, duplicate, rejected) feed
+        # the source's reliability evaluation (Risk360 source_trust).
+        outcomes: list[tuple[str, str, str, Optional[str]]] = []
+        sourced_events: list[Optional[str]] = []
         for candidate in events:
             event = candidate
             if event.schema_version == "2":
@@ -82,8 +86,12 @@ class EventBridge:
                 raise ValueError("provider event tenant does not match ingress tenant")
             if not event.event_id or not event.source_record_id:
                 raise ValueError("provider event requires replay-stable identity")
+            source_id = _admitted_source_id(raw_by_id.get(event.source_record_id))
             if await self._consent_allows(tenant_id, event) is False:
+                if source_id:
+                    outcomes.append((source_id, event.event_id, "rejected", "ingress_decision_denied"))
                 continue
+            sourced_events.append(source_id)
 
             if event.provider == "shopify" and event.event_type.startswith("commerce.order."):
                 commerce_orders.append(event)
@@ -127,8 +135,13 @@ class EventBridge:
             )
 
         if not bronze_rows:
+            await _record_source_outcomes(tenant_id, outcomes)
             return 0
         result = await ingest_many(bronze_rows, outbox_rows)
+        for row, status, source_id in zip(bronze_rows, result.statuses, sourced_events):
+            if source_id and status in {"accepted", "duplicate"}:
+                outcomes.append((source_id, row.event_id, status, None))
+        await _record_source_outcomes(tenant_id, outcomes)
         # Persist reconciliation evidence only after the canonical event and
         # outbox commit succeeds. This remains a side ledger; it does not write
         # graph/Silver facts or infer payment settlement from Shopify status.
@@ -214,6 +227,26 @@ class EventBridge:
             )
             return False
         return True
+
+
+def _admitted_source_id(raw_record: Any) -> Optional[str]:
+    """The rights-admitted source id stored on a provider raw record, if any."""
+    if raw_record is None:
+        return None
+    from ingestion.ingestion.adapters.provider import _admission
+
+    source_id = str(_admission(raw_record).get("source_id") or "").strip()
+    return source_id or None
+
+
+async def _record_source_outcomes(
+    tenant_id: str, outcomes: list[tuple[str, str, str, Optional[str]]]
+) -> None:
+    if not outcomes:
+        return
+    from intelligence.risk360.source_reliability import record_outcomes_and_evaluate
+
+    await record_outcomes_and_evaluate(tenant_id, outcomes)
 
 
 def _observation_envelope(payload: dict, raw_record: Any) -> Optional[dict]:

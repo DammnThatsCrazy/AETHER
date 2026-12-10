@@ -1597,3 +1597,109 @@ def signals_from_round_trip_transfers(
         observed_at=observed_at,
     ))
     return signals
+
+
+DELEGATED_FANOUT_SOURCE = "aether.fraud.detector.delegation"
+DELEGATED_FANOUT_DIMENSION = "agentic"
+#: Distinct transfer recipients under one delegation at which an agent's
+#: fan-out is flagged (the fraud-network detector's own threshold).
+DELEGATED_FANOUT_MIN_TARGETS = 5
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def signal_from_delegated_transfer_fanout(
+    delegation: Mapping[str, Any],
+    transfers: list[Mapping[str, Any]],
+    *,
+    tenant_id: str,
+    agent_id: str,
+) -> list[RiskSignal]:
+    """An agent fanning transfers out to many recipients under one delegation.
+
+    ``delegation`` is the recorded grant whose grantee is ``agent_id``;
+    ``transfers`` are the persisted transfers attributed to that agent under
+    that delegation. Only transfers that occurred while the grant was active
+    count. When they reach :data:`DELEGATED_FANOUT_MIN_TARGETS` distinct
+    recipients, the agent gets one ``derived`` ``agentic`` signal citing the
+    delegation (a ``relationship`` ref) and every counted transfer, with
+    ``score=None``: fan-out is a pattern worth review, never proof of abuse.
+    Anything else yields ``[]``.
+    """
+    delegation_id = delegation.get("delegation_id")
+    if (
+        not tenant_id
+        or not agent_id
+        or not isinstance(delegation_id, str)
+        or not delegation_id.strip()
+        or delegation.get("tenant_id") != tenant_id
+        or delegation.get("grantee_entity_id") != agent_id
+    ):
+        return []
+    starts_at = _instant(delegation.get("starts_at"))
+    if starts_at is None:
+        return []
+    ends_at = _instant(delegation.get("ends_at")) if delegation.get("ends_at") else None
+    revoked_at = _instant(delegation.get("revoked_at")) if delegation.get("revoked_at") else None
+    counted: dict[str, tuple[datetime, Mapping[str, Any]]] = {}
+    for transfer in transfers:
+        transfer_id = transfer.get("transfer_id")
+        occurred_at = _instant(transfer.get("occurred_at"))
+        if (
+            transfer.get("tenant_id") != tenant_id
+            or transfer.get("attributed_agent_id") != agent_id
+            or transfer.get("delegation_id") != delegation_id
+            or not isinstance(transfer_id, str)
+            or not transfer_id.strip()
+            or not isinstance(transfer.get("to_entity_id"), str)
+            or not transfer["to_entity_id"].strip()
+            or occurred_at is None
+            or occurred_at < starts_at
+            or (ends_at is not None and occurred_at >= ends_at)
+            or (revoked_at is not None and occurred_at >= revoked_at)
+        ):
+            continue
+        counted[transfer_id] = (occurred_at, transfer)
+    recipients = {row["to_entity_id"] for _, row in counted.values()}
+    if len(recipients) < DELEGATED_FANOUT_MIN_TARGETS:
+        return []
+    ordered = sorted(counted.items(), key=lambda item: (item[1][0], item[0]))
+    refs = [EvidenceRef(
+        id=delegation_id,
+        type="relationship",
+        source=DELEGATED_FANOUT_SOURCE,
+        observedAt=starts_at.isoformat(),
+        uri=f"store://delegations/{delegation_id}",
+    )]
+    refs.extend(
+        EvidenceRef(
+            id=transfer_id,
+            type="transaction",
+            source="transfers",
+            observedAt=occurred_at.isoformat(),
+            uri=f"store://transfers/{transfer_id}",
+        )
+        for transfer_id, (occurred_at, _row) in ordered
+    )
+    return [RiskSignal(
+        signal_id=_signal_id(
+            producer="delegated_transfer_fanout", tenant_id=tenant_id, subject_kind="agent",
+            subject_id=agent_id, delegation_id=delegation_id,
+            transfer_ids=[transfer_id for transfer_id, _ in ordered],
+        ),
+        tenant_id=tenant_id,
+        subject_kind="agent",
+        subject_id=agent_id,
+        risk_dimension=DELEGATED_FANOUT_DIMENSION,
+        claim_state=EpistemicStatus.DERIVED,
+        evidence_refs=refs,
+        source=DELEGATED_FANOUT_SOURCE,
+        detector_version="delegated_transfer_fanout/1",
+        observed_at=ordered[-1][1][0],
+    )]

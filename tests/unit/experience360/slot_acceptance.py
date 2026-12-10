@@ -67,7 +67,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                       "memories", "policy_state", "semantic_summary", "source_links", "topics"),
         # policy_flags: the tenant reports agent risk over the observability
         # route; it is read back as an exact current reported observation.
-        "risk360": ("policy_flags",),
+        # agent_amplification: the agent moves funds under its delegation to
+        # five distinct recipients; the derived fan-out signal cites the grant
+        # and every transfer.
+        "risk360": ("agent_amplification", "policy_flags"),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -302,7 +305,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # propagation: read from the friend-of-friend, the observed FOLLOWS
         # path is exact, untruncated, certified for propagation analysis and
         # in source-time order; component measurements stay a disclosed limit.
-        "risk360": ("social_contagion",),
+        # source_trust: the shop's webhook source delivered two orders and one
+        # duplicate; the bridge recorded each outcome and the source's
+        # reliability evaluation (reliable, three outcomes) is read back.
+        "risk360": ("social_contagion", "source_trust"),
         "social360": ("propagation", "social_contagion"),
     },
 }

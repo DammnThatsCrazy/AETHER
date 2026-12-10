@@ -548,3 +548,57 @@ __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_si
            "assess_recipients_for_persisted_comms_facts",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]
+
+
+#: Transfers read per (agent, delegation) when checking delegated fan-out. A
+#: larger set is not assessed from a partial page.
+MAX_DELEGATED_FANOUT_TRANSFERS = 200
+
+
+async def assess_delegated_transfer_fanout(
+    *, tenant_id: str, transfer: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess the agent a delegated transfer is attributed to, on fan-out.
+
+    Runs when a transfer names both ``attributed_agent_id`` and
+    ``delegation_id``. The delegation must be this tenant's recorded grant to
+    that agent; the agent's transfers under it are read (bounded, never from a
+    truncated page) and ``signal_from_delegated_transfer_fanout`` decides
+    whether they reach the fan-out threshold. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_delegated_transfer_fanout
+    from repositories.repos import DelegationRepository, TransferRepository
+
+    try:
+        agent_id = transfer.get("attributed_agent_id")
+        delegation_id = transfer.get("delegation_id")
+        if (
+            transfer.get("tenant_id") != tenant_id
+            or not isinstance(agent_id, str) or not agent_id.strip()
+            or not isinstance(delegation_id, str) or not delegation_id.strip()
+        ):
+            return None
+        delegation = await DelegationRepository().find_by_id(delegation_id)
+        if not isinstance(delegation, Mapping) or delegation.get("tenant_id") != tenant_id:
+            return None
+        rows = await TransferRepository().find_many(
+            filters={"tenant_id": tenant_id, "attributed_agent_id": agent_id,
+                     "delegation_id": delegation_id},
+            limit=MAX_DELEGATED_FANOUT_TRANSFERS + 1,
+        )
+        if not isinstance(rows, list) or len(rows) > MAX_DELEGATED_FANOUT_TRANSFERS:
+            metrics.increment("risk_assessment_producer_skipped",
+                              labels={"source": "delegated_fanout_read_truncated"})
+            return None
+        signals = signal_from_delegated_transfer_fanout(
+            delegation, rows, tenant_id=tenant_id, agent_id=agent_id,
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=agent_id, new_signals=signals,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk bookkeeping never fails transfer recording
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "delegated_fanout"})
+        logger.warning("delegated fan-out assessment failed: %s", type(exc).__name__)
+        return None

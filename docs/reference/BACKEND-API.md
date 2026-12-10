@@ -47,16 +47,16 @@ source_hashes:
   "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:a61f0a9d7588daea64f8217253e0c3954f5dc02169411c74e1c3a0ad25ba803c"
+  "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:3a9b3b1046a9ec23800bb8f24702883afc71fc3eedf5c8d3defb26cd58f7b4b0"
   "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
-  "services/api/intelligence/": "sha256:ac394909e8776c27042dfaa0db1ac8fb3b56ce0d79fc53cc0b43eb2f35a2f95e"
+  "services/api/intelligence/": "sha256:d8dc4f180a2b4218930c6280574977a9010b5fa6b727f249be07c4ece067a2c9"
   "services/api/journeys/": "sha256:0ea02aee0f10f33d5b75cd5c926629c63376127805b6f0c4e0849b2e65bc0894"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:d8fa630e207134fd75ed2d53d00b64656af24c587c144e1e7434a88f166ced3b"
+  "services/api/value/": "sha256:d96caa8f2901b66fcb0d2b6b1fa1e11d0f61a9f8be6d858aa3a1512072fffb45"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -4236,7 +4236,7 @@ Value-flow primitives — asset transfers between entities, wallet links, and as
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/flows/transfers` | Record an asset transfer between two entities (projects `TRANSFERRED` edge to graph) |
+| POST | `/v1/flows/transfers` | Record an asset transfer between two entities (projects `TRANSFERRED` edge to graph). A transfer with both `attributed_agent_id` and `delegation_id` re-checks that agent's delegated fan-out: five or more distinct recipients under the delegation's grant window become a Risk360 `agent_amplification` signal |
 | GET | `/v1/flows/transfers` | List transfers for an entity (`entity_id` query param required) |
 | POST | `/v1/flows/wallets` | Link a wallet address to an owner entity (projects `OWNS` edge to graph) |
 | GET | `/v1/flows/wallets` | List wallets linked to an entity (`entity_id` query param required) |

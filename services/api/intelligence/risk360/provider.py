@@ -1018,6 +1018,19 @@ class RepositoryRiskSourceReader:
             )
         return observations, truncated
 
+    async def source_reliability_evaluation(
+        self,
+        *,
+        tenant_id: str,
+        source_id: str,
+    ) -> Optional[dict[str, Any]]:
+        """The latest recorded reliability evaluation for one exact source."""
+        from intelligence.risk360.source_reliability import (
+            SourceReliabilityEvaluationRepository,
+        )
+
+        return await SourceReliabilityEvaluationRepository().latest(tenant_id, source_id)
+
     async def poisoning_evidence(
         self,
         *,
@@ -1731,6 +1744,36 @@ class Risk360Provider:
             current_subject_read=_is_current_subject_read(request, context),
             support_case_evidence=support_case_evidence,
         )
+        if (
+            request.subject.kind == "source"
+            and source_provenance_reason is None
+            and context.tenantId == tenant_id
+        ):
+            reliability = await self._safe_source_reliability(tenant_id, request.subject)
+            if reliability is not None:
+                evaluation, reliability_refs = reliability
+                claims.append(self._source_reliability_claim(
+                    ProjectionSubject(kind=request.subject.kind, id=request.subject.id),
+                    evaluation, reliability_refs))
+                for section in sections:
+                    if section.id != "findings" or not isinstance(section.content, dict):
+                        continue
+                    section.content["sourceReliability"] = {
+                        "classification": evaluation["classification"],
+                        "evaluatorVersion": evaluation["evaluator_version"],
+                        "windowStart": evaluation["window_start"],
+                        "windowEnd": evaluation["window_end"],
+                        "counts": dict(evaluation["counts"]),
+                        "rejectionReasons": dict(evaluation.get("rejection_reasons") or {}),
+                        "openPoisoningEvidence": evaluation["open_poisoning_evidence"],
+                        "outcomeReadTruncated": evaluation["outcome_read_truncated"],
+                        "evidenceRefs": [ref.model_dump(mode="json") for ref in reliability_refs],
+                    }
+                    coverage = section.content.get("requiredSlotCoverage")
+                    if isinstance(coverage, dict) and (coverage.get("source_trust") or {}).get(
+                        "state"
+                    ) != "degraded":
+                        coverage["source_trust"] = {"state": "available"}
         claims.extend(social_path_claims)
         claims.extend(social_contagion_claims)
 
@@ -4792,6 +4835,67 @@ class Risk360Provider:
             },
             False,
             None,
+        )
+
+    async def _safe_source_reliability(
+        self,
+        tenant_id: str,
+        subject: ProjectionSubject,
+    ) -> Optional[tuple[dict[str, Any], list[EvidenceRef]]]:
+        """A valid, exact-scope source reliability evaluation, or None."""
+        from intelligence.risk360.source_reliability import (
+            OUTCOMES,
+            evaluation_evidence_refs,
+        )
+
+        reader = getattr(self._sources, "source_reliability_evaluation", None)
+        if subject.kind != "source" or not callable(reader):
+            return None
+        try:
+            row = await reader(tenant_id=tenant_id, source_id=subject.id)
+        except Exception:  # noqa: BLE001 - an unreadable evaluation is no evaluation
+            return None
+        counts = row.get("counts") if isinstance(row, dict) else None
+        if (
+            not isinstance(row, dict)
+            or row.get("tenant_id") != tenant_id
+            or row.get("source_id") != subject.id
+            or row.get("classification") not in {"reliable", "degraded", "unreliable"}
+            or not isinstance(counts, dict)
+            or set(counts) != set(OUTCOMES)
+            or any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in counts.values())
+            or not isinstance(row.get("open_poisoning_evidence"), int)
+            or not isinstance(row.get("outcome_read_truncated"), bool)
+            or not all(isinstance(row.get(k), str) for k in (
+                "evaluator_version", "window_start", "window_end", "evaluated_at"))
+        ):
+            return None
+        refs = evaluation_evidence_refs(row)
+        if not refs:
+            return None
+        return row, refs
+
+    @staticmethod
+    def _source_reliability_claim(
+        subject: Any, evaluation: dict[str, Any], refs: list[EvidenceRef]
+    ) -> ClaimEnvelope:
+        counts = evaluation["counts"]
+        return ClaimEnvelope(
+            id=f"risk360.source-reliability.{evaluation['evaluation_id']}",
+            kind="source_reliability_evaluation",
+            subject=subject,
+            evidenceRefs=refs,
+            claims=[
+                f"Source {evaluation['source_id']!r} is {evaluation['classification']!r} by "
+                f"{evaluation['evaluator_version']} over {evaluation['window_start']} to "
+                f"{evaluation['window_end']}: {counts['accepted']} accepted, "
+                f"{counts['duplicate']} duplicate, {counts['rejected']} rejected, "
+                f"{evaluation['open_poisoning_evidence']} open poisoning evidence. A rule "
+                "on observed ingestion outcomes, not a calibrated reputation score."
+            ],
+            confidence=None,
+            claimState=EpistemicStatus.DERIVED,
+            domainSlotIds=["source_trust", "evidence_trace"],
         )
 
     async def _safe_source_provenance(

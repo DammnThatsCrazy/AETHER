@@ -239,6 +239,25 @@ def _journey() -> dict:
             raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
                                          "body": delivery.text[:500], "steps": steps}))
 
+        # TikTok re-sends the same order webhook (a duplicate delivery), then
+        # delivers a second order from the shop. The bridge records each
+        # outcome against the source, so its reliability evaluation covers an
+        # accepted, a duplicate and a second accepted record (risk360
+        # source_trust).
+        second_order = dict(ORDER, order_id="5770002", create_time=ORDER["create_time"] + 3600,
+                            update_time=ORDER["update_time"] + 3600)
+        for label, payload in (("redelivered", ORDER), ("second order", second_order)):
+            resend = json.dumps({"type": 1, "shop_id": SHOP_ID, "data": payload}).encode()
+            response = client.post(
+                f"/v1/provider-webhooks/{IDENTITY_KEY}", content=resend,
+                headers={"X-Aether-Tenant-ID": TENANT,
+                         "X-Tiktok-Shop-Sign": hmac.new(WEBHOOK_SECRET.encode(), resend,
+                                                        hashlib.sha256).hexdigest(),
+                         "Content-Type": "application/json"},
+            )
+            steps.append({"step": f"POST /v1/provider-webhooks/{IDENTITY_KEY} ({label})",
+                          "status": response.status_code})
+
         # Provider product sync: TikTok Shop products, same shop and credential.
         # The product search is served locally (no outbound request).
         import httpx
@@ -495,7 +514,8 @@ def _journey() -> dict:
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
-                         "event_outbox", "provider_accounts")
+                         "event_outbox", "provider_accounts", "source_ingestion_outcomes",
+                         "source_reliability_evaluations")
         }
         # A signed-in tenant user declares purchase intent for the synced
         # kettle: the explicit declaration authority (commerce360 intent),
@@ -508,7 +528,17 @@ def _journey() -> dict:
         buyer = _seed_social_contagion(call, client)
         # social360:origin reads from the friend-of-friend, where the observed
         # FOLLOWS paths start (the buyer only has inbound follows).
-        for surface, kind, subject_id in (("social360", "entity", buyer), ("risk360", "entity", buyer),
+        # The provider bridge recorded every rights-admitted record's ingestion
+        # outcome against its source; the source with the most outcomes is
+        # the one the frame reads (risk360 source_trust).
+        outcome_counts: dict[str, int] = {}
+        for row in repos._IN_MEMORY_STORES.get("source_ingestion_outcomes", {}).values():
+            data = row.get("data", row) if isinstance(row, dict) else {}
+            if isinstance(data, dict) and data.get("source_id"):
+                outcome_counts[data["source_id"]] = outcome_counts.get(data["source_id"], 0) + 1
+        trusted_source = max(sorted(outcome_counts), key=lambda key: outcome_counts[key]) if outcome_counts else None
+        source_reads = (("risk360:source", "source", trusted_source),) if trusted_source else ()
+        for surface, kind, subject_id in source_reads + (("social360", "entity", buyer), ("risk360", "entity", buyer),
                                           ("social360:origin", "entity", FRIEND_OF_FRIEND),
                                           ("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
@@ -527,6 +557,13 @@ def _journey() -> dict:
         "accounts": accounts,
         "source_grant_id": selected.get("source_grant_id"),
         "webhook": delivery.json().get("data"),
+        "source_outcomes": sorted(
+            (data.get("source_id"), data.get("outcome"), data.get("event_id"))
+            for row in repos._IN_MEMORY_STORES.get("source_ingestion_outcomes", {}).values()
+            for data in [row.get("data", row) if isinstance(row, dict) else {}]
+            if isinstance(data, dict)
+        ),
+        "trusted_source": trusted_source,
         "outbox": [{"status": row.get("status"),
                     "event_type": (row.get("payload") or {}).get("event_type")} for row in outbox],
         "stores": stores,

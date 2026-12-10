@@ -108,3 +108,12 @@ def test_reported_agent_risk_reads_back_as_current_policy_flags(journey):
     assert slot["state"] == "available"
     assert slot["evidenceCount"] > 0
     assert "slot_disclosed_limitations" in slot["reasonCodes"]
+
+
+def test_delegated_transfer_fanout_reads_as_agent_amplification(journey):
+    """The agent's five transfers under its delegation reach five recipients:
+    Risk360 agent_amplification is available, citing the grant and each transfer."""
+    slot = {s["id"]: s for s in journey["frames"]["risk360"]}["agent_amplification"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceCount"] >= 6
+    assert "slot_partial_implementation" not in slot["reasonCodes"]
