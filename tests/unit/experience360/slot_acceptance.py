@@ -250,9 +250,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # is the directional trust edge on Alice. influence_paths: each promoted
         # FOLLOWS edge is measured (M7 relationship fidelity, staging shadow mode)
         # on its own follow evidence, so every hop of Alice -> Bob -> Carol
-        # carries a bound measurement.
+        # carries a bound measurement. risk_edges: two app users sign in on
+        # one device from the web and iOS apps; the two independent surfaces
+        # promote SHARES_RISK_CONTEXT_WITH between them, and each person's
+        # identity risk signal cites that edge's own sign-in events.
         "social360": ("communities", "evidence_trace", "influence_paths", "multi_hop_paths",
-                      "relationship_map", "trust_edges"),
+                      "relationship_map", "risk_edges", "trust_edges"),
         # financial_contagion: Alice -> Bob -> Carol -> Alice transfers close
         # a cycle; the traced cycle path and each person on it carry derived
         # transaction risk citing the three exact transfers, after analytics
@@ -295,11 +298,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
+    # likely_next_states waits for a real churn/journey model trained and
+    # promoted through model governance; a seeded or heuristic stand-in would
+    # not be a prediction (decided 2026-12-10).
     "profile360": (
         'likely_next_states',
-    ),
-    "social360": (
-        'risk_edges',
     ),
 }
 

@@ -51,8 +51,8 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:b149a280bb5a02a882a21676f2eaaf93ff4027f64fd1bd8f46105b907b985b93"
-  "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
-  "services/api/intelligence/": "sha256:50dcd71b5ba36ff99b45cc8301fa0bc7efad050867ea30b264621dbc39b23445"
+  "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
+  "services/api/intelligence/": "sha256:b27ea42300a5a11d93d256455a7fbf4dbd1078d5e0034b78aab7c2904b8a12cb"
   "services/api/journeys/": "sha256:a0a5f94653a843f0ee2c36284c8443dacad1935ecf53e11aa515bae7891c01eb"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2592,6 +2592,17 @@ keep it degraded. Episode360 `communications` binds only communication
 facts carrying the exact episode ID; the complete message spine and conversation
 membership are not joined. These additions remain partial provider paths and do
 not complete their respective 360 surfaces.
+
+Social360 `risk_edges` reads current `SHARES_RISK_CONTEXT_WITH` edges inferred
+from shared devices. After the Silver writer stores identity sightings with a
+device id (`login_succeeded`, `signup_completed`, `sso_observed`,
+`identity_verified`, `device_registered`), two people resolved from distinct
+SDK users on that device are promoted as an undirected edge, provided their
+sightings come from at least two independent `context.surface` values. Each person
+then receives an `identity` RiskSignal (source `shared_device_context`) citing
+that edge's own sighting event ids. With analytics consent for both endpoints,
+the slot is available as correlated context. Policy, freshness, trust,
+propagation, contagion and causality stay disclosed as unestablished.
 
 Execution360 `tool_calls` also exposes bounded historical server-owned MCP
 invocation receipts (written before ADR-012 retired Aether-side invocation)

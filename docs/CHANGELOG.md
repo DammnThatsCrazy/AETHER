@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:c81551015235c05dbb6d0ed851c9a825beebb2a8ffb6193925e483675c841e83"
+  "CHANGELOG.md": "sha256:847b1cddf41a1723ed303bb628eb4cb71b35c947a4614c0bed4788bb7e095a82"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Social360 `risk_edges` reads shared-device risk context: two canonical people seen signing in on one device from at least two independent surfaces (for example web and iOS) are promoted as an undirected `SHARES_RISK_CONTEXT_WITH` edge after the Silver writer stores identity sightings, and each gets an `identity` RiskSignal citing the edge's own sighting events; correlated context only. Also adds storage policies for `attribution_markov_models` and `account_subscription_contracts`.
 - Social360 `influence_paths` reads measured FOLLOWS hops: each promoted (or existing) FOLLOWS edge is measured by the relationship-fidelity coordinator on the edge's own follow evidence (30-day window), persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is enabled (staging now `shadow`, production `off`), and a complete influence read whose every hop carries a bound measurement is available, with completeness and freshness disclosed.
 - Value360 `confidence` reads Markov training coverage: `POST /v1/attribution/markov/train` trains and persists the tenant's Markov chain from its own current journeys (`attribution_markov_models`; trained only on at least 1,000 converting journeys and a complete read), `markov` attribution runs record that exact training version and stamp each run and credit with the share of credited touchpoints the chain covers, and an untrained tenant or an uncovered conversion is refused instead of silently falling back.
 - Account360 `contracts` reads billing-provider subscriptions: a signed Stripe `customer.subscription.*` webhook becomes the account's contract record when the tenant tagged the subscription with the exact account id (`metadata.aether_account_id`, an existing account or organization entity); terms are typed and money-free, subscription events never become funding sessions, and a complete read is available with the freshness SLA disclosed. Proven in the seeded commerce journey.

@@ -212,6 +212,25 @@ disclosed in the content and the slot limitation. An unmeasured or unbound hop,
 an invalid path, an observation-order conflict or a truncated read still
 degrades it.
 
+**WO-08 (2026-12-10) — shared-device risk edges.** `risk_edges` now has a
+producer. `intelligence/risk360/shared_device_context.py` runs after the Silver
+writer persists `silver_identity_evidence_facts` rows that carry a device id.
+For that device it reads the successful identity sightings (login, sign-up, SSO,
+verification, device registration) and resolves each SDK user to exactly one
+canonical person; unresolved or ambiguous users and sightings without a surface
+are not evidence. For each pair of distinct people, the pair's sightings must
+come from at least two independent origin surfaces (the envelope's
+`context.surface`, e.g. web and iOS). Each sighting is one `provider_observed`
+observation keyed by its own source event. The pair is then promoted as an
+undirected `SHARES_RISK_CONTEXT_WITH` edge through relationship promotion
+against the registry floor, attesting the detector's recorded limitation, and
+projected idempotently. Each person then gets one `identity` RiskSignal
+(`claim_state` inferred, source `shared_device_context`) citing exactly the
+edge's sighting event ids, which is what the provider joins to the edge's
+relationship facts. Shared devices are innocent in households, on resold hardware
+and at kiosks, so the edge is correlated context only, never a fraud claim,
+trust, propagation or causation. Inference failures never fail ingestion.
+
 Rollout is flag-gated (`AETHER_SOCIAL360_ENABLED=false`,
 `AETHER_RELATIONSHIP_MOTIFS_ENABLED=false`,
 `AETHER_RELATIONSHIP_FIDELITY_MODE=off`, `AETHER_PATH_FIDELITY_ENABLED=false`,

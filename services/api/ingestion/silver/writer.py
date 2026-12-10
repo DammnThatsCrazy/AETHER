@@ -160,7 +160,14 @@ class SilverFactWriter:
                 await repo.upsert(row)
             return len(result.rows)
 
-        return await self._persist_generic(result.table, result.rows)
+        written = await self._persist_generic(result.table, result.rows)
+        if result.table == "silver_identity_evidence_facts" and written:
+            # Shared-device risk context re-infers each device that gained a
+            # sighting; fail-soft, so it never fails ingestion.
+            from intelligence.risk360.shared_device_context import infer_for_rows
+
+            await infer_for_rows(result.rows)
+        return written
 
     async def _persist_generic(self, table: str, rows: list[dict[str, Any]]) -> int:
         pool = await get_pool()
