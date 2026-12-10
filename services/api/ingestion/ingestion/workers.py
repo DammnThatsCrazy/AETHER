@@ -475,7 +475,7 @@ async def _record_semantic_fact(envelope: dict, tenant_id: str) -> None:
 
         await record_sdk_envelope(envelope, tenant_id)
     except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
-        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+        metrics.increment("ingestion_semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
 
 
 async def _record_provider_semantic_fact(payload: dict) -> None:
@@ -485,7 +485,7 @@ async def _record_provider_semantic_fact(payload: dict) -> None:
 
         await record_provider_event(payload)
     except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
-        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+        metrics.increment("ingestion_semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
 
 
 def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:

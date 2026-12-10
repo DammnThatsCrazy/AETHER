@@ -566,7 +566,7 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261129_semantic_facts` creates `semantic_facts`, the persisted canonical semantic
   facts (`(tenant_id, fact_id)` primary key, so a replay keeps one copy). It is indexed
   by actor + action + time, by on-behalf-of principal, and by object. The stream projector
-  writes the event's fact on a best-effort basis (`semantic_fact_write_failed_total` on
+  writes the event's fact on a best-effort basis (`ingestion_semantic_fact_write_failed_total` on
   failure; projection never fails for it). `scripts/backfill_semantic_facts.py` replays
   Bronze and counts externalized rows it cannot read. Population qualification counts
   facts from this table. It is erased by the `semantic_facts` DSR component (actor,

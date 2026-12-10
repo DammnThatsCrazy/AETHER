@@ -663,7 +663,7 @@ async def _record_import_semantic_facts(tenant_id: str, import_id: str, records:
         return await record_import_records(records, tenant_id=tenant_id, import_id=import_id,
                                            committed_at=_now_iso())
     except Exception as exc:  # noqa: BLE001 - derived store; a replay rebuilds it
-        metrics.increment("semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+        metrics.increment("ingestion_semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
         return 0
 
 

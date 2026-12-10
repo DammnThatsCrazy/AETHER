@@ -85,6 +85,10 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_bronze_replay_skip_total",
     # Consent-on-every-path (WS-B3): feed ingress seam consent/data-policy deny
     "ingestion_feed_consent_blocked_total",
+    # Canonical semantic fact store (C6): best-effort derived write from the
+    # SDK projector, provider deliveries and import commits; Bronze replay
+    # rebuilds it, so a failure is counted, never raised.
+    "ingestion_semantic_fact_write_failed_total",
     # Analytics event store projector (services/api/ingestion/ingestion/workers.py)
     "analytics_events_recorded_total",
     "analytics_events_duplicate_total",
