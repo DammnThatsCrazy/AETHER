@@ -10230,9 +10230,10 @@
         {
           "id": "evidence_trace",
           "requirement": "required",
-          "description": "Evidence references for bounded derived signal records.",
+          "description": "Evidence references for bounded derived signal records, traced to the recorded analytics events each engine signal read.",
           "canonicalAuthorityRefs": [
-            "behavioral_signals"
+            "behavioral_signals",
+            "events"
           ],
           "projectionBindings": [
             {
@@ -10246,7 +10247,9 @@
               ]
             }
           ],
-          "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded."
+          "disclosedLimitations": [
+            "Engine signals are traced through the analytics event ids they record, matched within the exact tenant and canonical entity against a bounded read of the most recent 1000 events. Translator-derived signals and engines that read Silver identity records declare no source events, so a subject with such signals stays degraded; the trace proves which events a signal read, not why it was emitted."
+          ]
         }
       ],
       "projectionBindings": [
@@ -10463,25 +10466,16 @@
         {
           "id": "communications",
           "requirement": "required",
-          "description": "Account communications linked to exact tenant-owned entity participants under governing frame policy, without member fanout.",
+          "description": "Consent-bound messages to current human members, joined through exact MEMBER_OF graph evidence and each member's independently policy-approved Profile360 communications slot.",
           "canonicalAuthorityRefs": [
+            "graph",
+            "entity_registry",
             "communication_facts"
           ],
-          "projectionBindings": [
-            {
-              "projectionId": "communication360",
-              "role": "primary",
-              "sectionIds": [
-                "evidence",
-                "interactions",
-                "timeline"
-              ],
-              "subjectKinds": [
-                "entity"
-              ]
-            }
-          ],
-          "partialImplementationReason": "Only exact tenant-owned entity subjects are joined; account/workspace aliases and member fanout are unavailable. Communication360 preserves source timestamps but does not evaluate freshness; policy and historical consent remain frame-runtime responsibilities."
+          "projectionBindings": [],
+          "disclosedLimitations": [
+            "Messages are joined through exact observed human membership and each member's own Profile360 recipient-message read under that member's policy and consent. When the member roster is complete through Aether's mutation ledger and every human member's read is complete, coverage spans every member declared to Aether; messages sent before the person joined, sender-side threads, direct account-alias messages and a freshness SLA remain unknown."
+          ]
         },
         {
           "id": "value",
@@ -10669,12 +10663,6 @@
       ],
       "projectionBindings": [
         {
-          "projectionId": "communication360",
-          "role": "primary",
-          "bindingStatus": "catalog_only",
-          "providerImplementationState": "implemented"
-        },
-        {
           "projectionId": "economic360",
           "role": "primary",
           "bindingStatus": "catalog_only",
@@ -10708,13 +10696,15 @@
             "profiles",
             "risk",
             "journeys",
-            "contracts"
+            "contracts",
+            "communications"
           ],
           "implementationRef": "services/api/identity/account360_provider.py",
           "runtimeBindingRef": "services/api/shared/intelligence_projections/frame_runtime.py",
           "canonicalAuthorityRefs": [
             "account_subscription_contracts",
             "commerce",
+            "communication_facts",
             "entities",
             "entity_registry",
             "graph",
@@ -10820,8 +10810,6 @@
           "experience360.evidence.provenance"
         ],
         "projectionCapabilityKeys": [
-          "communication360.explore",
-          "communication360.read",
           "economic360.explore",
           "economic360.read",
           "profile360.explore",

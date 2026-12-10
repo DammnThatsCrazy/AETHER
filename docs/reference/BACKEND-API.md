@@ -50,9 +50,9 @@ source_hashes:
   "services/api/connectors/": "sha256:ee9e86f1c1af18bba6eece338d86bdf2930f0f02d7fc690d453a5639a703d8ef"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
-  "services/api/identity/": "sha256:b149a280bb5a02a882a21676f2eaaf93ff4027f64fd1bd8f46105b907b985b93"
+  "services/api/identity/": "sha256:5f8373d3364520928674506cbec587a820e2dab1e999527e2cd81c77c88371b7"
   "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
-  "services/api/intelligence/": "sha256:b27ea42300a5a11d93d256455a7fbf4dbd1078d5e0034b78aab7c2904b8a12cb"
+  "services/api/intelligence/": "sha256:69df8203031a23a228cac9842a7f8eca25ce3289386c25351aabbf39b6214c79"
   "services/api/journeys/": "sha256:a0a5f94653a843f0ee2c36284c8443dacad1935ecf53e11aa515bae7891c01eb"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2375,12 +2375,13 @@ historical validity, freshness, or action authorization.
 `POST /v1/agents` stamps the edge's `idempotency_key` (the claim's evidence
 id) itself, so the join works in every mutation-gateway mode, including the
 default `off`.
-Account360's required `communications` slot now consumes Communication360
-evidence, interactions, and timeline for exact tenant-owned entity subjects
-whose communication endpoints have matching tenant identity bindings. It does
-not expand through account/workspace aliases or membership edges. Slot policy
-can suppress content, claims, and evidence references; source freshness and
-historical consent coverage remain unknown.
+Account360's required `communications` slot fans out to the account's
+current human members: each member joined through exact observed `MEMBER_OF`
+graph evidence has their own Profile360 `communications` read under their own
+policy, and every message must cite exactly one canonical comms fact. The slot
+is available only when the member roster is complete and every member's read
+succeeds; otherwise it is degraded with the reason. Delivery completeness, the
+recipient spine and a freshness SLA remain disclosed limitations.
 Journey360's required `communications` slot now consumes Communication360
 evidence and interactions only for tenant-scoped canonical facts whose typed
 `journey_id` or `journey_ids` contains the exact requested journey ID. Message
@@ -2672,6 +2673,15 @@ changes add no HTTP routes and do not complete any surface.
 
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
+
+Signals360 `evidence_trace` traces each stored behavioral-engine signal to the
+analytics events it read: the engines record those event ids, and Signals360
+finds each one among the exact tenant's recorded events for the same canonical
+entity (a bounded read of the 1,000 most recent). It emits typed `event`
+evidence refs and one claim per traced signal. The slot is available only when
+the signal read is complete and every signal is traced; a signal that declares
+no source events (translator signals, identity and source-shadow engines) or an
+event that is not found leaves it degraded with the reason.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
@@ -3322,7 +3332,7 @@ Derived signals from data Aether already collects. 10 signal families detecting 
 |--------|----------|-------------|
 | GET | `/v1/behavioral/entity/{id}` | Full behavioral scan (all 10 engines) |
 | GET | `/v1/behavioral/entity/{id}/signals` | Persisted signals filtered by `family` |
-| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; the stored observations feed Signals360 `signal_summary`, and the computed families become derived Risk360 signals and a persisted assessment for that entity (`risk_assessment` in the response) |
+| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; each stored observation records the analytics event ids its engine read, and the observations feed Signals360 `signal_summary` and `evidence_trace`, and the computed families become derived Risk360 signals and a persisted assessment for that entity (`risk_assessment` in the response) |
 | GET | `/v1/behavioral/summary` | Population behavioral signal distribution |
 | GET | `/v1/behavioral/registry` | Signal definitions and output contracts |
 

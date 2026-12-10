@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:7c91c372d79b5158f407fa15df9e22a16e2a3f12254a18cea3e2fb428c17d957"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:3dc08e07ccdb9d6ce7fbb20de615cfb41aebcbc05db922c1a370ad6544caad38"
 ---
 
 # 360 System Blueprint
@@ -162,7 +162,7 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 11 carry a build gap and 129 carry only
+Of 196 required slots, 9 carry a build gap and 131 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
 with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
@@ -181,8 +181,8 @@ have no build gap today.
 | Value360 | 11 | 1 | reconciliation | 10 |
 | Social360 | 10 | 0 | none | 7 |
 | Campaign360 | 11 | 1 | performance | 5 |
-| Signals360 | 10 | 2 | evidence_trace, freshness | 8 |
-| Account360 | 11 | 2 | communications, value | 7 |
+| Signals360 | 10 | 1 | freshness | 9 |
+| Account360 | 11 | 1 | value | 8 |
 | Location360 | 11 | 0 | none | 8 |
 | Workflow360 | 11 | 0 | none | 8 |
 | Memory360 | 10 | 0 | none | 4 |

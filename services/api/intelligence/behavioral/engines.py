@@ -92,6 +92,20 @@ class SignalObservationRepository(TenantOwnedRepository):
 signal_repo = SignalObservationRepository()
 
 
+def _source_event_ids(events: list[dict]) -> list[str]:
+    """Return the distinct ids of the analytics events an engine read.
+
+    The ids let Signals360 trace each signal back to the tenant's recorded
+    events; events without an id are skipped rather than invented.
+    """
+    seen: dict[str, None] = {}
+    for event in events or []:
+        event_id = str((event or {}).get("event_id") or "").strip()
+        if event_id:
+            seen.setdefault(event_id, None)
+    return list(seen)
+
+
 def _make_signal(
     entity_id: str,
     family: SignalFamily,
@@ -156,6 +170,7 @@ async def compute_intent_residue(
     last_intent = high_intent_events[0]
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.INTENT_RESIDUE,
         outputs={
             "intent_residue_score": round(residue_score, 4),
@@ -204,6 +219,7 @@ async def compute_wallet_friction(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.WALLET_FRICTION,
         outputs={
             "wallet_connect_attempt_count": connect_attempts,
@@ -312,6 +328,7 @@ async def compute_pre_post_continuity(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.PRE_POST_CONTINUITY,
         outputs={
             "pre_post_identity_continuity": round(continuity, 4),
@@ -353,6 +370,7 @@ async def compute_sequence_scars(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.SEQUENCE_SCAR,
         outputs={
             "sequence_scar_type": "error_retry_loop",
@@ -459,6 +477,7 @@ async def compute_reward_near_miss(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.REWARD_NEAR_MISS,
         outputs={
             "eligibility_gap_reason": "high_intent_no_qualification",
@@ -508,6 +527,7 @@ async def compute_social_chain_lag(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.SOCIAL_CHAIN_LAG,
         outputs={
             "social_to_chain_lag_hours": "variable",
@@ -554,6 +574,7 @@ async def compute_cex_dex_transition(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.CEX_DEX_TRANSITION,
         outputs={
             "cex_to_dex_transition_score": round(transition_score, 4),
@@ -619,6 +640,7 @@ async def compute_behavioral_twins(
 
     signal = _make_signal(
         entity_id=entity_id,
+        source_events=_source_event_ids(events),
         family=SignalFamily.BEHAVIORAL_TWIN,
         outputs={
             "twin_group_id": hashlib.sha256(str(sorted(type_dist.items())).encode()).hexdigest()[:16],

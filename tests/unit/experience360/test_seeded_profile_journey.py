@@ -156,6 +156,14 @@ def test_an_operator_review_is_recorded_against_the_persisted_assessment(journey
     assert journey["diagnostics"].get("anomaly_alert_signal") is None
 
 
+def test_the_scans_signals_trace_back_to_the_persons_recorded_events(journey):
+    """The behavioral scan records which analytics events each signal read.
+    Signals360 finds every one of them for the person in this tenant, so the
+    signal evidence trace is available rather than a placeholder."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["signals360"]}
+    assert slots["evidence_trace"]["state"] == "available", slots["evidence_trace"]
+
+
 def test_the_visits_network_place_is_recorded_for_the_person(journey):
     """The visit arrived from one public address the fixture geo table places
     in San Francisco. With network-egress places enabled and the person's

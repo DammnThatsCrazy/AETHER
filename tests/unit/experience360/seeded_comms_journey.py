@@ -46,6 +46,7 @@ USER = os.environ.get("WORLD_USER", "seed-comms-recipient-1")
 ANONYMOUS = "seed-comms-anon-1"
 SESSION = "seed-comms-session-1"
 RECIPIENT = "seed-recipient@example.com"
+ORGANIZATION = "seed-comms-org"
 MESSAGE = "seed-klaviyo-message-1"
 THREAD = "seed-klaviyo-thread-1"
 CONVERSATION = "seed-comms-conversation-1"
@@ -367,7 +368,21 @@ def _journey() -> dict:
                     "step_ids": step_ids,
                 })
                 diagnostics["action_intent_recorded"] = bool((intent.get("data") or {}).get("record_id"))
+        # The recipient is the only member of a customer organization: the
+        # tenant registers the organization and records the human MEMBER_OF
+        # edge, so Account 360 joins the member's own consent-bound messages.
+        from repositories.repos import EntityRepository
+
+        call("POST", "/v1/entities", {"entity_id": ORGANIZATION, "entity_type": "organization",
+                                      "display_name": "Seed comms customer"})
+        if profile_id:
+            if not client.portal.call(lambda: EntityRepository().find_by_id(profile_id)):
+                call("POST", "/v1/entities", {"entity_id": profile_id, "entity_type": "human",
+                                              "display_name": "Seed recipient"})
+            call("POST", f"/v1/entities/{profile_id}/membership",
+                 {"organization_entity_id": ORGANIZATION, "role": "owner"})
         reads = [
+            ("account360", "account360", "entity", ORGANIZATION),
             ("communications360:campaign", "communications360", "campaign", campaign_id),
             ("communications360:message", "communications360", "message", MESSAGE),
             ("campaign360", "campaign360", "campaign", campaign_id),

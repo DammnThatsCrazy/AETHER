@@ -161,6 +161,16 @@ def test_the_recipients_profile_shows_their_messages(journey):
     assert slots["communications"]["evidenceRefs"] >= 1
 
 
+def test_the_customer_account_shows_its_members_messages(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["account360"]}
+    comms = slots["communications"]
+    # The account's only member is the recipient; their consent-bound messages
+    # join through the membership edge, with historical membership disclosed.
+    assert comms["state"] == "available", comms["reasonCodes"]
+    assert comms["evidenceRefs"] > 0
+    assert "slot_disclosed_limitations" in comms["reasonCodes"]
+
+
 def test_slot_acceptance_proofs_hold(journey):
     """WO-08: the slots this journey proves stay available (slot_acceptance.PROOFS)."""
     sys.path.insert(0, str(HERE))

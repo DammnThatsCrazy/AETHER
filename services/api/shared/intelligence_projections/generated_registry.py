@@ -1706,7 +1706,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
     "account360": {
         "backendCapabilities": {
             "required": ("experience360.evidence.provenance", "experience360.frame.compose", "experience360.freshness.evaluate", "experience360.policy.evaluate", "experience360.tenant_scope.enforce"),
-            "projectionCapabilityKeys": ("communication360.explore", "communication360.read", "economic360.explore", "economic360.read", "profile360.explore", "profile360.read", "relationship360.explore", "relationship360.read"),
+            "projectionCapabilityKeys": ("economic360.explore", "economic360.read", "profile360.explore", "profile360.read", "relationship360.explore", "relationship360.read"),
             "providerCapabilityStatus": "registry_requirements_not_route_attestation"
         },
         "blueprintContract": {
@@ -1723,8 +1723,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "directProviderBindings": [
             {
                 "bindingStatus": "runtime_wired",
-                "canonicalAuthorityRefs": ("account_subscription_contracts", "commerce", "entities", "entity_registry", "graph", "identity", "journeys", "risk_outputs", "tenant_contract_profiles"),
-                "domainSlotIds": ("account_summary", "agents", "contracts", "journeys", "members", "profiles", "risk"),
+                "canonicalAuthorityRefs": ("account_subscription_contracts", "commerce", "communication_facts", "entities", "entity_registry", "graph", "identity", "journeys", "risk_outputs", "tenant_contract_profiles"),
+                "domainSlotIds": ("account_summary", "agents", "communications", "contracts", "journeys", "members", "profiles", "risk"),
                 "implementationRef": "services/api/identity/account360_provider.py",
                 "providerClass": "Account360Provider",
                 "providerKind": "surface_frame_provider",
@@ -1778,18 +1778,11 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("communication_facts",),
-                "description": "Account communications linked to exact tenant-owned entity participants under governing frame policy, without member fanout.",
+                "canonicalAuthorityRefs": ("communication_facts", "entity_registry", "graph"),
+                "description": "Consent-bound messages to current human members, joined through exact MEMBER_OF graph evidence and each member's independently policy-approved Profile360 communications slot.",
+                "disclosedLimitations": ("Messages are joined through exact observed human membership and each member's own Profile360 recipient-message read under that member's policy and consent. When the member roster is complete through Aether's mutation ledger and every human member's read is complete, coverage spans every member declared to Aether; messages sent before the person joined, sender-side threads, direct account-alias messages and a freshness SLA remain unknown.",),
                 "id": "communications",
-                "partialImplementationReason": "Only exact tenant-owned entity subjects are joined; account/workspace aliases and member fanout are unavailable. Communication360 preserves source timestamps but does not evaluate freshness; policy and historical consent remain frame-runtime responsibilities.",
-                "projectionBindings": [
-                    {
-                        "projectionId": "communication360",
-                        "role": "primary",
-                        "subjectKinds": ("entity",),
-                        "sectionIds": ("evidence", "interactions", "timeline")
-                    }
-                ],
+                "projectionBindings": [],
                 "requirement": "required"
             },
             {
@@ -1954,12 +1947,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "requirementStatus": "contract_requirement_not_provider_attestation"
         },
         "projectionBindings": [
-            {
-                "projectionId": "communication360",
-                "role": "primary",
-                "bindingStatus": "catalog_only",
-                "providerImplementationState": "implemented"
-            },
             {
                 "projectionId": "economic360",
                 "role": "primary",
@@ -5670,10 +5657,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("behavioral_signals",),
-                "description": "Evidence references for bounded derived signal records.",
+                "canonicalAuthorityRefs": ("behavioral_signals", "events"),
+                "description": "Evidence references for bounded derived signal records, traced to the recorded analytics events each engine signal read.",
+                "disclosedLimitations": ("Engine signals are traced through the analytics event ids they record, matched within the exact tenant and canonical entity against a bounded read of the most recent 1000 events. Translator-derived signals and engines that read Silver identity records declare no source events, so a subject with such signals stays degraded; the trace proves which events a signal read, not why it was emitted.",),
                 "id": "evidence_trace",
-                "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",

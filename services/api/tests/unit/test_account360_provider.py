@@ -2467,3 +2467,151 @@ async def test_repository_account_contracts_reject_a_subscription_for_another_ac
     result = await RepositoryAccount360Source().account_contracts(TENANT_ID, SUBJECT.id, limit=5)
     assert result.state == "unknown"
     assert result.reason_codes == ("account_contract_scope_mismatch",)
+
+
+# ── Account communications: member fan-out through Profile360 ──────────────
+
+from identity.account360_provider import ACCOUNT_COMMUNICATIONS_SLOT  # noqa: E402
+
+
+def _member_communications_frame(
+    member: AccountMember,
+    *,
+    section_state: str = "available",
+    fact_source: str = "services/api/journeys/comms/silver_comms_facts",
+) -> Experience360Frame:
+    fact = EvidenceRef(
+        id=f"comms-fact-{member.entity_id}",
+        type="event",
+        source=fact_source,
+        uri=f"store://silver_comms_facts/comms-fact-{member.entity_id}",
+    )
+    subject = ProjectionSubject(kind="entity", id=member.entity_id)
+    request = Experience360FrameRequest(
+        surfaceId="profile360",
+        tenantId=TENANT_ID,
+        subject=subject,
+        includeEvidence=True,
+        requestedSlotIds=["communications"],
+    )
+    result = ProjectionResult(
+        projectionId="profile360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id="interactions",
+                state=section_state,
+                content={
+                    "coverage": "recipient_message_spine_with_recorded_consent_only",
+                    "complete": False,
+                    "count": 1,
+                    "items": [
+                        {
+                            "messageId": f"message-{member.entity_id}",
+                            "occurredAt": "2026-10-17T09:30:00Z",
+                            "channel": "email",
+                            "direction": "outbound",
+                            "evidenceRefs": [fact.model_dump(mode="json")],
+                        }
+                    ],
+                },
+                canonicalAuthorityRefs=["communication_facts"],
+            )
+        ],
+        claims=[
+            ClaimEnvelope(
+                id=f"profile360.communication.message-{member.entity_id}",
+                kind="profile_recipient_communication",
+                subject=subject,
+                evidenceRefs=[fact],
+                claims=["A message is linked to this exact profile as its consent-bound recipient."],
+                claimState="observed",
+                domainSlotIds=["communications"],
+            )
+        ],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+    return compose_experience360_frame(
+        request,
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot={"communications": Experience360PolicyDisposition(state="allowed")},
+    )
+
+
+async def _account_communications(reader, *members):
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_COMMUNICATIONS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_communications_reader=reader,
+    )
+    return next(slot for slot in frame.slots if slot.id == ACCOUNT_COMMUNICATIONS_SLOT)
+
+
+@pytest.mark.asyncio
+async def test_account_communications_join_every_member_of_a_complete_roster():
+    members = (
+        _account_member("member-comms-1", "human", "membership-comms-1"),
+        _account_member("member-comms-2", "human", "membership-comms-2"),
+        _account_member("member-comms-agent", "agent", "membership-comms-agent"),
+    )
+    read = []
+
+    async def reader(member, _request):
+        read.append(member.entity_id)
+        return _member_communications_frame(member)
+
+    slot = await _account_communications(reader, *members)
+    assert slot.state == "available", slot.reasonCodes
+    # Agents are never fanned out.
+    assert sorted(read) == ["member-comms-1", "member-comms-2"]
+    assert slot.content["coverage"]["state"] == "complete_through_mutation_ledger"
+    assert [item["messages"][0]["factEvidenceRefId"] for item in slot.content["members"]] == [
+        "comms-fact-member-comms-1", "comms-fact-member-comms-2"]
+    ref_ids = {ref.id for ref in slot.evidenceRefs}
+    assert {"comms-fact-member-comms-1", "membership-comms-1"} <= ref_ids
+    assert "account_member_communication_membership_temporal_scope_unproven" in slot.limitations
+    assert "account_member_communication_membership_temporal_scope_unproven" not in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["raise", "partial", "unscoped_fact"])
+async def test_a_failed_partial_or_unscoped_member_read_keeps_account_communications_degraded(bad):
+    members = (
+        _account_member("member-comms-1", "human", "membership-comms-1"),
+        _account_member("member-comms-2", "human", "membership-comms-2"),
+    )
+
+    async def reader(member, _request):
+        if member.entity_id == "member-comms-2":
+            if bad == "raise":
+                raise RuntimeError("profile provider unavailable")
+            if bad == "partial":
+                return _member_communications_frame(member, section_state="degraded")
+            return _member_communications_frame(member, fact_source="somewhere_else")
+        return _member_communications_frame(member)
+
+    slot = await _account_communications(reader, *members)
+    assert slot.state == "degraded"
+    assert slot.content["coverage"]["state"] == "partial"
+    assert "account_member_communication_roster_completeness_unknown" in slot.reasonCodes
+    expected = {
+        "raise": "account_member_communication_read_unavailable",
+        # A degraded member section is not carried in the slot content.
+        "partial": "account_member_communication_profile_section_missing_or_ambiguous",
+        "unscoped_fact": "account_member_communication_evidence_missing_or_unscoped",
+    }[bad]
+    assert expected in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_communications_without_a_reader_disclose_why():
+    slot = await _account_communications(
+        None, _account_member("member-comms-1", "human", "membership-comms-1"))
+    assert slot.state != "available"
+    assert "account_member_communication_reader_unavailable" in slot.reasonCodes

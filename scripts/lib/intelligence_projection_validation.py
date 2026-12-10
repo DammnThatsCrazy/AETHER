@@ -527,10 +527,12 @@ EXPECTED_DIRECT_PROVIDER_BINDINGS = {
                 "risk",
                 "journeys",
                 "contracts",
+                "communications",
             ],
             "canonicalAuthorityRefs": [
                 "account_subscription_contracts",
                 "commerce",
+                "communication_facts",
                 "entities",
                 "entity_registry",
                 "graph",

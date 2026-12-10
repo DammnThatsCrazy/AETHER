@@ -29,7 +29,7 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 
 | Product surface | Contract status | Subject kinds | Required slots | Declared required bindings | Explicit partial required slots | Unbound required slots | Optional slots | Projection providers | Direct surface providers |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 2 | 0 | 4 | `communication360`, `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
+| [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 1 | 0 | 4 | `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
 | [Agent 360](#agent-360) | source_aligned | `agent`, `entity` | 11 | 11/11 | 0 | 0 | 5 | `agent360`, `communication360`, `economic360`, `execution360`, `outcome360`, `relationship360`, `risk360` | — |
 | [Campaign 360](#campaign-360) | source_aligned | `campaign` | 11 | 11/11 | 1 | 0 | 0 | `campaign360`, `communication360`, `economic360`, `outcome360` | — |
 | [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `product`, `offer` | 11 | 11/11 | 2 | 0 | 0 | `commerce360` | — |
@@ -42,7 +42,7 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 | [Memory 360](#memory-360) | source_aligned | `entity`, `semantic_entity` | 10 | 10/10 | 0 | 0 | 0 | `memory360` | — |
 | [Profile 360](#profile-360) | source_aligned | `entity`, `agent` | 13 | 13/13 | 0 | 0 | 6 | `economic360`, `outcome360`, `profile360`, `geographic360`, `risk360` | — |
 | [Risk 360](#risk-360) | source_aligned | `entity`, `agent`, `source`, `contagion_path`, `relationship`, `cluster` | 12 | 12/12 | 2 | 0 | 6 | `economic360`, `execution360`, `fraud360`, `relationship360`, `risk360`, `social360` | — |
-| [Signals 360](#signals-360) | source_aligned | `entity`, `signal`, `source`, `event`, `observation`, `stream` | 10 | 10/10 | 2 | 0 | 0 | `signals360` | — |
+| [Signals 360](#signals-360) | source_aligned | `entity`, `signal`, `source`, `event`, `observation`, `stream` | 10 | 10/10 | 1 | 0 | 0 | `signals360` | — |
 | [Social 360](#social-360) | source_aligned | `entity`, `relationship`, `source`, `population` | 10 | 10/10 | 0 | 0 | 5 | `geographic360`, `population360`, `relationship360`, `social360`, `source360` | — |
 | [Support 360](#support-360) | source_aligned | `support_case`, `callback`, `conversation`, `ticket`, `entity`, `agent`, `episode`, `source` | 10 | 10/10 | 0 | 0 | 6 | `agent360`, `episode360`, `outcome360`, `profile360`, `risk360`, `source360`, `support360` | — |
 | [Value 360](#value-360) | source_aligned | `profile`, `account`, `conversion`, `cluster`, `campaign`, `episode`, `journey`, `entity`, `agent`, `source` | 11 | 11/11 | 1 | 0 | 5 | `campaign360`, `economic360`, `outcome360`, `temporal360`, `risk360` | — |
@@ -64,7 +64,7 @@ Governed account-level view composed from canonical entity, relationship, econom
 | `account_relationships` | optional |  | `relationship_facts`, `graph` | `relationship360` (primary): subjects `entity`; `summary`, `interactions`, `evidence` | — | — | Relationships associated with the account. |
 | `account_summary` | required |  | `entities`, `entity_registry` | — | `Account360Provider` (runtime_wired) | — | Exact tenant organization or account identity; lifecycle coverage remains unknown. |
 | `agents` | required |  | `entity_registry`, `graph` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems. |
-| `communications` | required |  | `communication_facts` | `communication360` (primary): subjects `entity`; `evidence`, `interactions`, `timeline` | — | Partial: `Only exact tenant-owned entity subjects are joined; account/workspace aliases and member fanout are unavailable. Communication360 preserves source timestamps but does not evaluate freshness; policy and historical consent remain frame-runtime responsibilities.` | Account communications linked to exact tenant-owned entity participants under governing frame policy, without member fanout. |
+| `communications` | required |  | `graph`, `entity_registry`, `communication_facts` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Consent-bound messages to current human members, joined through exact MEMBER_OF graph evidence and each member's independently policy-approved Profile360 communications slot. |
 | `contracts` | required |  | `account_subscription_contracts`, `commerce`, `tenant_contract_profiles` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Exact tenant and canonical account-id contract profiles from the commerce billing authority, and billing-provider subscriptions the tenant tagged with the exact account id; tenant defaults do not imply account contracts. |
 | `economic_context` | optional |  | `ai_execution_facts`, `economic_facts` | `economic360` (primary): subjects `entity`; `summary`, `evidence`, `outcomes` | — | — | Economic facts associated with the account. |
 | `evidence_and_limitations` | optional |  | `evidence`, `entity_registry`, `graph`, `identity`, `observations`, `temporal` | `profile360` (primary): subjects `entity`; `evidence`, `findings` | — | — | Evidence and coverage for account context. |
@@ -80,7 +80,6 @@ Governed account-level view composed from canonical entity, relationship, econom
 
 | Projection | Binding | Provider implementation metadata | Capability keys |
 |---|---|---|---|
-| `communication360` | `catalog_only` (primary) | `implemented` | `communication360.read`, `communication360.explore` |
 | `economic360` | `catalog_only` (primary) | `implemented` | `economic360.read`, `economic360.explore` |
 | `profile360` | `catalog_only` (primary) | `in_flight` | `profile360.read`, `profile360.explore` |
 | `relationship360` | `catalog_only` (primary) | `in_flight` | `relationship360.read`, `relationship360.explore` |
@@ -89,7 +88,7 @@ Governed account-level view composed from canonical entity, relationship, econom
 
 | Provider class | Provider kind | Binding status | Subjects | Domain slots | Implementation | Frame-runtime call site |
 |---|---|---|---|---|---|---|
-| `Account360Provider` | `surface_frame_provider` | `runtime_wired` | `entity` | `account_summary`, `members`, `agents`, `profiles`, `risk`, `journeys`, `contracts` | `services/api/identity/account360_provider.py` | `services/api/shared/intelligence_projections/frame_runtime.py` |
+| `Account360Provider` | `surface_frame_provider` | `runtime_wired` | `entity` | `account_summary`, `members`, `agents`, `profiles`, `risk`, `journeys`, `contracts`, `communications` | `services/api/identity/account360_provider.py` | `services/api/shared/intelligence_projections/frame_runtime.py` |
 
 ### Authority and governance contract
 
@@ -802,7 +801,7 @@ Governed view of risk, fraud, source, social, and outcome signals with evidence 
 |---|---|---|---|---|---|---|---|
 | `campaign_links` | required |  | `campaign_facts`, `campaign_touchpoints` | `signals360` (primary): subjects `event`, `observation`; `campaign_links` | — | Disclosed: 1 limitation(s) | Exact tenant source-event links from campaign touchpoints, admitted only after the campaign owner resolves the referenced canonical campaign. |
 | `classification` | required |  | `events`, `observations`, `silver_semantic_observations` | `signals360` (primary): subjects `event`, `observation`; `classification` | — | Disclosed: 1 limitation(s) | Required signals360 slot: classification. |
-| `evidence_trace` | required |  | `behavioral_signals` | `signals360` (primary): subjects `entity`; `evidence_trace` | — | Partial: `Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded.` | Evidence references for bounded derived signal records. |
+| `evidence_trace` | required |  | `behavioral_signals`, `events` | `signals360` (primary): subjects `entity`; `evidence_trace` | — | Disclosed: 1 limitation(s) | Evidence references for bounded derived signal records, traced to the recorded analytics events each engine signal read. |
 | `freshness` | required |  | `behavioral_signals` | `signals360` (primary): subjects `entity`; `freshness` | — | Partial: `Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded.` | Source timestamps retained from bounded derived signal records; freshness threshold remains unknown. |
 | `linked_entities` | required |  | `behavioral_signals`, `identity` | `signals360` (primary): subjects `signal`, `event`, `observation`; `linked_entities` | — | Disclosed: 1 limitation(s) | Exact tenant signal, event, or observation bindings to active canonical identity subjects; observation IDs join only when recorded as the matching source_event_id. |
 | `normalization` | required |  | `observations`, `source_schema` | `signals360` (primary): subjects `event`, `observation`; `normalization` | — | Disclosed: 1 limitation(s) | Exact tenant SDK observation gateway normalization lineage with adapter and envelope schema versions; semantic correctness and producer coverage remain unknown. |

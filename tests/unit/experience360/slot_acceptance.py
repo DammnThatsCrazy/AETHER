@@ -159,6 +159,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # joined by verified provider identity; the recipient-only spine is a
         # disclosed limitation.
         "profile360": ("communications",),
+        # communications: the recipient is the only member of a customer
+        # organization (a human MEMBER_OF edge in the mutation ledger); the
+        # complete roster's member Profile360 messages are each read under
+        # that member's policy and consent.
+        "account360": ("communications",),
     },
     "commerce_slots": {
         # journeys / profiles: the buyer is the organization's owner, a human
@@ -240,8 +245,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # friend) are a bounded observed FOLLOWS path beside the assessment.
         "risk360": ("audit_history", "evidence_trace", "interventions", "propagation_paths",
                     "risk_summary"),
-        "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
-                       "source_inventory"),
+        # Each behavioral-engine signal records the analytics events it read;
+        # every one is found for the person in the tenant (evidence_trace).
+        "signals360": ("classification", "evidence_trace", "linked_entities", "normalization",
+                       "signal_summary", "source_inventory"),
     },
     "social": {
         # Imported follows between bound people promoted to governed FOLLOWS
