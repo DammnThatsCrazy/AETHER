@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:4ee707e386e2cd44503cd9e343b9a880e346bef0138f40ca12265fe4902cffd6"
+  "services/api/actions/": "sha256:f159bb0b89a4503e29fd10bfd716c0675b4f832b12c5d0f75b2bdb0de59d5907"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -4834,6 +4834,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `PUT /account-bindings/{family}` declares the tenant's provider account; when the family has verified provider connections, only one of those accounts is accepted (`422` otherwise).
 - `GET /account-bindings` lists each family's effective binding and whether a verified connection backs it.
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
+- `GET /timeline?principal_entity_id=…` or `?agent_entity_id=…` returns the WO-13 agent timeline described below (read permission; `422` without a subject).
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.
 - `POST /mcp` is an MCP endpoint (JSON-RPC 2.0) with the `aether_register_task`, `aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain` tools.
 

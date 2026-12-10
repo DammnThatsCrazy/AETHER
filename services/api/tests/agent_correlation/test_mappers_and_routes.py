@@ -152,6 +152,14 @@ def test_routes_register_ingest_and_explain(client) -> None:
     assert client.get(f"{base}/tasks/ctk_unknownunknownunk/chain").status_code == 404
     assert client.get(f"{base}/catalog").json()["token_issuance_available"] is True
 
+    # The WO-13 timeline for the agent shows the task and its proven Stripe effect.
+    timeline = client.get(f"{base}/timeline", params={"agent_entity_id": "bot"})
+    assert timeline.status_code == 200
+    rows = timeline.json()["rows"]
+    assert any(r["row_id"] == f"task:{task['task_ref']}" for r in rows)
+    assert any(r["kind"] == "effect" and r["link"] == "proven" and r["provider_family"] == "stripe" for r in rows)
+    assert client.get(f"{base}/timeline").status_code == 422
+
 
 def test_routes_reject_bad_records_and_execution(client) -> None:
     base = correlation_routes.PREFIX

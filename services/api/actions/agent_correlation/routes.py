@@ -7,6 +7,8 @@
   declare the tenant's account for a provider family.
 * ``GET  /v1/observability/agent/correlation/tasks/{task_ref}/chain`` and
   ``.../observations/{observation_id}/chain`` — the evidence-graded chain.
+* ``GET  /v1/observability/agent/correlation/timeline`` — the WO-13 timeline of
+  what a person's agents (or one agent) did: proven links, candidates and gaps.
 * ``GET  /v1/observability/agent/correlation/catalog`` — mapped providers and roles.
 * ``POST /v1/observability/agent/correlation/mcp`` — the MCP endpoint for agents.
 """
@@ -144,6 +146,30 @@ async def observation_chain(observation_id: str, request: Request) -> dict[str, 
     if chain is None:
         raise HTTPException(status_code=404, detail="unknown observation")
     return chain
+
+
+@router.get(f"{PREFIX}/timeline")
+async def agent_timeline(
+    request: Request,
+    principal_entity_id: Optional[str] = None,
+    agent_entity_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Evidence-graded timeline for a person across their agents, or for one agent."""
+    from actions.agent_attribution.reads import GovernedTimelineReads
+    from actions.agent_attribution.timeline import build_agent_timeline
+
+    require_permission(request, "read")
+    principal = (principal_entity_id or "").strip() or None
+    agent = (agent_entity_id or "").strip() or None
+    if not (principal or agent):
+        raise HTTPException(status_code=422, detail="principal_entity_id or agent_entity_id is required")
+    timeline = await build_agent_timeline(
+        active_tenant_id(request),
+        GovernedTimelineReads(correlation=get_service()),
+        principal_entity_id=principal,
+        agent_entity_id=agent,
+    )
+    return timeline.to_dict()
 
 
 @router.post(f"{PREFIX}/mcp")
