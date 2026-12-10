@@ -82,9 +82,14 @@ async def declare_stage_definition(request: Request, body: dict):
         ) from exc
     declared_by = str(getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None)
                       or "tenant")
-    record = await JourneyStageDefinitionRepository().record(
-        tenant.tenant_id, definition, declared_by=declared_by,
-    )
+    from journeys.stages.definitions import StageDefinitionConflict
+
+    try:
+        record = await JourneyStageDefinitionRepository().record(
+            tenant.tenant_id, definition, declared_by=declared_by,
+        )
+    except StageDefinitionConflict as exc:
+        raise ConflictError(str(exc)) from exc
     return APIResponse(data={
         "version_id": record.get("version_id"), "version": record.get("version"),
         "stages": record.get("stages"), "declared_at": record.get("declared_at"),

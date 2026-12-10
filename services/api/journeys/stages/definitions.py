@@ -33,12 +33,17 @@ DEFINITIONS_TABLE = "journey_stage_definitions"
 DEFINITION_SOURCE = "journey_stage_definitions"
 MAX_STAGES = 20
 MAX_MATCHERS_PER_STAGE = 25
+MAX_RECORD_ATTEMPTS = 5
 _STAGE_ID = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 _ROLES = {role.value for role in JourneyAcquisitionRole}
 
 
 def _digest(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:32]
+
+
+class StageDefinitionConflict(RuntimeError):
+    """Concurrent declarations kept moving the current pointer."""
 
 
 class JourneyStageInput(BaseModel):
@@ -132,22 +137,44 @@ class JourneyStageDefinitionRepository(TenantOwnedRepository):
         if not tenant_id:
             raise ValueError("a stage definition needs a tenant")
         declared_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        previous = await self.current(tenant_id)
-        version = int(previous.get("version") or 0) + 1 if previous else 1
-        version_id = f"jsd_{_digest(tenant_id, str(version))}"
-        payload = {
-            "tenant_id": tenant_id,
-            "version": version,
-            "version_id": version_id,
-            "stages": [stage.model_dump() for stage in definition.stages],
-            "declared_by": declared_by,
-            "declared_at": declared_at.isoformat(),
-        }
+        stages = [stage.model_dump() for stage in definition.stages]
         repo = self.for_tenant(tenant_id)
-        await repo.upsert(version_id, {**payload, "definition_id": version_id}, tenant_id)
         current_id = self._current_id(tenant_id)
-        stored = await repo.upsert(current_id, {**payload, "definition_id": current_id}, tenant_id)
-        return dict(stored)
+        # Version rows are immutable: each is created only if absent, so two
+        # overlapping declarations can never share (or rewrite) a version id.
+        # The current pointer moves by compare-and-set from the version that
+        # was read; a writer that loses either race re-reads and tries again.
+        for _ in range(MAX_RECORD_ATTEMPTS):
+            previous = await self.current(tenant_id)
+            version = int(previous.get("version") or 0) + 1 if previous else 1
+            version_id = f"jsd_{_digest(tenant_id, str(version))}"
+            payload = {
+                "tenant_id": tenant_id,
+                "version": version,
+                "version_id": version_id,
+                "stages": stages,
+                "declared_by": declared_by,
+                "declared_at": declared_at.isoformat(),
+            }
+            if not await repo.insert_if_absent(
+                version_id, {**payload, "definition_id": version_id}, tenant_id
+            ):
+                continue
+            pointer = {**payload, "definition_id": current_id}
+            if previous is None:
+                moved = await repo.insert_if_absent(current_id, pointer, tenant_id)
+            else:
+                moved = await repo.replace_if_matches(
+                    current_id,
+                    {**pointer, "created_at": previous.get("created_at")},
+                    tenant_id,
+                    {"version_id": previous.get("version_id")},
+                )
+            if moved:
+                return dict(pointer)
+            # The pointer moved under us; this version row stays as an
+            # immutable, never-current version and the next attempt goes on top.
+        raise StageDefinitionConflict("stage definition changed concurrently; retry")
 
 
 def definition_evidence_uri(definition: dict[str, Any]) -> str:

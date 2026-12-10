@@ -83,3 +83,44 @@ def test_each_declaration_is_a_new_version_and_tenant_scoped():
     assert first["version_id"] != second["version_id"]
     assert asyncio.run(repo.current("t1"))["version"] == 2
     assert asyncio.run(repo.current("t2")) is None
+
+
+def test_overlapping_declarations_never_share_or_rewrite_a_version(monkeypatch):
+    import asyncio
+
+    from journeys.stages import definitions as d
+    from repositories.repos import _IN_MEMORY_STORES
+
+    _IN_MEMORY_STORES.pop(d.DEFINITIONS_TABLE, None)
+    repo = d.JourneyStageDefinitionRepository()
+    first = d.JourneyStageDefinitionInput.model_validate(
+        {"stages": [{"stage_id": "a", "name": "A", "activity_types": ["page_view"]}]}
+    )
+    second = d.JourneyStageDefinitionInput.model_validate(
+        {"stages": [{"stage_id": "b", "name": "B", "activity_types": ["purchase"]}]}
+    )
+    original_current = d.JourneyStageDefinitionRepository.current
+    stale: dict = {}
+
+    async def racing_current(self, tenant_id):
+        # Both writers read "no current version" before either writes.
+        if "first_read" not in stale:
+            stale["first_read"] = True
+            return None
+        return await original_current(self, tenant_id)
+
+    async def run():
+        a = await repo.record("tenant-race", first, declared_by="x")
+        monkeypatch.setattr(d.JourneyStageDefinitionRepository, "current", racing_current)
+        stale.clear()
+        b = await repo.record("tenant-race", second, declared_by="y")
+        return a, b
+
+    a, b = asyncio.run(run())
+    assert a["version_id"] != b["version_id"]
+    assert (a["version"], b["version"]) == (1, 2)
+    view = repo.for_tenant("tenant-race")
+    stored_a = asyncio.run(view.find_by_id(a["version_id"]))
+    assert [s["stage_id"] for s in stored_a["stages"]] == ["a"]
+    current = asyncio.run(original_current(repo, "tenant-race"))
+    assert current["version_id"] == b["version_id"]
