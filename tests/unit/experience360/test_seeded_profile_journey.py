@@ -171,6 +171,16 @@ def test_the_visits_network_place_is_recorded_for_the_person(journey):
         assert "location_source_observation_unavailable" not in slots[slot_id]["reasonCodes"]
 
 
+def test_the_purchase_is_value_recorded_at_its_own_place(journey):
+    """The person later buys from a second address (Oakland). That purchase's
+    own SDK event is the place's source observation, so the canonical
+    conversion it produced is value recorded there."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["location360"]}
+    value = slots["value"]
+    assert value["state"] == "available", value
+    assert "slot_disclosed_limitations" in value["reasonCodes"]
+
+
 def test_the_persons_reported_follows_are_a_risk_propagation_path(journey):
     """The tenant's reported X follows bind to the canonical person and two
     friends; Risk360 reads the bounded observed path beside the person's

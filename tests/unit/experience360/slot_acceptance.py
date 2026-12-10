@@ -224,6 +224,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                        "syndicates"),
         # syndicates: Social360 reads the same verified cohort membership.
         "social360": ("syndicates",),
+        # value: a later purchase arrives from a second city; its own SDK
+        # event is that place's source observation, so the canonical
+        # conversion it produced is value recorded there.
+        "location360": ("value",),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
         # current version's dropoff fact.
@@ -287,9 +291,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts',),
-    "location360": (
-        'value',
-    ),
     "profile360": (
         'likely_next_states',
     ),

@@ -577,7 +577,7 @@ Governed view of locations and geographic observations linked to entities, popul
 | `profiles` | required |  | `identity`, `locations`, `context_capsules`, `geo_temporal_timezone_assertions` | `geographic360` (primary): subjects `entity`; `profiles` | — | Disclosed: 1 limitation(s) | Profiles linked to place with profile policy applied. |
 | `risk` | required |  | `locations`, `risk_outputs`, `risk_signals`, `context_capsules`, `geo_temporal_timezone_assertions` | `geographic360` (primary): subjects `entity`, `population`, `source`; `risk` | — | Disclosed: 1 limitation(s) | Risk outputs linked to place with evidence. |
 | `timezone` | required |  | `geo_temporal_timezone_assertions`, `locations`, `temporal`, `context_capsules` | `geographic360` (primary): subjects `entity`, `population`, `source`; `state`, `evidence` | — | Disclosed: 1 limitation(s) | Verified time zone and temporal conversion evidence. |
-| `value` | required |  | `economic_facts`, `locations`, `context_capsules`, `geo_temporal_timezone_assertions` | `geographic360` (primary): subjects `entity`; `value` | — | Disclosed: 1 limitation(s) | Economic facts linked to place without subject inference. |
+| `value` | required |  | `canonical_conversions`, `economic_facts`, `locations`, `context_capsules`, `geo_temporal_timezone_assertions` | `geographic360` (primary): subjects `entity`; `value` | — | Disclosed: 1 limitation(s) | Economic facts linked to place without subject inference. |
 
 ### Projection provider bindings
 
@@ -595,7 +595,7 @@ Governed view of locations and geographic observations linked to entities, popul
 
 ### Authority and governance contract
 
-Canonical authorities: `campaign_facts`, `campaign_touchpoints`, `cohort_membership`, `context_capsules`, `economic_facts`, `entity_graph`, `geo_observations`, `geo_temporal_timezone_assertions`, `gold_temporal_heatmap`, `graph`, `identity`, `journeys`, `locations`, `population_definitions`, `risk_outputs`, `risk_signals`, `temporal`, `entity_registry`.
+Canonical authorities: `canonical_conversions`, `campaign_facts`, `campaign_touchpoints`, `cohort_membership`, `context_capsules`, `economic_facts`, `entity_graph`, `geo_observations`, `geo_temporal_timezone_assertions`, `gold_temporal_heatmap`, `graph`, `identity`, `journeys`, `locations`, `population_definitions`, `risk_outputs`, `risk_signals`, `temporal`, `entity_registry`.
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 

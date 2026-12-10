@@ -1148,6 +1148,7 @@
       "canonicalAuthorities": [
         "campaign_facts",
         "campaign_touchpoints",
+        "canonical_conversions",
         "context_capsules",
         "economic_facts",
         "entity_graph",
@@ -11082,6 +11083,7 @@
           "requirement": "required",
           "description": "Economic facts linked to place without subject inference.",
           "canonicalAuthorityRefs": [
+            "canonical_conversions",
             "economic_facts",
             "locations",
             "context_capsules",
@@ -11100,7 +11102,7 @@
             }
           ],
           "disclosedLimitations": [
-            "Economic facts join only by exact location source observation ID for entity subjects; causal location value, other subject kinds, history, and freshness remain unknown."
+            "Economic facts and canonical purchases join only by exact location source observation ID for entity subjects (a purchase counts only when its own source event recorded the place); causal location value, other subject kinds, history, and freshness remain unknown."
           ]
         },
         {
@@ -11320,6 +11322,7 @@
       ],
       "sourceOfTruth": {
         "canonicalAuthorities": [
+          "canonical_conversions",
           "campaign_facts",
           "campaign_touchpoints",
           "cohort_membership",

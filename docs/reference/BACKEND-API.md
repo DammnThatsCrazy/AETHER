@@ -49,7 +49,7 @@ source_hashes:
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
+  "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:703d011aa64a5cc570fc5164e0e4641021207bd5485bebd66bade9c4bb936463"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:50dcd71b5ba36ff99b45cc8301fa0bc7efad050867ea30b264621dbc39b23445"
@@ -2716,6 +2716,14 @@ those of the SDK user ids identity resolution currently resolves to that exact
 entity (journeys compile per SDK user id); a partial alias read keeps the join
 degraded (`journey_profile_alias_read_partial`). The journey compiler now
 records each version's ordered, unique source event ids (`event_ids`).
+Location360 `value` joins economic facts citing the exact source observation
+and canonical purchases (`canonical_conversions`) whose own source event is
+that observation, read under the entity and the SDK user ids currently
+resolved to it (conversions carry the SDK user id); a purchase made elsewhere
+is not value recorded at the place. A partial alias read
+(`canonical_conversion_alias_read_partial`), a failed purchase read or a row
+outside the profile it was read under keeps the slot degraded or unknown. The
+slot cites the conversion id, never the amount, which stays with Economic360.
 A recorded network-egress place on a datacenter network (datacenter
 likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;

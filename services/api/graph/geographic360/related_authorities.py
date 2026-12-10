@@ -731,6 +731,73 @@ class RepositoryGeographicRelatedAuthorityReader:
                     "observedAt": ref.observedAt,
                 }
             )
+        authorities = ["economic_facts"]
+        if subject_kind == "entity":
+            # A purchase recorded at this place: the canonical conversion's own
+            # source event is the location's source observation. Conversions
+            # carry the SDK user id as profile id, so read the entity's own and
+            # those of the SDK user ids that currently resolve to this entity.
+            authorities.append("canonical_conversions")
+            scope_ids = [subject_id]
+            try:
+                from identity.identity import profile_identity
+
+                alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject_id)
+                scope_ids += [uid for uid in alias_read.user_ids if uid != subject_id]
+                if alias_read.truncated or not alias_read.available:
+                    incomplete_reasons.append("canonical_conversion_alias_read_partial")
+            except Exception:  # noqa: BLE001 - alias outage keeps the join partial
+                incomplete_reasons.append("canonical_conversion_alias_read_partial")
+            conversions: Optional[list[Any]] = []
+            try:
+                from journeys.measurement.repositories.conversion_repo import ConversionRepository
+
+                repository = ConversionRepository()
+                for scope_id in scope_ids:
+                    scope_rows = await repository.list_by_profile(
+                        tenant_id, scope_id, identity_type="profile",
+                        limit=RELATED_LOCATION_READ_CAP + 1,
+                    )
+                    if not isinstance(scope_rows, list):
+                        conversions = None
+                        break
+                    if len(scope_rows) > RELATED_LOCATION_READ_CAP:
+                        source_truncated = True
+                        scope_rows = scope_rows[:RELATED_LOCATION_READ_CAP]
+                    conversions.extend((scope_id, row) for row in scope_rows)
+            except Exception:
+                conversions = None
+            if conversions is None:
+                incomplete_reasons.append("canonical_conversion_read_unavailable")
+            else:
+                for scope_id, row in conversions:
+                    if (
+                        not isinstance(row, dict)
+                        or row.get("tenant_id") != tenant_id
+                        or row.get("profile_id") != scope_id
+                    ):
+                        incomplete_reasons.append("canonical_conversion_scope_mismatch")
+                        continue
+                    conversion_id = row.get("conversion_id")
+                    if row.get("source_event_id") != event_id or not conversion_id:
+                        continue
+                    ref = EvidenceRef(
+                        id=str(conversion_id),
+                        type="transaction",
+                        source="canonical_conversions",
+                        observedAt=_as_utc_text(row.get("occurred_at")),
+                        uri=f"store://canonical_conversions/{quote(str(conversion_id), safe='')}",
+                    )
+                    evidence[(ref.id, ref.source)] = ref
+                    linked.append(
+                        {
+                            "source": "canonical_conversions",
+                            "metric": row.get("conversion_type"),
+                            "conversionId": str(conversion_id),
+                            "evidenceId": event_id,
+                            "observedAt": ref.observedAt,
+                        }
+                    )
         if not linked:
             if incomplete_reasons:
                 return _unknown("economic_facts", "economic_fact_source_incomplete")
@@ -749,7 +816,10 @@ class RepositoryGeographicRelatedAuthorityReader:
                 else "economic_source_freshness_or_policy_unresolved"
             ),
             content={
-                "joinBasis": "tenant_scoped_subject_economic_fact.evidence_id_equals_location.source_observation_id",
+                "joinBasis": (
+                    "tenant_scoped_subject_economic_fact.evidence_id_or_canonical_conversion."
+                    "source_event_id_equals_location.source_observation_id"
+                ),
                 "locationSpecific": True,
                 "subject": {"kind": subject_kind, "id": subject_id},
                 "matchedEventId": event_id,
@@ -761,7 +831,7 @@ class RepositoryGeographicRelatedAuthorityReader:
                 "truncated": source_truncated,
             },
             evidence=list(evidence.values()),
-            authorities=("economic_facts",),
+            authorities=tuple(authorities),
             latest_observed_at=max((ref.observedAt or "" for ref in evidence.values()), default=None) or None,
         )
 

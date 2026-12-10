@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Location360 `value` joins a canonical purchase whose own SDK event is the place's source observation (read under the entity and the SDK user ids that currently resolve to it), beside economic facts citing that event; a partial alias read or failed purchase read keeps it degraded or unknown. Proven available in the seeded profile journey, where the person later buys from a second city.
 - Account360 `risk` reads available from any member's evidenced Risk360 assessment, even without a direct account assessment; a member Risk360 holds no assessment for is a disclosed `account_member_risk_not_assessed` gap instead of a failed read. The seeded commerce journey proves it from the organization owner's assessment.
 - Support360 `participants` is proven available in the seeded provider journey: the ticket message carries the provider's signed, complete roster for the ticket thread on the connection's selected account, with the requester bound to the buyer as its participant.
 - Support360 `conversation_history` is proven available in the seeded provider journey: the ticket's provider reports the buyer's message on the exact case connection and source case id, from a requester identity the tenant bound to the buyer under their analytics consent.

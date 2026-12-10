@@ -40,6 +40,10 @@ CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
 #: The visitor's public network address. A fixture geo table stands in for the
 #: GeoLite2 database CI does not ship (see _install_visit_geo).
 VISIT_IP = "9.9.9.9"
+#: The address the later purchase arrives from: a second city, so the purchase's
+#: own SDK event is that place's source observation.
+PURCHASE_IP = "8.8.4.4"
+PURCHASE_EVENT = "seed-web-purchase-1"
 EVENTS = [
     ("identify", "2026-11-21T10:00:00.000Z",
      {"traits": {"email": "seed-user@example.com", "name": "Seed User"}}),
@@ -72,12 +76,14 @@ def _context(sequence: int) -> dict:
 
 
 def _install_visit_geo() -> None:
-    """Coarse network-egress place for VISIT_IP, from a deterministic table."""
+    """Coarse network-egress places for the visit and purchase addresses."""
     from ingestion.ingestion import context_enricher
     from ingestion.ingestion.geo_provider import DeterministicTestGeoProvider, GeoLookup
 
     geo = DeterministicTestGeoProvider({VISIT_IP: GeoLookup(
         state="ready", country_code="US", region_code="CA", city="San Francisco",
+        provider="deterministic_test"), PURCHASE_IP: GeoLookup(
+        state="ready", country_code="US", region_code="CA", city="Oakland",
         provider="deterministic_test")})
     context_enricher.default_geo_provider = lambda: geo
 
@@ -147,6 +153,35 @@ def _journey() -> dict:
                 break
             time.sleep(0.25)
         time.sleep(3.0)
+        # Later the person buys from another city: the purchase's own SDK event
+        # records that place, so the canonical conversion it produced is value
+        # recorded there (location360 value).
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": ["commerce"],
+            "granted": True, "source": "seeded_profile_journey", "mode": "opt_in",
+            "idempotency_key": "seed-consent-commerce-p1",
+        })
+        buyer = TestClient(main.app, base_url="https://testserver",
+                           client=(PURCHASE_IP, 50000), cookies=client.cookies)
+        purchase = buyer.post("/v1/batch", json={
+            "sentAt": "2026-11-21T11:00:05.000Z",
+            "batch": [{
+                "id": PURCHASE_EVENT, "type": "order_completed",
+                "timestamp": "2026-11-21T11:00:00.000Z", "sessionId": SESSION,
+                "anonymousId": ANONYMOUS, "userId": USER,
+                "properties": {"orderId": "seed-profile-order-1", "revenue": 30, "currency": "USD",
+                               "products": [{"product_id": "sku-p1", "price": 30, "quantity": 1}]},
+                "context": _context(len(EVENTS)),
+            }],
+        })
+        steps.append({"step": "POST /v1/batch (purchase)", "status": purchase.status_code})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            outbox = _IN_MEMORY_STORES.get("event_outbox", {})
+            if outbox and all(row.get("status") == "published" for row in outbox.values()):
+                break
+            time.sleep(0.25)
+        time.sleep(1.0)
         diagnostics["stores"] = sorted(
             name for name, rows in _IN_MEMORY_STORES.items() if rows
         )
