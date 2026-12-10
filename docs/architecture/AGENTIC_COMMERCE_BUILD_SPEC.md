@@ -40,7 +40,7 @@ source_hashes:
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/value/commerce/": "sha256:6375c9b0131b91ea49b40d478d6a0d99112690a4264580dc5d2c8968cefceeb7"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:98c7673517a21f6a49324c69727a5be52db631f7f8591895f3ae0bce3597e64e"
+  "services/api/value/economic/economic360_provider.py": "sha256:779e50d72da7c2239724b30933e5c616f7f8399669aa093c44a99f70cb8a9865"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"

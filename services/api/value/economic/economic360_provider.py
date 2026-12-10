@@ -81,7 +81,6 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
 # does not infer a slot from a projection section or claim kind.
 ECONOMIC_FACTS_SLOT_ID = "economic_facts_and_state"
 PAYMENTS_COMMERCE_SLOT_ID = "payments_and_commerce_evidence"
-CAMPAIGN_PERFORMANCE_SLOT_ID = "performance"
 VALUE_SUMMARY_SLOT_ID = "value_summary"
 VALUE_WEB2_SLOT_ID = "web2_value"
 VALUE_WEB3_SLOT_ID = "web3_value"
@@ -112,16 +111,14 @@ _LTV_JOIN_BASIS_BY_SUBJECT_KIND = {
 
 
 def _economic_domain_slot_ids(subject: ProjectionSubject, primary_slot_id: str) -> list[str]:
-    """Route exact campaign-scoped economic evidence into Campaign360 performance.
+    """Route economic evidence to Economic360's own canonical value slots.
 
-    Economic360 retains its own canonical value slots. Campaign 360 also binds
-    Economic360 as the provider for its performance slot, so campaign subjects
-    receive both routing IDs without changing other subject surfaces.
+    Campaign360 performance binds its own spend/conversion/credit join
+    (``campaign360.performance``), so campaign subjects get no extra routing
+    ID here; the composer rejects economic claims requested for that slot.
     """
-    slot_ids = [primary_slot_id]
-    if subject.kind == "campaign":
-        slot_ids.append(CAMPAIGN_PERFORMANCE_SLOT_ID)
-    return slot_ids
+    del subject
+    return [primary_slot_id]
 
 
 def _with_financial_risk_slot(subject: ProjectionSubject, slot_ids: list[str]) -> list[str]:
