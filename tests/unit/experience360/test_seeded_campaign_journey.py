@@ -33,7 +33,9 @@ CATALOG_DEFECTS = {
 }
 
 MUST_BE_AVAILABLE = {
-    "campaign360": {"attribution", "campaign_identity", "evidence_trace"},
+    # cohorts_syndicates: the buyer cluster linked as the campaign's audience,
+    # with the consented buyer's governed MEMBER_OF ledger membership.
+    "campaign360": {"attribution", "campaign_identity", "cohorts_syndicates", "evidence_trace"},
     "value360": {"campaign_and_attribution_context"},
 }
 MUST_PRESENT = {

@@ -743,7 +743,10 @@ async def test_campaign_population_links_bind_exact_explicit_cohort_association(
 
     assert source.population_link_calls == [("tenant-a", CAMPAIGN_ID, 101)]
     slot = _slot(result, "cohorts_syndicates")
-    assert slot["state"] == "partial"
+    # The explicit link resolved with nothing capped or failed; broader cohort
+    # and syndicate authorities stay unknown dimensions, not a partial slot.
+    assert slot["state"] == "available"
+    assert slot["reason"] == "explicit_campaign_population_links_resolved"
     assert slot["explicitPopulationLinkCount"] == 1
     assert slot["dimensionStates"] == {
         "explicitPopulationLinks": "available",
@@ -1093,7 +1096,7 @@ class RiskAssessmentCampaign360Source(FakeCampaign360Source):
 
 
 @pytest.mark.asyncio
-async def test_campaign_risk_assessment_exact_subject_is_independent_partial_output() -> None:
+async def test_campaign_risk_assessment_exact_subject_is_independent_output() -> None:
     source = RiskAssessmentCampaign360Source(
         CampaignRiskAssessmentRead([_campaign_risk_assessment()], True, True)
     )
@@ -1106,7 +1109,16 @@ async def test_campaign_risk_assessment_exact_subject_is_independent_partial_out
         "riskOutputs": "available",
         "sourceAnomalies": "unknown",
     }
-    assert context["state"] == "partial"
+    # Both exact reads completed and one recorded an output: available, with
+    # source anomalies, producer coverage and freshness disclosed.
+    assert context["state"] == "available"
+    assert context["reason"] == "exact_campaign_anomaly_reads_complete"
+    assert context["limitations"] == [
+        "campaign_source_anomaly_authority_unbound",
+        "campaign_risk_producer_coverage_unknown",
+        "campaign_anomalies_freshness_sla_unconfigured",
+    ]
+    assert _section(result, "anomalies").state == "available"
     assert context["riskAssessmentRead"]["producerCoverageState"] == "unknown"
     assert context["riskAssessments"][0]["assessmentId"] == "campaign-risk-assessment-1"
     assert context["riskAssessments"][0]["claimState"] == "derived"
@@ -1120,7 +1132,37 @@ async def test_campaign_risk_assessment_exact_subject_is_independent_partial_out
     assert {ref.id for ref in claim.evidenceRefs} == {
         "campaign-risk-assessment-1", "risk-source-event-1"
     }
-    assert _slot(result, "anomalies")["state"] == "partial"
+    assert _slot(result, "anomalies")["state"] == "available"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("risk_read", "expected_reason"),
+    [
+        # Capped Risk360 read: more assessments exist than were read.
+        (CampaignRiskAssessmentRead([_campaign_risk_assessment()], True, False),
+         "exact_campaign_risk_assessments_and_targeting_findings_partial_coverage"),
+        # Risk360 authority down: the targeting read alone cannot complete it.
+        (CampaignRiskAssessmentRead([], False, False),
+         "targeting_leakage_findings_only_other_anomaly_authorities_unresolved"),
+        # Both reads complete but nothing recorded: no all-clear is inferred.
+        (CampaignRiskAssessmentRead([], True, True),
+         "targeting_leakage_findings_only_other_anomaly_authorities_unresolved"),
+    ],
+)
+async def test_campaign_anomalies_stay_partial_unless_complete_reads_record_output(
+    risk_read: CampaignRiskAssessmentRead, expected_reason: str
+) -> None:
+    result = await Campaign360Provider(RiskAssessmentCampaign360Source(risk_read)).project(
+        _request(), _context()
+    )
+    context = _section(result, "state").content["domainContexts"]["anomalies"]
+    assert context["state"] in {"partial", "truncated"}
+    assert context["state"] != "available"
+    assert _section(result, "anomalies").state != "available"
+    assert context["limitations"] == []
+    if context["state"] == "partial":
+        assert context["reason"] == expected_reason
 
 
 @pytest.mark.parametrize(

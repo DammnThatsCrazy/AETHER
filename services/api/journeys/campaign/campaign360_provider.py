@@ -1923,7 +1923,9 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             _section(
                 "anomalies",
                 (
-                    "degraded"
+                    "available"
+                    if campaign_anomaly_context.get("state") == "available"
+                    else "degraded"
                     if campaign_anomaly_context.get("state")
                     in {"partial", "truncated", "degraded"}
                     else "unknown"
@@ -2398,10 +2400,26 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             _add_evidence(evidence_by_key, ref)
         claims.extend(pending_claims)
         missing_timestamps = missing_timestamps or missing_window_timestamps
+        # Both exact-subject reads finished: the targeting store returned every
+        # finding for this tenant/campaign inside the period, and the Risk360
+        # read was neither capped nor missing time or evidence. With at least
+        # one recorded output the slot is available; source anomalies, risk
+        # producer coverage and freshness stay disclosed limitations. An empty
+        # pair of reads cannot establish an all-clear, so it stays partial.
+        exact_reads_complete = (
+            not truncated
+            and not missing_window_timestamps
+            and risk_output.get("readCompleteForExactSubject") is True
+            and risk_output["state"] in {"available", "empty"}
+        )
         if truncated:
             state = "truncated"
             reason = "campaign_targeting_leakage_findings_truncated"
             targeting_state = "truncated"
+        elif exact_reads_complete and (anomaly_items or risk_output["items"]):
+            state = "available"
+            reason = "exact_campaign_anomaly_reads_complete"
+            targeting_state = "available" if anomaly_items else "empty"
         else:
             state = "partial"
             reason = (
@@ -2459,11 +2477,22 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             },
             "reason": reason,
             "coverage": (
-                "exact_targeting_findings_and_campaign_risk_assessments_partial"
+                "exact_targeting_findings_and_campaign_risk_assessments_complete_for_subject"
+                if state == "available"
+                else "exact_targeting_findings_and_campaign_risk_assessments_partial"
                 if risk_output["items"]
                 else "targeting_leakage_findings_only"
             ),
             "findingsTruncated": truncated,
+            "limitations": (
+                [
+                    "campaign_source_anomaly_authority_unbound",
+                    "campaign_risk_producer_coverage_unknown",
+                    "campaign_anomalies_freshness_sla_unconfigured",
+                ]
+                if state == "available"
+                else []
+            ),
         }
 
     async def _read_campaign_source_facts(
@@ -4633,12 +4662,21 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                 local_reasons.add("campaign_relationship_authority_unavailable")
 
         explicit_state = "available" if associations else "empty"
-        slot_state = "degraded" if read.truncated or local_reasons else "partial"
+        # Every explicit link and its membership/relationship reads resolved
+        # without a cap or failure: the explicit audience is available, and
+        # broader cohort/syndicate authorities stay disclosed limitations.
+        slot_state = (
+            "degraded" if read.truncated or local_reasons
+            else "available" if associations
+            else "partial"
+        )
         reason = (
             "campaign_population_link_read_truncated"
             if read.truncated
             else sorted(local_reasons)[0]
             if local_reasons
+            else "explicit_campaign_population_links_resolved"
+            if associations
             else "broader_campaign_cohort_and_syndicate_dimensions_unresolved"
         )
         dimensions = {

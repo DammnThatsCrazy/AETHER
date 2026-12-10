@@ -87,7 +87,11 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "campaign": {
         # conversions: the canonical conversion joined to the campaign through
         # the touchpoints its SDK user ids made (verified identity crosswalk).
-        "campaign360": ("attribution", "campaign_identity", "conversions", "evidence_trace"),
+        # cohorts_syndicates: the buyer cluster linked as the campaign audience,
+        # its definition revision and the consented buyer's MEMBER_OF ledger
+        # membership all resolved for the exact tenant.
+        "campaign360": ("attribution", "campaign_identity", "cohorts_syndicates", "conversions",
+                        "evidence_trace"),
         # campaigns: the newsletter landing's network place, recorded keyed by
         # the landing event, joins that event's canonical campaign touchpoint.
         # journeys: the buyer's SDK-user journey (read through the entity's
@@ -263,7 +267,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
     "account360": ('contracts', 'risk'),
-    "campaign360": ('anomalies', 'cohorts_syndicates'),
+    "campaign360": ('anomalies',),
     "communications360": ('agent_authorship',),
     "journey360": ('recommended_actions',),
     "location360": (

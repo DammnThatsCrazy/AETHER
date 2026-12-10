@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:ed87bb6eee6865e4f916851a375e63367af863830132826904934d7088f09ea8"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
-  "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
+  "services/api/journeys/": "sha256:0c4ff6fcd9a2e0cedf28dae5b9c7ff1b630eabdc45956b5db0e77f89fe443bb1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
@@ -2481,14 +2481,20 @@ severity, complete event coverage, and freshness remain unknown.
 Campaign360's `anomalies` slot includes exact campaign-scoped targeting-leakage
 findings with their targeting-observation and eligibility-snapshot evidence;
 it separately reads bounded canonical Risk360 assessments for the exact tenant
-and campaign subject, preserving assessment claim state and evidence. Campaign
-risk producer coverage, source anomalies, history, policy, and freshness remain
+and campaign subject, preserving assessment claim state and evidence. When both
+exact reads complete (neither capped, no finding outside the period without a
+timestamp, no assessment missing time or evidence) and at least one records an
+output, the slot reads `available`; campaign risk producer coverage, source
+anomalies and the freshness SLA stay disclosed `limitations`. An empty pair of
+complete reads stays partial: it is not an all-clear. History and policy remain
 unknown.
 Campaign360 `cohorts_syndicates` can return bounded current FOLLOWS edges
 between verified members of an explicitly linked population after slot policy
 and analytics consent for both endpoints. The result preserves graph and
 relationship evidence; complete topology, other predicates and history remain
-unknown.
+unknown. When every explicit link, its membership read and its relationship
+read resolve without a cap or failure, the slot reads `available` with broader
+cohort and syndicate membership left as unknown dimensions.
 Location360's `risk` slot now also reads bounded canonical RiskAssessments for
 the exact typed subject only when timestamped event evidence cites the exact
 location source observation. It keeps RiskSignals separate; cause, producer

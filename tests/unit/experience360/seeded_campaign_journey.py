@@ -241,6 +241,37 @@ def _journey() -> dict:
         if profile_id:
             reads.append(("location360", "entity", profile_id, "location360"))
             reads.append(("risk360", "entity", profile_id, "risk360:entity"))
+        # The tenant segments the campaign's buyers: a marketing-consented
+        # cluster, the buyer added through the governed membership path
+        # (MEMBER_OF edge with ledger provenance), and the cluster linked to
+        # the campaign as its audience (Campaign 360 cohorts and syndicates).
+        if profile_id:
+            from repositories.repos import EntityRepository
+
+            if not client.portal.call(lambda: EntityRepository().find_by_id(profile_id)):
+                call("POST", "/v1/entities", {"entity_id": profile_id, "entity_type": "human",
+                                              "display_name": "Seed buyer"})
+            # Segment consent is the resolved person's own receipt (marketing for
+            # the segment, analytics for relationship reads between members).
+            call("POST", "/v1/consent/records", {
+                "user_id": profile_id, "purposes": ["analytics", "marketing"], "granted": True,
+                "source": "seeded_campaign_journey", "mode": "opt_in",
+                "idempotency_key": "seed-campaign-segment-consent-1"})
+            cluster = call("POST", "/v1/population/groups", {
+                "name": "Seed spring buyers", "population_type": "cluster",
+                "definition": {"rule": "converted_on_campaign", "campaign_id": campaign_id},
+                "consent_purpose": "marketing",
+            })["data"]
+            call("POST", f"/v1/population/groups/{cluster['id']}/members",
+                 {"entity_ids": [profile_id]})
+            call("POST", f"/v1/campaigns/{campaign_id}/population-links", {
+                "population_id": cluster["id"], "event_type": "linked",
+                "source_record_id": f"audience:{cluster['id']}",
+                "source_revision_id": str(cluster.get("definition_version") or "1"),
+                "source_event_id": "seed-campaign-audience-link-1",
+                "source_observed_at": "2026-11-21T10:10:00+00:00",
+                "effective_at": "2026-11-21T10:10:00+00:00",
+            })
         for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
