@@ -26,6 +26,7 @@ never fail ingestion.
 from __future__ import annotations
 
 import hashlib
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -56,6 +57,22 @@ LIMITATION = (
 
 def _text(value: Any) -> Optional[str]:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _event_id(value: Any) -> Optional[str]:
+    """Source event ids come back as native UUIDs from PostgreSQL."""
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return _text(value)
+
+
+def _instant(value: Any) -> Optional[str]:
+    """``occurred_at`` is TIMESTAMPTZ in PostgreSQL; only aware instants count."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            return None
+        return value.astimezone(timezone.utc).isoformat()
+    return _text(value)
 
 
 async def _sightings(tenant_id: str, device_id: str) -> list[dict[str, Any]]:
@@ -99,9 +116,9 @@ async def infer_shared_device_context(tenant_id: str, device_id: str) -> dict[st
     resolved: dict[str, Optional[str]] = {}
     by_person: dict[str, list[dict[str, Any]]] = {}
     for row in await _sightings(tenant_id, device_id):
-        event_id = _text(row.get("source_event_id"))
+        event_id = _event_id(row.get("source_event_id"))
         surface = _text(row.get("surface"))
-        observed_at = _text(row.get("occurred_at"))
+        observed_at = _instant(row.get("occurred_at"))
         person = await _person(tenant_id, row.get("user_id"), resolved)
         if not (event_id and surface and observed_at and person):
             continue

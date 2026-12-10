@@ -596,6 +596,10 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `journey_stage_definitions`: immutable versions of a tenant's declared
   journey stage taxonomy plus one current pointer per tenant, read by
   Journey360 `stages`. Standard-tier, hard-delete.
+- `20261212_silver_identity_evidence_surface` adds the nullable `surface`
+  column to `silver_identity_evidence_facts`, so the envelope surface the
+  projector stamps is persisted. Shared-device inference needs two distinct
+  surfaces; rows written before it carry no surface and are not evidence.
 - Graph history (C2) adds two `BaseRepository` tables:
   `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
   `enforce` by a passing parity run, with `last_parity_failed`) and

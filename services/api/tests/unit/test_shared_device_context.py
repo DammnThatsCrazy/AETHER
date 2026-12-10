@@ -101,3 +101,43 @@ async def test_writer_hook_failure_never_fails_ingestion(monkeypatch) -> None:
 
     monkeypatch.setattr(sdc, "infer_shared_device_context", boom)
     await sdc.infer_for_rows([_row("ev-1", "u-a", "web"), {"tenant_id": "t-1"}])
+
+
+@pytest.mark.asyncio
+async def test_native_postgres_uuid_and_timestamptz_sightings_are_evidence(wired) -> None:
+    import uuid
+    from datetime import datetime, timezone
+
+    ev_a, ev_b = uuid.UUID(int=1), uuid.UUID(int=2)
+    when = datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc)
+    wired["rows"] = [
+        {**_row("x", "u-a", "web"), "source_event_id": ev_a, "occurred_at": when},
+        {**_row("y", "u-b", "ios"), "source_event_id": ev_b, "occurred_at": when},
+    ]
+    counts = await sdc.infer_shared_device_context("t-1", "dev-1")
+    assert counts["promoted"] == 1
+    [assertion] = wired["projected"]
+    assert sorted(assertion.evidence_refs) == sorted([str(ev_a), str(ev_b)])
+
+
+@pytest.mark.asyncio
+async def test_naive_timestamps_are_not_evidence(wired) -> None:
+    from datetime import datetime
+
+    naive = datetime(2026, 12, 9, 10, 0)
+    wired["rows"] = [
+        {**_row("ev-1", "u-a", "web"), "occurred_at": naive},
+        {**_row("ev-2", "u-b", "ios"), "occurred_at": naive},
+    ]
+    counts = await sdc.infer_shared_device_context("t-1", "dev-1")
+    assert counts["pairs"] == 0 and wired["projected"] == []
+
+
+def test_identity_evidence_surface_column_is_migrated() -> None:
+    from pathlib import Path
+
+    migration = Path(__file__).resolve().parents[2] / "alembic" / "versions" / (
+        "20261212_silver_identity_evidence_surface.py"
+    )
+    text = migration.read_text()
+    assert "ALTER TABLE silver_identity_evidence_facts ADD COLUMN IF NOT EXISTS surface TEXT" in text
