@@ -2015,14 +2015,17 @@ async def test_account_contracts_join_only_exact_account_bound_commerce_records(
     slot = next(item for item in frame.slots if item.id == ACCOUNT_CONTRACTS_SLOT)
     assert source.contract_calls == [(TENANT_ID, SUBJECT.id, 100)]
     assert slot.policyDisposition.state == "allowed"
-    assert slot.state == "degraded"
+    # A complete, timestamped, untruncated read is available; the freshness
+    # SLA stays a disclosed limitation.
+    assert slot.state == "available"
     assert slot.content["records"][0]["contractProfileId"] == "contract-profile-1"
     assert slot.content["records"][0]["status"] == "active"
     assert slot.content["records"][0]["contractEndDate"] == "2026-12-31"
     assert [(ref.source, ref.id) for ref in slot.evidenceRefs] == [
         ("tenant_contract_profiles", "contract-profile-1")
     ]
-    assert "account_contract_freshness_sla_unconfigured" in slot.reasonCodes
+    assert "account_contract_freshness_sla_unconfigured" in slot.limitations
+    assert "account_contract_freshness_sla_unconfigured" not in slot.reasonCodes
     assert "internal_notes" not in str(slot.content)
 
 
@@ -2399,3 +2402,68 @@ async def test_account_risk_reads_from_a_member_assessment_without_a_direct_one(
     assert {"risk-member-risk-assessed", "edge-risk-assessed"} <= {
         ref.id for ref in slot.evidenceRefs
     }
+
+
+@pytest.mark.asyncio
+async def test_repository_account_contracts_join_tagged_provider_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Billing-provider subscriptions tagged with the exact account id join
+    beside tenant contract profiles, cited under their own authority."""
+    from billing.billing.revops import TenantContractProfileRepository
+    from value.commerce.subscription_contracts import AccountSubscriptionContractRepository
+
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    async def no_profiles(self, *, filters, limit=50, **_kwargs):
+        calls.append(("profiles", filters))
+        return []
+
+    async def subscriptions(self, *, filters, limit=50, **_kwargs):
+        calls.append(("subscriptions", filters))
+        return [{
+            "contract_profile_id": "stripe:sub_exact",
+            "tenant_id": TENANT_ID,
+            "account_id": SUBJECT.id,
+            "contract_status": "active",
+            "billing_model": "flat_subscription",
+            "billing_period": "monthly",
+            "package_id": "prod_team",
+            "plan_tier": "team_monthly",
+            "currency": "USD",
+            "contract_start_date": "2026-11-01",
+            "renewal_date": "2026-12-01",
+            "updated_at": "2026-11-01T10:00:00+00:00",
+        }]
+
+    monkeypatch.setattr(TenantContractProfileRepository, "find_many", no_profiles)
+    monkeypatch.setattr(AccountSubscriptionContractRepository, "find_many", subscriptions)
+    result = await RepositoryAccount360Source().account_contracts(TENANT_ID, SUBJECT.id, limit=5)
+
+    scope = {"tenant_id": TENANT_ID, "account_id": SUBJECT.id}
+    assert calls == [("profiles", scope), ("subscriptions", scope)]
+    assert result.state == "available"
+    record = result.records[0]
+    assert (record.contract_profile_id, record.billing_period) == ("stripe:sub_exact", "monthly")
+    assert record.evidence_ref.source == "account_subscription_contracts"
+
+
+@pytest.mark.asyncio
+async def test_repository_account_contracts_reject_a_subscription_for_another_account(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from billing.billing.revops import TenantContractProfileRepository
+    from value.commerce.subscription_contracts import AccountSubscriptionContractRepository
+
+    async def no_profiles(self, *, filters, limit=50, **_kwargs):
+        return []
+
+    async def foreign(self, *, filters, limit=50, **_kwargs):
+        return [{"contract_profile_id": "stripe:sub_other", "tenant_id": TENANT_ID,
+                 "account_id": "another-account"}]
+
+    monkeypatch.setattr(TenantContractProfileRepository, "find_many", no_profiles)
+    monkeypatch.setattr(AccountSubscriptionContractRepository, "find_many", foreign)
+    result = await RepositoryAccount360Source().account_contracts(TENANT_ID, SUBJECT.id, limit=5)
+    assert result.state == "unknown"
+    assert result.reason_codes == ("account_contract_scope_mismatch",)

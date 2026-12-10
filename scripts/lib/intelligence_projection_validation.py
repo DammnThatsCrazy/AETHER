@@ -93,6 +93,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # pending) in the same change.
 AUTHORITY_INDEX = frozenset(
     {
+        "account_subscription_contracts",
         "actions",
         "agent_access",
         "agent_entities",
@@ -528,6 +529,7 @@ EXPECTED_DIRECT_PROVIDER_BINDINGS = {
                 "contracts",
             ],
             "canonicalAuthorityRefs": [
+                "account_subscription_contracts",
                 "commerce",
                 "entities",
                 "entity_registry",

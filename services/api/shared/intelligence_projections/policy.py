@@ -30,6 +30,7 @@ from shared.intelligence_projections.generated_registry import (
 # from caller-controlled purpose strings. A new catalog reference must receive
 # an explicit authorization domain before its content can be read.
 AUTHORITY_DOMAIN_BY_REF: dict[str, str] = {
+    "account_subscription_contracts": "billing",
     "actions": "actions",
     "agent_access": "governance",
     "agent_entities": "profile",

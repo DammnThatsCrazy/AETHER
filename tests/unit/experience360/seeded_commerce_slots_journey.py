@@ -185,6 +185,19 @@ def _stripe_payments(client, call, steps: list[dict]) -> None:
                                  "transaction_hash": STRIPE_ONRAMP_TX,
                                  "wallet_address": "0x00000000000000000000000000000000000c0ffe",
                                  "fees": {"network_fee": "0.01", "transaction_fee": "0.09"}}}}},
+        # The organization's Stripe subscription: the tenant tags it with the
+        # exact account id, so it becomes Account360's contract record.
+        {"id": "evt_seed_commerce_sub", "type": "customer.subscription.created", "created": 1763975000,
+         "data": {"object": {"id": "sub_seed_commerce_1", "object": "subscription",
+                             "status": "active", "currency": "usd", "customer": "cus_seed_commerce_org",
+                             "start_date": 1763974800, "current_period_end": 1766566800,
+                             "cancel_at_period_end": False,
+                             "metadata": {"aether_account_id": ORGANIZATION},
+                             "items": {"data": [{"price": {
+                                 "id": "price_seed_team_monthly", "product": "prod_seed_team",
+                                 "currency": "usd", "lookup_key": "team_monthly",
+                                 "recurring": {"interval": "month", "interval_count": 1,
+                                               "usage_type": "licensed"}}}]}}}},
     ]
     for event in events:
         body = json.dumps(event).encode()

@@ -177,3 +177,12 @@ def test_the_organizations_risk_reads_from_its_owners_assessment(journey):
     assert slot["state"] == "available", slot
     assert slot["evidenceRefs"] >= 1
     assert "account_member_risk_not_assessed" in slot["reasonCodes"]
+
+
+def test_the_organizations_stripe_subscription_is_its_contract(journey):
+    """Stripe reports the organization's subscription through the tenant's signed
+    payment webhook; the tenant tagged it with the exact account id, so it is
+    the account's contract record."""
+    slot = _slots(journey, "account360")["contracts"]
+    assert slot["state"] == "available", slot
+    assert slot["evidenceRefs"] == 1

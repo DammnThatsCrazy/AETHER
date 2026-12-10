@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:bcd9d39bf0efb778a1b3f1d48754bcb18d35091f18c4eaad8f2e9ae81542e0da"
+  "CHANGELOG.md": "sha256:233c76f48cd6071bed8881e4dd61c3aeb4e5ecab97ecf15af4d1e564b0f90102"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Account360 `contracts` reads billing-provider subscriptions: a signed Stripe `customer.subscription.*` webhook becomes the account's contract record when the tenant tagged the subscription with the exact account id (`metadata.aether_account_id`, an existing account or organization entity); terms are typed and money-free, subscription events never become funding sessions, and a complete read is available with the freshness SLA disclosed. Proven in the seeded commerce journey.
 - Location360 `value` joins a canonical purchase whose own SDK event is the place's source observation (read under the entity and the SDK user ids that currently resolve to it), beside economic facts citing that event; a partial alias read or failed purchase read keeps it degraded or unknown. Proven available in the seeded profile journey, where the person later buys from a second city.
 - Account360 `risk` reads available from any member's evidenced Risk360 assessment, even without a direct account assessment; a member Risk360 holds no assessment for is a disclosed `account_member_risk_not_assessed` gap instead of a failed read. The seeded commerce journey proves it from the organization owner's assessment.
 - Support360 `participants` is proven available in the seeded provider journey: the ticket message carries the provider's signed, complete roster for the ticket thread on the connection's selected account, with the requester bound to the buyer as its participant.

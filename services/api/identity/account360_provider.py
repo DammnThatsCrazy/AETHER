@@ -85,6 +85,11 @@ _MAX_ACCOUNT_CONTRACT_RECORDS = 100
 # account. Account360 may represent either account kind, but never a person,
 # agent, system actor, or other entity merely because its tenant/id match.
 _ACCOUNT_ENTITY_TYPES = frozenset({"account", "organization"})
+#: Account contract authorities: tenant contract profiles and billing-provider
+#: subscriptions the tenant tagged with the exact account id.
+_ACCOUNT_CONTRACT_AUTHORITIES = frozenset(
+    {"tenant_contract_profiles", "account_subscription_contracts"}
+)
 
 
 @dataclass(frozen=True)
@@ -835,6 +840,16 @@ class RepositoryAccount360Source:
                 filters={"tenant_id": tenant_id, "account_id": account_entity_id},
                 limit=bounded_limit + 1,
             )
+            # Billing-provider subscriptions the tenant tagged with this exact
+            # account id (signed Stripe subscription events).
+            from value.commerce.subscription_contracts import (
+                AccountSubscriptionContractRepository,
+            )
+
+            subscription_rows = await AccountSubscriptionContractRepository().find_many(
+                filters={"tenant_id": tenant_id, "account_id": account_entity_id},
+                limit=bounded_limit + 1,
+            )
         except Exception:  # noqa: BLE001 - keep commerce source failure opaque
             return AccountContractsRead(
                 "unavailable",
@@ -842,7 +857,7 @@ class RepositoryAccount360Source:
                 account_entity_id,
                 reason_codes=("account_contract_commerce_authority_unavailable",),
             )
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or not isinstance(subscription_rows, list):
             return AccountContractsRead(
                 "unknown",
                 tenant_id,
@@ -850,11 +865,18 @@ class RepositoryAccount360Source:
                 reason_codes=("account_contract_commerce_authority_invalid_response",),
             )
 
-        truncated = len(rows) > bounded_limit
-        selected = rows[:bounded_limit]
+        truncated = (
+            len(rows) > bounded_limit
+            or len(subscription_rows) > bounded_limit
+            or len(rows) + len(subscription_rows) > bounded_limit
+        )
+        tagged = [("tenant_contract_profiles", row) for row in rows] + [
+            ("account_subscription_contracts", row) for row in subscription_rows
+        ]
+        selected = tagged[:bounded_limit]
         records: list[AccountContractRecord] = []
         seen_ids: set[str] = set()
-        for row in selected:
+        for authority, row in selected:
             if not isinstance(row, dict):
                 return AccountContractsRead(
                     "unknown",
@@ -949,7 +971,7 @@ class RepositoryAccount360Source:
             evidence_ref = EvidenceRef(
                 id=contract_id,
                 type="document",
-                source="tenant_contract_profiles",
+                source=authority,
                 observedAt=observed_at,
             )
             records.append(
@@ -1432,7 +1454,7 @@ class Account360Provider:
                 or not isinstance(record.evidence_ref, EvidenceRef)
                 or record.evidence_ref.id != record.contract_profile_id
                 or record.evidence_ref.type != "document"
-                or record.evidence_ref.source != "tenant_contract_profiles"
+                or record.evidence_ref.source not in _ACCOUNT_CONTRACT_AUTHORITIES
             ):
                 return AccountContractsRead(
                     "unknown",
@@ -3310,11 +3332,14 @@ class Account360Provider:
             )
             return frame.model_copy(update={"slots": slots})
 
-        reasons.add("account_contract_freshness_sla_unconfigured")
+        # A freshness SLA is a disclosed limit: on a complete read it stays a
+        # limitation, never a reason that holds the slot below available.
+        disclosed = {"account_contract_freshness_sla_unconfigured"}
         if contracts_read.truncated or contracts_read.state == "truncated":
             reasons.add("account_contract_read_truncated")
         if any(record.evidence_ref.observedAt is None for record in records):
             reasons.add("account_contract_source_timestamp_unknown")
+        complete = not reasons
         evidence_refs = _unique_evidence_refs(
             [record.evidence_ref for record in records]
         )
@@ -3348,13 +3373,16 @@ class Account360Provider:
         ]
         slots[index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": {
-                    "state": "partial",
+                    "state": "complete" if complete else "partial",
                     "accountEntityId": frame.subject.id,
                     "records": record_content,
                     "coverage": {
                         "source": "tenant_contract_profiles",
+                        "sources": sorted(
+                            {record.evidence_ref.source for record in records}
+                        ),
                         "exactAccountMatch": True,
                         "returned": len(records),
                         "truncated": contracts_read.truncated,
@@ -3367,6 +3395,7 @@ class Account360Provider:
                     },
                     "limitations": [
                         "Only tenant contract profiles whose stored account_id equals this canonical account entity are included.",
+                        "Billing-provider subscriptions are included only when the tenant tagged the subscription with this exact account id.",
                         "Signed external agreement text and legal obligation coverage are not joined.",
                     ],
                 },
@@ -3377,11 +3406,11 @@ class Account360Provider:
                     state="unknown", sourceAsOf=contracts_read.source_as_of
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(reasons),
+                "limitations": sorted(reasons | disclosed),
                 "reasonCodes": sorted(reasons),
             }
         )

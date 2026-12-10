@@ -166,8 +166,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # Profile 360 frames and current journeys are each read under policy.
         # risk: the owner's evidenced Risk360 assessment is the organization's
         # member risk; the unassessed agent member stays disclosed.
-        "account360": ("account_summary", "agents", "journeys", "members", "profiles",
-                       "relationships", "risk"),
+        # contracts: the organization's Stripe subscription, tagged by the
+        # tenant with the exact account id, arrives as a signed webhook.
+        "account360": ("account_summary", "agents", "contracts", "journeys", "members",
+                       "profiles", "relationships", "risk"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
@@ -290,7 +292,6 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('contracts',),
     "profile360": (
         'likely_next_states',
     ),

@@ -65,7 +65,7 @@ Governed account-level view composed from canonical entity, relationship, econom
 | `account_summary` | required |  | `entities`, `entity_registry` | — | `Account360Provider` (runtime_wired) | — | Exact tenant organization or account identity; lifecycle coverage remains unknown. |
 | `agents` | required |  | `entity_registry`, `graph` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Observed canonical agent members of the account; authority and delegation are evaluated in their owning subsystems. |
 | `communications` | required |  | `communication_facts` | `communication360` (primary): subjects `entity`; `evidence`, `interactions`, `timeline` | — | Partial: `Only exact tenant-owned entity subjects are joined; account/workspace aliases and member fanout are unavailable. Communication360 preserves source timestamps but does not evaluate freshness; policy and historical consent remain frame-runtime responsibilities.` | Account communications linked to exact tenant-owned entity participants under governing frame policy, without member fanout. |
-| `contracts` | required |  | `commerce`, `tenant_contract_profiles` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Exact tenant and canonical account-id contract profiles from the commerce billing authority; tenant defaults do not imply account contracts. |
+| `contracts` | required |  | `account_subscription_contracts`, `commerce`, `tenant_contract_profiles` | — | `Account360Provider` (runtime_wired) | Disclosed: 1 limitation(s) | Exact tenant and canonical account-id contract profiles from the commerce billing authority, and billing-provider subscriptions the tenant tagged with the exact account id; tenant defaults do not imply account contracts. |
 | `economic_context` | optional |  | `ai_execution_facts`, `economic_facts` | `economic360` (primary): subjects `entity`; `summary`, `evidence`, `outcomes` | — | — | Economic facts associated with the account. |
 | `evidence_and_limitations` | optional |  | `evidence`, `entity_registry`, `graph`, `identity`, `observations`, `temporal` | `profile360` (primary): subjects `entity`; `evidence`, `findings` | — | — | Evidence and coverage for account context. |
 | `evidence_trace` | required |  | `evidence`, `entity_registry`, `graph`, `identity`, `observations`, `temporal` | `profile360` (primary): subjects `entity`; `evidence`, `findings` | — | — | Evidence and limits for the account entity only, not a complete member aggregate. |
@@ -93,7 +93,7 @@ Governed account-level view composed from canonical entity, relationship, econom
 
 ### Authority and governance contract
 
-Canonical authorities: `ai_execution_facts`, `commerce`, `communication_facts`, `economic_facts`, `entities`, `entity_registry`, `evidence`, `graph`, `identity`, `journeys`, `relationship_facts`, `risk_outputs`, `tenant_contract_profiles`, `observations`, `temporal`.
+Canonical authorities: `account_subscription_contracts`, `ai_execution_facts`, `commerce`, `communication_facts`, `economic_facts`, `entities`, `entity_registry`, `evidence`, `graph`, `identity`, `journeys`, `relationship_facts`, `risk_outputs`, `tenant_contract_profiles`, `observations`, `temporal`.
 
 The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
 

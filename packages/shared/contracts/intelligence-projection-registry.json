@@ -10535,14 +10535,15 @@
         {
           "id": "contracts",
           "requirement": "required",
-          "description": "Exact tenant and canonical account-id contract profiles from the commerce billing authority; tenant defaults do not imply account contracts.",
+          "description": "Exact tenant and canonical account-id contract profiles from the commerce billing authority, and billing-provider subscriptions the tenant tagged with the exact account id; tenant defaults do not imply account contracts.",
           "canonicalAuthorityRefs": [
+            "account_subscription_contracts",
             "commerce",
             "tenant_contract_profiles"
           ],
           "projectionBindings": [],
           "disclosedLimitations": [
-            "Tenant contract profiles are exact current account-linked records; obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown."
+            "Tenant contract profiles and signed billing-provider subscriptions (Stripe, tagged with the exact account id) are exact current account-linked records; untagged subscriptions, obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown."
           ]
         },
         {
@@ -10712,6 +10713,7 @@
           "implementationRef": "services/api/identity/account360_provider.py",
           "runtimeBindingRef": "services/api/shared/intelligence_projections/frame_runtime.py",
           "canonicalAuthorityRefs": [
+            "account_subscription_contracts",
             "commerce",
             "entities",
             "entity_registry",
@@ -10725,6 +10727,7 @@
       ],
       "sourceOfTruth": {
         "canonicalAuthorities": [
+          "account_subscription_contracts",
           "ai_execution_facts",
           "commerce",
           "communication_facts",

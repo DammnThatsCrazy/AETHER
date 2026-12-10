@@ -1837,7 +1837,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
     directProviderBindings: [
       {
         bindingStatus: 'runtime_wired',
-        canonicalAuthorityRefs: ['commerce', 'entities', 'entity_registry', 'graph', 'identity', 'journeys', 'risk_outputs', 'tenant_contract_profiles'],
+        canonicalAuthorityRefs: ['account_subscription_contracts', 'commerce', 'entities', 'entity_registry', 'graph', 'identity', 'journeys', 'risk_outputs', 'tenant_contract_profiles'],
         domainSlotIds: ['account_summary', 'agents', 'contracts', 'journeys', 'members', 'profiles', 'risk'],
         implementationRef: 'services/api/identity/account360_provider.py',
         providerClass: 'Account360Provider',
@@ -1907,9 +1907,9 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
         requirement: 'required'
       },
       {
-        canonicalAuthorityRefs: ['commerce', 'tenant_contract_profiles'],
-        description: 'Exact tenant and canonical account-id contract profiles from the commerce billing authority; tenant defaults do not imply account contracts.',
-        disclosedLimitations: ['Tenant contract profiles are exact current account-linked records; obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown.'],
+        canonicalAuthorityRefs: ['account_subscription_contracts', 'commerce', 'tenant_contract_profiles'],
+        description: 'Exact tenant and canonical account-id contract profiles from the commerce billing authority, and billing-provider subscriptions the tenant tagged with the exact account id; tenant defaults do not imply account contracts.',
+        disclosedLimitations: ['Tenant contract profiles and signed billing-provider subscriptions (Stripe, tagged with the exact account id) are exact current account-linked records; untagged subscriptions, obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown.'],
         id: 'contracts',
         projectionBindings: [],
         requirement: 'required'
@@ -2094,7 +2094,7 @@ export const PRODUCT_360_SURFACE_DEFINITIONS: Record<
       }
     ],
     sourceOfTruth: {
-      canonicalAuthorities: ['ai_execution_facts', 'commerce', 'communication_facts', 'economic_facts', 'entities', 'entity_registry', 'evidence', 'graph', 'identity', 'journeys', 'observations', 'relationship_facts', 'risk_outputs', 'temporal', 'tenant_contract_profiles'],
+      canonicalAuthorities: ['account_subscription_contracts', 'ai_execution_facts', 'commerce', 'communication_facts', 'economic_facts', 'entities', 'entity_registry', 'evidence', 'graph', 'identity', 'journeys', 'observations', 'relationship_facts', 'risk_outputs', 'temporal', 'tenant_contract_profiles'],
       ownsCanonicalTruth: false,
       prohibitedOwnership: ['economic_facts', 'execution_facts', 'graph', 'identity', 'observations', 'risk_outputs', 'source_provenance']
     },

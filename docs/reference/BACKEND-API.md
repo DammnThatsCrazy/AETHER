@@ -47,16 +47,16 @@ source_hashes:
   "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
+  "services/api/connectors/": "sha256:ee9e86f1c1af18bba6eece338d86bdf2930f0f02d7fc690d453a5639a703d8ef"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
-  "services/api/identity/": "sha256:703d011aa64a5cc570fc5164e0e4641021207bd5485bebd66bade9c4bb936463"
+  "services/api/identity/": "sha256:b149a280bb5a02a882a21676f2eaaf93ff4027f64fd1bd8f46105b907b985b93"
   "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
   "services/api/intelligence/": "sha256:50dcd71b5ba36ff99b45cc8301fa0bc7efad050867ea30b264621dbc39b23445"
   "services/api/journeys/": "sha256:ef9f8bf08d29dfb81e781ff99acd3363cfe94d866de6d444b509df74a30ff973"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
+  "services/api/value/": "sha256:d0e375ee846fe1f2daea0350e0f5f5424620bb8a1835f2fa04eca0c6ae4ffaec"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2255,6 +2255,19 @@ Account360 contract evidence requires an explicit `contract_profile_id` from
 the exact tenant and account billing record; a generic repository `id` is not
 treated as contract identity. Contract obligation, history, and freshness
 coverage remain partial.
+Account360 `contracts` also reads billing-provider subscriptions
+(`account_subscription_contracts`): a signature-verified Stripe
+`customer.subscription.created|updated|deleted` event on the tenant's
+payment-rails webhook endpoint becomes one contract record per subscription
+(`stripe:<subscription id>`) with typed terms only (status, billing model and
+period, product and price references, currency, start, end and renewal dates;
+no amounts). It is bound to an account only when the subscription's
+`metadata.aether_account_id` names an existing `account` or `organization`
+entity in the same tenant; untagged subscriptions stay unbound and never reach
+Account360. A newer Stripe event replaces an older one; a redelivery never
+regresses it. Subscription events never become funding sessions. A complete,
+timestamped, untruncated contract read is available, with the freshness SLA
+disclosed (`account_contract_freshness_sla_unconfigured`).
 Account360's `profiles` slot follows
 tenant-scoped `MEMBER_OF` edges to exact entity-registry members and requests
 each member's Profile360 frame under that member's own policy; denied profile
