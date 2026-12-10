@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:6ea31b0a8e5d330cf4be8c5e1183016878c7f37b777801620913ce65d35d292d"
+  "packages/shared/": "sha256:6faf723a5715f50eb992a0e373056b88ab9f106105ad3ee8dde2f47e381055d1"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -115,7 +115,7 @@ source_hashes:
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
-  "services/api/value/commerce/commerce360_provider.py": "sha256:ae0a8573f3e980d86b30ed679142ccd5fb45ce3a8073dce8576fa9b64a81457c"
+  "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
@@ -1019,8 +1019,10 @@ opted in to Syndicates, then checks the exact current `MEMBER_OF` graph-ledger
 aggregate; a positive claim uses its live mutation ID. Historical and bounded
 membership reads remain unknown, and roster completeness and freshness remain
 unavailable. Commerce360 exposes lifecycle and provenance for exact product or
-offer catalog revisions only; inventory availability, current offer price, and
-freshness remain unknown. Its `exposures` and `cart_checkout` slots are
+offer catalog revisions, and `availability_price` is available when every live
+offer revision carries the provider snapshot's price, currency and
+`availableForSale` (inventory quantity when reported); it is a snapshot at the
+revision's `observedAt`, not a live feed. Its `exposures` and `cart_checkout` slots are
 `available` when exact, valid, untruncated source-asserted Silver rows exist for
 the canonical product or offer (invalid or truncated reads stay `degraded`);
 producer coverage, effect, current cart state and freshness remain disclosed as

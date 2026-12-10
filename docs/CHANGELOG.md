@@ -12,13 +12,16 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:43be9726ad8a2a9fd15e8aaa1b2c93f7cb8061d4a8321e9ed62ad184cd696a6f"
+  "CHANGELOG.md": "sha256:0036294c1a61902d233933a7dfac3ea1e9087f9fdabf761de010e3174cd4b261"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Spend imports can attest campaign-wide coverage (`POST /v1/spend/imports` `coverage`, stored in the new `spend_coverage_attestations` table only when every record landed): the spend ledger's coverage watermark. Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its attestation time (an open window is the campaign lifetime), reports spend totals and derives ROAS when attributed gross revenue shares the one currency. The slot keeps its build gap: its primary Economic360 campaign binding still degrades.
+- Commerce360 `availability_price` is available when every live offer carries the provider snapshot's terms: provider product syncs now record each variant's price, currency, `available` flag and stock on its offer revision (TikTok Shop SKU stock included), and Commerce360 reports them per offer with an `offer_terms` claim each. A replayed revision that adds terms to one stored without them is accepted.
+- Account360 communications tests follow the member fan-out contract: the slot has no direct Communication360 binding, so the stale binding assertions were updated.
 - Signals360 `freshness` compares each stored behavioral-engine signal with the person's newest recorded analytics event: `current` when none was recorded after the signal was computed, `behind` otherwise, with its age against the surface's 900-second threshold and one claim per evaluated signal. Available only for a complete read of engine signals with known event recency; translator signals keep it degraded. Proven in the seeded profile journey.
 - Account360 `value` fans out to the account's current human members: each member's own Value360 `value_summary` is read under their policy, and only an Economic360 summary bound to that member with a USD total and its value evidence is carried. Available, with the members' USD sum, only for a complete roster where every member's rollup is complete. Proven in the seeded commerce journey.
 - Signals360 `evidence_trace` traces stored behavioral-engine signals to their source events: the eight engines that read analytics events record those event ids on each observation, and Signals360 finds each one among the exact tenant's recorded events for the same canonical entity (bounded to the 1,000 most recent), emitting typed `event` evidence refs and one claim per traced signal. Available only for a complete signal read where every signal is traced; signals that declare no source events or cite an event that is not found stay degraded with the reason. Proven in the seeded profile journey.

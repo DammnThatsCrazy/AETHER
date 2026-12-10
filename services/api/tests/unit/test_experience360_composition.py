@@ -382,25 +382,25 @@ def test_value360_confidence_binds_scoped_governance_without_calibration() -> No
     }
 
 
-def test_account360_communications_binding_is_exact_entity_and_partial() -> None:
+def test_account360_communications_is_a_member_fanout_not_a_direct_binding() -> None:
     communications = next(
         slot
         for slot in PRODUCT_360_SURFACE_DEFINITIONS["account360"]["domainSlots"]
         if slot["id"] == "communications"
     )
 
-    assert communications["canonicalAuthorityRefs"] == ("communication_facts",)
-    assert len(communications["projectionBindings"]) == 1
-    binding = communications["projectionBindings"][0]
-    assert binding["projectionId"] == "communication360"
-    assert binding["role"] == "primary"
-    assert binding["sectionIds"] == ("evidence", "interactions", "timeline")
-    assert binding["subjectKinds"] == ("entity",)
+    # Attached after composition from each human member's own Profile360
+    # communications read, joined through exact MEMBER_OF evidence.
+    assert set(communications["canonicalAuthorityRefs"]) == {
+        "graph",
+        "entity_registry",
+        "communication_facts",
+    }
+    assert tuple(communications["projectionBindings"]) == ()
+    assert "partialImplementationReason" not in communications
     reason = _limits(communications)
-    assert "account/workspace aliases" in reason
-    assert "member fanout" in reason
-    assert "does not evaluate freshness" in reason
-    assert "frame-runtime responsibilities" in reason
+    assert "exact observed human membership" in reason
+    assert "Profile360" in reason
 
 
 @pytest.mark.asyncio

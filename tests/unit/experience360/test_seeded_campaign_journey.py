@@ -4,13 +4,13 @@
 sends a consented, campaign-attributed web session ending in ``order_completed``
 and a generic ``conversion`` through ``POST /v1/batch`` (full Web SDK envelope),
 waits for attribution to run automatically for each canonical conversion
-(no ``POST /v1/attribution/runs``), and reads Campaign 360 and Value 360 over HTTP with the
+(no ``POST /v1/attribution/runs``), and reads Campaign360 and Value 360 over HTTP with the
 staging release flag set. It runs in a subprocess so the staging flags apply
 before settings import.
 
 The tables are a ratchet: add a slot when a change makes it present data; never
 remove one to get a green run. Slots that depend on scheduled materialization
-(Value 360 ``value_summary``, Campaign 360 ``performance`` and ``journeys``) are
+(Value 360 ``value_summary``, Campaign360 ``performance`` and ``journeys``) are
 deliberately absent until the journey drives those jobs.
 """
 
@@ -178,3 +178,14 @@ def test_value_observations_report_their_own_state(journey):
     assert slots["reconciliation"]["state"] in {"unknown", "degraded"}
     assert slots["conversion_inventory"]["state"] == "available"
     assert slots["attribution_credits"]["state"] == "available"
+
+
+def test_the_importer_attests_the_campaigns_complete_spend(journey):
+    """The ad importer delivers November spend for both platforms and attests
+    the ledger complete for the campaign's whole run (the spend coverage
+    watermark). The performance slot still waits on Economic360's campaign
+    summary, so it stays short of available."""
+    assert journey["spend_coverage"] == "attested"
+    performance = {s["id"]: s for s in journey["frames"]["campaign360"]}["performance"]
+    assert performance["state"] != "available"
+    assert "slot_partial_implementation" in performance["reasonCodes"]

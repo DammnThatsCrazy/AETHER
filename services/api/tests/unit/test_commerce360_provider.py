@@ -1191,3 +1191,59 @@ def test_cart_checkout_projector_rejects_missing_or_ambiguous_catalog_keys() -> 
     assert projector.project(event).skipped is True
     event["properties"] = {"productId": "prod-1", "offerId": "offer-1"}
     assert projector.project(event).skipped is True
+
+
+@pytest.mark.asyncio
+async def test_availability_price_is_available_when_every_live_offer_reports_its_terms() -> None:
+    repository = CommerceProductOfferCatalogRepository()
+    repository._local_products.clear()
+    repository._local_offers.clear()
+    await repository.record_product(_product_record())
+    offer = _offer_record().model_copy(
+        update={"price_amount": "39.00", "price_currency": "USD",
+                "available_for_sale": True, "inventory_quantity": 12}
+    )
+    await repository.record_offer(offer)
+    catalog = RepositoryCommerceProductOfferCatalogEvidenceSource(repository)
+    request = _request(subject_kind="product", subject_id="prod-1")
+
+    result = await Commerce360Provider(FakeCommerceSource(), catalog).project(
+        request, _context(request)
+    )
+
+    section = next(section for section in result.sections if section.id == "availability_price")
+    assert section.state == "available"
+    assert section.content["availability"]["state"] == "observed"
+    assert section.content["availability"]["sellableOfferCount"] == 1
+    assert section.content["availability"]["offers"][0]["inventoryQuantity"] == 12
+    assert section.content["price"]["offers"][0] == {
+        "offerId": "offer-1", "amount": "39.00", "currency": "USD",
+        "observedAt": "2026-10-20T10:01:00+00:00", "sourceRevisionId": "offer-r1",
+    }
+    terms = [claim for claim in result.claims if claim.kind == "commerce_offer_terms_observation"]
+    assert len(terms) == 1
+    assert terms[0].domainSlotIds == ["availability_price"]
+    assert terms[0].evidenceRefs
+
+
+@pytest.mark.asyncio
+async def test_availability_price_stays_degraded_when_any_live_offer_omits_its_terms() -> None:
+    repository = CommerceProductOfferCatalogRepository()
+    repository._local_products.clear()
+    repository._local_offers.clear()
+    await repository.record_product(_product_record())
+    await repository.record_offer(_offer_record().model_copy(
+        update={"price_amount": "39.00", "price_currency": "USD", "available_for_sale": True}
+    ))
+    await repository.record_offer(_offer_record(offer_id="offer-2"))
+    catalog = RepositoryCommerceProductOfferCatalogEvidenceSource(repository)
+    request = _request(subject_kind="product", subject_id="prod-1")
+
+    result = await Commerce360Provider(FakeCommerceSource(), catalog).project(
+        request, _context(request)
+    )
+
+    section = next(section for section in result.sections if section.id == "availability_price")
+    assert section.state == "degraded"
+    assert section.content["price"]["state"] == "unknown"
+    assert not any(claim.kind == "commerce_offer_terms_observation" for claim in result.claims)

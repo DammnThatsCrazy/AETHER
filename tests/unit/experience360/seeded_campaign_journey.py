@@ -117,7 +117,8 @@ def _journey() -> dict:
         client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
         campaign = call("POST", "/v1/campaigns", {
             "name": "Seed spring launch", "channel": "email",
-            "start_date": "2026-11-01", "budget_usd": 500.0, "utm_params": UTM,
+            "start_date": "2026-11-01", "end_date": "2026-11-30", "budget_usd": 500.0,
+            "utm_params": UTM,
         })["data"]
         campaign_id = campaign["campaign_id"]
         call("POST", "/v1/consent/records", {
@@ -259,6 +260,21 @@ def _journey() -> dict:
             return path
 
         markov_path = client.portal.call(_seed_history)
+        # The tenant's ad importer delivers the campaign's spend for its whole
+        # run and attests the ledger is complete across every platform for
+        # November (the spend ledger's coverage watermark).
+        spend_import = call("POST", "/v1/spend/imports", {
+            "records": [
+                {"platform": "meta", "campaign_id": campaign_id, "source_record_id": "seed-spend-meta-1",
+                 "period_start": "2026-11-01T00:00:00Z", "period_end": "2026-11-16T00:00:00Z",
+                 "media_spend": "60.00", "platform_fees": "2.00"},
+                {"platform": "google", "campaign_id": campaign_id, "source_record_id": "seed-spend-google-1",
+                 "period_start": "2026-11-16T00:00:00Z", "period_end": "2026-12-01T00:00:00Z",
+                 "media_spend": "38.00"},
+            ],
+            "coverage": [{"campaign_id": campaign_id, "covered_from": "2026-11-01T00:00:00Z",
+                          "covered_through": "2026-12-01T00:00:00Z"}],
+        })["data"]
         markov_training = call("POST", "/v1/attribution/markov/train", {})["data"]
         markov_runs = [
             call("POST", "/v1/attribution/runs",
@@ -338,6 +354,7 @@ def _journey() -> dict:
                 for slot in frame["slots"]
             ]
     return {"steps": steps, "batch_accepted": batch.get("accepted"),
+            "spend_coverage": (spend_import.get("coverage") or {}).get("state"),
             "batch_events": batch.get("events"), "conversions": len(conversions),
             "attribution_runs": attribution_runs, "leakage_findings": leakage_findings,
             "markov_path": markov_path, "markov_training_state": markov_training.get("state"),

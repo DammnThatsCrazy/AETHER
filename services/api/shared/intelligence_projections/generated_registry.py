@@ -193,7 +193,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
     },
     "campaign360": {
         "id": "campaign360",
-        "displayName": "Campaign 360",
+        "displayName": "Campaign360",
         "projectionKind": "measurement_360",
         "implementationState": "in_flight",
         "implementationBlueprint": "docs/blueprints/campaign360.md",
@@ -2397,7 +2397,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         },
         "contractStatus": "source_aligned",
         "description": "Governed view of canonical campaign identity, source classification, signals, touchpoints, journeys, conversions, attribution, cohorts, performance, anomalies, and evidence.",
-        "displayName": "Campaign 360",
+        "displayName": "Campaign360",
         "domainSlots": [
             {
                 "canonicalAuthorityRefs": ("risk_outputs", "source_provenance", "targeting_leakage_findings"),
@@ -2510,7 +2510,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "attribution_credits", "canonical_conversions", "commerce", "economic_facts", "outcome_facts", "payments", "spend_records"),
                 "description": "Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown.",
                 "id": "performance",
-                "partialImplementationReason": "Spend ledger lacks a coverage watermark, so spend totals, ROAS and ROI are unknown. Only complete active-credit conversion joins yield currency-scoped attributed revenue; unattributed conversions and adjusted-after-run amounts remain unknown.",
+                "partialImplementationReason": "Campaign360 reads campaign spend as complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime) and derives ROAS when complete spend and attributed gross revenue share one currency. The slot's primary Economic360 binding still degrades for campaign subjects: its summary reports partial LTV conversion coverage and a bound section is missing, so the slot cannot be available. ROI stays unknown; unattributed conversions stay outside the outcome join.",
                 "projectionBindings": [
                     {
                         "projectionId": "campaign360",
@@ -2681,8 +2681,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("commerce_product_offer_graph", "source_provenance"),
                 "description": "Exact tenant product or offer catalog lifecycle evidence, with inventory availability, current offer price, and freshness represented independently.",
+                "disclosedLimitations": ("Price and availability are the provider's catalog snapshot carried on the offer revision (amount, currency, availableForSale and inventory quantity at the revision's observedAt), not a live inventory or pricing feed; the slot is available only when every active offer reports price, currency and availableForSale.",),
                 "id": "availability_price",
-                "partialImplementationReason": "Exact tenant product and offer catalog revisions provide lifecycle and provenance evidence only; inventory availability, current offer price, and freshness remain unknown because their authorities and joins are not connected.",
                 "projectionBindings": [
                     {
                         "projectionId": "commerce360",

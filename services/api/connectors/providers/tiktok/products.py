@@ -154,6 +154,7 @@ def _sku_offer(sku: dict[str, Any], title: str) -> Optional[dict[str, Any]]:
         "price": str(amount) if amount not in (None, "") else None,
         "currency": price.get("currency"),
         "available": stock is None or stock > 0,
+        "inventory_quantity": stock,
     }
 
 

@@ -31,7 +31,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:99c406e611a989abc2e9344ed0bf1dd62724f6d1dd73840b682cb7946b0f71cc"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:50367b1e5004a6aec35e4eeb63335d58ef8c081b71e65a13d222f0928cffc323"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
   "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -59,7 +59,7 @@ source_hashes:
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
-  "services/api/value/commerce/": "sha256:dec51828a20956eced48ee639ec52728730b087462c161c6843b0fe210bd689e"
+  "services/api/value/commerce/": "sha256:6375c9b0131b91ea49b40d478d6a0d99112690a4264580dc5d2c8968cefceeb7"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
   "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
@@ -476,8 +476,9 @@ A further slice adds partial Profile360 `syndicates` and Commerce360
 `MEMBER_OF:<entity>:<population>` ledger edges only for explicitly opted-in,
 tenant-owned Syndicates populations and cites the live mutation ID. Historical
 membership, roster completeness, and freshness remain unknown. Commerce360
-exposes product/offer catalog lifecycle evidence only; inventory availability,
-current offer price, and freshness remain unknown. Location360 `timezone`
+exposes product/offer catalog lifecycle evidence, and the provider snapshot's
+price and availability on each offer revision once every live offer reports
+them (not a live inventory or pricing feed). Location360 `timezone`
 remains unknown because no exact tenant-scoped geographic timezone mapping is
 connected; coordinates and place names are not used to infer it. None of these
 changes completes a product surface or adds agent execution authority.

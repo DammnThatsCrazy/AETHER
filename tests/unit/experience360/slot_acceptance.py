@@ -277,7 +277,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # risk: the processor's chargeback is observed payment risk on the
         # catalog product the disputed order named; an exact, complete read is
         # available with freshness/history/causality disclosed.
-        "commerce360": ("risk",),
+        # availability_price: TikTok Shop's product snapshot reports the
+        # kettle's one SKU at 39.00 USD with stock, kept on its offer revision.
+        "commerce360": ("availability_price", "risk"),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
         # sla: a tenant-adopted provider policy binds the ticket's reported

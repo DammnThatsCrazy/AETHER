@@ -21,7 +21,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Experience 360 commerce paragraph for campaign scope validation and profile alias reads.'}
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:99c406e611a989abc2e9344ed0bf1dd62724f6d1dd73840b682cb7946b0f71cc"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:50367b1e5004a6aec35e4eeb63335d58ef8c081b71e65a13d222f0928cffc323"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/economic.py": "sha256:97ae74cc0595758a6bfc23ff9be140a442dd445ca193ea84b5df63327c3de976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -38,7 +38,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/value/commerce/": "sha256:dec51828a20956eced48ee639ec52728730b087462c161c6843b0fe210bd689e"
+  "services/api/value/commerce/": "sha256:6375c9b0131b91ea49b40d478d6a0d99112690a4264580dc5d2c8968cefceeb7"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
   "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
@@ -99,9 +99,8 @@ tenant with any unrecoverable event keeps its legacy rows, and cleanup only
 removes a legacy row whose qualified replacement exists, so a product whose
 events expired under Bronze retention is kept. This projection does not add checkout, payment, price/availability,
 or execution authority to the agentic commerce control plane. The
-`availability_price` slot now exposes exact catalog lifecycle revisions and
-provenance as partial context; inventory availability, current offer price,
-and freshness remain unknown until their canonical authorities and joins exist.
+`availability_price` slot exposes exact catalog lifecycle revisions and
+provenance. Provider product syncs (Shopify, Stripe, WooCommerce, TikTok Shop) now carry each variant's price, currency, `available` flag and stock onto its offer revision, so `availability_price` is available when every live offer reports its terms: a provider snapshot at the revision's `observedAt`, not a live inventory or pricing feed. A partial set stays degraded with price and availability unknown.
 
 Commerce360 also has a partial `intent` path for explicit declarations against
 an exact tenant-owned product or offer. `POST /v1/commerce/intents` requires

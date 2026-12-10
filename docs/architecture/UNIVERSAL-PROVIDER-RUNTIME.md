@@ -24,7 +24,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
   "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:63bae4e926bf31c8baeff0bec3c86af3f59d5130a4528f851e235700714ede54"
+  "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
   "services/api/main.py": "sha256:43dc517c0c733dd980915f4308f8150cafefbfc89e3baaf68e2bf0ac2d044732"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
@@ -417,6 +417,9 @@ payloads — and are operator-gated.
   snapshot: the account (Shopify shop, WooCommerce store host, TikTok shop) keys
   the source and the snapshot checksum is the revision, so an edited price or
   title lands as a new Bronze revision while an exact re-read stays idempotent.
+  Each offer revision carries the variant's price and currency, its `available`
+  flag and stock quantity when the provider reports them (TikTok Shop SKU stock
+  included); Commerce360 `availability_price` reads them as the snapshot's terms.
   Shopify reads every variant page of a product (up to 20 extra pages, past
   which the snapshot is marked `variants_incomplete`), WooCommerce every
   variation page (up to 20, past which the read fails retryably) and Stripe

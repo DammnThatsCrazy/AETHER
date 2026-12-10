@@ -47,16 +47,16 @@ source_hashes:
   "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:ee9e86f1c1af18bba6eece338d86bdf2930f0f02d7fc690d453a5639a703d8ef"
+  "services/api/connectors/": "sha256:a61f0a9d7588daea64f8217253e0c3954f5dc02169411c74e1c3a0ad25ba803c"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:3a9b3b1046a9ec23800bb8f24702883afc71fc3eedf5c8d3defb26cd58f7b4b0"
   "services/api/ingestion/": "sha256:6544657d4a5a4cb044c589ec67fc565db0da424ee413feef96b5d17803585de4"
   "services/api/intelligence/": "sha256:ac394909e8776c27042dfaa0db1ac8fb3b56ce0d79fc53cc0b43eb2f35a2f95e"
-  "services/api/journeys/": "sha256:a0a5f94653a843f0ee2c36284c8443dacad1935ecf53e11aa515bae7891c01eb"
+  "services/api/journeys/": "sha256:0ea02aee0f10f33d5b75cd5c926629c63376127805b6f0c4e0849b2e65bc0894"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:94eae9e3b91ee7fd4b404b4643e8a65b36c265ff60e91744448f9a9657cee1d9"
+  "services/api/value/": "sha256:d8fa630e207134fd75ed2d53d00b64656af24c587c144e1e7434a88f166ced3b"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2677,6 +2677,8 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
+Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at`; an open request window is the campaign lifetime (start date to end date or now, UTC days). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. The slot keeps its build gap because its primary Economic360 campaign binding still degrades.
+
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
 
@@ -2939,8 +2941,11 @@ freshness disclosed as unknown; a capped scan or an unrecognized membership
 state keeps it degraded. Historical or bounded reads return unknown.
 Commerce360
 `availability_price` exposes lifecycle and provenance for exact product/offer
-catalog revisions only. Inventory availability, current offer price, and
-freshness remain unknown. Location360 `timezone` reads only explicit source
+catalog revisions. Provider product syncs carry each variant's price, currency,
+`available` flag and stock onto its offer revision; when every live offer
+reports price, currency and `availableForSale` the slot is available, with
+per-offer terms and an `offer_terms` claim each. It is the provider snapshot at
+the revision's `observedAt`, not live inventory. Location360 `timezone` reads only explicit source
 assertions recorded for the exact canonical location fact. When the server's
 IP lookup that located a network-egress place also names that place's IANA
 zone (`server_context.time_zone`, from MaxMind `location.time_zone`), the zone

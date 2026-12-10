@@ -259,3 +259,34 @@ async def test_production_reads_bind_exact_tenant_subject_and_as_of_parameters(
     assert "($5::text IS NULL OR offer_id > $5)" in offer_query
     # limit + 1 detects a further page; the keyset cursor is unset on page one.
     assert offer_args == ("tenant-a", AS_OF_1, "product-1", 9, None)
+
+
+def test_offer_terms_validate_price_currency_and_stock() -> None:
+    priced = _offer().model_copy(update={})
+    ok = type(priced)(**{**priced.model_dump(), "price_amount": "39.00", "price_currency": "USD",
+                         "available_for_sale": True, "inventory_quantity": 3})
+    assert ok.price_currency == "USD"
+    for bad in (
+        {"price_amount": "-1", "price_currency": "USD"},
+        {"price_amount": "NaN", "price_currency": "USD"},
+        {"price_amount": "39.00"},
+        {"price_currency": "USD"},
+        {"price_amount": "39.00", "price_currency": "U5D"},
+        {"price_amount": "39.00", "price_currency": "usd"},
+        {"inventory_quantity": -1},
+    ):
+        with pytest.raises(ValidationError):
+            type(priced)(**{**priced.model_dump(), **bad})
+
+
+@pytest.mark.asyncio
+async def test_a_stored_revision_without_terms_accepts_a_replay_that_adds_them() -> None:
+    repository = CommerceProductOfferCatalogRepository()
+    await repository.record_product(_product())
+    assert await repository.record_offer(_offer())
+    replay = type(_offer())(**{**_offer().model_dump(), "price_amount": "39.00",
+                               "price_currency": "USD", "available_for_sale": True})
+    assert await repository.record_offer(replay)
+    changed = type(_offer())(**{**_offer().model_dump(), "title": "Renamed"})
+    with pytest.raises(ValueError):
+        await repository.record_offer(changed)

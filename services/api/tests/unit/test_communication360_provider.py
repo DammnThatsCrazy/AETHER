@@ -65,14 +65,9 @@ from journeys.comms.contracts import CommunicationState, MessageCategory  # noqa
 from graph.operational_intelligence.models import EvidenceRef  # noqa: E402
 from identity.identity.source_subject_scope import SourceSubjectScopeRead  # noqa: E402
 from shared.contracts_models.epistemic import EpistemicStatus  # noqa: E402
-from shared.intelligence_projections.composition import (  # noqa: E402
-    compose_experience360_frame,
-)
 from shared.intelligence_projections import (  # noqa: E402
     ContractVersionIncompatible,
     DuplicateProjection,
-    Experience360FrameRequest,
-    Experience360PolicyDisposition,
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
     ProjectionContext,
     ProjectionNotFound,
@@ -1284,55 +1279,9 @@ async def test_entity_scope_joins_only_exact_tenant_entity_bound_communications(
     assert policy_evaluation["authority"] == "experience360_frame_policy_runtime"
     assert state.content["sourcePolicyContext"]["freshness"]["state"] == "unknown"
 
-    allowed = Experience360PolicyDisposition(state="allowed")
-    account_request = Experience360FrameRequest(
-        surfaceId="account360",
-        tenantId=TENANT_A,
-        subject=ProjectionSubject(kind="entity", id=entity_id),
-        requestedSlotIds=["communications"],
-        includeEvidence=True,
-    )
-    frame = compose_experience360_frame(
-        account_request,
-        [result],
-        frame_policy=allowed,
-        policy_by_slot={"communications": allowed},
-    )
-    account_communications = next(
-        slot for slot in frame.slots if slot.id == "communications"
-    )
-    assert {claim.id for claim in account_communications.claims} == {
-        "timeline.m-sender",
-        "timeline.m-recipient",
-        "canonical_fact.fact-actor",
-        "canonical_fact.fact-participant",
-    }
-    assert account_communications.state == "degraded"
-    assert "slot_contains_partial_evidence" in account_communications.reasonCodes
-    assert account_communications.freshness.state == "unknown"
-
-    redacted = Experience360PolicyDisposition(
-        state="redacted",
-        redactedFieldPaths=["/sections/0/content/subject"],
-        reasonCodes=["account_communications_policy_redacted"],
-    )
-    redacted_frame = compose_experience360_frame(
-        account_request,
-        [result],
-        frame_policy=allowed,
-        policy_by_slot={"communications": redacted},
-    )
-    redacted_communications = next(
-        slot for slot in redacted_frame.slots if slot.id == "communications"
-    )
-    assert redacted_communications.state == "suppressed"
-    assert redacted_communications.content is None
-    assert redacted_communications.evidenceRefs == []
-    assert redacted_communications.claims == []
-    assert redacted_communications.policyDisposition.state == "redacted"
-    assert redacted_communications.policyDisposition.redactedFieldPaths == [
-        "/sections/0/content/subject"
-    ]
+    # Account360 communications no longer bind this projection directly: the
+    # slot is a member fan-out over each human member's Profile360 read,
+    # covered by test_account360_provider's account communications tests.
 
 
 async def test_entity_scope_does_not_match_untyped_text_that_mentions_entity_id() -> None:
