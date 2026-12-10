@@ -497,6 +497,14 @@ def _journey() -> dict:
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
                          "event_outbox", "provider_accounts")
         }
+        # A signed-in tenant user declares purchase intent for the synced
+        # kettle: the explicit declaration authority (commerce360 intent),
+        # mounted by IG_COMMERCE_LAYER (on in staging).
+        call("POST", "/v1/commerce/intents", {
+            "idempotency_key": "seed-provider-kettle-intent-1",
+            "subject_kind": "product", "subject_id": CATALOG_PROVIDER_PRODUCT_ID,
+            "intent_kind": "purchase",
+        })
         buyer = _seed_social_contagion(call, client)
         # social360:origin reads from the friend-of-friend, where the observed
         # FOLLOWS paths start (the buyer only has inbound follows).

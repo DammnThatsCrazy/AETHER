@@ -279,7 +279,9 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # available with freshness/history/causality disclosed.
         # availability_price: TikTok Shop's product snapshot reports the
         # kettle's one SKU at 39.00 USD with stock, kept on its offer revision.
-        "commerce360": ("availability_price", "risk"),
+        # intent: a signed-in tenant user declares purchase intent for that
+        # kettle through POST /v1/commerce/intents (IG_COMMERCE_LAYER).
+        "commerce360": ("availability_price", "intent", "risk"),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
         # sla: a tenant-adopted provider policy binds the ticket's reported

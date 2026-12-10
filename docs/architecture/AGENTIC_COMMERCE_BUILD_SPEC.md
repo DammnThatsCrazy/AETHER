@@ -21,7 +21,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Experience 360 commerce paragraph for campaign scope validation and profile alias reads.'}
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:50367b1e5004a6aec35e4eeb63335d58ef8c081b71e65a13d222f0928cffc323"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:9ca7bfa503f59180fbc6abb9d13a3ea6c4e03d29626fcbab2e48c424e989a1ef"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/economic.py": "sha256:97ae74cc0595758a6bfc23ff9be140a442dd445ca193ea84b5df63327c3de976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -102,14 +102,16 @@ or execution authority to the agentic commerce control plane. The
 `availability_price` slot exposes exact catalog lifecycle revisions and
 provenance. Provider product syncs (Shopify, Stripe, WooCommerce, TikTok Shop) now carry each variant's price, currency, `available` flag and stock onto its offer revision, so `availability_price` is available when every live offer reports its terms: a provider snapshot at the revision's `observedAt`, not a live inventory or pricing feed. A partial set stays degraded with price and availability unknown.
 
-Commerce360 also has a partial `intent` path for explicit declarations against
+Commerce360 also has an `intent` path for explicit declarations against
 an exact tenant-owned product or offer. `POST /v1/commerce/intents` requires
 `commerce:write` and an authenticated human principal; it stores immutable,
 idempotent revisions with actor, effective and observed times, and evidence.
 Views, cart changes, checkout starts, and payment attempts do not create an
-intent. Agent-authored declarations, commerce/SKU/checkout subjects, and a
-source freshness timestamp remain unsupported, so the projection does not grant
-purchase or execution authority and the slot remains partial.
+intent. The routes mount behind `IG_COMMERCE_LAYER` (on in staging, off in
+production). The slot reads available when a declaration exists for the exact
+product or offer; it discloses, rather than gates on, the limits: agent-authored
+declarations, SKU/checkout subjects and a freshness threshold are not read, and
+the projection never grants purchase or execution authority.
 
 Agent360's capabilities slot exposes bounded persisted `capability.invoke`
 policy evaluations with exact Agent, capability, grant reference, outcome, and

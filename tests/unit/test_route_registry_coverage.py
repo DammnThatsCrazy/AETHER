@@ -384,3 +384,16 @@ def test_connector_routes_mounted_behind_their_flags_are_classified():
     for router in (connectors_router, webhook_public_router, slack_notify_router, data_rights_router):
         app.include_router(router)
     validate_mounted_routes(app.routes)  # raises ROUTE_POLICY_UNCLASSIFIED
+
+
+def test_commerce_routes_mounted_behind_ig_commerce_layer_are_classified():
+    """IG_COMMERCE_LAYER mounts /v1/commerce (on in staging); every route must
+    classify under route enforcement instead of failing ROUTE_POLICY_UNCLASSIFIED."""
+    from fastapi import FastAPI
+
+    from governance.security.route_registry import validate_mounted_routes
+    from value.commerce.routes import router as commerce_router
+
+    app = FastAPI()
+    app.include_router(commerce_router)
+    validate_mounted_routes(app.routes)

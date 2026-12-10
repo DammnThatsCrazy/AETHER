@@ -260,3 +260,14 @@ def test_the_synced_products_price_and_stock_are_its_offer_terms(journey):
     sdk_product = _slots(journey, "commerce360:product")["availability_price"]
     assert sdk_product["state"] == "degraded"
     assert "commerce_availability_price_authority_not_connected" in sdk_product["reasonCodes"]
+
+
+def test_declared_purchase_intent_reads_available_on_the_provider_product(journey: dict) -> None:
+    """IG_COMMERCE_LAYER is on in staging, so the signed-in tenant user's
+    POST /v1/commerce/intents lands, and Commerce360 intent reads available on
+    the synced kettle with the declaration as evidence."""
+    assert {"step": "POST /v1/commerce/intents", "status": 200} in journey["steps"]
+    intent = _slots(journey, "commerce360:providerproduct")["intent"]
+    assert intent["state"] == "available", intent
+    assert intent["evidenceRefs"] >= 1
+    assert "slot_partial_implementation" not in intent["reasonCodes"]

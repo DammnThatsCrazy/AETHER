@@ -134,6 +134,7 @@ runtime:
       - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
       - FEATURE_FLOW_TRACE
       - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      - IG_COMMERCE_LAYER
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -231,6 +232,11 @@ runtime:
       # OODA suggestions and the Kyber page stay off. This flag also mounts the
       # operator-only Kyber health route (/v1/admin/kyber/targeting/health).
       - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      # Commerce service routes (/v1/commerce): declared product/offer intents
+      # (Commerce360 intent), recorded payments and hires, and commerce
+      # analytics. Each route checks commerce:read or commerce:write; x402
+      # stays observation-only and its own flag stays off. Production stays off.
+      - IG_COMMERCE_LAYER
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -347,7 +353,6 @@ runtime:
       - FEATURE_RISK_OVERLAYS
       - FIRST_ADMIN_BOOTSTRAP_ENABLED
       - IG_AGENT_LAYER
-      - IG_COMMERCE_LAYER
       - IG_ONCHAIN_LAYER
       - IG_TRUST_SCORING
       - IG_X402_LAYER

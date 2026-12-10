@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:50367b1e5004a6aec35e4eeb63335d58ef8c081b71e65a13d222f0928cffc323"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:9ca7bfa503f59180fbc6abb9d13a3ea6c4e03d29626fcbab2e48c424e989a1ef"
 ---
 
 # 360 System Blueprint
@@ -162,10 +162,10 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 6 carry a build gap and 134 carry only
+Of 196 required slots, 5 carry a build gap and 135 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
-with evidence (the WO-08 slot acceptance ledger). **13 of 18 surfaces**
+with evidence (the WO-08 slot acceptance ledger). **14 of 18 surfaces**
 have no build gap today.
 
 | Surface | Required | Build gaps | Slots with a build gap | Disclosure only |
@@ -186,7 +186,7 @@ have no build gap today.
 | Location360 | 11 | 0 | none | 8 |
 | Workflow360 | 11 | 0 | none | 8 |
 | Memory360 | 10 | 0 | none | 4 |
-| Commerce360 | 11 | 1 | intent | 6 |
+| Commerce360 | 11 | 0 | none | 7 |
 | Support360 | 10 | 0 | none | 10 |
 
 Communications360 response events also expose explicit `In-Reply-To` associations

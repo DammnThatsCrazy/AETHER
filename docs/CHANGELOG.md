@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:0036294c1a61902d233933a7dfac3ea1e9087f9fdabf761de010e3174cd4b261"
+  "CHANGELOG.md": "sha256:d6d333877295e2ad16ab78fe2c1727fc159f1c51bdbdaabd8328e94cd40d6dae"
 ---
 # Changelog
 
@@ -20,6 +20,7 @@ source_hashes:
 
 ### Added
 - Spend imports can attest campaign-wide coverage (`POST /v1/spend/imports` `coverage`, stored in the new `spend_coverage_attestations` table only when every record landed): the spend ledger's coverage watermark. Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its attestation time (an open window is the campaign lifetime), reports spend totals and derives ROAS when attributed gross revenue shares the one currency. The slot keeps its build gap: its primary Economic360 campaign binding still degrades.
+- Staging turns on `IG_COMMERCE_LAYER`, mounting `/v1/commerce` (now classified in the route registry; production stays off). Commerce360 `intent` drops its build gap and reads available once a signed-in tenant user declares intent for the exact product or offer; SKU/checkout intent, agent writers and freshness are disclosed limits. The seeded provider journey declares purchase intent for its synced provider product.
 - Commerce360 `availability_price` is available when every live offer carries the provider snapshot's terms: provider product syncs now record each variant's price, currency, `available` flag and stock on its offer revision (TikTok Shop SKU stock included), and Commerce360 reports them per offer with an `offer_terms` claim each. A replayed revision that adds terms to one stored without them is accepted.
 - Account360 communications tests follow the member fan-out contract: the slot has no direct Communication360 binding, so the stale binding assertions were updated.
 - Signals360 `freshness` compares each stored behavioral-engine signal with the person's newest recorded analytics event: `current` when none was recorded after the signal was computed, `behind` otherwise, with its age against the surface's 900-second threshold and one claim per evaluated signal. Available only for a complete read of engine signals with known event recency; translator signals keep it degraded. Proven in the seeded profile journey.

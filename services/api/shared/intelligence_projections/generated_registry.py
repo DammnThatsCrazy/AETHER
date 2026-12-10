@@ -2769,8 +2769,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("commerce_intent_authority", "commerce_product_offer_graph", "source_provenance"),
                 "description": "Explicit tenant-owned intent records joined to an exact product or offer subject, with actor, source revision, timestamps, and evidence.",
+                "disclosedLimitations": ("Intent is an explicit declaration by a signed-in tenant user (POST /v1/commerce/intents) joined to one exact canonical product or offer; views, carts, checkouts and payments never imply it, and SKU-level or checkout intent is not read. Freshness is not evaluated against a threshold.",),
                 "id": "intent",
-                "partialImplementationReason": "explicit_intent_subject_join_is_implemented_for_product_and_offer_only; commerce_sku_and_checkout_authorities_are_not_connected; freshness_threshold_is_unconfigured",
                 "projectionBindings": [
                     {
                         "projectionId": "commerce360",
