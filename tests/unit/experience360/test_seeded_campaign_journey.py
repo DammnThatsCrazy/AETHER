@@ -35,7 +35,10 @@ CATALOG_DEFECTS = {
 MUST_BE_AVAILABLE = {
     # cohorts_syndicates: the buyer cluster linked as the campaign's audience,
     # with the consented buyer's governed MEMBER_OF ledger membership.
-    "campaign360": {"attribution", "campaign_identity", "cohorts_syndicates", "evidence_trace"},
+    # anomalies: the exclusion-leakage finding derived from the provider
+    # observation that reached the excluded cluster.
+    "campaign360": {"anomalies", "attribution", "campaign_identity", "cohorts_syndicates",
+                    "evidence_trace"},
     "value360": {"campaign_and_attribution_context"},
 }
 MUST_PRESENT = {
@@ -101,6 +104,8 @@ def test_every_step_succeeds_and_the_session_converts_and_attributes(journey):
     # was attributed automatically (no POST /v1/attribution/runs).
     assert journey["conversions"] == 2
     assert journey["attribution_runs"] == ["complete", "complete"]
+    # The provider reached the one excluded cluster: one leakage finding.
+    assert journey["leakage_findings"] == 1
 
 
 @pytest.mark.parametrize("surface", sorted(MUST_PRESENT))

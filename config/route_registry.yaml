@@ -275,6 +275,9 @@ known_prefixes:
   - /v1/stablecoins
   - /v1/status
   - /v1/support
+  # Cluster Targeting Intelligence (observation only): targeting intents,
+  # eligibility snapshots, provider observations and leakage findings.
+  - /v1/targeting-intelligence
   - /v1/tenant
   - /v1/tenant-integrations
   - /v1/tenants

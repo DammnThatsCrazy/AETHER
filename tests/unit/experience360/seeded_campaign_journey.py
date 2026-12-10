@@ -42,6 +42,8 @@ SESSION = "seed-campaign-session-1"
 #: A well-formed canonical campaign UUID the seeded tenant does not own.
 FORGED_CAMPAIGN_ID = "00000000-0000-4000-8000-00000000f0f0"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
+TARGET_CLUSTER = "seed-campaign-cluster-prospects"
+EXCLUDED_CLUSTER = "seed-campaign-cluster-existing-customers"
 UTM = {
     "utm_source": "newsletter",
     "utm_medium": "email",
@@ -230,6 +232,27 @@ def _journey() -> dict:
                 break
             time.sleep(0.5)
 
+        # The tenant declares who the campaign must not reach (existing
+        # customers), snapshots eligibility, then records what the ad provider
+        # reported reaching. The provider reached the excluded cluster, so the
+        # observation derives an exclusion-leakage finding for the campaign
+        # (Campaign 360 anomalies).
+        intent = call("POST", "/v1/targeting-intelligence/intents", {
+            "campaignId": campaign_id, "source": "tenant_declared",
+            "includeClusters": [TARGET_CLUSTER], "excludeClusters": [EXCLUDED_CLUSTER],
+        })["data"]["intent"]
+        snapshot = call("POST", f"/v1/targeting-intelligence/intents/{intent['id']}/eligibility-snapshot",
+                        {})["data"]["snapshot"]
+        observation = call("POST", "/v1/targeting-intelligence/observations", {
+            "campaignId": campaign_id, "targetingIntentId": intent["id"],
+            "eligibilitySnapshotId": snapshot["snapshotId"], "sourceProvider": "meta_ads",
+            "reachedClusters": [TARGET_CLUSTER], "reachedIncludedClusters": [TARGET_CLUSTER],
+            "reachedExcludedClusters": [EXCLUDED_CLUSTER],
+            "providerMappingQuality": {"mappingRate": 0.9, "touchpointResolutionRate": 0.9,
+                                       "identityResolutionRate": 0.9, "clusterAssignmentRate": 0.9},
+        })["data"]
+        leakage_findings = len(observation.get("leakageFindings") or [])
+
         # Signals360 describes the exact landing event, linked to the campaign
         # by its tenant-scoped touchpoint.
         reads = [(surface, kind, campaign_id, surface) for surface, kind in SURFACES]
@@ -282,7 +305,8 @@ def _journey() -> dict:
             ]
     return {"steps": steps, "batch_accepted": batch.get("accepted"),
             "batch_events": batch.get("events"), "conversions": len(conversions),
-            "attribution_runs": attribution_runs, "frames": frames}
+            "attribution_runs": attribution_runs, "leakage_findings": leakage_findings,
+            "frames": frames}
 
 
 if __name__ == "__main__":

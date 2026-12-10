@@ -133,6 +133,7 @@ runtime:
       - AETHER_SOCIAL360_ENABLED
       - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
       - FEATURE_FLOW_TRACE
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -219,6 +220,12 @@ runtime:
       # cycle becomes transaction risk on each entity and the cycle path
       # (Risk360 financial_contagion). Production stays off until reviewed.
       - FEATURE_FLOW_TRACE
+      # Cluster Targeting Intelligence tenant routes (/v1/targeting-intelligence):
+      # targeting intents, eligibility snapshots and provider observations,
+      # with exclusion-leakage findings derived from them (Campaign360
+      # anomalies). Observation only: Aether never executes targeting. Exports,
+      # OODA suggestions and the Kyber page stay off.
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -240,7 +247,6 @@ runtime:
       - AETHER_CATALYST_CYCLE_AUTOMATION_ENABLED
       - AETHER_CLIENT_SYNC_ENABLED
       - AETHER_CLOUDFLARE_PROXY_ENABLED
-      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
       - AETHER_COMMAND_CENTER_ENABLED
       - AETHER_COMPARISON_INTELLIGENCE_ENABLED
       - AETHER_CONNECTORS_ENABLED

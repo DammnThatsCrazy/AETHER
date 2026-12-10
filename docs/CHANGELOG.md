@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:23039d686034b89d98bd9c37f90d456bfd6ee963eca89800cf894fa009235b64"
+  "CHANGELOG.md": "sha256:13f8a848b09f259a32d47e30c1a996e88283e232cc3538219e648417eda86dae"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Staging turns on Cluster Targeting Intelligence (`AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED`) and classifies `/v1/targeting-intelligence` in the route registry (the API refused to boot with the flag on otherwise); the seeded campaign journey derives an exclusion-leakage finding and Campaign360 `anomalies` is proven available.
 - Campaign360 `anomalies` reads available when the exact targeting-leakage and campaign Risk360 reads both complete and record an output; `cohorts_syndicates` reads available when every explicit audience link, membership and relationship read resolves (seeded campaign journey links a consented buyer cluster).
 - Account360 `journeys` stays degraded when any member's own Profile360 journey read was capped or partial.
 - A geographic network-egress RiskSignal's id now includes the SDK event it cites, so two places on the same network class keep separate signals and Location360 `risk` joins each by its own event.
