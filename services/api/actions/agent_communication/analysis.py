@@ -199,15 +199,27 @@ class _Union:
 
 
 def run_trees(rows: list[Mapping[str, Any]]) -> dict[str, str]:
-    """``{run_id: root run_id}`` over the declared ``parent_run_id`` links."""
+    """``{run_id: root run_id}`` over the declared ``parent_run_id`` links.
+
+    A tree's root is the run in it that never declared a parent (the smallest
+    such id if the reports name several); a tree in which every run declared a
+    parent (a cycle) keeps a stable representative instead.
+    """
     uf = _Union()
+    has_parent: set[str] = set()
     for row in rows:
         run = row.get("run_id")
         if run:
             uf.find(run)
             if row.get("parent_run_id"):
                 uf.union(run, row["parent_run_id"])
-    return {run: uf.find(run) for run in list(uf.parent)}
+                has_parent.add(run)
+    component = {run: uf.find(run) for run in list(uf.parent)}
+    roots: dict[str, str] = {}
+    for run, comp in sorted(component.items()):
+        if run not in has_parent:
+            roots.setdefault(comp, run)
+    return {run: roots.get(comp, comp) for run, comp in component.items()}
 
 
 def tree_members(rows: list[Mapping[str, Any]], trees: Mapping[str, str]) -> dict[str, set[str]]:

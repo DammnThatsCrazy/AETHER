@@ -105,6 +105,24 @@ def test_declared_swarm_comes_from_the_run_tree():
     assert swarms[0]["interpretation"] is None and swarms[0]["root_run_id"] == "r1"
 
 
+def test_tree_root_is_the_run_that_declared_no_parent_not_the_smallest_id():
+    # The root's id sorts last: a union-find representative would name a child run.
+    rows = [_row("m1", "orch", ["w1"], run="zz-root", delegation="d1"),
+            _row("m2", "w1", ["orch"], run="aa-child", parent="zz-root"),
+            _row("m3", "w2", ["orch"], run="mm-grandchild", parent="aa-child")]
+    trees = analysis.run_trees(rows)
+    assert trees == {"zz-root": "zz-root", "aa-child": "zz-root", "mm-grandchild": "zz-root"}
+    (swarm,) = analysis.declared_swarms(rows, trees)
+    assert swarm["root_run_id"] == "zz-root"
+    contacts = analysis.contact_assessments(rows, trees)
+    assert {c["root_run_id"] for c in contacts} == {"zz-root"}
+
+
+def test_tree_with_no_parentless_run_keeps_a_stable_representative():
+    rows = [_row("m1", "a", ["b"], run="r2", parent="r1"), _row("m2", "b", ["a"], run="r1", parent="r2")]
+    assert set(analysis.run_trees(rows).values()) == {"r1"}
+
+
 def test_inferred_swarm_names_its_signals_and_is_capped():
     rows = []
     for i in range(3):  # x and y, in separate runs, send the same blob and write the same resource

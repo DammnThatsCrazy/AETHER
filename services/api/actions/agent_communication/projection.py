@@ -1,7 +1,8 @@
 """Agent ↔ agent communication in the 360 frames (WO-15 3.8 projections).
 
-One bounded, tenant-scoped read module that three providers attach to the
-``interactions`` section they already build, under the key ``agentToAgent``:
+One bounded, tenant-scoped read module that three providers attach, under the
+key ``agentToAgent``, to the sections their surfaces' slots bind (see
+:func:`attach`):
 
 * **Agent 360** and **Communication 360** (agent subject): the agent's peer
   contacts — who it messaged and who messaged it, per channel and decode
@@ -268,12 +269,114 @@ async def message_view(tenant_id: str, observation_id: str, *, observations: Any
     }
 
 
-def attach(sections: list[Any], view: dict[str, Any], *, section_id: str = "interactions") -> None:
-    """Add ``view`` under ``agentToAgent`` to the named section's content (additive only)."""
+#: Section states an evidenced agent-to-agent view may lift: the provider read
+#: nothing of its own there, so the view is the section's only content.
+_LIFTABLE = frozenset({"empty", "missing", "unknown"})
+_SHOWN = frozenset({"available", "degraded"})
+
+
+def _view_evidence(view: dict[str, Any]) -> bool:
+    if isinstance(view.get("evidenceRef"), dict):
+        return True
+    if any(isinstance(s.get("evidenceRef"), dict) for s in view.get("steps") or []):
+        return True
+    return any(p.get("evidenceRefs") for p in view.get("peers") or [])
+
+
+def attach(sections: list[Any], view: dict[str, Any], *,
+           section_ids: tuple[str, ...] = ("interactions",)) -> None:
+    """Add ``view`` under ``agentToAgent`` to each named section the result carries.
+
+    A frame shows a section's content only when the section is ``available``,
+    so a section the provider left ``empty``, ``missing`` or ``unknown`` takes
+    the view's state when the view is ``available`` or ``degraded`` and cites
+    evidence. A section the provider read itself keeps its own state. When the
+    result carries none of the named sections and the view has something to
+    show, the first named section is added holding only the view. A disabled,
+    unknown or missing view is attached where a section exists and never adds
+    or lifts one.
+    """
+    from shared.intelligence_projections.contracts import ProjectionSection
+
+    shown = view.get("state") in _SHOWN and _view_evidence(view)
+    found = False
     for section in sections:
-        if getattr(section, "id", None) == section_id and isinstance(section.content, dict):
-            section.content["agentToAgent"] = view
-            return
+        if getattr(section, "id", None) not in section_ids:
+            continue
+        found = True
+        if section.content is None:
+            section.content = {}
+        if not isinstance(section.content, dict):
+            continue
+        section.content["agentToAgent"] = view
+        if shown and section.state in _LIFTABLE:
+            section.state = view["state"]
+    if not found and shown:
+        sections.append(ProjectionSection(
+            id=section_ids[0], state=view["state"], title="Agent-to-agent communication",
+            content={"agentToAgent": view},
+            warnings=[view["reason"]] if view.get("reason") and view["state"] == "degraded" else []))
 
 
-__all__ = ["agent_view", "attach", "message_view", "run_view"]
+#: Most observations one slot claim cites.
+MAX_CLAIM_REFS = 25
+
+
+def _view_refs(view: dict[str, Any], channels: Optional[frozenset[str]]) -> list[dict[str, Any]]:
+    refs: list[dict[str, Any]] = []
+    if isinstance(view.get("evidenceRef"), dict):
+        channel = (view.get("sourceEvidence") or {}).get("channel")
+        if channels is None or channel in channels:
+            refs.append(view["evidenceRef"])
+    for step in view.get("steps") or []:
+        if isinstance(step.get("evidenceRef"), dict) and (channels is None or step.get("channel") in channels):
+            refs.append(step["evidenceRef"])
+    if channels is None:
+        for peer in view.get("peers") or []:
+            refs.extend(e for e in peer.get("evidenceRefs") or [] if isinstance(e, dict))
+    seen: set[str] = set()
+    out = []
+    for ref in refs:
+        if ref["id"] not in seen:
+            seen.add(ref["id"])
+            out.append(ref)
+    return out[:MAX_CLAIM_REFS]
+
+
+def slot_claims(view: dict[str, Any], subject: Any, slot_ids: tuple[str, ...], *,
+                channels: Optional[frozenset[str]] = None) -> list[Any]:
+    """One ``observed`` claim, routed to ``slot_ids``, citing the view's observations.
+
+    Required slots on a source-aligned surface show a section only with a
+    provider claim routed to them. The claim states only what was observed
+    (observations exist and join this subject); it never states what a message
+    meant, that a contact was authorised, or who wrote a payload. ``channels``
+    narrows the cited observations (a tool-call slot cites tool calls only).
+    Nothing is claimed for a view that is not ``available`` or ``degraded``.
+    """
+    if view.get("state") not in _SHOWN or not slot_ids:
+        return []
+    refs = _view_refs(view, channels)
+    if not refs:
+        return []
+    from shared.contracts_models.epistemic import EpistemicStatus
+    from shared.intelligence_projections.contracts import ClaimEnvelope, EvidenceRef
+
+    what = "tool-call" if channels == frozenset({"tool_call"}) else "agent communication"
+    return [ClaimEnvelope(
+        id=f"agent-communication.{subject.kind}.{subject.id}.{'-'.join(slot_ids)}"[:256],
+        kind="agent_communication_observed",
+        subject=subject,
+        evidenceRefs=[EvidenceRef.model_validate(ref) for ref in refs],
+        claims=[
+            f"{len(refs)} {what} observation(s) are recorded for this exact subject"
+            + (" (the newest cited)" if len(refs) >= MAX_CLAIM_REFS else "") + ".",
+            "Observation only: what a message meant, whether a contact was authorised and who wrote a "
+            "payload are not established by this claim.",
+        ],
+        claimState=EpistemicStatus.OBSERVED,
+        domainSlotIds=list(slot_ids),
+    )]
+
+
+__all__ = ["agent_view", "attach", "message_view", "run_view", "slot_claims"]

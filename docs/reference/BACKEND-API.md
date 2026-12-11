@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:04821cce4b870b5bb7067445391aadfb1eceaaf2f3cab5ceb3705e644aadb63f"
+  "services/api/actions/": "sha256:8eafbd58460c8cd47a30364cd03428916d4f50df7a6015bc28b31481aa73b9b0"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
   "services/api/intelligence/": "sha256:ca3475f7263b86cf83f16287c57d87cdeffa4505695085fec5a6597e97832bf0"
-  "services/api/journeys/": "sha256:ab752eebbb8c60e6baa8fdb70baab96c277e9c5ebb0b1b99d73c9ae10c893831"
+  "services/api/journeys/": "sha256:6027cec041cc1fef9a93ac17114b3e2950ce0d71b0726e9f0d9a832bced8e6b5"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:6d75f48182572d92dfbf8ffd68cc04c31684245d5adb201866d96635219cc63a"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
@@ -4769,6 +4769,16 @@ section under `agentToAgent`. It is metadata only; bodies and translations
 open only through the audited render route. With `FEATURE_AGENT_COMMUNICATIONS`
 off the view is `disabled` and nothing is read, and a failed read is
 `unavailable`, never empty.
+
+A frame shows only `available` sections, so a view that cites evidence lifts
+an `empty`, `missing` or `unknown` target section to the view's state, and a
+result with no target section gets one. A `degraded` section stays degraded.
+Communication 360 also carries the view in `message_inventory` and
+`evidence_trace`. Each view adds one `agent_communication_observed` claim
+(`observed`, up to 25 evidence refs) naming the slots it fills: Communication
+360 `message_inventory` and `evidence_trace`, and Execution 360
+`inputs_outputs` (every step) and `tool_calls` (tool-call steps only). The
+claim says what was observed, never meaning, authority or authorship.
 
 * **Agent 360** and **Communication 360** (agent subject): the Agent's peer
   contacts, with messages sent and received per peer, channels, decode states,

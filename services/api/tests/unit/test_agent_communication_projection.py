@@ -245,11 +245,104 @@ def test_ingested_rows_carry_canonical_agents_and_reach_the_view(enabled):
     assert coder_view["counts"]["received"] == 1 and coder_view["peers"][0]["peer"] == "agent:planner"
 
 
+_EVIDENCED = {"state": "available", "evidenceRef": {"id": "m1", "type": "event",
+                                                    "source": "agent_communication_observations"}}
+
+
+def _section(section_id, state, content=None):
+    from shared.intelligence_projections.contracts import ProjectionSection
+
+    return ProjectionSection(id=section_id, state=state, content=content)
+
+
 def test_attach_adds_to_the_interactions_section_only():
-    sections = [SimpleNamespace(id="summary", content={}), SimpleNamespace(id="interactions", content={"a": 1})]
+    sections = [SimpleNamespace(id="summary", content={}, state="available"),
+                SimpleNamespace(id="interactions", content={"a": 1}, state="available")]
     projection.attach(sections, {"state": "available"})
     assert sections[1].content == {"a": 1, "agentToAgent": {"state": "available"}}
     assert "agentToAgent" not in sections[0].content
+
+
+def test_attach_lifts_a_section_the_provider_left_empty_so_the_frame_shows_it():
+    # A frame shows only available sections: an empty interactions section
+    # holding an evidenced view would otherwise hide it.
+    sections = [_section("interactions", "empty", {"items": []})]
+    projection.attach(sections, _EVIDENCED)
+    assert sections[0].state == "available" and sections[0].content["agentToAgent"] == _EVIDENCED
+
+
+def test_attach_never_lifts_a_section_the_provider_read_and_found_degraded():
+    sections = [_section("interactions", "degraded", {"items": [1]})]
+    projection.attach(sections, _EVIDENCED)
+    assert sections[0].state == "degraded" and sections[0].content["agentToAgent"] == _EVIDENCED
+
+
+def test_attach_adds_the_first_named_section_when_the_result_has_none():
+    sections = [_section("summary", "available", {})]
+    projection.attach(sections, _EVIDENCED, section_ids=("message_inventory", "evidence_trace"))
+    assert [s.id for s in sections] == ["summary", "message_inventory"]
+    assert sections[1].state == "available" and sections[1].content == {"agentToAgent": _EVIDENCED}
+
+
+def test_attach_reaches_every_named_section_present():
+    sections = [_section("message_inventory", "unknown", {}), _section("evidence_trace", "unknown", {})]
+    projection.attach(sections, _EVIDENCED, section_ids=("interactions", "message_inventory", "evidence_trace"))
+    assert [s.state for s in sections] == ["available", "available"]
+    assert all(s.content["agentToAgent"] == _EVIDENCED for s in sections)
+
+
+@pytest.mark.parametrize("view", [
+    {"state": "missing", "reason": "no rows"}, {"state": "disabled"}, {"state": "unknown"},
+    {"state": "available"},  # nothing cited: nothing to show
+])
+def test_attach_never_adds_or_lifts_for_a_view_with_nothing_to_show(view):
+    sections = [_section("interactions", "empty", {})]
+    projection.attach(sections, view)
+    assert sections[0].state == "empty" and sections[0].content["agentToAgent"] == view
+    bare = [_section("summary", "available", {})]
+    projection.attach(bare, view)
+    assert [s.id for s in bare] == ["summary"]
+
+
+def _subject(kind="execution", subject_id="run-1"):
+    from shared.intelligence_projections.contracts import ProjectionSubject
+
+    return ProjectionSubject(kind=kind, id=subject_id)
+
+
+def _step(oid, channel):
+    return {"observationId": oid, "channel": channel,
+            "evidenceRef": {"id": oid, "type": "event", "source": "agent_communication_observations"}}
+
+
+def test_slot_claims_is_one_observed_claim_routed_to_the_named_slots():
+    view = {"state": "available", "steps": [_step("m1", "direct_message"), _step("m2", "tool_call")]}
+    (claim,) = projection.slot_claims(view, _subject(), ("inputs_outputs",))
+    assert claim.kind == "agent_communication_observed" and claim.domainSlotIds == ["inputs_outputs"]
+    assert claim.claimState.value == "observed"
+    assert [e.id for e in claim.evidenceRefs] == ["m1", "m2"]
+    # Observation only: the claim never asserts meaning, authority or authorship.
+    assert any("not established" in line for line in claim.claims)
+    (tools,) = projection.slot_claims(view, _subject(), ("tool_calls",), channels=frozenset({"tool_call"}))
+    assert [e.id for e in tools.evidenceRefs] == ["m2"]
+
+
+def test_slot_claims_cites_peer_evidence_and_message_evidence():
+    agent = {"state": "available", "peers": [{"evidenceRefs": [_EVIDENCED["evidenceRef"]]}]}
+    assert [e.id for e in projection.slot_claims(agent, _subject("agent", "a"), ("message_inventory",))[0]
+            .evidenceRefs] == ["m1"]
+    message = {**_EVIDENCED, "sourceEvidence": {"channel": "direct_message"}}
+    assert projection.slot_claims(message, _subject("message", "m1"), ("evidence_trace",))[0].evidenceRefs[0].id == "m1"
+
+
+def test_slot_claims_is_bounded_and_empty_when_nothing_is_cited():
+    view = {"state": "available", "steps": [_step(f"m{i}", "direct_message") for i in range(40)]}
+    (claim,) = projection.slot_claims(view, _subject(), ("inputs_outputs",))
+    assert len(claim.evidenceRefs) == projection.MAX_CLAIM_REFS
+    assert projection.slot_claims({"state": "missing"}, _subject(), ("inputs_outputs",)) == []
+    assert projection.slot_claims({"state": "disabled"}, _subject(), ("inputs_outputs",)) == []
+    assert projection.slot_claims({"state": "available", "steps": [_step("m1", "direct_message")]},
+                                  _subject(), ("tool_calls",), channels=frozenset({"tool_call"})) == []
 
 
 def test_historical_window_is_not_answered_from_the_current_read(enabled):

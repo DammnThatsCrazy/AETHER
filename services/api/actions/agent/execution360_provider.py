@@ -3793,13 +3793,18 @@ class Execution360Provider:
             latency_cost,
             source_provenance,
         )
-        # WO-15: the run's agent messages and tool calls, by exact run id.
+        # WO-15: the run's agent messages and tool calls, by exact run id. The
+        # required slots show them only with a claim routed to them: the run's
+        # inputs and outputs cite every message, tool calls cite tool calls.
         if request.subject.kind in ("execution", "workflow_run"):
-            from actions.agent_communication.projection import attach, run_view
+            from actions.agent_communication.projection import attach, run_view, slot_claims
 
             sequence = await run_view(tenant_id, request.subject.id)
             if sequence.get("state") not in ("missing", "disabled"):
                 attach(sections, sequence)
+                claims = [*claims, *slot_claims(sequence, request.subject, ("inputs_outputs",)),
+                          *slot_claims(sequence, request.subject, ("tool_calls",),
+                                       channels=frozenset({"tool_call"}))]
 
         return ProjectionResult(
             projectionId=self.projection_id,

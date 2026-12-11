@@ -84,7 +84,7 @@ source_hashes:
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:32f0e52f24429ac58371347112c6c4e69bd7abfc7bce540b2b643d1cdb6b0453"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:d60d2a1bf3d76a8fca241510719d74af2cd943d278800f6cd603c7f0a634f19d"
+  "services/api/actions/agent/execution360_provider.py": "sha256:d8bd51baeab399c5198b1491687f12096d560389658ff757bcfe0200f007001a"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -108,7 +108,7 @@ source_hashes:
   "services/api/intelligence/risk360/provider.py": "sha256:bd4b6bafce84966a8945ce8f5c9c707a29f8c070590ef3e7dbbce45d6d1fa845"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
-  "services/api/journeys/communication360/provider.py": "sha256:a85faf5ece676802f6fe42f3bea1f974ba0a9ac44f4df9c003690077e50ff867"
+  "services/api/journeys/communication360/provider.py": "sha256:6505deea2b7b27364ab5ce1575ba7cce2cfc95e91424ea2748db664905d7d27f"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
   "services/api/middleware/middleware.py": "sha256:0b15e9afd4be93d37db19c8ce1663eac36a9aed9699e0cc34423fc6e7b02a5d3"
@@ -690,7 +690,12 @@ communication to their `interactions` section as `agentToAgent`. Agent 360
 shows peers, channels, decode states and swarms, joined through the canonical
 Agent id. Execution 360 shows the run's ordered messages and tool calls, and
 Communication 360 shows one message's detail. All three are metadata only and
-`disabled` while `FEATURE_AGENT_COMMUNICATIONS` is off.
+`disabled` while `FEATURE_AGENT_COMMUNICATIONS` is off. A view that cites
+evidence lifts an empty target section so the frame shows it (a degraded one
+stays degraded), and one observation-only `agent_communication_observed` claim
+routes its evidence to the required slots (Communication 360
+`message_inventory` / `evidence_trace`, Execution 360 `inputs_outputs` /
+`tool_calls`).
 `implementationState` is repo metadata describing
 
 how far a projection has been converged onto the plane (`in_flight` = an
