@@ -213,11 +213,13 @@ def test_agent_and_workflow_resource_reads_are_bound_to_canonical_authority() ->
 
 def test_partial_implementation_reason_must_be_nonempty_on_a_bound_slot() -> None:
     registry = _registry()
-    risk = next(surface for surface in registry["productSurfaces"] if surface["id"] == "risk360")
-    financial = next(slot for slot in risk["domainSlots"] if slot["id"] == "source_trust")
-    assert financial["partialImplementationReason"]
+    # agent360 agent_behavior is a bound slot that still carries a partial reason
+    # (risk360 source_trust lost its reason once it was fully implemented).
+    agent = next(surface for surface in registry["productSurfaces"] if surface["id"] == "agent360")
+    behavior = next(slot for slot in agent["domainSlots"] if slot["id"] == "agent_behavior")
+    assert behavior["partialImplementationReason"]
 
-    financial["partialImplementationReason"] = ""
+    behavior["partialImplementationReason"] = ""
     assert any(
         violation.message == "partialImplementationReason requires a bound slot and non-empty reason"
         for violation in validate_product_surface_catalog(registry)
@@ -527,9 +529,13 @@ def test_account_and_identity_direct_providers_are_separate_from_projection_bind
             "providerKind": "surface_frame_provider",
             "bindingStatus": "runtime_wired",
             "subjectKinds": ["entity"],
-            "domainSlotIds": ["account_summary", "members", "agents", "profiles", "risk", "journeys", "contracts"],
+            "domainSlotIds": [
+                "account_summary", "members", "agents", "profiles", "risk", "journeys", "contracts", "communications",
+            ],
             "canonicalAuthorityRefs": [
+                "account_subscription_contracts",
                 "commerce",
+                "communication_facts",
                 "entities",
                 "entity_registry",
                 "graph",
