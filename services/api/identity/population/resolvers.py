@@ -64,8 +64,51 @@ def population_resolver(memberships: Any) -> Resolver:
     return resolve
 
 
+def tenant_surface_resolver(registry_loader: Any = None, index: Any = None) -> Resolver:
+    """WO-15: which tenant surfaces each candidate was active on.
+
+    Reads the resolver's per-entity surface index, with merged surfaces followed
+    to their target. ``all`` over more than one surface is a cross-surface
+    aggregate: unless the tenant allows every pair for ``aggregate_metric``, the
+    predicate is *unknown* for every candidate, never quietly true or false.
+    With the feature off or the registry unreadable it is also unknown.
+    """
+    async def resolve(tenant_id: str, predicate: Any, entity_ids: list[str]) -> dict[str, PredicateOutcome]:
+        from tenancy.surfaces.assignment import registry_for_ingestion
+        from tenancy.surfaces.identity_gate import EntitySurfaceRepository, current_surface_id, pair_allowed
+
+        registry = await (registry_loader or registry_for_ingestion)(tenant_id)
+        if registry is None:
+            return {e: PredicateOutcome(None, (), "tenant surfaces are off or unreadable") for e in entity_ids}
+        wanted = []
+        for sid in predicate.tenant_surface_ids:
+            current = current_surface_id(registry, sid)
+            if current is None:
+                return {e: PredicateOutcome(None, (), f"unknown tenant surface {sid}") for e in entity_ids}
+            if current not in wanted:
+                wanted.append(current)
+        if predicate.match == "all":
+            for i, a in enumerate(wanted):
+                for b in wanted[i + 1:]:
+                    if not pair_allowed(registry, a, b, "aggregate_metric"):
+                        reason = f"cross_surface_restricted: {a} and {b} are not allowed for aggregate_metric"
+                        return {e: PredicateOutcome(None, (), reason) for e in entity_ids}
+        seen = await (index or EntitySurfaceRepository()).surfaces_for(tenant_id, entity_ids)
+        out = {}
+        for entity in entity_ids:
+            held = {current_surface_id(registry, s) for s in seen.get(entity, [])} - {None}
+            hits = [s for s in wanted if s in held]
+            matched = bool(hits) if predicate.match == "any" else len(hits) == len(wanted)
+            out[entity] = PredicateOutcome(
+                matched, tuple(f"tenant_surface:{s}" for s in hits),
+                None if matched else f"active on {len(hits)} of {len(wanted)} surfaces")
+        return out
+    return resolve
+
+
 def default_resolvers(memberships: Any, store: Any = None) -> dict[str, Resolver]:
-    return {"semantic_fact": semantic_fact_resolver(store), "population": population_resolver(memberships)}
+    return {"semantic_fact": semantic_fact_resolver(store), "population": population_resolver(memberships),
+            "tenant_surface": tenant_surface_resolver()}
 
 
-__all__ = ["default_resolvers", "population_resolver", "semantic_fact_resolver"]
+__all__ = ["default_resolvers", "population_resolver", "semantic_fact_resolver", "tenant_surface_resolver"]

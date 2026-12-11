@@ -50,12 +50,12 @@ source_hashes:
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:a4b720182e93c6374724b01523bbe528a22c1baebcae9fb3be1563320739a773"
   "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
-  "services/api/identity/": "sha256:eec628b5b75b6286491eb8da9320de661d744304a18ecd59c739cf4c17de9592"
+  "services/api/identity/": "sha256:516c16166d9e3941c22f52bb3c0eb9f52f10d28af0ffd57af31214c2bcf636f4"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:274c822a34b121e059368daa5050872b9f1d77eabc36682ffb4f87f0ac3d4d91"
+  "services/api/tenancy/": "sha256:92b703640cf549105d7e035696449d9c0717edcb73a96b051053547e78b34e29"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -3329,7 +3329,7 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
 | GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
-| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref and tenant-surface predicates; all/any/not, depth ≤ 8, ≤ 64 predicates). A `tenant_surface` predicate (WO-15) lists 1–8 `tenant_surface_ids` with `match` `any` (active on one) or `all` (active on each). It reads the resolver's per-entity surface index with merged surfaces followed. `all` over more than one surface is unknown unless every pair is allowed for `aggregate_metric`. It is also unknown when the feature is off or a surface is not in the registry for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |

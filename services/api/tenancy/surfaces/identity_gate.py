@@ -136,14 +136,23 @@ def _current(registry: SurfaceRegistry, tenant_surface_id: str):
     return surface
 
 
-def _allowed(registry: SurfaceRegistry, a: str, b: str) -> bool:
+def pair_allowed(registry: SurfaceRegistry, a: str, b: str, operation: str = "identity_link") -> bool:
+    """Whether surface ids ``a`` and ``b`` (merged ones followed) are allowed together for ``operation``."""
     s1, s2 = _current(registry, a), _current(registry, b)
     if s1 is None or s2 is None:
         return False  # an id the registry no longer knows is never assumed linkable
     try:
-        return cross_surface_allowed(registry.policy, s1, s2, "identity_link") == "allowed"
+        return cross_surface_allowed(registry.policy, s1, s2, operation) == "allowed"
     except TenantSurfaceError:
         return False
+
+
+def current_surface_id(registry: SurfaceRegistry, tenant_surface_id: str) -> Optional[str]:
+    surface = _current(registry, tenant_surface_id)
+    return surface.tenant_surface_id if surface is not None else None
+
+
+_allowed = pair_allowed
 
 
 def apply_gate(registry: SurfaceRegistry, event_surface: str, candidates: list[str],

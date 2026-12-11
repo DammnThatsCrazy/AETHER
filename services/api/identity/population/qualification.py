@@ -39,7 +39,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 MAX_DEPTH = 8
 MAX_PREDICATES = 64
 #: Cheapest-first evaluation order by predicate kind.
-KIND_COST = {"semantic_fact": 0, "metric": 1, "attribution": 2, "graph": 3, "population": 4}
+KIND_COST = {"semantic_fact": 0, "tenant_surface": 0, "metric": 1, "attribution": 2, "graph": 3,
+             "population": 4}
 COMPARATORS = ("gt", "gte", "lt", "lte", "eq", "neq")
 
 
@@ -98,9 +99,17 @@ class PopulationRefPredicate(_Predicate):
     population_id: str = Field(min_length=1, max_length=256)
 
 
+class TenantSurfacePredicate(_Predicate):
+    """WO-15: entities active on a tenant surface (``any``) or on every listed one (``all``)."""
+
+    kind: Literal["tenant_surface"] = "tenant_surface"
+    tenant_surface_ids: tuple[str, ...] = Field(min_length=1, max_length=8)
+    match: Literal["any", "all"] = "any"
+
+
 Predicate = Annotated[
     Union[SemanticFactPredicate, GraphPredicate, MetricPredicate, AttributionPredicate,
-          PopulationRefPredicate],
+          PopulationRefPredicate, TenantSurfacePredicate],
     Field(discriminator="kind"),
 ]
 
