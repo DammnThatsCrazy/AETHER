@@ -58,6 +58,11 @@ class EventBridge:
             return 0
 
         raw_by_id = {getattr(record, "record_id", ""): record for record in raw_records}
+        # WO-15: one tenant surface registry read per call (None when the flag is off).
+        from tenancy.surfaces.assignment import registry_for_ingestion
+
+        surface_registry = await registry_for_ingestion(tenant_id)
+        surface_accounts: dict[tuple[str, str], str] = {}
         bronze_rows: list[BronzeSDKEvent] = []
         outbox_rows: list[OutboxEvent] = []
         commerce_orders: list[AetherEvent] = []
@@ -100,6 +105,8 @@ class EventBridge:
             # Bronze and outbox apply the shared acquisition sanitizer again;
             # the ingress scrub below runs before this durable dump.
             payload = event.model_dump()
+            if surface_registry is not None:
+                await _stamp_tenant_surface(payload, event, surface_registry, surface_accounts)
             payload["source"] = event.provider
             payload["source_type"] = "provider"
             envelope = _observation_envelope(payload, raw_by_id.get(event.source_record_id))
@@ -247,6 +254,63 @@ async def _record_source_outcomes(
     from intelligence.risk360.source_reliability import record_outcomes_and_evaluate
 
     await record_outcomes_and_evaluate(tenant_id, outcomes)
+
+
+async def _provider_source_account(
+    event: AetherEvent, cache: dict[tuple[str, str], str]
+) -> Optional[str]:
+    """The account value a tenant surface registers for this event's provider account.
+
+    A discovered account record's shop domain when it has one (the value a
+    tenant registers for a storefront), else the provider-side account id.
+    Read once per (connection, account) per call; a failed read falls back to
+    the account id.
+    """
+    account_id = (event.account_id or "").strip()
+    if not account_id:
+        return None
+    connection_id = str(event.context.get("connection_id") or "").strip()
+    key = (connection_id, account_id)
+    if key in cache:
+        return cache[key]
+    value = account_id
+    if connection_id:
+        try:
+            from connectors.provider_runtime.acquisition import ProviderAccountRepository
+
+            record = await ProviderAccountRepository().find(f"{connection_id}:{account_id}")
+        except Exception as exc:  # noqa: BLE001 - assignment never blocks the durable write
+            logger.info("provider account read failed for surface assignment: %s", type(exc).__name__)
+            record = None
+        if record is not None and record.tenant_id == event.tenant_id:
+            domain = str((record.metadata or {}).get("shop_domain") or "").strip()
+            value = domain or value
+    cache[key] = value
+    return value
+
+
+async def _stamp_tenant_surface(
+    payload: dict, event: AetherEvent, registry: Any, cache: dict[tuple[str, str], str]
+) -> None:
+    """Add ``context.tenant_surface`` from the provider source account (WO-15 step 2g)."""
+    from datetime import datetime, timezone
+
+    from tenancy.surfaces.assignment import assign_observed
+
+    account = await _provider_source_account(event, cache)
+    try:
+        at = datetime.fromisoformat(str(event.observed_at).replace("Z", "+00:00"))
+    except ValueError:
+        at = datetime.now(timezone.utc)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    stamp = assign_observed(
+        registry, {"provider_source_account": account} if account else {}, at=at, path="provider",
+    )
+    if stamp is not None:
+        context = dict(payload.get("context") or {})
+        context["tenant_surface"] = stamp
+        payload["context"] = context
 
 
 def _observation_envelope(payload: dict, raw_record: Any) -> Optional[dict]:

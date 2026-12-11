@@ -44,10 +44,10 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:3f827d4c28549711a9f61ed64d26420d8784ec8d618dd088693bf92ad4fc50af"
+  "services/api/actions/": "sha256:70d4999afd55a1eb0dc4d30752f1925db2751901f28635fd832f6f93aec2ae1e"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
+  "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
   "services/api/governance/": "sha256:a4b720182e93c6374724b01523bbe528a22c1baebcae9fb3be1563320739a773"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
@@ -55,7 +55,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:a33912bd6d9c9a6c6f6ff49ec2e57cfdcee1184b02dc0c76bcf6e7c07f628921"
+  "services/api/tenancy/": "sha256:a40665b8f9430ff194b4eeaa868b65b9ffc9522b61ad4ddf85f13b5d0c6f01e8"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4545,6 +4545,31 @@ up the change within the TTL. When the registry cannot be read, nothing is
 stamped and `tenant_surface_registry_unreadable_total` is incremented, so an
 event stays unassigned rather than being assigned wrongly. With the flag off,
 events carry no `tenant_surface` and the registry is never read.
+
+**Assignment on the other intake paths (step 2g).** The same contract and
+cache stamp two more paths. Each reads the registry once per call.
+
+- Provider pull and webhook records, in the provider bridge, add
+  `context.tenant_surface` to the Bronze and outbox payload. They use
+  `provider_source_account`, which is the discovered account record's
+  `shop_domain` when the record has one and belongs to the tenant. Otherwise it
+  is the provider-side account id. Analytics rows built from these events carry
+  the stamp as SDK events do.
+- Agent correlation observations (the WO-13 records) store a `tenant_surface`
+  on their `agent_correlation_observations` row. The value comes from the
+  account bound for the observation's provider family, whether verified or
+  declared, and the binding's realm is the surface environment. A family with
+  no bound account, such as Aether MCP task registrations, is `unknown`.
+
+Mobile apps are already covered by the SDK path, because their publishable key
+is bound to a site (`X-Aether-Site`). Some paths carry none of the contract's
+identifiers and are not stamped:
+
+- agent observability reports (`/v1/observability/agent/events`);
+- x402 payment rail observations;
+- offline imports.
+
+Metrics carry a `path` label (`sdk`, `provider` or `correlation`).
 
 **Auto-proposal.** When a batch arrives on a bound site key that no surface has
 ever held, ingestion proposes a surface for it: state `proposed`, environment

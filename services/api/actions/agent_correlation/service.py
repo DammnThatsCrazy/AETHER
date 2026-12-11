@@ -18,6 +18,7 @@ from actions.agent_correlation.repository import (
     CorrelationVerdictRepository,
 )
 from repositories.repos import BaseRepository
+from shared.integration_contracts.correlation import CorrelationObservation
 from shared.integration_contracts.correlation_token import issue_correlation_token
 from shared.integration_contracts.source_roles import SOURCE_ROLES
 
@@ -164,9 +165,14 @@ class CorrelationService:
             tenant_id=tenant_id, account_bindings=resolved.defaults, verified_accounts=resolved.verified
         )
         observations = map_record(provider, kind, ctx, record)
+        # WO-15 step 2g: one registry read per record (None when the flag is off).
+        from tenancy.surfaces.assignment import registry_for_ingestion
+
+        surface_registry = await registry_for_ingestion(tenant_id)
         results = []
         for obs in observations:
-            result = await self.engine.ingest(obs, provider=provider, kind=kind)
+            stamp = observation_tenant_surface(obs, resolved.defaults, surface_registry)
+            result = await self.engine.ingest(obs, provider=provider, kind=kind, tenant_surface=stamp)
             results.append(result.summary())
         return results
 
@@ -270,3 +276,26 @@ class CorrelationService:
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def observation_tenant_surface(
+    obs: CorrelationObservation, defaults: Mapping[str, Any], registry: Any
+) -> Optional[dict[str, Any]]:
+    """The tenant surface for a correlation observation's source account (WO-15 step 2g).
+
+    The account is the one bound for the observation's provider family (a
+    verified connection or a tenant declaration); its realm is the surface
+    environment. A family with no bound account (Aether MCP tasks, for
+    example) observes no identifier and is ``unknown``. None when not stamped.
+    """
+    if registry is None:
+        return None
+    from tenancy.surfaces.assignment import assign_observed
+
+    binding = defaults.get(obs.provider_family)
+    account = str(getattr(binding, "source_account_key", "") or "").strip() if binding is not None else ""
+    realm = getattr(binding, "source_account_realm", None) if binding is not None else None
+    return assign_observed(
+        registry, {"provider_source_account": account} if account else {},
+        at=obs.occurred_at, environment=realm, path="correlation",
+    )

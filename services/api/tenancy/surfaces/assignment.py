@@ -13,6 +13,11 @@ Identifiers read from an SDK event:
 * ``page_host``: the host of ``context.page.url`` (client-reported, so it has
   the lowest precedence).
 
+Other intake paths (step 2g) call ``assign_observed`` with their own
+identifiers: the provider bridge with ``provider_source_account`` (the account's
+shop domain, else its provider id), and agent correlation with the account
+bound for the observation's provider family.
+
 A request origin is never used. When the registry cannot be read, nothing is
 stamped (the observation stays unassigned, never wrongly assigned), and the
 miss is counted.
@@ -72,6 +77,33 @@ def observed_identifiers(normalized: dict[str, Any], *, declared_site: Optional[
     return observed
 
 
+def assign_observed(
+    registry: Optional[SurfaceRegistry],
+    observed: dict[str, str],
+    *,
+    at: datetime,
+    environment: Optional[str] = None,
+    path: str = "sdk",
+) -> Optional[dict[str, Optional[str]]]:
+    """The ``context.tenant_surface`` value for one observation from any intake path, or None.
+
+    ``observed`` maps contract identifier types to the raw values the path
+    carries. None means not stamped (feature off or registry unreadable).
+    """
+    if registry is None:
+        return None
+    try:
+        assignment = assign_tenant_surface(
+            registry.surfaces, observed, at=at, mapping_version=registry.mapping_version, environment=environment)
+    except TenantSurfaceError:
+        metrics.increment("tenant_surface_assignment_failed_total",
+                          labels={"tenant_id": registry.tenant_id, "path": path})
+        return None
+    metrics.increment("tenant_surface_assignment_total",
+                      labels={"tenant_id": registry.tenant_id, "status": assignment.status, "path": path})
+    return assignment.as_context()
+
+
 def stamp_tenant_surface(
     normalized: dict[str, Any],
     registry: Optional[SurfaceRegistry],
@@ -81,21 +113,14 @@ def stamp_tenant_surface(
     environment: Optional[str] = None,
 ) -> Optional[dict[str, Optional[str]]]:
     """Add ``context.tenant_surface`` to one accepted observation; returns it (or None when not stamped)."""
-    if registry is None:
-        return None
-    try:
-        assignment = assign_tenant_surface(
-            registry.surfaces, observed_identifiers(normalized, declared_site=declared_site),
-            at=at, mapping_version=registry.mapping_version, environment=environment)
-    except TenantSurfaceError:
-        metrics.increment("tenant_surface_assignment_failed_total", labels={"tenant_id": registry.tenant_id})
+    stamp = assign_observed(registry, observed_identifiers(normalized, declared_site=declared_site),
+                            at=at, environment=environment)
+    if stamp is None:
         return None
     context = dict(normalized.get("context") or {})
-    context["tenant_surface"] = assignment.as_context()
+    context["tenant_surface"] = stamp
     normalized["context"] = context
-    metrics.increment("tenant_surface_assignment_total",
-                      labels={"tenant_id": registry.tenant_id, "status": assignment.status})
-    return context["tenant_surface"]
+    return stamp
 
 
 @dataclass
@@ -195,6 +220,6 @@ async def propose_from_ingestion(
 
 
 __all__ = [
-    "CACHE_TTL_SECONDS", "RegistryCache", "invalidate_registry", "observed_identifiers", "propose_from_ingestion",
+    "CACHE_TTL_SECONDS", "RegistryCache", "assign_observed", "invalidate_registry", "observed_identifiers", "propose_from_ingestion",
     "proposal_kind", "registry_for_ingestion", "stamp_tenant_surface", "surfaces_enabled",
 ]

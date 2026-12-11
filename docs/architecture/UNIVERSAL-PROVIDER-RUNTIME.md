@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:5c9c3d0a12e241dd693f628ca97e27fa7e719f177e4f37d87b20e25dae8d61d2"
-  "services/api/connectors/provider_runtime/": "sha256:e24a224467bb4b7ede9f108899a808fefbe99ba52ad90745955aa97dffccf40a"
+  "services/api/connectors/provider_runtime/": "sha256:2b77c95ec27bb719fc77c3470dd4ae676b55bd537634f47fd259709766d586d3"
   "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
   "services/api/main.py": "sha256:07326010a492a76c2174204cd9108141ea6fd4665d1a947214518850f8e8e83b"
@@ -213,6 +213,9 @@ Event bridge
      (+ Envelope-B `observation_envelope` when the adoption flag is on: source
      type connector/webhook, relationship and instance from the grant that
      admitted the raw record, its source/grant/`rdec_` refs, raw-record lineage)
+     (+ `context.tenant_surface` when FEATURE_TENANT_SURFACES is on: assigned
+     from the provider source account, the account record's shop domain or
+     else the provider account id; one registry read per call)
   2. SDK_EVENTS_VALIDATED outbox row in the same database transaction
   3. supervised event-outbox relay → event bus when enabled
   4. per-source ingestion outcome (accepted / duplicate / rejected) →

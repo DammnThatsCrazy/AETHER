@@ -33,12 +33,12 @@ source_hashes:
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
-  "services/api/actions/agent_correlation/engine.py": "sha256:8e8ab2b44ff02d18c2d08bee38f49ea62019e5d3ba5334382713b21a0df94d28"
+  "services/api/actions/agent_correlation/engine.py": "sha256:325354def07c0fe1c682e945f525d189e464a278fec4c23f9def2d64f365e62e"
   "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
   "services/api/actions/agent_correlation/routes.py": "sha256:b39a1fff02f7bea98246dfea994e6e2a5c55fddb72d4fa0b77003a8fee2ab699"
-  "services/api/actions/agent_correlation/service.py": "sha256:5c23fa1f216554248651e0381a262d92401ccac3179465a75e08a2381727fa7c"
+  "services/api/actions/agent_correlation/service.py": "sha256:475463159da9db11fe3e521f6bc9718a4d00db5085f1da5ef1e46b9c2f1b7baa"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -342,6 +342,12 @@ Each observation row also records `correlation_completed_at` once indexing
 and correlation finish. A repeated delivery of an observation without it (the
 first delivery failed after the save) resumes indexing and correlation, both
 idempotent, before the row counts as complete.
+
+With `FEATURE_TENANT_SURFACES` on, each new observation row also stores a
+`tenant_surface` (WO-15). It is assigned from the account bound for the
+observation's provider family, with the binding's realm as the environment. A
+family with no bound account, such as Aether MCP task registrations, is
+`unknown`. The assignment is fixed when the row is first saved.
 
 A repeated delivery stores nothing new, but it does retry the graph
 projection of every linked verdict for that observation whose checkpoint is
