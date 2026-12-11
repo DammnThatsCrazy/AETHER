@@ -17,7 +17,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from config.settings import settings
 from dependencies.providers import get_producer
 from repositories.repos import RiskOverlaySnapshotRepository
-from graph.risk_overlay.builder import build_flow_overlay, build_fraud_overlay
+from graph.risk_overlay.builder import (
+    RiskOverlaySourceNotFound,
+    build_flow_overlay,
+    build_fraud_overlay,
+)
 from graph.risk_overlay.models import RiskOverlayBuildRequest, RiskOverlayGraph
 from shared.common.common import APIResponse, ForbiddenError, NotFoundError
 from shared.events.events import Event, EventProducer, Topic
@@ -60,7 +64,11 @@ async def build_fraud_network_overlay(
         from shared.common.common import BadRequestError
         raise BadRequestError("source_type must be 'fraud_network' for this endpoint")
 
-    overlay = await build_fraud_overlay(body.tenant_id, body.source_id)
+    try:
+        overlay = await build_fraud_overlay(body.tenant_id, body.source_id)
+    except RiskOverlaySourceNotFound as exc:
+        # No snapshot and no event for a source this tenant does not have.
+        raise NotFoundError(str(exc)) from exc
 
     now = _utc_now()
     snapshot_id = str(uuid.uuid4())
@@ -74,6 +82,7 @@ async def build_fraud_network_overlay(
         "node_count": overlay.node_count,
         "edge_count": overlay.edge_count,
         "overlay_risk_score": overlay.overlay_risk_score,
+        "score_state": overlay.score_state,
         "computed_at": overlay.computed_at,
         "created_at": now,
         "metadata": body.metadata,
@@ -108,7 +117,11 @@ async def build_flow_trace_overlay(
         from shared.common.common import BadRequestError
         raise BadRequestError("source_type must be 'flow_trace' for this endpoint")
 
-    overlay = await build_flow_overlay(body.tenant_id, body.source_id)
+    try:
+        overlay = await build_flow_overlay(body.tenant_id, body.source_id)
+    except RiskOverlaySourceNotFound as exc:
+        # No snapshot and no event for a source this tenant does not have.
+        raise NotFoundError(str(exc)) from exc
 
     now = _utc_now()
     snapshot_id = str(uuid.uuid4())
@@ -122,6 +135,7 @@ async def build_flow_trace_overlay(
         "node_count": overlay.node_count,
         "edge_count": overlay.edge_count,
         "overlay_risk_score": overlay.overlay_risk_score,
+        "score_state": overlay.score_state,
         "computed_at": overlay.computed_at,
         "created_at": now,
         "metadata": body.metadata,

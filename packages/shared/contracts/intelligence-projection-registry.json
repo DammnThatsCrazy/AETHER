@@ -167,6 +167,7 @@
         "interactions",
         "findings",
         "agent_delegations",
+        "agent_timeline",
         "syndicates",
         "relationships"
       ],
@@ -300,7 +301,8 @@
         "behavior_trust",
         "behavior_market",
         "behavior_observability",
-        "lineage"
+        "lineage",
+        "agent_timeline"
       ],
       "supportedTemporalModes": [
         "window",
@@ -3363,7 +3365,8 @@
               "role": "supporting",
               "sectionIds": [
                 "evidence",
-                "state"
+                "state",
+                "agent_timeline"
               ],
               "subjectKinds": [
                 "agent",
@@ -4976,7 +4979,8 @@
               "projectionId": "profile360",
               "role": "primary",
               "sectionIds": [
-                "agent_delegations"
+                "agent_delegations",
+                "agent_timeline"
               ],
               "subjectKinds": [
                 "agent",

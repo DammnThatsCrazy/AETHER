@@ -9,6 +9,11 @@
   ``.../observations/{observation_id}/chain`` — the evidence-graded chain.
 * ``GET  /v1/observability/agent/correlation/timeline`` — the WO-13 timeline of
   what a person's agents (or one agent) did: proven links, candidates and gaps.
+* ``POST /v1/observability/agent/correlation/findings`` (and ``GET`` list/one) —
+  open a suspicious-activity finding for a person: evidence and competing
+  hypotheses labelled unusual or unexplained, never a verdict.
+* ``POST /v1/observability/agent/correlation/findings/{finding_id}/review`` —
+  a named reviewer records a conclusion; observations never change.
 * ``GET  /v1/observability/agent/correlation/catalog`` — mapped providers and roles.
 * ``POST /v1/observability/agent/correlation/mcp`` — the MCP endpoint for agents.
 """
@@ -170,6 +175,81 @@ async def agent_timeline(
         agent_entity_id=agent,
     )
     return timeline.to_dict()
+
+
+class OpenFindingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    principal_entity_id: str = Field(min_length=1, max_length=256)
+
+
+class ReviewFindingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conclusion: str = Field(pattern="^(malicious|benign|needs_more_evidence|dismissed)$")
+    evidence_refs: list[str] = Field(default_factory=list, max_length=25)
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post(f"{PREFIX}/findings")
+async def open_suspicious_activity_finding(body: OpenFindingRequest, request: Request) -> dict[str, Any]:
+    """Compose a finding from lineage, the timeline and Risk360 signals. No verdict."""
+    from actions.agent_attribution.finding import FindingError, open_finding
+    from actions.agent_attribution.reads import GovernedTimelineReads
+
+    require_permission(request, "write")
+    tenant = request.state.tenant
+    try:
+        return await open_finding(
+            active_tenant_id(request), body.principal_entity_id,
+            opened_by=getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None) or "api_key",
+            timeline_reads=GovernedTimelineReads(correlation=get_service()),
+        )
+    except FindingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(f"{PREFIX}/findings")
+async def list_suspicious_activity_findings(
+    request: Request, principal_entity_id: Optional[str] = None,
+) -> dict[str, Any]:
+    from actions.agent_attribution.finding import list_findings
+
+    require_permission(request, "read")
+    principal = (principal_entity_id or "").strip() or None
+    return {"items": await list_findings(active_tenant_id(request), principal_entity_id=principal)}
+
+
+@router.get(f"{PREFIX}/findings/{{finding_id}}")
+async def get_suspicious_activity_finding(finding_id: str, request: Request) -> dict[str, Any]:
+    from actions.agent_attribution.finding import get_finding
+
+    require_permission(request, "read")
+    finding = await get_finding(active_tenant_id(request), finding_id)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="unknown finding")
+    return finding
+
+
+@router.post(f"{PREFIX}/findings/{{finding_id}}/review")
+async def review_suspicious_activity_finding(
+    finding_id: str, body: ReviewFindingRequest, request: Request,
+) -> dict[str, Any]:
+    """Record a reviewer's conclusion. Needs ``admin`` and a named person."""
+    from actions.agent_attribution.finding import FindingError, review_finding
+
+    require_permission(request, "admin")
+    reviewer = getattr(request.state.tenant, "user_id", None)
+    if not reviewer:
+        # A conclusion must name who made it, so an API key cannot record one.
+        raise HTTPException(status_code=403, detail="a review requires an authenticated user")
+    try:
+        return await review_finding(
+            active_tenant_id(request), finding_id, conclusion=body.conclusion, reviewer=reviewer,
+            evidence_refs=body.evidence_refs, note=body.note,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="unknown finding") from exc
+    except FindingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(f"{PREFIX}/mcp")

@@ -31,9 +31,9 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5dc2cf971ba104798b68821c8e57e70f78cc97fd152b3b33dd250109295b92f2"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:f21b9ab6e012e3fff3fa42169763f6c95c35b7a233d3a105a7b67ceaca2327b7"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:d891c80676515d985d97dd7d4cb2e9c12d752f41a91bb76aac90c258d81068a7"
+  "services/api/actions/agent/": "sha256:cfeb0f134d6e56f2e4b28c037f62afa3f3f9d4711650f7f241cb9442cf3ab932"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:ec6929e20dc38db6aed884f0457655a5d042d9940e8e52ca612abe35f7ced95b"
+  "services/api/intelligence/risk360/": "sha256:8ac77f857ff76ef98318f7dd961b5d8f02db690164317092e0b7ef67c155623f"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:e5b560528ffc27f57354ecdcbd40466eb70926bdbb8b643e15d2df2e37d5c8f0"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
@@ -197,7 +197,7 @@ reported grant resolves to that stored grant, state
 denied request is also observed `agentic` risk on the agent itself, so
 `risk_summary` has an exact agent assessment. Its `risk_summary` composes canonical
 Risk360 evidence under the product frame's risk-summary binding and does not
-compute a local risk score. Agent360 no longer reads raw `obs_agent_risk_signals`
+compute a local risk score. Agent360's shared `state` section no longer lets an incomplete sibling read cap `risk_summary` (an agent with no observed capability installations has an unknown capability profile, which makes the section `partial`). When the section is `partial` and both the actor identity read and Agent360's own canonical Risk360 read are complete, in scope and tenant-exact, the section claims `risk_summary` as `available` through `slotStates`; in every other case it makes no slot claim and the section state decides the slot as before. Risk360's `evidence` section carries `tenantId` like its other sections, so that nested read can pass Agent360's exact-scope check. Agent360 no longer reads raw `obs_agent_risk_signals`
 for this slot. Its provider-level nested Risk360 reader requires exact Agent
 identity, a current analytics-consent receipt, evidence lineage, and an
 explicit `risk_summary` plus `risk360.read` authorization decision. The Agent
@@ -238,7 +238,10 @@ events by the same rule as the `source_reported_run_failure` claim, so the
 failure inventory never contradicts the claim it supports.
 Agent360 reads a canonical Agent's observed capability installations under the
 runtime reference its single active tenant-admin deployment binding maps to it;
-several active bindings leave the capability profile unknown.
+several active bindings, or a runtime reference that is also bound to another
+canonical Agent (a forward or reverse binding scan past its cap counts as
+such), leave the
+capability profile and behavior unknown.
 Execution360 derives server-recorded lifecycle elapsed time from valid,
 timezone-aware start and end timestamps and carries the lifecycle evidence
 into `latency_cost`. A new bounded join also admits canonical AI invocation

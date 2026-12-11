@@ -74,6 +74,12 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
       lineage: (agentId) => invoke('governed.lineage', { agent_id: agentId }),
       graphChanges: (subjectId, input = {}) => invoke('governed.graph_changes', { ...input, subject_id: subjectId }),
     }),
+    attribution: Object.freeze({
+      timeline: (input) => invoke('attribution.timeline', input),
+      taskChain: (taskRef) => invoke('attribution.task_chain', { task_ref: taskRef }),
+      findings: (input = {}) => invoke('attribution.findings', input),
+      finding: (findingId) => invoke('attribution.finding', { finding_id: findingId }),
+    }),
     records: Object.freeze({
       entity: (entityId, input = {}) => invoke('records.entity.get', { ...input, entity_id: entityId }),
       relationship: (sourceEntityId, targetEntityId) => invoke('records.relationship.get', {

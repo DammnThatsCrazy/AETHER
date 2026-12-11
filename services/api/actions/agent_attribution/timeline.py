@@ -98,6 +98,29 @@ class AgentTimeline:
         }
 
 
+# Gaps that mean a read failed, so the timeline is incomplete. Other gaps (an
+# unbound agent, a chain role missing) are part of a complete answer.
+INCOMPLETE_GAP_KINDS = frozenset({
+    "wallet_proofs_unreadable",
+    "agent_binding_unreadable",
+    "task_chain_unavailable",
+})
+
+
+def timeline_section_content(timeline: AgentTimeline) -> dict[str, Any]:
+    """The timeline as 360 section content, with a state Profile and Agent 360 share.
+
+    ``degraded`` when a read failed or a cap truncated it; ``available`` when it
+    has rows or gaps to show; ``empty`` only when every read succeeded and found
+    nothing.
+    """
+    incomplete = timeline.truncated or any(
+        gap.get("kind") in INCOMPLETE_GAP_KINDS for gap in timeline.gaps
+    )
+    state = "degraded" if incomplete else "available" if (timeline.rows or timeline.gaps) else "empty"
+    return {"state": state, **timeline.to_dict()}
+
+
 def wallet_ref(address: str) -> str:
     """Canonical wallet actor ref; EVM-style hex addresses compare case-insensitively."""
     value = address.strip()
@@ -241,10 +264,24 @@ def _append_task_rows(
             "wallets": _wallet_usage(node.get("actor_refs") or [], wallets),
         })
 
+    # One row per outside record, from its strongest link: an object-reference
+    # candidate outranks a time-only match to another record of the chain.
+    strongest: dict[str, tuple[dict[str, Any], str, bool]] = {}
     for link in chain.get("unproven_links") or []:
+        # A rejected verdict decided the two records are not related (for
+        # example, they carry different tasks' tokens): it is no candidate.
+        if link.get("status") == "rejected":
+            continue
         inside, outside = (link["from"], link["to"]) if link["from"] in nodes else (link["to"], link["from"])
-        node = nodes.get(outside) or {}
+        # A record already proven in this chain is shown once, as proven.
+        if outside in proven_ids:
+            continue
         near = link.get("key_kind") == "time_window" or link.get("evidence_class") == "TEMPORALLY_CORRELATED"
+        held = strongest.get(outside)
+        if held is None or (held[2] and not near):
+            strongest[outside] = (link, inside, near)
+    for outside, (link, inside, near) in strongest.items():
+        node = nodes.get(outside) or {}
         timeline.rows.append({
             **base,
             "row_id": f"verdict:{link['verdict_id']}",

@@ -438,6 +438,9 @@ class AgentLineageService:
         from actions.agent_lineage.fleet import erase_investigations
 
         counts = {**counts, "investigations": await erase_investigations(tenant_id, refs)}
+        from actions.agent_attribution.finding import erase_findings
+
+        counts = {**counts, "suspicious_activity_findings": await erase_findings(tenant_id, refs)}
         return counts
 
     async def _maybe_checkpoint(self, tenant_id: str, engine: LineageEngine, *, generation: int,

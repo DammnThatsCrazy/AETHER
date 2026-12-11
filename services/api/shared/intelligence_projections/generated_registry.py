@@ -144,7 +144,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("profile360",),
         "optionalProjectionDependencies": ("economic360", "outcome360"),
         "inputRefs": ("EntityRef", "EvidenceRef", "GraphResult", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("behavior", "behavior_authority", "behavior_decisions", "behavior_influence", "behavior_journey", "behavior_market", "behavior_observability", "behavior_risk", "behavior_trust", "behavior_value", "evidence", "interactions", "lineage", "outcomes", "policy_boundary", "state", "summary", "timeline"),
+        "outputSections": ("agent_timeline", "behavior", "behavior_authority", "behavior_decisions", "behavior_influence", "behavior_journey", "behavior_market", "behavior_observability", "behavior_risk", "behavior_trust", "behavior_value", "evidence", "interactions", "lineage", "outcomes", "policy_boundary", "state", "summary", "timeline"),
         "supportedTemporalModes": ("as_of", "relative", "window"),
         "surfaceIds": ("profile360",),
         "capabilityKeys": ("agent360.explore", "agent360.read"),
@@ -1051,7 +1051,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": [],
         "optionalProjectionDependencies": ("relationship360", "risk360"),
         "inputRefs": ("EntityRef", "EvidenceRef", "GraphSnapshotRef", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("agent_delegations", "evidence", "findings", "interactions", "journeys", "likely_next_states", "relationships", "sessions", "state", "summary", "syndicates", "timeline"),
+        "outputSections": ("agent_delegations", "agent_timeline", "evidence", "findings", "interactions", "journeys", "likely_next_states", "relationships", "sessions", "state", "summary", "syndicates", "timeline"),
         "supportedTemporalModes": ("as_of", "relative", "window"),
         "surfaceIds": ("profile360",),
         "capabilityKeys": ("profile360.explore", "profile360.read"),
@@ -2002,7 +2002,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "agent360",
                         "role": "supporting",
                         "subjectKinds": ("agent", "entity"),
-                        "sectionIds": ("evidence", "state")
+                        "sectionIds": ("agent_timeline", "evidence", "state")
                     },
                     {
                         "projectionId": "execution360",
@@ -4768,7 +4768,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                         "projectionId": "profile360",
                         "role": "primary",
                         "subjectKinds": ("agent", "entity"),
-                        "sectionIds": ("agent_delegations",)
+                        "sectionIds": ("agent_delegations", "agent_timeline")
                     }
                 ],
                 "requirement": "required"

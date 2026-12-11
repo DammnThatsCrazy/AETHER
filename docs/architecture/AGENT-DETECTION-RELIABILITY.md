@@ -15,7 +15,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agent detection and classification are unchanged; this document needs no other change.'}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
-  "config/release/feature_flags/staging.yaml": "sha256:142afd94cedb8696b641719b7661cf2666f5580ee877a1fe516e399702726d0f"
+  "config/release/feature_flags/staging.yaml": "sha256:db6096af1c3bc15fd4069ae42904627c5c93b01c4b46a3ce5a74e5080d6d5527"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -28,7 +28,7 @@ source_hashes:
   "packages/sdk/server/src/request-evidence.ts": "sha256:0c6673b18f400d3e73e36d004650d8a915e38652839aab168a638263a20fcdf9"
   "packages/sdk/web/src/types.ts": "sha256:0b12cb075729098df014e453361ce3d42c47b016db643350bc8a44dfd03344a9"
   "packages/sdk/web/src/utils/index.ts": "sha256:69d575c70eba14c95cd7f0b82659bf7db7c8c3151dbb63d05fefcb4b137412ce"
-  "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
+  "services/api/actions/agent/agent360_provider.py": "sha256:533f044b36a33975d2a9e5e377c224f5be134ae9c54d8a9d7f810873ede7ccff"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:1259d9e14c1872d705c07f75faa4ee64cab226a909788c6a2911839b8a406ee4"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
@@ -362,6 +362,12 @@ Staging turns both on (its `on` list and `task_environment`) so agent runs reach
 Agent 360 and Execution 360 in the staging proof run. Production keeps both off
 until staging passes, so production does not yet accept deployment-scoped or
 signed agent events.
+
+Staging also turns on `AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED` and
+`AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED` (its `on` list and
+`task_environment`), so registered deployments reach the graph and the
+person's Profile 360 alongside Agent 360. Production keeps both off until the
+staging proof run passes.
 
 ### 4.6 Execution verification in Agent 360
 

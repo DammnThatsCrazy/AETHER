@@ -471,3 +471,81 @@ async def test_noesis_and_decision_detail_use_grant_history(monkeypatch):
     for fn in (agent_behavior_adapter.read_agent_behavior, deployment_routes.agent_decision_detail):
         src = inspect.getsource(fn)
         assert "history_for(" in src and "active_for(" not in src, fn.__name__
+
+
+# --- WO-13 decision 1: a canonical Agent reads behavior under its bound runtime ref ---
+
+
+class _CrosswalkSource(_BehaviorOnlySource):
+    """Behavior is recorded under ``gsc-buyer``; the subject is canonical ``agent-buyer``."""
+
+    def __init__(self, model, bound):
+        super().__init__(model)
+        self.bound, self.read_refs = bound, []
+
+    async def behavior_read_model(self, tenant_id, agent_id):
+        self.read_refs.append(agent_id)
+        return await super().behavior_read_model(tenant_id, agent_id)
+
+    async def bound_runtime_refs(self, tenant_id, canonical_agent_entity_id):
+        if self.bound == "boom":
+            raise RuntimeError("binding store down")
+        return self.bound
+
+
+async def _canonical_behavior(source):
+    from actions.agent.agent360_provider import Agent360Provider
+
+    req, ctx = _projection(subject_id="agent-buyer")
+    return await Agent360Provider(source)._behavior_sections(
+        req, ctx, T, "agent-buyer", canonical_agent_id="agent-buyer")
+
+
+@pytest.mark.asyncio
+async def test_a_canonical_agent_reads_behavior_under_its_one_bound_runtime_ref(_routes):
+    source = _CrosswalkSource(agent360_behavior(_facts(_events("GS-C")), "gsc-buyer"), {"gsc-buyer"})
+    sections, claims, reasons = await _canonical_behavior(source)
+    by_id = {s.id: s for s in sections}
+    assert source.read_refs == ["gsc-buyer"] and reasons == []
+    binding = by_id["behavior"].content["binding"]
+    assert binding["agentRef"] == "gsc-buyer"
+    assert binding["agentRefBasis"] == "tenant_admin_explicit_binding"
+    assert binding["identityResolution"] == "exact_runtime_binding"
+    assert binding["canonicalAgentEntityId"] == "agent-buyer"
+    assert by_id["behavior_decisions"].state == "available" and claims
+    # A served section cites the Silver facts its data rests on, so a frame can show it.
+    evidence = by_id["behavior_journey"].content["evidence"]
+    assert evidence and {ref["source"] for ref in evidence} == {"silver_agent_execution_facts"}
+
+
+@pytest.mark.asyncio
+async def test_a_canonical_agent_with_several_bound_runtime_refs_is_unknown(_routes):
+    from actions.agent.agent360_provider import BEHAVIOR_SECTIONS
+
+    source = _CrosswalkSource(agent360_behavior(_facts(_events("GS-C")), "gsc-buyer"),
+                              {"gsc-buyer", "gsc-buyer-2"})
+    sections, _, _ = await _canonical_behavior(source)
+    assert {s.state for s in sections if s.id in BEHAVIOR_SECTIONS} == {"unknown"}
+    assert source.read_refs == []  # neither ref is picked
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_runtime_binding_degrades_behavior(_routes):
+    from actions.agent.agent360_provider import BEHAVIOR_SECTIONS
+
+    source = _CrosswalkSource(agent360_behavior(_facts(_events("GS-C")), "gsc-buyer"), "boom")
+    sections, _, reasons = await _canonical_behavior(source)
+    assert {s.state for s in sections if s.id in BEHAVIOR_SECTIONS} == {"degraded"}
+    assert reasons == ["agent_behavior_runtime_binding_unreadable"]
+
+
+@pytest.mark.asyncio
+async def test_a_runtime_ref_subject_still_reads_its_own_facts(_routes):
+    from actions.agent.agent360_provider import Agent360Provider
+
+    source = _CrosswalkSource(agent360_behavior(_facts(_events("GS-C")), "gsc-buyer"), {"other"})
+    req, ctx = _projection()
+    sections, _, _ = await Agent360Provider(source)._behavior_sections(
+        req, ctx, T, "gsc-buyer", canonical_agent_id="agent-buyer")
+    assert source.read_refs == ["gsc-buyer"]
+    assert sections[0].content["binding"]["agentRefBasis"] == "source_reported"

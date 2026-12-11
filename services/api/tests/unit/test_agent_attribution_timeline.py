@@ -202,6 +202,45 @@ def test_temporally_correlated_proven_link_is_ignored_as_proof() -> None:
     assert "obs:shop:order:7" not in [r["row_id"] for r in result["rows"]]
 
 
+def test_a_rejected_verdict_is_not_a_candidate() -> None:
+    # Different tasks' tokens: the engine decided the records are unrelated.
+    reads = FakeReads()
+    reads.chains["t-grok"]["unproven_links"].append(
+        _link("v8", "grok:report:1", "aether_mcp:task:t-claude", "rejected", "UNKNOWN", None))
+    result = _run(reads, principal_entity_id=PERSON)
+    assert "verdict:v8" not in [r["row_id"] for r in result["rows"]]
+
+
+def test_a_record_proven_in_the_chain_is_not_also_near_in_time() -> None:
+    reads = FakeReads()
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v9", "claude:report:1", "hl:fill:1", "candidate", "TEMPORALLY_CORRELATED", "time_window"))
+    result = _run(reads, principal_entity_id=PERSON)
+    ids = [r["row_id"] for r in result["rows"]]
+    assert "verdict:v9" not in ids and "obs:hl:fill:1" in ids
+
+
+def test_an_unlinked_record_near_several_chain_records_is_listed_once() -> None:
+    reads = FakeReads()
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v10", "pm:fill:9", "hl:fill:2", "candidate", "TEMPORALLY_CORRELATED", "time_window"))
+    result = _run(reads, principal_entity_id=PERSON)
+    nearby = [r for r in result["rows"] if r.get("observation_id") == "hl:fill:2"]
+    assert [r["row_id"] for r in nearby] == ["verdict:v4"]
+
+
+def test_an_object_reference_candidate_outranks_an_earlier_time_only_match() -> None:
+    reads = FakeReads()
+    # hl:fill:2 is near in time to hl:fill:1 (v4, listed first) and also
+    # matches a declared object reference from claude:report:1.
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v11", "claude:report:1", "hl:fill:2", "candidate", "TENANT_DECLARED",
+              "declared_object_ref"))
+    result = _run(reads, principal_entity_id=PERSON)
+    rows = [r for r in result["rows"] if r.get("observation_id") == "hl:fill:2"]
+    assert [(r["row_id"], r["kind"]) for r in rows] == [("verdict:v11", "candidate_record")]
+
+
 def test_subject_is_required() -> None:
     with pytest.raises(ValueError):
         asyncio.run(build_agent_timeline(T, FakeReads()))
@@ -242,7 +281,18 @@ class _Links:
 
 def _link_row(account: str, method: str, *, subject: str = PERSON, proof: Optional[str] = "ev-1") -> Any:
     return SimpleNamespace(tenant_id=T, subject_id=subject, account_ref=account,
-                           method=SimpleNamespace(value=method), proof_evidence_id=proof)
+                           method=SimpleNamespace(value=method), proof_evidence_id=proof,
+                           status=SimpleNamespace(value="active"), chain_namespace=None)
+
+
+def _proof_row(account: str, subject: str = PERSON, *, status: str = "active",
+               namespace: str = "", bound: Optional[str] = None) -> dict:
+    """A wallet_ownership_verified evidence row as the challenge flow writes it."""
+    from identity.identity.hashing import encrypt_wallet_subject_binding, hash_wallet
+
+    return {"tenant_id": T, "evidence_type": "wallet_ownership_verified", "status": status,
+            "identity_namespace": namespace, "identifier_hash": hash_wallet(account),
+            "subject_hint_ciphertext": encrypt_wallet_subject_binding(bound or subject, T)}
 
 
 def test_adapter_binds_only_active_tenant_admin_refs() -> None:
@@ -269,8 +319,111 @@ def test_adapter_wallet_control_needs_signature_method_and_evidence() -> None:
         _link_row("0xCCC", "wallet_proof", proof=None),
         _link_row("0xDDD", "wallet_proof", subject="someone-else"),
     ])
-    assert asyncio.run(GovernedTimelineReads(links=links).proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
-    assert asyncio.run(GovernedTimelineReads(links=_Links([], fail=True)).proven_wallets(T, PERSON)) is None
+    reads = GovernedTimelineReads(links=links, identity=_Identity(),
+                                  evidence=_Evidence({"ev-1": _proof_row("0xAAA")}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
+    failing = GovernedTimelineReads(links=_Links([], fail=True), identity=_Identity(), evidence=_Evidence({}))
+    assert asyncio.run(failing.proven_wallets(T, PERSON)) is None
+
+
+class _Identity:
+    """Source identities plus anonymous-id aliases keyed by the scoped raw value."""
+
+    def __init__(self, sources: Optional[list[dict]] = None,
+                 aliases: Optional[dict[str, list[dict]]] = None, fail: bool = False) -> None:
+        self.sources, self.fail = sources or [], fail
+        self.aliases = {_anon_hash(k): v for k, v in (aliases or {}).items()}
+        self._source_identities = self
+
+    async def find_many(self, *, filters: dict, limit: int) -> list[dict]:
+        if self.fail:
+            raise RuntimeError("identity down")
+        return [r for r in self.sources if all(r.get(k) == v for k, v in filters.items())][:limit]
+
+    async def find_aliases_by_signal(self, tenant_id: str, alias_type: Any, alias_hash: str) -> list[dict]:
+        return list(self.aliases.get(alias_hash, []))
+
+
+class _Evidence:
+    def __init__(self, rows: dict[str, dict]) -> None:
+        self.rows = rows
+
+    async def get_for_tenant(self, tenant_id: str, evidence_id: str) -> Optional[dict]:
+        row = self.rows.get(evidence_id)
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+
+def _anon_hash(scoped: str) -> str:
+    from identity.identity.models import IdentitySignalType
+    from identity.identity.resolver import _hash_signal
+
+    return _hash_signal(IdentitySignalType.ANONYMOUS_ID, scoped, T)[0]
+
+
+NS = "site:app-1"
+
+
+def _anon_case(*, tier: str = "deterministic", owners: tuple[str, ...] = (PERSON,),
+               proof_ns: str = NS, evidence_status: str = "active") -> GovernedTimelineReads:
+    sources = [{"tenant_id": T, "canonical_entity_id": PERSON, "anonymous_id": "anon-x",
+                "source_namespace": NS}]
+    aliases = {f"{NS}:anon-x": [{"tenant_id": T, "canonical_entity_id": o, "confidence_tier": tier}
+                                for o in owners]}
+    evidence = _Evidence({"ev-anon": _proof_row("0xEEE", "anon-x", status=evidence_status,
+                                                namespace=proof_ns)})
+    links = _Links([_link_row("0xEEE", "wallet_proof", subject="anon-x", proof="ev-anon")])
+    return GovernedTimelineReads(links=links, identity=_Identity(sources, aliases), evidence=evidence)
+
+
+def test_adapter_wallet_proof_under_deterministically_bound_anonymous_id_is_control() -> None:
+    assert asyncio.run(_anon_case().proven_wallets(T, PERSON)) == {"wallet:0xeee"}
+
+
+def test_adapter_wallet_proof_under_probabilistic_anonymous_alias_is_not_control() -> None:
+    assert asyncio.run(_anon_case(tier="probable").proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_wallet_proof_under_shared_anonymous_id_is_not_control() -> None:
+    assert asyncio.run(_anon_case(owners=(PERSON, "someone-else")).proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_wallet_proof_from_another_namespace_is_not_control() -> None:
+    # The same raw anonymous id signed in another app is a different subject.
+    assert asyncio.run(_anon_case(proof_ns="site:app-2").proven_wallets(T, PERSON)) == set()
+    assert asyncio.run(_anon_case(evidence_status="revoked").proven_wallets(T, PERSON)) == set()
+
+
+@pytest.mark.parametrize("row", [
+    _proof_row("0xAAA", status="revoked"),       # proof revoked, link row still active
+    _proof_row("0xAAA", status="expired"),
+    {**_proof_row("0xAAA"), "expires_at": "2000-01-01T00:00:00+00:00"},  # stored active, but expired
+    {**_proof_row("0xAAA"), "expires_at": "not-a-date"},                 # malformed expiry fails closed
+    _proof_row("0xFFF"),                         # proof is for another address
+    _proof_row("0xAAA", bound="someone-else"),   # proof bound to another subject
+    {"tenant_id": T, "evidence_type": "email_verified", "status": "active"},
+])
+def test_adapter_wallet_control_rechecks_the_proof_on_every_read(row: dict) -> None:
+    # The correlation binding's own rule: an active link alone is not control.
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(), evidence=_Evidence({"ev-1": row}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_too_many_source_identities_makes_wallet_control_unknown() -> None:
+    from actions.agent_attribution.reads import ANONYMOUS_SUBJECT_SCAN_LIMIT
+
+    sources = [{"tenant_id": T, "canonical_entity_id": PERSON, "anonymous_id": f"anon-{i}",
+                "source_namespace": NS} for i in range(ANONYMOUS_SUBJECT_SCAN_LIMIT + 1)]
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(sources),
+                                  evidence=_Evidence({"ev-1": _proof_row("0xAAA")}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) is None
+
+
+def test_adapter_unreadable_identity_makes_wallet_control_unknown() -> None:
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(fail=True), evidence=_Evidence({}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) is None
 
 
 def test_adapter_task_lookup_is_tenant_scoped_and_reports_truncation() -> None:
@@ -302,3 +455,118 @@ def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
     result = _run(reads, principal_entity_id=PERSON)
     task_rows = {r["row_id"] for r in result["rows"] if r["kind"] == "task"}
     assert task_rows == {"task:t-claude"}
+
+
+# --- shared section content (Profile 360 and Agent 360) --------------------
+
+
+def _content(reads: FakeReads, **kw: Any) -> dict[str, Any]:
+    from actions.agent_attribution.timeline import timeline_section_content
+
+    return timeline_section_content(asyncio.run(build_agent_timeline(T, reads, **kw)))
+
+
+def test_section_content_is_available_with_rows_and_honest_gaps() -> None:
+    content = _content(FakeReads(), principal_entity_id=PERSON)
+    assert content["state"] == "available"  # agent_unbound is an answer, not a failed read
+
+
+def test_section_content_is_degraded_when_a_read_failed() -> None:
+    reads = FakeReads()
+    reads.wallets = None
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "degraded"
+    reads = FakeReads()
+    reads.chains["t-grok"] = None
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "degraded"
+
+
+def test_section_content_is_empty_only_when_every_read_found_nothing() -> None:
+    reads = FakeReads()
+    reads.agents = []
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "empty"
+
+
+def test_a_failed_timeline_read_is_unknown_not_empty() -> None:
+    from actions.agent_attribution.reads import read_attribution_timeline
+
+    class Broken(FakeReads):
+        async def agents_for_principal(self, tenant_id, principal, limit):
+            raise RuntimeError("lineage down")
+
+    content = asyncio.run(read_attribution_timeline(T, principal_entity_id=PERSON, reads=Broken()))
+    assert content == {"state": "unknown", "reason": "agent timeline could not be read: RuntimeError"}
+
+
+# --- Agent 360 gates ---------------------------------------------------------
+
+
+def _agent360_attribution(monkeypatch, *, telemetry: bool = True, authorized: bool = True,
+                          canonical: Optional[str] = "agent-claude", time_range: Any = None):
+    import dataclasses
+    from types import SimpleNamespace
+
+    from actions.agent.agent360_provider import Agent360Provider
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "external_agent_telemetry", dataclasses.replace(
+        settings.external_agent_telemetry, enabled=telemetry, registry_enabled=telemetry))
+    subject = SimpleNamespace(kind="agent", id="claude-src-1")
+    auth = SimpleNamespace(capabilityKey="agent_behavior", policyState="allowed", tenantId=T,
+                           targetProjectionId="agent360", sourceSubject=subject)
+    request = SimpleNamespace(subject=subject, timeRange=time_range, asOf=None)
+    context = SimpleNamespace(experience360ReadAuthorizations=[auth] if authorized else [], asOf=None)
+    provider = Agent360Provider(source=object(), attribution_timeline_reads=FakeReads())
+    return asyncio.run(provider._attribution_timeline(request, context, T, canonical))
+
+
+def test_agent360_serves_the_shared_timeline_filtered_to_its_agent(monkeypatch) -> None:
+    content = _agent360_attribution(monkeypatch)
+    assert content["state"] == "available"
+    assert content["agent_entity_id"] == "agent-claude"
+    assert {row["agent_entity_id"] for row in content["rows"]} == {"agent-claude"}
+
+
+@pytest.mark.parametrize("kwargs, state", [
+    ({"telemetry": False}, "not_applicable"),
+    ({"authorized": False}, "suppressed"),
+    ({"canonical": None}, "unknown"),
+    ({"time_range": object()}, "unknown"),
+])
+def test_agent360_timeline_gates(monkeypatch, kwargs, state) -> None:
+    assert _agent360_attribution(monkeypatch, **kwargs)["state"] == state
+
+
+# --- The timeline as its own 360 section --------------------------------------
+
+
+def _subject(kind: str = "agent", id_: str = "claude-src-1"):
+    from shared.intelligence_projections import ProjectionSubject
+
+    return ProjectionSubject(kind=kind, id=id_)
+
+
+def test_the_section_cites_only_proven_rows_and_claims_its_slot() -> None:
+    from actions.agent_attribution.section import agent_timeline_section
+
+    content = _content(FakeReads(), principal_entity_id=PERSON)
+    section, claims = agent_timeline_section(content, _subject(), "actor_attribution")
+    proven = {r.get("observation_id") or r.get("task_ref")
+              for r in content["rows"] if r.get("link") == "proven"}
+    assert proven
+    assert section.id == "agent_timeline" and section.state == content["state"]
+    assert {ref["id"] for ref in section.content["evidence"]} == {
+        f"agent_correlation:{ref}" for ref in proven}
+    (claim,) = claims
+    assert claim.kind == "agent_attribution_timeline"
+    assert claim.domainSlotIds == ["actor_attribution"]
+
+
+@pytest.mark.parametrize("state", ["suppressed", "unknown", "not_applicable", "bogus"])
+def test_a_section_that_is_not_served_cites_nothing(state) -> None:
+    from actions.agent_attribution.section import agent_timeline_section
+
+    section, claims = agent_timeline_section(
+        {"state": state, "reason": "gated", "rows": [{"link": "proven", "task_ref": "t-1"}]},
+        _subject(), "actor_attribution")
+    assert section.state == (state if state != "bogus" else "unknown")
+    assert section.content["evidence"] == [] and claims == []

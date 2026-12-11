@@ -45,6 +45,10 @@ Usage:
   aether governed connection CONNECTION_ID [--json]
   aether governed lineage AGENT_ID [--json]
   aether governed graph-changes SUBJECT_ID [--since-offset N] [--limit N] [--json]
+  aether attribution timeline (--person ENTITY_ID | --agent AGENT_ID) [--json]
+  aether attribution chain TASK_REF [--json]
+  aether attribution findings [--person ENTITY_ID] [--json]
+  aether attribution finding FINDING_ID [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -251,6 +255,7 @@ async function main() {
     || area === 'profile360'
     || area === 'records'
     || area === 'governed'
+    || area === 'attribution'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -401,6 +406,44 @@ async function main() {
         operationId = 'profile360.evidence.get';
         input = { ...base, ...(options.slots ? { slots: options.slots.split(',') } : {}) };
       }
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'attribution') {
+    const USAGE = `Usage: aether attribution timeline (--person ID | --agent ID) | chain TASK_REF | findings [--person ID] | finding FINDING_ID (see aether --help)\n\n${HELP}`;
+    const optionKeys = Object.keys(options);
+    let operationId;
+    let input = {};
+    if (command === 'timeline') {
+      if (positionals.length !== 2 || optionKeys.some((k) => !['person', 'agent'].includes(k))
+          || !(options.person || options.agent)
+          || Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
+      operationId = 'attribution.timeline';
+      input = {
+        ...(options.person ? { principal_entity_id: String(options.person) } : {}),
+        ...(options.agent ? { agent_entity_id: String(options.agent) } : {}),
+      };
+    } else if (command === 'findings') {
+      if (positionals.length !== 2 || optionKeys.some((k) => k !== 'person')
+          || (options.person !== undefined && typeof options.person !== 'string')) throw new Error(USAGE);
+      operationId = 'attribution.findings';
+      input = options.person ? { principal_entity_id: String(options.person) } : {};
+    } else if (command === 'chain' || command === 'finding') {
+      if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
+      operationId = command === 'chain' ? 'attribution.task_chain' : 'attribution.finding';
+      input = command === 'chain' ? { task_ref: subcommand } : { finding_id: subcommand };
+    } else {
+      throw new Error(USAGE);
     }
     const result = await invokeAccessOperation(operationId, input, process.env);
     const output = { operation_id: operationId, data: result.data,

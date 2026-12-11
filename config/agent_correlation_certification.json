@@ -36,8 +36,20 @@
     },
     {
       "fixtures": 0,
+      "kind": "fill",
+      "provider": "hyperliquid",
+      "status": "uncertified"
+    },
+    {
+      "fixtures": 0,
       "kind": "export",
       "provider": "openai",
+      "status": "uncertified"
+    },
+    {
+      "fixtures": 0,
+      "kind": "trade",
+      "provider": "polymarket",
       "status": "uncertified"
     },
     {

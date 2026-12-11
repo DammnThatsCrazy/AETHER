@@ -67,6 +67,11 @@ settings graph into a projector). Declared in `config/environments/.env.example`
 | 6 | `AETHER_CORRELATION_FIRST_CLASS_ENABLED` | `correlation_first_class_enabled` | Correlation first-class (canonical registry, not opaque JSONB) |
 | 7 | `AETHER_SILVER_EXACT_MONEY_ENABLED` | `silver_exact_money_enabled` | Silver money via exact Decimal; missing-never-0.0, currency never `'USD'` |
 
+Staging turns on items 5 and 6 (`AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED`,
+`AETHER_CORRELATION_FIRST_CLASS_ENABLED`) in its `on` list and
+`task_environment`, alongside items 2 and 3; production keeps them off until the
+staging run passes.
+
 Derived-truth governance (item 8) has **no new flag**: it rides the pre-existing
 `AETHER_MUTATION_GATEWAY_MODE` ladder (`off | shadow | enforce`, default `off`) —
 no parallel governance knob, no production default flip.

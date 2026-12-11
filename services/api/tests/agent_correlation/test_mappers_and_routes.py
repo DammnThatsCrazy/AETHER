@@ -24,7 +24,7 @@ def test_every_registered_kind_declares_known_roles() -> None:
         for entry in kinds.values():
             assert entry.roles and entry.roles <= set(SOURCE_ROLES)
     providers = {row["provider"] for row in catalog()}
-    assert providers == {"shopify", "stripe", "ramp", "cloudflare", "openai", "aether_mcp"}
+    assert providers == {"shopify", "stripe", "ramp", "cloudflare", "openai", "aether_mcp", "hyperliquid", "polymarket"}
 
 
 def test_roles_per_vendor_follow_what_each_stream_proves() -> None:

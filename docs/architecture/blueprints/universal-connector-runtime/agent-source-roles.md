@@ -28,16 +28,16 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "scripts/certify_agent_correlation.py": "sha256:9d0bd1ef8e4e9100182487db07425f4acdb041bb55376b807d9f6dc4e3dcc5af"
-  "services/api/actions/agent_correlation/bindings.py": "sha256:a6ca53cae6bca133e09fd5a9016c2e17c436aeff086a6dc93c96f4c2d8cb3bdb"
+  "services/api/actions/agent_correlation/bindings.py": "sha256:0f096382374681626761a80e8bc75f086468f8aba0105545936e1542a00cfc4b"
   "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:17f25d536f73928ac18b8d1dfe6e3b7ca76f51e844c09eaf6d597caa5bd0df58"
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
   "services/api/actions/agent_correlation/engine.py": "sha256:8e8ab2b44ff02d18c2d08bee38f49ea62019e5d3ba5334382713b21a0df94d28"
-  "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:6f74fb42e57a1657fe5c142ccfb97944b3f0f6dcdbf3bc89f63fceb6c0faa27b"
+  "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
-  "services/api/actions/agent_correlation/routes.py": "sha256:4a28cb799c565b72d5ff9173e3f360c5d07959b94d37119d7b13339b7959c746"
+  "services/api/actions/agent_correlation/routes.py": "sha256:b39a1fff02f7bea98246dfea994e6e2a5c55fddb72d4fa0b77003a8fee2ab699"
   "services/api/actions/agent_correlation/service.py": "sha256:5c23fa1f216554248651e0381a262d92401ccac3179465a75e08a2381727fa7c"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
@@ -52,8 +52,8 @@ source_hashes:
 - **Contracts:** source roles on stream descriptors, role-pair join rules, and
   the Aether correlation token.
 - **Runtime:** vendor mappers for Shopify, Stripe, Ramp, Cloudflare, OpenAI
-  Agents, and the Aether MCP channel, plus stored tasks, observations, join
-  keys, and append-only verdicts.
+  Agents, Hyperliquid, Polymarket, and the Aether MCP channel, plus stored
+  tasks, observations, join keys, and append-only verdicts.
 - **Correlation:** an engine that correlates every new observation and a
   projector that writes only proven links to the graph.
 - **Interfaces:** REST routes and an MCP endpoint, mounted by default
@@ -153,6 +153,8 @@ is still open:
 | Shopify | `system_of_record` (orders, inventory, products); `authority_issuer` (app and connector access grants) |
 | Stripe | `system_of_record` (payments, refunds, disputes) |
 | Ramp | `system_of_record` (card transactions, bills); `authority_issuer` (card limits, spend policies, approvals) |
+| Hyperliquid | `system_of_record` (perpetual fills on a tenant wallet) |
+| Polymarket | `system_of_record` (event-contract trades on a tenant proxy wallet) |
 | Cloudflare | `network_observer` (AI gateway logs and agent traffic on tenant-owned zones) |
 | OpenAI | `agent_runtime` (traces) and `tool_bridge` (function spans) from the tenant's tracing export |
 | Grok and other platforms | `agent_runtime` and `tool_bridge` through the Aether MCP endpoint |
@@ -272,6 +274,8 @@ tenant-scoped through the authenticated tenant context and observation-only.
 | `PUT /account-bindings/{family}` | Declare the tenant's account for a provider family (scopes agent-side object IDs) |
 | `GET /tasks/{task_ref}/chain`, `GET /observations/{id}/chain` | The evidence-graded chain: observations in time order, proven links, unproven links, and gaps |
 | `GET /timeline` | The WO-13 person (or agent) timeline built over these chains: proven links, candidates and gaps side by side |
+| `POST /findings`, `GET /findings`, `GET /findings/{finding_id}` | WO-13 suspicious-activity findings for a person: evidence and open competing hypotheses labelled `unusual` or `unexplained`, never a verdict |
+| `POST /findings/{finding_id}/review` | A named admin reviewer records a conclusion; `malicious` and `benign` need evidence, and observations never change |
 | `GET /catalog` | Mapped providers, kinds, and roles; whether token issuance is available |
 | `POST /mcp` | MCP endpoint (JSON-RPC 2.0, streamable HTTP with JSON responses) |
 
@@ -289,10 +293,31 @@ way, because Grok exposes no public telemetry API.
 | `stripe` / `event` | `system_of_record` | PaymentIntent, Charge, Refund, Dispute events | Exact object refs (realm from `livemode`); tokens in metadata or description |
 | `ramp` / `transaction` | `system_of_record` | Card transaction | Exact object ref; `ramp_card:` and `ramp_user:` actors; token in memo |
 | `ramp` / `limit` | `authority_issuer` | Limit or spend program | Card and holder actors; token in display name |
+| `hyperliquid` / `fill` | `system_of_record` | One `userFillsByTime` fill plus the requested wallet as `user` (`network` `testnet` is the test realm) | Exact `order` (oid) and `transaction` (hash) refs scoped to the wallet; `wallet:` actor (which wallet traded, never who holds its keys); token in `cloid` |
+| `polymarket` / `trade` | `system_of_record` | One Data API trade | Exact `transaction` ref scoped to the proxy wallet; `wallet:` actor |
 | `cloudflare` / `ai_gateway_log` | `network_observer` | AI Gateway log | Token in metadata; gateway log ref |
 | `cloudflare` / `http_request` | `network_observer` | Tenant-exported request row (`RayID`, `EdgeStartTimestamp`, signature nonce and check) | Signed request; Ray ID |
 | `openai` / `export` | `agent_runtime`, `tool_bridge` | Agents tracing export batch | Trace token inherited by its function spans; object IDs in function input and output |
 | `aether_mcp` / `task_registered`, `tool_call_reported`, `outcome_reported` | `agent_runtime`, `tool_bridge` | Aether MCP tool calls | Token; object IDs in input and output; signature nonce |
+
+Agent-side records name a venue fill by its 0x transaction hash, as a
+`transaction` ref inside the tenant's default wallet binding for that venue;
+with no binding for the venue the hash is dropped. Venue fills cannot carry
+an Aether correlation token (a Hyperliquid `cloid` is 16 bytes), so a proven
+venue link needs a verified wallet scope. A wallet is verified (live realm)
+when an active `wallet_proof` venue account link cites
+`wallet_ownership_verified` evidence that is still active and unexpired (a
+past or malformed `expires_at` fails), belongs to the
+tenant, hashes to the link's address and namespace, and is bound to the link's
+subject; the binding's verification ref is `venue_account_link:<link_id>`, and
+the evidence is re-checked on every read. A match on a verified wallet is
+`shared_object_ref` (`DETERMINISTIC_BINDING`). A wallet that rests on the
+tenant's declaration makes the match `declared_object_ref`
+(`TENANT_DECLARED`). Once a venue has a verified wallet, records naming
+another wallet of that venue are rejected, as for any verified family; an
+unreadable link or evidence store verifies nothing. The `hyperliquid/fill` and
+`polymarket/trade` kinds are `uncertified` in the certification report until
+venue fixtures are recorded.
 
 When a record arrives, the engine:
 
@@ -329,7 +354,10 @@ Each chain observation also carries its provider-reported `actor_refs` (for
 example `wallet:<address>`). They say who the provider reports as acting, not
 who controls the account; the WO-13 person timeline
 (`actions/agent_attribution/timeline.py`) shows a wallet as controlled by a
-person only with an active wallet-signature link bound to that person.
+person only with an active wallet-signature link bound to that person, and
+it applies the same proof check as a verified wallet binding below
+(`verified_wallet_proof`): an active link row alone is not control once its
+evidence is revoked or expired.
 
 ## Verified bindings
 

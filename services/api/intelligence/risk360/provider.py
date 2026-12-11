@@ -1645,6 +1645,7 @@ class Risk360Provider:
             ),
             self._evidence_section(
                 evidence,
+                tenant_id=tenant_id,
                 source_degraded=(
                     assessment_degraded
                     or signals_degraded
@@ -2824,9 +2825,15 @@ class Risk360Provider:
         self,
         evidence: list[EvidenceRef],
         *,
+        tenant_id: str,
         source_degraded: bool,
     ) -> ProjectionSection:
-        """evidence — canonical refs, with incomplete reads kept explicit."""
+        """evidence — canonical refs, with incomplete reads kept explicit.
+
+        The section is stamped with its tenant like every other Risk360
+        section, so a nested reader (Agent 360's risk summary) can check the
+        whole response belongs to the tenant it asked about.
+        """
         warnings = (
             ["one or more canonical risk sources were unavailable; evidence may be incomplete"]
             if source_degraded
@@ -2837,6 +2844,7 @@ class Risk360Provider:
             state=("degraded" if source_degraded else "available" if evidence else "empty"),
             title="Evidence",
             content={
+                "tenantId": tenant_id,
                 "count": len(evidence),
                 "evidence": [e.model_dump(mode="json") for e in evidence],
             },
