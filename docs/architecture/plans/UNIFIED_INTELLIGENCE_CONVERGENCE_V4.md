@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope built; seeded certified chains next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope and the seeded certified chains built; the timeline's own 360 section next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -192,11 +192,31 @@ Next, in order:
    realm: an agent tool call and a venue fill naming the same transaction in
    that wallet link as `DETERMINISTIC_BINDING`. A declared wallet still gives
    `TENANT_DECLARED`.
-2. **Seeded certified chains in CI** (decision 6): Claude → wallet →
-   Hyperliquid, Claude → wallet → Polymarket, and a shopping agent →
-   Shopify/Stripe, each asserted end to end through the Profile 360 and
-   Agent 360 timelines in an `experience360` seeded scenario. The live runs
-   follow on staging at the credential step.
+2. **Seeded certified chains in CI** (decision 6): built.
+   `tests/unit/experience360/seeded_certified_chains_journey.py` drives all
+   three through public routes for one person with two agents: a signed
+   wallet challenge, wallet links to Hyperliquid and Polymarket, Claude's tool
+   calls through the MCP endpoint, the venue fills, and a shopping agent whose
+   Shopify order and Stripe payment carry its token. The CI check asserts each
+   join (venue fills `DETERMINISTIC_BINDING` under the wallet proof, order and
+   payment by token), that neither agent's records become the other's proven
+   links, and the timeline route for the person (wallet
+   `controlled_by_person`) and each agent (wallet `used_in_task`). Building it
+   found and fixed two timeline defects: rejected verdicts were listed as
+   candidates, and a record could appear twice. The live runs follow on
+   staging at the credential step.
+
+   **Timeline as its own 360 section (next).** The run also showed that the
+   Profile 360 and Agent 360 copies do not reach Experience360 frames: a frame
+   shows only a slot's `available` sections, and each copy sits inside a
+   section whose state it never changes (Agent 360's `timeline` section is not
+   bound to any slot at all). The fix is a dedicated section in each
+   projection, with the timeline's own state, bound to Profile 360
+   `agent_delegations` and Agent 360 `actor_attribution`; the seeded journey
+   then asserts it through the frames. A second gap: a wallet proof binds the
+   subject named at challenge time, and the timeline matches wallet links by
+   the person's entity ID, so a proof made under an anonymous ID does not yet
+   count for the person.
 3. **Behaviour-fact crosswalk** (decision 1): join agent behaviour facts
    reported under a source agent reference to the canonical agent through the
    same exact bindings, so Agent 360 `risk_summary` and the agent-scoped

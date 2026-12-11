@@ -1,0 +1,134 @@
+"""CI check for the seeded WO-13 certified chains (decision 6), through public routes.
+
+One person, two agents, three chains:
+
+* Claude → wallet → Hyperliquid and Claude → wallet → Polymarket: the person
+  signs a wallet challenge and links the wallet to both venues, so each venue
+  fill joins the Claude tool call naming its transaction as a deterministic
+  binding, and the person's timeline shows the wallet as controlled by them;
+* shopping agent → Shopify / Stripe: the order and the payment carry the task's
+  correlation token.
+
+Records of one agent never become proven links of the other, a rejected verdict
+is never shown as a candidate, and the agent-only view never claims control of
+the wallet.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+CLAUDE, SHOPPER = "cc-claude-trader", "cc-shopping-agent"
+PROOF_CLASSES = {"DETERMINISTIC_BINDING", "CRYPTOGRAPHICALLY_ATTESTED"}
+
+
+@pytest.fixture(scope="module")
+def journey() -> dict:
+    completed = subprocess.run(
+        [sys.executable, "-W", "ignore", str(HERE / "seeded_certified_chains_journey.py")],
+        capture_output=True, text=True, timeout=600, check=False,
+    )
+    marker = "SEEDED_JOURNEY_RESULT "
+    for line in completed.stdout.splitlines():
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    pytest.fail(f"certified chains journey produced no result\nexit={completed.returncode}\n"
+                f"stdout tail:\n{completed.stdout[-3000:]}\nstderr tail:\n{completed.stderr[-3000:]}")
+
+
+def _links(journey: dict, provider: str) -> dict[str, dict]:
+    (observation,) = journey["observations"][provider]["observations"]
+    return {link["other_observation_id"]: link for link in observation["links"]}
+
+
+def _effects(timeline: dict) -> dict[str, dict]:
+    return {row["provider_family"]: row for row in timeline["rows"]
+            if row["kind"] == "effect" and row["link"] == "proven"}
+
+
+def test_every_step_is_accepted(journey):
+    assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
+    assert journey["agent_batch"] == 7
+
+
+def test_the_wallet_proof_links_the_wallet_to_both_venues(journey):
+    assert journey["wallet_proof"]["status"] == "verified"
+    for venue in ("hyperliquid", "polymarket"):
+        link = journey["links"][venue]
+        assert (link["method"], link["status"], link["account_ref"]) == ("wallet_proof", "active", journey["wallet"])
+        assert {"provider_family": venue, "source_account_realm": "live", "verified": True,
+                "binding_source": "wallet_proof"} in journey["bindings"]
+
+
+@pytest.mark.parametrize("provider,call", [("hyperliquid", "cc-call-hl-1"), ("polymarket", "cc-call-pm-1")])
+def test_each_venue_fill_joins_the_claude_call_naming_its_transaction(journey, provider, call):
+    link = _links(journey, provider)[f"aether_mcp:tool_call:anthropic_claude:{call}"]
+    assert (link["key_kind"], link["evidence_class"], link["status"]) == (
+        "shared_object_ref", "DETERMINISTIC_BINDING", "linked")
+
+
+@pytest.mark.parametrize("provider", ["shopify", "stripe"])
+def test_the_order_and_payment_join_the_shopping_task_by_token(journey, provider):
+    links = _links(journey, provider)
+    task = links[f"aether_mcp:task:{journey['tasks']['shopper']}"]
+    assert (task["key_kind"], task["evidence_class"], task["status"]) == (
+        "aether_correlation_token", "DETERMINISTIC_BINDING", "linked")
+    # The other agent's records carry another token: rejected, never linked.
+    assert all(link["status"] != "linked" for other, link in links.items() if "anthropic_claude" in other)
+
+
+def test_each_chain_holds_only_its_own_proven_records(journey):
+    claude = journey["chains"]["claude"]
+    shopper = journey["chains"]["shopper"]
+    assert {"hyperliquid", "polymarket"} <= {o["provider"] for o in claude["observations"]}
+    assert not {"shopify", "stripe"} & {o["provider"] for o in claude["observations"]}
+    assert {"shopify", "stripe"} <= {o["provider"] for o in shopper["observations"]}
+    assert not {"hyperliquid", "polymarket"} & {o["provider"] for o in shopper["observations"]}
+    for chain in (claude, shopper):
+        assert chain["proven_links"] and all(l["evidence_class"] in PROOF_CLASSES for l in chain["proven_links"])
+
+
+def test_the_person_timeline_shows_all_three_chains_centred_on_the_person(journey):
+    timeline = journey["timeline"]["person"]
+    effects = _effects(timeline)
+    assert {"hyperliquid", "polymarket", "shopify", "stripe"} <= set(effects)
+    for venue in ("hyperliquid", "polymarket"):
+        assert effects[venue]["agent_entity_id"] == CLAUDE
+        assert effects[venue]["wallets"] == [{
+            "wallet": f"wallet:{journey['wallet']}", "relationship": "controlled_by_person",
+            "basis": "active wallet-signature proof bound to the person"}]
+    for provider in ("shopify", "stripe"):
+        assert effects[provider]["agent_entity_id"] == SHOPPER
+    tasks = {row["agent_entity_id"] for row in timeline["rows"] if row["kind"] == "task"}
+    assert tasks == {CLAUDE, SHOPPER}
+
+
+def test_rejected_verdicts_and_duplicates_never_appear_as_rows(journey):
+    for timeline in journey["timeline"].values():
+        assert not [r for r in timeline["rows"] if r["link"] == "rejected"]
+        nearby = [(r["task_ref"], r["observation_id"]) for r in timeline["rows"] if r["kind"] == "nearby_record"]
+        assert len(nearby) == len(set(nearby))
+        proven = {(r["task_ref"], r.get("observation_id")) for r in timeline["rows"] if r["link"] == "proven"}
+        assert not proven & set(nearby)
+
+
+def test_each_agent_view_is_its_own_rows_without_wallet_control(journey):
+    claude = journey["timeline"][CLAUDE]
+    shopper = journey["timeline"][SHOPPER]
+    assert set(_effects(claude)) == {"hyperliquid", "polymarket"}
+    assert set(_effects(shopper)) == {"shopify", "stripe"}
+    for row in claude["rows"] + shopper["rows"]:
+        for usage in row.get("wallets") or []:
+            assert usage["relationship"] != "controlled_by_person"
+
+
+def test_the_person_and_agent_frames_are_served(journey):
+    assert journey["profile_id"]
+    assert set(journey["frames"]) == {f"profile360:{journey['profile_id']}",
+                                      f"agent360:{CLAUDE}", f"agent360:{SHOPPER}"}

@@ -202,6 +202,33 @@ def test_temporally_correlated_proven_link_is_ignored_as_proof() -> None:
     assert "obs:shop:order:7" not in [r["row_id"] for r in result["rows"]]
 
 
+def test_a_rejected_verdict_is_not_a_candidate() -> None:
+    # Different tasks' tokens: the engine decided the records are unrelated.
+    reads = FakeReads()
+    reads.chains["t-grok"]["unproven_links"].append(
+        _link("v8", "grok:report:1", "aether_mcp:task:t-claude", "rejected", "UNKNOWN", None))
+    result = _run(reads, principal_entity_id=PERSON)
+    assert "verdict:v8" not in [r["row_id"] for r in result["rows"]]
+
+
+def test_a_record_proven_in_the_chain_is_not_also_near_in_time() -> None:
+    reads = FakeReads()
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v9", "claude:report:1", "hl:fill:1", "candidate", "TEMPORALLY_CORRELATED", "time_window"))
+    result = _run(reads, principal_entity_id=PERSON)
+    ids = [r["row_id"] for r in result["rows"]]
+    assert "verdict:v9" not in ids and "obs:hl:fill:1" in ids
+
+
+def test_an_unlinked_record_near_several_chain_records_is_listed_once() -> None:
+    reads = FakeReads()
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v10", "pm:fill:9", "hl:fill:2", "candidate", "TEMPORALLY_CORRELATED", "time_window"))
+    result = _run(reads, principal_entity_id=PERSON)
+    nearby = [r for r in result["rows"] if r.get("observation_id") == "hl:fill:2"]
+    assert [r["row_id"] for r in nearby] == ["verdict:v4"]
+
+
 def test_subject_is_required() -> None:
     with pytest.raises(ValueError):
         asyncio.run(build_agent_timeline(T, FakeReads()))

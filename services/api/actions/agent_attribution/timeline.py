@@ -264,8 +264,18 @@ def _append_task_rows(
             "wallets": _wallet_usage(node.get("actor_refs") or [], wallets),
         })
 
+    listed: set[str] = set()
     for link in chain.get("unproven_links") or []:
+        # A rejected verdict decided the two records are not related (for
+        # example, they carry different tasks' tokens): it is no candidate.
+        if link.get("status") == "rejected":
+            continue
         inside, outside = (link["from"], link["to"]) if link["from"] in nodes else (link["to"], link["from"])
+        # A record already proven in this chain is shown once, as proven, and
+        # an unlinked record near several of the chain's records is listed once.
+        if outside in proven_ids or outside in listed:
+            continue
+        listed.add(outside)
         node = nodes.get(outside) or {}
         near = link.get("key_kind") == "time_window" or link.get("evidence_class") == "TEMPORALLY_CORRELATED"
         timeline.rows.append({

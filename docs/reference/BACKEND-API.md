@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:75cb58ae561ac202dee6fc670dce5e59a8eed507ca858e1d00c1538eeae84ece"
+  "services/api/actions/": "sha256:bb9931ee1622282044717bfb066856de8a24d46ad5a1564cfe979bffade9a0e6"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -4860,9 +4860,11 @@ The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read t
 - `near_in_time_not_linked`: a record joined only by time, listed with the gap reason.
 - `candidate`: any other weaker match.
 
+A verdict the engine `rejected` (for example, records carrying different tasks' tokens) is not a candidate and has no row. A record already proven in the task's chain appears once, as proven, and an unlinked record near several of the chain's records is listed once.
+
 Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
 
-The same timeline is served inside the 360s, each copy with its own `state`. A copy is `degraded` when a binding, chain or wallet-proof read failed or a cap truncated it, `available` when it has rows or gaps to show, `empty` only when every read succeeded and found nothing, and `unknown` (with the reason) when the timeline could not be built. Profile 360 puts it in the person's `agent_delegations` section as `agentTimeline`, beside `principalAgents`. Agent 360 puts it in the `timeline` section as `attribution`, filtered to the exact canonical agent; a runtime reference that does not resolve to exactly one canonical agent is `unknown`. Both use the `agent_behavior` (`agent:manage`) read authorization. Agent 360 also needs external agent telemetry enabled (otherwise `not_applicable`). Both copies are current state: with a time window they are `unknown`. Neither copy changes the state of the section that holds it.
+The same timeline is served inside the 360s, each copy with its own `state`. A copy is `degraded` when a binding, chain or wallet-proof read failed or a cap truncated it, `available` when it has rows or gaps to show, `empty` only when every read succeeded and found nothing, and `unknown` (with the reason) when the timeline could not be built. Profile 360 puts it in the person's `agent_delegations` section as `agentTimeline`, beside `principalAgents`. Agent 360 puts it in the `timeline` section as `attribution`, filtered to the exact canonical agent; a runtime reference that does not resolve to exactly one canonical agent is `unknown`. Both use the `agent_behavior` (`agent:manage`) read authorization. Agent 360 also needs external agent telemetry enabled (otherwise `not_applicable`). Both copies are current state: with a time window they are `unknown`. Neither copy changes the state of the section that holds it. Because an Experience360 frame shows only a slot's `available` sections, frames do not yet carry either copy reliably; the timeline route is the complete read until the timeline has its own section.
 
 Only links with proof-class evidence project to the graph, as `CORRELATED_ACROSS_SOURCES` edges. See `docs/architecture/blueprints/universal-connector-runtime/agent-source-roles.md`.
 
