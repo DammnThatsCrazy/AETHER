@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
   "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
-  "services/api/intelligence/": "sha256:c7ca20ed00a849cd1092abe53039f6b61fff5eb7d96e88051f381e89f9299762"
+  "services/api/intelligence/": "sha256:d6319b7a51dc6b3732c778033c9135d7900131f97f7dcd1f59c193fc3d9469c5"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -2627,8 +2627,9 @@ on `silver_identity_evidence_facts.surface` since revision
 count). Each person
 then receives an `identity` RiskSignal (source `shared_device_context`) citing
 that edge's own sighting event ids; when the edge already exists, the signals
-keep citing the evidence persisted on it (and its observation time), and are
-left unchanged when that edge cannot be read. With analytics consent for both endpoints,
+keep citing the evidence persisted on it, and their `observed_at` is the edge's
+own observation time (later sightings do not advance it); they are left
+unchanged when that edge or its time cannot be read. With analytics consent for both endpoints,
 the slot is available as correlated context. Policy, freshness, trust,
 propagation, contagion and causality stay disclosed as unestablished.
 

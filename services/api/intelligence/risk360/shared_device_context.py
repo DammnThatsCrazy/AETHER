@@ -170,18 +170,20 @@ async def infer_shared_device_context(tenant_id: str, device_id: str) -> dict[st
                 # The edge keeps the evidence it was first written with; the
                 # signals must cite that evidence, or Risk/Social360 can no
                 # longer bind them to the edge's relationship facts once the
-                # bounded sighting read moves past it. Unreadable: keep the
-                # signals already written.
+                # bounded sighting read moves past it. ``observed_at`` is then
+                # the edge's own time, not the newest sighting's. Edge or its
+                # time unreadable: keep the signals already written.
                 persisted = await persisted_edge_evidence(result.assertion)
                 if persisted is None:
                     continue
-                evidence_ids = sorted(set(persisted[0]))
                 try:
                     edge_at = datetime.fromisoformat(str(persisted[1] or "").replace("Z", "+00:00"))
                 except ValueError:
-                    edge_at = None
-                if edge_at is not None and edge_at.utcoffset() is not None:
-                    latest = edge_at.astimezone(timezone.utc)
+                    continue
+                if edge_at.utcoffset() is None:
+                    continue
+                evidence_ids = sorted(set(persisted[0]))
+                latest = edge_at.astimezone(timezone.utc)
             for subject, other in ((source, target), (target, source)):
                 signal = RiskSignal(
                     signal_id=_signal_id(tenant_id, subject, other, device_id),

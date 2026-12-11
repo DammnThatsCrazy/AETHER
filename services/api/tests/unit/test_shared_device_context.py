@@ -147,6 +147,8 @@ def test_identity_evidence_surface_column_is_migrated() -> None:
 @pytest.mark.parametrize("persisted, expected_refs", [
     ((["ev-old-1", "ev-old-2"], "2026-11-01T09:00:00+00:00"), {"ev-old-1", "ev-old-2"}),  # edge's own evidence
     (None, None),                                                                      # unreadable: keep prior
+    ((["ev-old-1"], None), None),                                                      # edge time missing: keep prior
+    ((["ev-old-1"], "2026-11-01T09:00:00"), None),                                     # naive edge time: keep prior
 ])
 async def test_an_existing_edge_keeps_its_signals_on_its_own_evidence(
     wired, monkeypatch, persisted, expected_refs,
