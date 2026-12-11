@@ -79,7 +79,49 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
 | WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | closed 2026-12-11 without the live staging chains, which run in the staging pass after WO-15. Built: the shared timeline in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope; the seeded certified chains and the timeline's own 360 section; the behaviour-fact crosswalk; the suspicious-activity finding; the narrowed bring-your-own-model query. Fixed: the anonymous-ID wallet proof gap; Agent 360 `risk_summary` no longer capped by an unknown capability profile |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
-| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | open — decisions recorded 2026-12-11; contracts first, then build. Staging and promotion run after it, together with the WO-13 live chains |
+| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | partial — building on draft PR 918 (`development-next` → `development`). Done: contracts (step 1); surface registry and routes, assignment at SDK ingestion, auto-proposal and the resumable backfill (steps 2a–2d). In progress: the identity policy input and decision-ledger fields (2e). See "WO-15 build status". Staging and promotion run after it, together with the WO-13 live chains |
+
+### What's next, in order (2026-12-11)
+
+Work runs in this order. Each item names its gate, and an item starts when the
+one before it reaches its gate. Credentials and staging access are set up
+once, at item 5.
+
+1. **WO-15 step 2: finish the tenant surface foundation.** Sub-steps 2e–2g
+   in "WO-15 build status". Gate: every sub-step's acceptance passes in CI.
+2. **WO-15 step 3: the communication workstreams.** Sub-steps 3.1–3.8 run in
+   parallel against the locked contracts. Gate:
+   - `backend_reachability` passes without an allow-list entry;
+   - each workstream's acceptance passes.
+3. **WO-15 step 4: the seeded acceptance journey and Access Kit reads in
+   CI.** Gate: the journey in step 4 of the release plan passes through the
+   360 frames, the graph and Access Kit reads.
+4. **Merge PR 918.** Gate:
+   - `make verification-disposition BASE=origin/development EXECUTE=1` passes;
+   - the PR is marked ready, and the single `ci / verdict` is green.
+5. **Credentials and staging access.** Gate: the user approves each staging
+   step. Staging flag changes also need user approval.
+6. **The staging pass**, as one promotion:
+   - the WO-13 live chains (Claude → Phantom/MetaMask → Hyperliquid/Polymarket,
+     the delegated shopping task, the suspicious fleet);
+   - WO-15 on a design partner;
+   - WO-02 parity evidence;
+   - the WO-05 real-device run;
+   - the WO-12 representative scenarios;
+   - the 250k lineage tier on staging.
+
+   Gate: the acceptance scenarios below pass on durable infrastructure.
+7. **Release decisions:**
+   - WO-11: hosted Access Kit enablement and the npm release;
+   - WO-01 enforce per gate, after shadow review;
+   - the production flags from decision 6.
+8. **WO-08:** close the remaining partial slots as each slot's runtime
+   capability lands.
+9. **WO-14:** repository presentation.
+10. **After staging:** the 500k and 1M lineage tiers.
+
+The staging → `main` merge and every production deploy need the user's
+explicit approval.
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
 
@@ -682,6 +724,44 @@ complete account.
 
 Status: decisions recorded (WO-15 decisions 7–25); not started.
 
+### WO-15 build status (2026-12-11)
+
+Branch `development-next`, draft PR 918 into `development`. Everything sits
+behind `FEATURE_TENANT_SURFACES` (off everywhere). `FEATURE_AGENT_COMMUNICATIONS`
+is added in step 3, together with its first reader.
+
+| Step | Scope | State | Commits / evidence |
+|---|---|---|---|
+| 1 | Contracts: `tenant-surface-registry.json` and `agent-communication-vocabulary.json`, their Python bindings, and binding-equality tests | done | c6605333; 25 contract tests |
+| 2a | Registry per tenant (tenant configuration, compare-and-set on `revision`); cross-tenant identifier claims; propose, confirm, rename, identifiers, merge and retire; pair policy and check; assignment dry run; `/v1/tenant-surfaces/*` | done | 69aa4795; registry tests |
+| 2b | Assignment at SDK ingestion: `/v1/batch` and `/v2/batch` stamp `context.tenant_surface` (`id`, `status`, `rule`, `mapping_version`) from the bound site key and the page host; 60-second per-tenant cache cleared on save; an unreadable registry stamps nothing | done | df7d8cb1; every batch ingestion test (425) passes |
+| 2c | Auto-proposal: a bound site key no surface has held becomes `proposed` (kind from the key's SDK platform). Page hosts never create surfaces, and retired keys are not proposed again | done | 82693d35 |
+| 2d | Backfill: durable `tenant_surfaces.backfill` job with keyset pages over Bronze and a checkpoint per page; restarts on a new `mapping_version`; changed assignments become correction rows with dated history (Bronze immutable); admin enqueue and status routes | done | 8a0c0f60 |
+| 2e | Identity policy input: before a merge or alias link, the resolver checks `identity_link` for the event's surface against the surfaces of the entities it would join. A blocked pair keeps the identities apart (outcome `restricted`, never a silent merge). Decisions record the ledger fields `tenant_surface_ids`, `policy_result`, `policy_version`, `supersedes_decision_id` and `restricted_reason`. Aliases record the surface they were observed on | in progress | none yet |
+| 2f | Projections and readiness: Profile, Episode, Relationship and Population 360 read surfaces from effective assignments (correction, else stamp); `journey` and `aggregate_metric` are checked per pair; WO-13 timeline and finding rows carry `tenant_surface_id`; Risk evidence cites it; a readiness check reports surfaces awaiting confirmation and backfill currency | to do | none yet |
+| 2g | Other intake paths: provider and webhook records (`provider_source_account`), app records (`app_id`), MCP and Access Kit reports, and imports (`offline_import`) are assigned on the same contract | to do | none yet |
+| 3.1 | Capture: OTel GenAI ingest, MCP and Access Kit reports, the A2A gateway tap, and shared-resource audit (read/write with revision) | to do | none yet |
+| 3.2 | Resolution through the deployment crosswalk (sender and recipients); unresolved recipients stay unresolved | to do | none yet |
+| 3.3 | A2A graph relationships through `GraphMutationGateway` | to do | none yet |
+| 3.4 | Renderer: language detection, translation by the existing model runtime (cache per digest and language), decoders, labelled interpretation layer | to do | none yet |
+| 3.5 | Structural analysis: fingerprints, clusters, inferred swarms, dark channels, covert-text heuristics, language-mix alerts | to do | none yet |
+| 3.6 | Pattern Discovery kinds, finding observations and ops alerts (off-roster contact; never blocking) | to do | none yet |
+| 3.7 | Governance: `agent_payload` permission with audited opens, retention presets, erasure planes for bodies, translations and caches, per-tenant model budget meter, review-verdict loop | to do | none yet |
+| 3.8 | UI: lens views, message detail with an original/translation toggle, swarm graph | to do | none yet |
+| 4 | Seeded acceptance journey and Access Kit reads in CI (release plan step 4) | to do | none yet |
+| 5 | Staging with the WO-13 live chains, then promotion | after merge | none yet |
+
+Known gaps until the steps above land:
+
+- `backend_reachability` reports `shared/agent_communication/*` as
+  unreachable until step 3 imports it. No allow-list entry is added.
+- Until 2e, a surface is a label only: the identity resolver does not yet
+  consult the pair policy.
+- Correction rows are classed as non-subject data. They hold an event id and
+  a surface assignment; erasure tombstones the Bronze events they point to.
+- Auto-proposed surfaces are `live`, because keys carry no test/live marker
+  today.
+
 ### WO-15 release plan
 
 1. **Contracts.**
@@ -764,6 +844,7 @@ Order: finish C2, C4, F and AX, then the v4 work orders in phase order.
 | II — Identity, relationships, populations | WO-04 – WO-07 | Cross-device and multi-agent scenarios pass; records and qualification are evidence-backed |
 | III — Intelligence productization | WO-08 – WO-10 | Required slots and customer/operator reads meet their per-slot contracts |
 | IV — Access and release | WO-11, WO-12 | Credentialed staging, hosted access, real hydration, failure recovery, tenant isolation |
+| V — Attribution and communication | WO-13, WO-15 | Seeded journeys pass in CI; the live WO-13 chains and WO-15 run in the staging pass |
 
 ## Acceptance scenarios (staging)
 
