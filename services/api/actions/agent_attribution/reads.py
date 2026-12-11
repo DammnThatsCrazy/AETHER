@@ -9,7 +9,7 @@ from actions.agent_attribution.timeline import wallet_ref
 BINDING_SCAN_LIMIT = 50
 WALLET_METHOD = "wallet_proof"
 # Anonymous ids recorded on a person's source identities that are checked as
-# wallet-proof subjects. Beyond this the read stops; it never guesses.
+# wallet-proof subjects. Beyond this, wallet control is unknown; it never guesses.
 ANONYMOUS_SUBJECT_SCAN_LIMIT = 50
 WALLET_EVIDENCE_TYPE = "wallet_ownership_verified"
 
@@ -159,7 +159,9 @@ class GovernedTimelineReads:
         """
         try:
             anonymous = await self._anonymous_subjects(tenant_id, principal_entity_id)
-            wallets = self._wallet_refs(
+            if anonymous is None:
+                return None
+            wallets = await self._verified_wallets(
                 tenant_id, principal_entity_id,
                 await self._link_service().list_links(
                     tenant_id, subject_id=principal_entity_id, active_only=True,
@@ -170,7 +172,7 @@ class GovernedTimelineReads:
                     tenant_id, subject_id=subject, active_only=True,
                 )
                 for link in links:
-                    if not self._wallet_refs(tenant_id, subject, [link]):
+                    if not await self._verified_wallets(tenant_id, subject, [link]):
                         continue
                     if await self._proof_namespace(tenant_id, link.proof_evidence_id) in namespaces:
                         wallets.add(wallet_ref(link.account_ref))
@@ -178,15 +180,22 @@ class GovernedTimelineReads:
             return None
         return wallets
 
-    @staticmethod
-    def _wallet_refs(tenant_id: str, subject_id: str, links: Any) -> set[str]:
-        return {
-            wallet_ref(link.account_ref) for link in links
-            if getattr(link, "tenant_id", None) == tenant_id
-            and getattr(link, "subject_id", None) == subject_id
-            and str(getattr(link.method, "value", link.method)) == WALLET_METHOD
-            and link.proof_evidence_id
-        }
+    async def _verified_wallets(self, tenant_id: str, subject_id: str, links: Any) -> set[str]:
+        """Wallets whose link carries a live proof: the correlation binding's own rule.
+
+        The evidence is re-checked on every read (still active, hashes to the
+        address, bound to the link's subject), so a revoked or expired proof is
+        never shown as control even while its link row stays active.
+        """
+        from actions.agent_correlation.bindings import verified_wallet_proof
+
+        out: set[str] = set()
+        for link in links:
+            if getattr(link, "subject_id", None) != subject_id:
+                continue
+            if await verified_wallet_proof(self._evidence_repo(), tenant_id, link):
+                out.add(wallet_ref(link.account_ref))
+        return out
 
     async def _proof_namespace(self, tenant_id: str, evidence_id: str) -> Optional[str]:
         row = await self._evidence_repo().get_for_tenant(tenant_id, evidence_id)
@@ -201,16 +210,23 @@ class GovernedTimelineReads:
 
     async def _anonymous_subjects(
         self, tenant_id: str, principal_entity_id: str
-    ) -> dict[str, set[str]]:
-        """Raw anonymous ids that resolve exactly to the person, with their namespaces."""
+    ) -> Optional[dict[str, set[str]]]:
+        """Raw anonymous ids that resolve exactly to the person, with their namespaces.
+
+        ``None`` when the person has more source identities than one scan
+        reads: a proof under an unread anonymous id would be missed, so wallet
+        control is unknown rather than silently incomplete.
+        """
         from identity.identity.models import IdentitySignalType
         from identity.identity.resolver import _hash_signal
 
         repo = self._identity_repo()
         rows = await repo._source_identities.find_many(
             filters={"tenant_id": tenant_id, "canonical_entity_id": principal_entity_id},
-            limit=ANONYMOUS_SUBJECT_SCAN_LIMIT,
+            limit=ANONYMOUS_SUBJECT_SCAN_LIMIT + 1,
         )
+        if len(rows or []) > ANONYMOUS_SUBJECT_SCAN_LIMIT:
+            return None
         candidates: dict[str, set[str]] = {}
         for row in rows or []:
             if not (

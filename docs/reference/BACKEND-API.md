@@ -44,12 +44,12 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:706bbb3d0109edbd0baf7c22a7485088cb3fae8d6ba63d31bdb228b54579bfec"
+  "services/api/actions/": "sha256:5dccdf7f6733e544df0e019237272f2457f70dd4034e928555bc811e0fdca129"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
+  "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
   "services/api/identity/": "sha256:c4afc9588204f581a8a6d629d826061e2d41999cd1636f5b265dfb7f2a84b3d3"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:53f01d2ce68b4d02756a710f73bf2cf938176d0e6dbb089216b7a4405673de03"
@@ -4865,7 +4865,7 @@ The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read t
 
 A verdict the engine `rejected` (for example, records carrying different tasks' tokens) is not a candidate and has no row. A record already proven in the task's chain appears once, as proven, and an unlinked record near several of the chain's records is listed once.
 
-Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. The link's subject is the one the proof was signed under: the person's entity ID, or an anonymous ID whose active `anonymous_id` alias is deterministic, held by no other entity, and in the identity namespace the proof was issued in. A probabilistic or shared anonymous alias never makes a wallet controlled. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
+Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. The link's subject is the one the proof was signed under: the person's entity ID, or an anonymous ID whose active `anonymous_id` alias is deterministic, held by no other entity, and in the identity namespace the proof was issued in. A probabilistic or shared anonymous alias never makes a wallet controlled. Every link's proof is re-checked on each read with the same rule as a verified wallet binding (evidence still active, hashing to the address, bound to the link's subject), so a revoked or expired proof is never control while its link row stays active. A person with more source identities than one scan reads has unknown wallet control rather than an incomplete answer. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
 
 The same timeline is served inside the 360s, each copy with its own `state`. A copy is `degraded` when a binding, chain or wallet-proof read failed or a cap truncated it, `available` when it has rows or gaps to show, `empty` only when every read succeeded and found nothing, and `unknown` (with the reason) when the timeline could not be built. Each copy is its own `agent_timeline` section, and the section state is the timeline state (`actions/agent_attribution/section.py`). Profile 360 serves it for a person entity across their agents, and its frame binds it to the `agent_delegations` slot. Agent 360 serves it filtered to the exact canonical agent; a runtime reference that does not resolve to exactly one canonical agent is `unknown`. Its frame binds it to the `actor_attribution` slot. Both use the `agent_behavior` (`agent:manage`) read authorization, and without it the section is `suppressed`. Profile 360 also needs an exact tenant entity (otherwise `unknown`), and both need external agent telemetry enabled (otherwise `not_applicable`). Both copies are current state: with a time window they are `unknown`. When a copy is `available` or `degraded`, it lists one evidence reference per proven row (`agent_correlation:<observation or task ref>`) and emits one observed `agent_attribution_timeline` claim routed to its slot. Reported, candidate and near-in-time rows are shown but never cited. Experience360 frames therefore show the timeline whenever it is `available`, whatever the state of the sibling sections.
 
@@ -5083,14 +5083,21 @@ These endpoints are gated by feature flags (`FEATURE_FRAUD_NETWORKS`, `FEATURE_F
 | GET | `/v1/flow-trace/{trace_id}/sinks` | `fraud:read` | Sink nodes |
 | GET | `/v1/flow-trace/{trace_id}/cycles` | `fraud:read` | Detected cycle nodes |
 
-### Risk Overlay (`/v1/risk-overlay/*`)
+### Risk Overlay (`/v1/risk-overlays/*`)
 
 | Method | Path | Permission | Description |
 |--------|------|-----------|-------------|
-| POST | `/v1/risk-overlay/fraud` | `fraud:write` | Build risk overlay from fraud network |
-| POST | `/v1/risk-overlay/flow` | `fraud:write` | Build risk overlay from flow trace |
-| GET | `/v1/risk-overlay` | `fraud:read` | List overlay snapshots |
-| GET | `/v1/risk-overlay/{overlay_id}` | `fraud:read` | Get overlay snapshot |
+| POST | `/v1/risk-overlays/fraud` | `fraud:write` | Build risk overlay from fraud network |
+| POST | `/v1/risk-overlays/flow` | `fraud:write` | Build risk overlay from flow trace |
+| GET | `/v1/risk-overlays` | `fraud:read` | List overlay snapshots |
+| GET | `/v1/risk-overlays/{overlay_id}` | `fraud:read` | Get overlay snapshot |
+
+A build whose source network or trace does not exist for the caller's tenant
+returns 404; no snapshot is stored and no event is published. Scores are never
+fabricated: a node, edge or path with no numeric source score carries
+`risk_score: null` (and `confidence: null`), a flow node's score averages only
+its scored paths, and the overlay reports `overlay_risk_score: null` with
+`score_state: "unscored"` when nothing in it is scored (`"scored"` otherwise).
 | POST | `/v1/admin/kyber/data-rights/grants/{grant_id}/revoke` | Operator-initiated revocation |
 
 

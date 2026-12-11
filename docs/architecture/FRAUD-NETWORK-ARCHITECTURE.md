@@ -22,7 +22,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
   "packages/shared/graph-contract.ts": "sha256:a5ba6a664fe7425a7217b23b47c642c340647bc25479a2654468bd1ccc6ec809"
-  "services/api/graph/risk_overlay/": "sha256:0e4fa40ecad53abcac06d3d843d1044efff9226aa78ccef901ea0af44684a9a3"
+  "services/api/graph/risk_overlay/": "sha256:6166ef8f70865b977a726d5ce739a93d781eefb2db2a52a54dc96de45c5f9cf5"
   "services/api/intelligence/fraud_networks/": "sha256:d5e8c0a0e46b89c971588b052c48eb357e6187f5d10b5863f902b1a5d77a4240"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/value/flow_trace/": "sha256:a43f44890fade6c7101b80a3c20d7c011839d856fd7fda96a2b85d619c8ea230"
@@ -184,7 +184,7 @@ counts. The fraud edge assignments below remain unchanged.
 |---|---|
 | `FraudNetwork` | A detected fraud cluster |
 | `FlowTrace` | A BFS traversal result |
-| `RiskOverlay` | A snapshot graph overlay |
+| `RiskOverlay` | A snapshot graph overlay (unknown or other-tenant source → 404, nothing stored; unscored elements carry null scores and the overlay a `score_state` of `scored`/`unscored`, never a fabricated 0) |
 
 ### New Edge Types (16)
 

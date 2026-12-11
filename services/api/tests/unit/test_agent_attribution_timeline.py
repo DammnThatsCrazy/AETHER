@@ -269,7 +269,18 @@ class _Links:
 
 def _link_row(account: str, method: str, *, subject: str = PERSON, proof: Optional[str] = "ev-1") -> Any:
     return SimpleNamespace(tenant_id=T, subject_id=subject, account_ref=account,
-                           method=SimpleNamespace(value=method), proof_evidence_id=proof)
+                           method=SimpleNamespace(value=method), proof_evidence_id=proof,
+                           status=SimpleNamespace(value="active"), chain_namespace=None)
+
+
+def _proof_row(account: str, subject: str = PERSON, *, status: str = "active",
+               namespace: str = "", bound: Optional[str] = None) -> dict:
+    """A wallet_ownership_verified evidence row as the challenge flow writes it."""
+    from identity.identity.hashing import encrypt_wallet_subject_binding, hash_wallet
+
+    return {"tenant_id": T, "evidence_type": "wallet_ownership_verified", "status": status,
+            "identity_namespace": namespace, "identifier_hash": hash_wallet(account),
+            "subject_hint_ciphertext": encrypt_wallet_subject_binding(bound or subject, T)}
 
 
 def test_adapter_binds_only_active_tenant_admin_refs() -> None:
@@ -296,7 +307,8 @@ def test_adapter_wallet_control_needs_signature_method_and_evidence() -> None:
         _link_row("0xCCC", "wallet_proof", proof=None),
         _link_row("0xDDD", "wallet_proof", subject="someone-else"),
     ])
-    reads = GovernedTimelineReads(links=links, identity=_Identity(), evidence=_Evidence({}))
+    reads = GovernedTimelineReads(links=links, identity=_Identity(),
+                                  evidence=_Evidence({"ev-1": _proof_row("0xAAA")}))
     assert asyncio.run(reads.proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
     failing = GovernedTimelineReads(links=_Links([], fail=True), identity=_Identity(), evidence=_Evidence({}))
     assert asyncio.run(failing.proven_wallets(T, PERSON)) is None
@@ -345,8 +357,8 @@ def _anon_case(*, tier: str = "deterministic", owners: tuple[str, ...] = (PERSON
                 "source_namespace": NS}]
     aliases = {f"{NS}:anon-x": [{"tenant_id": T, "canonical_entity_id": o, "confidence_tier": tier}
                                 for o in owners]}
-    evidence = _Evidence({"ev-anon": {"tenant_id": T, "evidence_type": "wallet_ownership_verified",
-                                      "status": evidence_status, "identity_namespace": proof_ns}})
+    evidence = _Evidence({"ev-anon": _proof_row("0xEEE", "anon-x", status=evidence_status,
+                                                namespace=proof_ns)})
     links = _Links([_link_row("0xEEE", "wallet_proof", subject="anon-x", proof="ev-anon")])
     return GovernedTimelineReads(links=links, identity=_Identity(sources, aliases), evidence=evidence)
 
@@ -367,6 +379,31 @@ def test_adapter_wallet_proof_from_another_namespace_is_not_control() -> None:
     # The same raw anonymous id signed in another app is a different subject.
     assert asyncio.run(_anon_case(proof_ns="site:app-2").proven_wallets(T, PERSON)) == set()
     assert asyncio.run(_anon_case(evidence_status="revoked").proven_wallets(T, PERSON)) == set()
+
+
+@pytest.mark.parametrize("row", [
+    _proof_row("0xAAA", status="revoked"),       # proof revoked, link row still active
+    _proof_row("0xAAA", status="expired"),
+    _proof_row("0xFFF"),                         # proof is for another address
+    _proof_row("0xAAA", bound="someone-else"),   # proof bound to another subject
+    {"tenant_id": T, "evidence_type": "email_verified", "status": "active"},
+])
+def test_adapter_wallet_control_rechecks_the_proof_on_every_read(row: dict) -> None:
+    # The correlation binding's own rule: an active link alone is not control.
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(), evidence=_Evidence({"ev-1": row}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_too_many_source_identities_makes_wallet_control_unknown() -> None:
+    from actions.agent_attribution.reads import ANONYMOUS_SUBJECT_SCAN_LIMIT
+
+    sources = [{"tenant_id": T, "canonical_entity_id": PERSON, "anonymous_id": f"anon-{i}",
+                "source_namespace": NS} for i in range(ANONYMOUS_SUBJECT_SCAN_LIMIT + 1)]
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(sources),
+                                  evidence=_Evidence({"ev-1": _proof_row("0xAAA")}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) is None
 
 
 def test_adapter_unreadable_identity_makes_wallet_control_unknown() -> None:

@@ -45,6 +45,43 @@ _UNUSABLE_STATES = frozenset({
 })
 
 
+async def verified_wallet_proof(evidence_repo: Any, tenant_id: str, link: Any) -> bool:
+    """Whether a venue link is backed by a live wallet-signature proof.
+
+    The one rule every reader of wallet control applies: an active
+    ``wallet_proof`` link of this tenant whose ``wallet_ownership_verified``
+    evidence is still active, hashes to the link's address and namespace, and
+    is bound to the link's subject. Any unreadable part verifies nothing.
+    """
+    from identity.identity.hashing import decrypt_wallet_subject_binding, hash_wallet
+    from identity.identity.models import VerificationEvidenceStatus, VerificationEvidenceType
+
+    try:
+        method = str(getattr(link.method, "value", link.method))
+        if (
+            link.tenant_id != tenant_id
+            or method != "wallet_proof"
+            or str(getattr(link.status, "value", link.status)) != "active"
+            or not link.proof_evidence_id
+        ):
+            return False
+        namespace = (link.chain_namespace or "eip155").lower()
+        row = await evidence_repo.get_for_tenant(tenant_id, link.proof_evidence_id)
+        if (
+            not isinstance(row, Mapping)
+            or row.get("tenant_id", tenant_id) != tenant_id
+            or row.get("evidence_type") != VerificationEvidenceType.WALLET_OWNERSHIP_VERIFIED.value
+            or row.get("status") != VerificationEvidenceStatus.ACTIVE.value
+            or row.get("identifier_hash") != hash_wallet(link.account_ref, namespace)
+        ):
+            return False
+        ciphertext = str(row.get("subject_hint_ciphertext") or "")
+        bound = decrypt_wallet_subject_binding(ciphertext, tenant_id) if ciphertext else ""
+    except Exception:  # noqa: BLE001 - unreadable evidence or binding verifies nothing
+        return False
+    return bool(bound) and bound == link.subject_id
+
+
 @dataclass
 class ResolvedBindings:
     defaults: dict[str, AccountBinding] = field(default_factory=dict)
@@ -121,9 +158,6 @@ class BindingResolver:
 
     async def wallet_proven_accounts(self, tenant_id: str) -> dict[tuple[str, str, str], AccountBinding]:
         """Venue wallets verified by an active wallet-signature proof, keyed like ``verified_accounts``."""
-        from identity.identity.hashing import decrypt_wallet_subject_binding, hash_wallet
-        from identity.identity.models import VerificationEvidenceStatus, VerificationEvidenceType
-
         out: dict[tuple[str, str, str], AccountBinding] = {}
         for family in VENUE_FAMILIES:
             try:
@@ -131,33 +165,9 @@ class BindingResolver:
             except Exception:  # noqa: BLE001 - an unreadable link store verifies nothing
                 continue
             for link in links:
-                method = str(getattr(link.method, "value", link.method))
-                if (
-                    link.tenant_id != tenant_id
-                    or link.venue != family
-                    or method != "wallet_proof"
-                    or str(getattr(link.status, "value", link.status)) != "active"
-                    or not link.proof_evidence_id
+                if link.venue != family or not await verified_wallet_proof(
+                    self._evidence_repo(), tenant_id, link,
                 ):
-                    continue
-                namespace = (link.chain_namespace or "eip155").lower()
-                try:
-                    row = await self._evidence_repo().get_for_tenant(tenant_id, link.proof_evidence_id)
-                except Exception:  # noqa: BLE001 - unreadable evidence verifies nothing
-                    continue
-                if (
-                    not isinstance(row, Mapping)
-                    or row.get("evidence_type") != VerificationEvidenceType.WALLET_OWNERSHIP_VERIFIED.value
-                    or row.get("status") != VerificationEvidenceStatus.ACTIVE.value
-                    or row.get("identifier_hash") != hash_wallet(link.account_ref, namespace)
-                ):
-                    continue
-                ciphertext = str(row.get("subject_hint_ciphertext") or "")
-                try:
-                    bound = decrypt_wallet_subject_binding(ciphertext, tenant_id) if ciphertext else ""
-                except Exception:  # noqa: BLE001 - an unreadable subject binding verifies nothing
-                    bound = ""
-                if bound != link.subject_id:
                     continue
                 key = link.account_ref.strip().lower()
                 out.setdefault((family, WALLET_PROOF_REALM, key), AccountBinding(

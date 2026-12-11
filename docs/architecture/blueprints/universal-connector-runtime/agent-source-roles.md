@@ -28,7 +28,7 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "scripts/certify_agent_correlation.py": "sha256:9d0bd1ef8e4e9100182487db07425f4acdb041bb55376b807d9f6dc4e3dcc5af"
-  "services/api/actions/agent_correlation/bindings.py": "sha256:cfed9aaa94716e2f6ff02bf5b3c801c752ede3ab51eb5b6288bd530e4ca73cc9"
+  "services/api/actions/agent_correlation/bindings.py": "sha256:6727b38a5ba4cfac0ef83605a87b45e57dd1f3d07cb9111e9eaba236edfa49f4"
   "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:17f25d536f73928ac18b8d1dfe6e3b7ca76f51e844c09eaf6d597caa5bd0df58"
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
@@ -353,7 +353,10 @@ Each chain observation also carries its provider-reported `actor_refs` (for
 example `wallet:<address>`). They say who the provider reports as acting, not
 who controls the account; the WO-13 person timeline
 (`actions/agent_attribution/timeline.py`) shows a wallet as controlled by a
-person only with an active wallet-signature link bound to that person.
+person only with an active wallet-signature link bound to that person, and
+it applies the same proof check as a verified wallet binding below
+(`verified_wallet_proof`): an active link row alone is not control once its
+evidence is revoked or expired.
 
 ## Verified bindings
 
