@@ -93,7 +93,12 @@ _BEHAVIOR_AUTHORITIES: dict[str, list[str]] = {
 
 # Delegation lineage from the derived principal <-> agent read model.
 LINEAGE_SECTION = "lineage"
-OUTPUT_SECTIONS: tuple[str, ...] = CORE_SECTIONS + tuple(BEHAVIOR_SECTIONS) + (LINEAGE_SECTION,)
+# WO-13: the shared agent timeline, filtered to this canonical agent.
+AGENT_TIMELINE_SECTION = "agent_timeline"
+AGENT_TIMELINE_SLOT = "actor_attribution"
+OUTPUT_SECTIONS: tuple[str, ...] = (
+    CORE_SECTIONS + tuple(BEHAVIOR_SECTIONS) + (LINEAGE_SECTION, AGENT_TIMELINE_SECTION)
+)
 
 MAX_READ_LIMIT = 200
 DEFAULT_READ_LIMIT = 100
@@ -2832,9 +2837,6 @@ class Agent360Provider:
             )
             else "unknown"
         )
-        attribution = await self._attribution_timeline(
-            request, context, tenant_id, delegation_agent_id
-        )
         timeline_section = ProjectionSection(
             id="timeline",
             state=timeline_state,  # type: ignore[arg-type]
@@ -2849,9 +2851,6 @@ class Agent360Provider:
                 else None,
                 "order": "event_timestamp_ascending",
                 "causalRelationsDeclared": False,
-                # WO-13: the shared Profile/Agent 360 timeline filtered to this
-                # agent, with its own state; it never changes this section's.
-                "attribution": attribution,
                 "timeMode": request.temporalMode or "window",
                 "timeSemantics": (
                     "historical_replay_unavailable"
@@ -3307,6 +3306,13 @@ class Agent360Provider:
         claims = [*claims, *behavior_claims]
         degraded_reasons.extend(behavior_reasons)
         lineage_section = await self._lineage_section(request, context, tenant_id, agent_id)
+        from actions.agent_attribution.section import agent_timeline_section
+
+        agent_timeline, agent_timeline_claims = agent_timeline_section(
+            await self._attribution_timeline(request, context, tenant_id, delegation_agent_id),
+            request.subject, AGENT_TIMELINE_SLOT,
+        )
+        claims = [*claims, *agent_timeline_claims]
         sections = [
             summary_section,
             state_section,
@@ -3317,6 +3323,7 @@ class Agent360Provider:
             policy_boundary_section,
             *behavior_sections,
             lineage_section,
+            agent_timeline,
         ]
         return ProjectionResult(
             projectionId=self.projection_id,

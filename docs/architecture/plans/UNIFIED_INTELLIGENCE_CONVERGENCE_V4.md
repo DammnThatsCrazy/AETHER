@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope and the seeded certified chains built; the timeline's own 360 section next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section built; the behaviour-fact crosswalk next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -172,12 +172,12 @@ Built:
   link), decision 3 (agent-runtime records are `reported_unverified` until an
   independent record links by proof) and decision 8 (`near_in_time_not_linked`
   with the gap reason). Failed reads are gaps, never empty results.
-* **Timeline in the 360s** (decision 5): Profile 360's person
-  `agent_delegations` section carries it as `agentTimeline`, and Agent 360's
-  `timeline` section carries it as `attribution`, filtered to the exact
-  canonical agent. Both use the `agent_behavior` authorization, have their own
-  state (`available`, `empty`, `degraded`, `unknown`), are current state only,
-  and never change the state of the section that holds them.
+* **Timeline in the 360s** (decision 5): its own `agent_timeline` section in
+  Profile 360 (the person across their agents, bound to `agent_delegations`)
+  and Agent 360 (filtered to the exact canonical agent, bound to
+  `actor_attribution`). Both use the `agent_behavior` authorization, take the
+  timeline's state as the section state, are current state only, cite only
+  proven rows as evidence and route one observed claim to their slot.
 
 Next, in order:
 
@@ -206,14 +206,16 @@ Next, in order:
    candidates, and a record could appear twice. The live runs follow on
    staging at the credential step.
 
-   **Timeline as its own 360 section (next).** The run also showed that the
-   Profile 360 and Agent 360 copies do not reach Experience360 frames: a frame
-   shows only a slot's `available` sections, and each copy sits inside a
-   section whose state it never changes (Agent 360's `timeline` section is not
-   bound to any slot at all). The fix is a dedicated section in each
-   projection, with the timeline's own state, bound to Profile 360
-   `agent_delegations` and Agent 360 `actor_attribution`; the seeded journey
-   then asserts it through the frames. A second gap: a wallet proof binds the
+   **Timeline as its own 360 section: built.** The run showed that the
+   copies nested in other sections never reached Experience360 frames: a
+   frame shows only a slot's `available` sections, and the nested copies sat
+   in sections whose state they never changed. Each projection now has an
+   `agent_timeline` section with the timeline's own state, bound to Profile
+   360 `agent_delegations` and Agent 360 `actor_attribution`. The seeded
+   journey asserts both through the frames: the person's `agent_delegations`
+   slot moved from `unknown` to `available` with both agents' proven effects,
+   and each agent's `actor_attribution` slot shows only that agent's. A
+   remaining gap: a wallet proof binds the
    subject named at challenge time, and the timeline matches wallet links by
    the person's entity ID, so a proof made under an anonymous ID does not yet
    count for the person.

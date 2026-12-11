@@ -408,3 +408,39 @@ def test_agent360_serves_the_shared_timeline_filtered_to_its_agent(monkeypatch) 
 ])
 def test_agent360_timeline_gates(monkeypatch, kwargs, state) -> None:
     assert _agent360_attribution(monkeypatch, **kwargs)["state"] == state
+
+
+# --- The timeline as its own 360 section --------------------------------------
+
+
+def _subject(kind: str = "agent", id_: str = "claude-src-1"):
+    from shared.intelligence_projections import ProjectionSubject
+
+    return ProjectionSubject(kind=kind, id=id_)
+
+
+def test_the_section_cites_only_proven_rows_and_claims_its_slot() -> None:
+    from actions.agent_attribution.section import agent_timeline_section
+
+    content = _content(FakeReads(), principal_entity_id=PERSON)
+    section, claims = agent_timeline_section(content, _subject(), "actor_attribution")
+    proven = {r.get("observation_id") or r.get("task_ref")
+              for r in content["rows"] if r.get("link") == "proven"}
+    assert proven
+    assert section.id == "agent_timeline" and section.state == content["state"]
+    assert {ref["id"] for ref in section.content["evidence"]} == {
+        f"agent_correlation:{ref}" for ref in proven}
+    (claim,) = claims
+    assert claim.kind == "agent_attribution_timeline"
+    assert claim.domainSlotIds == ["actor_attribution"]
+
+
+@pytest.mark.parametrize("state", ["suppressed", "unknown", "not_applicable", "bogus"])
+def test_a_section_that_is_not_served_cites_nothing(state) -> None:
+    from actions.agent_attribution.section import agent_timeline_section
+
+    section, claims = agent_timeline_section(
+        {"state": state, "reason": "gated", "rows": [{"link": "proven", "task_ref": "t-1"}]},
+        _subject(), "actor_attribution")
+    assert section.state == (state if state != "bogus" else "unknown")
+    assert section.content["evidence"] == [] and claims == []

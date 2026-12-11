@@ -80,9 +80,9 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:13b163f221baaa1c6ebca377b456c214d20ee379d65fd914dadb99f32b6e6698"
+  "packages/shared/": "sha256:5e6d7d34cd683f1bbbbdd8c51f3b83a7f47da2610c9fbf673c3cbf4f72a38d44"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:58357769584542638182312ee36cf115342efb88829f49023bf5cf2645be2315"
+  "services/api/actions/agent/agent360_provider.py": "sha256:27a770bc9b6db1ed1e108a2a9e2bd4dcca5bd5d8305a6be3f30a4cff162bb8a1"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -908,10 +908,13 @@ the caller holds `agent:manage`. On Agent 360 it is tied to the optional
 `agent_behavior` slot. On Profile 360 it is tied to the `agent_delegations` slot
 for a person, whose section then lists the agents acting for that person
 (recorded grant or declared beneficiary, never an identity merge). Under the
-same authorization, both surfaces carry the shared WO-13 agent timeline with
-its own state: Profile 360 as `agentTimeline` for the person across their
-agents, and Agent 360's `timeline` section as `attribution`, filtered to the
-exact canonical agent (`actions/agent_attribution`).
+same authorization, both surfaces carry the shared WO-13 agent timeline as
+their own `agent_timeline` section, whose state is the timeline's state.
+Profile 360 shows it for the person across their agents, bound to the
+`agent_delegations` slot. Agent 360 shows it filtered to the exact canonical
+agent, bound to `actor_attribution`. Each section cites only proven rows as
+evidence and routes one observed claim to its slot
+(`actions/agent_attribution`).
 
 Signals360 `quality` now separately reads a current tenant/site installation
 record for an accepted SDK observation carrying the authenticated server-stamped

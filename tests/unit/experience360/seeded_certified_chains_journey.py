@@ -19,10 +19,11 @@ each centred on one person:
 Both agents are canonical Agent entities owned by the person, bound to the
 runtime reference they report from, under a delegation from the person. The
 tenant then reads the timeline route and each task's chain, and reads Profile
-360 for the person and Agent 360 for each agent. (The 360 frames do not yet
-carry the timeline: it sits inside sections whose state it never changes, and a
-frame shows only available sections; giving it its own section is the next
-slice.)
+360 for the person and Agent 360 for each agent. Both carry the timeline as
+their own ``agent_timeline`` section: the person's frame shows it in the
+``agent_delegations`` slot across both agents, and each agent's frame shows it
+in ``actor_attribution`` filtered to that agent, citing each proven row as
+evidence.
 
 Prints one JSON document; ``test_seeded_certified_chains_journey.py`` asserts
 it. The wallet key below is a fixed throwaway key made for this seeded run; it
@@ -71,9 +72,28 @@ def _wait_for_outbox(seconds: float = 20.0) -> None:
         time.sleep(0.25)
 
 
+def _timeline_view(section: dict) -> dict:
+    content = section.get("content") or {}
+    return {"projectionId": section.get("projectionId"), "state": section.get("state"),
+            "agents": sorted({r.get("agent_entity_id") for r in content.get("rows") or []
+                              if r.get("link") == "proven"} - {None}),
+            "proven": sum(1 for r in content.get("rows") or [] if r.get("link") == "proven"),
+            "evidence": len(content.get("evidence") or [])}
+
+
 def _slots(frame: dict) -> list[dict]:
-    return [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", [])}
-            for s in frame["slots"]]
+    """Each slot's state and reasons, plus the agent timeline sections it shows."""
+    slots = []
+    for s in frame["slots"]:
+        sections = ((s.get("content") or {}).get("sections")) or []
+        slots.append({
+            "id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
+            "sections": sorted(f"{x.get('projectionId')}.{x.get('sectionId')}" for x in sections),
+            "agentTimeline": [_timeline_view(x) for x in sections
+                              if x.get("sectionId") == "agent_timeline"],
+            "claimKinds": sorted({c.get("kind") for c in (s.get("content") or {}).get("claims") or []}),
+        })
+    return slots
 
 
 def _journey() -> dict:
@@ -258,7 +278,7 @@ def _journey() -> dict:
         profile_id = (resolved.json().get("data") or {}).get("canonical_entity_id") \
             if resolved.status_code == 200 else None
         frames = {}
-        for surface, kind, subject in (("profile360", "entity", profile_id or PERSON),
+        for surface, kind, subject in (("profile360", "entity", PERSON),
                                        ("agent360", "agent", CLAUDE), ("agent360", "agent", SHOPPER)):
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject}})

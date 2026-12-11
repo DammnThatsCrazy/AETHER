@@ -2746,28 +2746,43 @@ class _PersonTimelineReads:
         return set() if self.wallets_readable else None
 
 
+async def _project_timeline(monkeypatch, authorizations, timeline_reads, time_range=None):
+    request = _request(include_sections=["agent_timeline"], subject_kind="entity", subject_id="person-1")
+    if time_range is not None:
+        request = request.model_copy(update={"timeRange": time_range})
+    context = await ProviderRegistry().build_context(
+        "profile360", request, experience360_read_authorizations=authorizations)
+    result = await Profile360Provider(
+        _person_profile_source("person-1"), attribution_timeline_reads=timeline_reads,
+    ).project(request, context)
+    return _section(result, "agent_timeline"), [c for c in result.claims if c.kind == "agent_attribution_timeline"]
+
+
 @pytest.mark.asyncio
-async def test_person_agent_delegations_carry_the_shared_agent_timeline(monkeypatch):
+async def test_the_person_agent_timeline_is_its_own_section_with_evidence(monkeypatch):
     _registry_on(monkeypatch)
-    section, _ = await _project_person(
-        monkeypatch, [_behavior_auth("person-1")], timeline_reads=_PersonTimelineReads())
-    timeline = section.content["agentTimeline"]
-    assert section.state == "available"
-    assert timeline["state"] == "available"
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads())
+    timeline = section.content
+    assert section.state == "available" and timeline["state"] == "available"
     assert timeline["principal_entity_id"] == "person-1"
     assert {row["agent_entity_id"] for row in timeline["rows"]} == {"agent-7"}
-    assert "proven" in timeline["counts"]
+    # Only proven rows are evidence: the task and the venue fill, never the report.
+    assert {ref["id"] for ref in timeline["evidence"]} == {
+        "agent_correlation:t-1", "agent_correlation:hl:fill:1"}
+    (claim,) = claims
+    assert claim.kind == "agent_attribution_timeline"
+    assert claim.domainSlotIds == ["agent_delegations"]
+    assert {ref.id for ref in claim.evidenceRefs} == {ref["id"] for ref in timeline["evidence"]}
 
 
 @pytest.mark.asyncio
-async def test_an_incomplete_agent_timeline_is_degraded_without_changing_the_agent_list(monkeypatch):
+async def test_an_incomplete_agent_timeline_is_a_degraded_section(monkeypatch):
     _registry_on(monkeypatch)
-    section, _ = await _project_person(
-        monkeypatch, [_behavior_auth("person-1")],
-        timeline_reads=_PersonTimelineReads(wallets_readable=False))
-    assert section.state == "available"
-    assert section.content["agentTimeline"]["state"] == "degraded"
-    assert section.content["agentTimeline"]["gaps"][0]["kind"] == "wallet_proofs_unreadable"
+    section, _ = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads(wallets_readable=False))
+    assert section.state == "degraded"
+    assert section.content["gaps"][0]["kind"] == "wallet_proofs_unreadable"
 
 
 @pytest.mark.asyncio
@@ -2775,10 +2790,27 @@ async def test_the_agent_timeline_is_not_served_for_a_time_window(monkeypatch):
     from graph.operational_intelligence.models import TimeRangeFilter
 
     _registry_on(monkeypatch)
-    section, _ = await _project_person(
-        monkeypatch, [_behavior_auth("person-1")], timeline_reads=_PersonTimelineReads(),
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads(),
         time_range=TimeRangeFilter(**{"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z"}))
-    assert section.content["agentTimeline"]["state"] == "unknown"
+    assert section.state == "unknown" and section.content["evidence"] == [] and claims == []
+
+
+@pytest.mark.asyncio
+async def test_the_agent_timeline_needs_the_behavior_authorization(monkeypatch):
+    _registry_on(monkeypatch)
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("someone-else")], _PersonTimelineReads())
+    assert section.state == "suppressed" and claims == []
+    assert "rows" not in section.content
+
+
+@pytest.mark.asyncio
+async def test_the_agent_delegations_section_no_longer_nests_the_timeline(monkeypatch):
+    _registry_on(monkeypatch)
+    section, _ = await _project_person(
+        monkeypatch, [_behavior_auth("person-1")], timeline_reads=_PersonTimelineReads())
+    assert "agentTimeline" not in section.content
 
 
 @pytest.mark.asyncio

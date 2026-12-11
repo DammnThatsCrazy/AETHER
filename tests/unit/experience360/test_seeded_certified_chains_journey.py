@@ -25,6 +25,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 CLAUDE, SHOPPER = "cc-claude-trader", "cc-shopping-agent"
+PERSON = "cc-person-1"
 PROOF_CLASSES = {"DETERMINISTIC_BINDING", "CRYPTOGRAPHICALLY_ATTESTED"}
 
 
@@ -128,7 +129,33 @@ def test_each_agent_view_is_its_own_rows_without_wallet_control(journey):
             assert usage["relationship"] != "controlled_by_person"
 
 
+def _slot(journey, frame: str, slot_id: str) -> dict:
+    return next(s for s in journey["frames"][frame] if s["id"] == slot_id)
+
+
 def test_the_person_and_agent_frames_are_served(journey):
     assert journey["profile_id"]
-    assert set(journey["frames"]) == {f"profile360:{journey['profile_id']}",
+    assert set(journey["frames"]) == {f"profile360:{PERSON}",
                                       f"agent360:{CLAUDE}", f"agent360:{SHOPPER}"}
+
+
+def test_the_person_frame_carries_the_timeline_of_every_agent(journey):
+    slot = _slot(journey, f"profile360:{PERSON}", "agent_delegations")
+    assert slot["state"] == "available"
+    assert "profile360.agent_timeline" in slot["sections"]
+    assert "agent_attribution_timeline" in slot["claimKinds"]
+    (timeline,) = slot["agentTimeline"]
+    assert timeline["agents"] == sorted([CLAUDE, SHOPPER])
+    # Every proven row is cited, and only proven rows are.
+    assert timeline["proven"] == timeline["evidence"] > 0
+
+
+@pytest.mark.parametrize("agent", [CLAUDE, SHOPPER])
+def test_each_agent_frame_carries_only_its_own_timeline(journey, agent):
+    slot = _slot(journey, f"agent360:{agent}", "actor_attribution")
+    assert slot["state"] in {"available", "degraded"}
+    assert "agent360.agent_timeline" in slot["sections"]
+    assert "agent_attribution_timeline" in slot["claimKinds"]
+    (timeline,) = slot["agentTimeline"]
+    assert timeline["agents"] == [agent]
+    assert timeline["proven"] == timeline["evidence"] > 0

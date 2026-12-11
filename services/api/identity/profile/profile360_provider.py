@@ -61,6 +61,7 @@ PROJECTION_ID = "profile360"
 # Canonical registry section order for provider result sorting.
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "agent_delegations",
+    "agent_timeline",
     "evidence",
     "findings",
     "interactions",
@@ -1933,6 +1934,7 @@ class Profile360Provider:
         needs_journeys = "journeys" in requested_sections
         needs_sessions = "sessions" in requested_sections
         needs_agent_delegations = SLOT_AGENT_DELEGATIONS in requested_sections
+        needs_agent_timeline = "agent_timeline" in requested_sections
         needs_likely_next_states = SLOT_LIKELY_NEXT_STATES in requested_sections
         needs_relationships = SLOT_RELATIONSHIPS in requested_sections
         relationship_authorized = (
@@ -1952,6 +1954,7 @@ class Profile360Provider:
                 "sessions",
                 "interactions",
                 SLOT_AGENT_DELEGATIONS,
+                "agent_timeline",
             }
             & requested_sections
             or relationship_authorized
@@ -2088,6 +2091,19 @@ class Profile360Provider:
                         key=lambda section: OUTPUT_SECTIONS.index(section.id),
                     ),
                     "claims": [*result.claims, *agent_delegation_claims],
+                }
+            )
+        if needs_agent_timeline:
+            timeline_section, timeline_claims = await self._agent_timeline_section(
+                request, temporal, canonical_entity, context
+            )
+            result = result.model_copy(
+                update={
+                    "sections": sorted(
+                        [*result.sections, timeline_section],
+                        key=lambda section: OUTPUT_SECTIONS.index(section.id),
+                    ),
+                    "claims": [*result.claims, *timeline_claims],
                 }
             )
         if needs_relationships:
@@ -3335,23 +3351,7 @@ class Profile360Provider:
             data = await build_principal_agents(request.tenantId, request.subject.id)
         except Exception:  # noqa: BLE001 - fail closed at the cross-domain boundary
             return unknown("principal_agents_source_unavailable", state="degraded")
-        # WO-13: the shared timeline of what this person's agents did (proven
-        # links, candidates and gaps side by side), the same rows Agent 360
-        # filters to one agent.
-        from actions.agent_attribution.reads import read_attribution_timeline
-
-        if request.timeRange is not None:
-            agent_timeline = {
-                "state": "unknown",
-                "reason": "the agent timeline holds current state; time anchors are not applied",
-            }
-        else:
-            agent_timeline = await read_attribution_timeline(
-                request.tenantId, principal_entity_id=request.subject.id,
-                reads=self._attribution_timeline_reads,
-            )
-        # A capped fact read is incomplete evidence, not a full answer. The
-        # timeline carries its own state and never changes this one.
+        # A capped fact read is incomplete evidence, not a full answer.
         state = "degraded" if data.get("source_truncated") else "available"
         return (
             ProjectionSection(
@@ -3362,7 +3362,6 @@ class Profile360Provider:
                     "state": state,
                     "subjectRole": "principal",
                     "principalAgents": data,
-                    "agentTimeline": agent_timeline,
                     "identityMerge": "not_performed",
                     "linkBases": ["recorded_grant", "declared_beneficiary"],
                     "limitations": [
@@ -3375,6 +3374,69 @@ class Profile360Provider:
             ),
             [],
         )
+
+    async def _agent_timeline_section(
+        self,
+        request: ProjectionRequest,
+        temporal: _TemporalRequest,
+        canonical_entity: CanonicalEntityRead,
+        context: Optional[ProjectionContext],
+    ) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+        """WO-13: the shared agent timeline as its own section.
+
+        For a person it covers all their agents; for a canonical Agent entity
+        it is the same rows filtered to that agent. It has the timeline's own
+        state, uses the ``agent_behavior`` authorization issued for
+        ``agent_delegations`` (the slot it is bound to), and is current state.
+        """
+        from actions.agent_attribution.reads import read_attribution_timeline
+        from actions.agent_attribution.section import agent_timeline_section
+        from config.settings import settings
+
+        def gate(state: str, reason: str) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+            return agent_timeline_section(
+                {"state": state, "reason": reason}, request.subject, SLOT_AGENT_DELEGATIONS
+            )
+
+        telemetry = settings.external_agent_telemetry
+        if not (telemetry.enabled or telemetry.registry_enabled):
+            return gate("not_applicable", "external agent telemetry is not enabled")
+        if request.subject.kind != "entity":
+            return gate("not_applicable", "the agent timeline is read for a person or a canonical agent entity")
+        entity = canonical_entity.record
+        if (
+            entity is None
+            or entity.get("tenant_id") != request.tenantId
+            or _safe_text(entity.get("entity_id")) != request.subject.id
+        ):
+            return gate("unknown", "the subject does not resolve to an exact tenant entity")
+        authorizations = getattr(context, "experience360ReadAuthorizations", None) or []
+        authorized = any(
+            auth.capabilityKey == "agent_behavior"
+            and auth.policyState == "allowed"
+            and auth.tenantId == request.tenantId
+            and auth.targetProjectionId == "profile360"
+            and auth.sourceSlotId == SLOT_AGENT_DELEGATIONS
+            and auth.sourceSubject.kind == request.subject.kind
+            and auth.sourceSubject.id == request.subject.id
+            for auth in authorizations
+        )
+        if not authorized:
+            return gate("suppressed", "the agent timeline requires an agent:manage read authorization")
+        if (temporal.error is not None or temporal.as_of is not None or temporal.mode == "compare"
+                or request.timeRange is not None):
+            return gate("unknown", "the agent timeline holds current state; time anchors are not applied")
+        if entity.get("entity_type") == "agent":
+            content = await read_attribution_timeline(
+                request.tenantId, agent_entity_id=request.subject.id,
+                reads=self._attribution_timeline_reads,
+            )
+        else:
+            content = await read_attribution_timeline(
+                request.tenantId, principal_entity_id=request.subject.id,
+                reads=self._attribution_timeline_reads,
+            )
+        return agent_timeline_section(content, request.subject, SLOT_AGENT_DELEGATIONS)
 
     async def _agent_delegations(
         self,

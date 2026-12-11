@@ -298,6 +298,8 @@ _OUTPUT_SECTIONS = frozenset(
         "policy_boundary",
         "agent_spawned_agents",
         "agent_delegations",
+        # WO-13: the shared agent timeline (Profile 360 and Agent 360).
+        "agent_timeline",
         "support_case_summary",
         "support_conversation_history",
         "support_callbacks",
