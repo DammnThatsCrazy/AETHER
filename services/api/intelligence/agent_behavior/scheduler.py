@@ -32,6 +32,7 @@ class PassReport:
     snapshots_recorded: int = 0
     drift_detected: int = 0
     assessments_persisted: int = 0
+    canonical_assessments_persisted: int = 0
     skipped_no_facts: int = 0
     skipped_truncated_snapshots: int = 0
     continuity_reviews_expired: int = 0
@@ -141,6 +142,39 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         tenant_id=tenant_id, subject_kind="agent", subject_id=agent_ref, evidence_bundle=bundle)
     await persist_assessment(result, tenant_id=tenant_id, signals=signals)
     report.assessments_persisted += 1
+    await _assess_canonical_agent(tenant_id, agent_ref, signals, report)
+
+
+async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[Any],
+                                  report: PassReport) -> None:
+    """Assess the canonical Agent this runtime reference is exactly bound to (WO-13).
+
+    The same signals, under the canonical subject with the binding cited, so
+    Agent 360 ``risk_summary`` and the agent-scoped Risk 360 slots read them.
+    No exact binding: nothing is written. A failure here never undoes the
+    runtime assessment already persisted.
+    """
+    from intelligence.risk360.agent_crosswalk import (
+        canonical_agent_for_runtime_ref, crosswalk_signals,
+    )
+    from intelligence.risk360.assessment_producer import assess_subject_signals
+
+    try:
+        binding = await canonical_agent_for_runtime_ref(tenant_id, agent_ref)
+        if binding is None:
+            return
+        summary = await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent",
+            subject_id=binding.canonical_agent_entity_id,
+            new_signals=crosswalk_signals(signals, binding),
+        )
+        if summary is not None:
+            report.canonical_assessments_persisted += 1
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the canonical copy never fails the pass
+        report.errors.append(f"{tenant_id}:{agent_ref}:canonical:{type(exc).__name__}")
+        metrics.increment("agent_behavior_canonical_assessment_errors_total")
 
 
 async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[str, str]]] = None,

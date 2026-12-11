@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:5e6d7d34cd683f1bbbbdd8c51f3b83a7f47da2610c9fbf673c3cbf4f72a38d44"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:27a770bc9b6db1ed1e108a2a9e2bd4dcca5bd5d8305a6be3f30a4cff162bb8a1"
+  "services/api/actions/agent/agent360_provider.py": "sha256:cd9dab5ab9b8c13820bf57b799d791df64be8a0524182b2231add5c7ea970c21"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -902,8 +902,13 @@ builder as `GET /v1/agent/agents/{agent_ref}/behavior`. They fail closed with
 route parity: `not_applicable` when the external agent registry is off,
 `suppressed` without a server-derived `agent_behavior` read authorization for
 the same tenant, subject and projection, and `degraded` when the behavior source
-is unavailable or capped. Agent refs stay source-reported; no identity is
-resolved. The Experience 360 frame runtime issues that authorization only when
+is unavailable or capped. Agent refs stay source-reported. A canonical Agent
+subject reads behavior under the one runtime ref its tenant admin bound to it
+(several bound refs are `unknown`, never a pick), and each served section cites
+its Silver fact IDs as evidence. The behavior risk pass applies the same
+binding to assess that canonical Agent, so Risk 360 and Agent 360
+`risk_summary` read it (`intelligence/risk360/agent_crosswalk.py`). The
+Experience 360 frame runtime issues that authorization only when
 the caller holds `agent:manage`. On Agent 360 it is tied to the optional
 `agent_behavior` slot. On Profile 360 it is tied to the `agent_delegations` slot
 for a person, whose section then lists the agents acting for that person

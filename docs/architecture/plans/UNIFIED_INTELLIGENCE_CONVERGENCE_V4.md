@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section built; the behaviour-fact crosswalk next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section and the behaviour-fact crosswalk built; the suspicious-activity finding next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -219,11 +219,20 @@ Next, in order:
    subject named at challenge time, and the timeline matches wallet links by
    the person's entity ID, so a proof made under an anonymous ID does not yet
    count for the person.
-3. **Behaviour-fact crosswalk** (decision 1): join agent behaviour facts
-   reported under a source agent reference to the canonical agent through the
-   same exact bindings, so Agent 360 `risk_summary` and the agent-scoped
-   Risk 360 slots can leave `degraded`. A zero-signal assessment is still never
-   persisted as "no findings".
+3. **Behaviour-fact crosswalk** (decision 1): built. Agent 360's
+   `behavior_*` sections for a canonical agent read the facts of the one
+   runtime reference a tenant admin bound to it. An unreadable binding is
+   `degraded`, and several bound references are `unknown`, never a pick. Each
+   served section now cites its Silver fact IDs, so the `agent_behavior` slot
+   shows content instead of `slot_evidence_missing`. On the risk side, the
+   behaviour pass copies a runtime reference's signals to its exactly bound
+   canonical agent, with the binding cited, and assesses them there, so
+   Risk 360 and Agent 360 `risk_summary` read them. A zero-signal agent still
+   gets no assessment, never "no findings". The seeded chains journey asserts
+   both through the frames: Claude's six failed tool calls reach its canonical
+   `risk_summary`, and the shopping agent shows no risk content.
+   `risk_summary` stays `degraded` while the capability profile's scope is
+   unknown (a separate gap).
 4. **Suspicious-activity finding** (decision 7): lineage, shared
    infrastructure, actions, evidence and competing hypotheses as "unusual" or
    "unexplained", built from the timeline and the risk fan-out. Only a

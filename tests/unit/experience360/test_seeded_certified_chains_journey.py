@@ -55,7 +55,7 @@ def _effects(timeline: dict) -> dict[str, dict]:
 
 def test_every_step_is_accepted(journey):
     assert all(step["status"] < 300 for step in journey["steps"]), journey["steps"]
-    assert journey["agent_batch"] == 7
+    assert journey["agent_batch"] == 13  # 1 identify, 3 + 3 agent events, 6 failed calls
 
 
 def test_the_wallet_proof_links_the_wallet_to_both_venues(journey):
@@ -159,3 +159,25 @@ def test_each_agent_frame_carries_only_its_own_timeline(journey, agent):
     (timeline,) = slot["agentTimeline"]
     assert timeline["agents"] == [agent]
     assert timeline["proven"] == timeline["evidence"] > 0
+
+
+@pytest.mark.parametrize("agent", [CLAUDE, SHOPPER])
+def test_each_agent_frame_reads_behavior_under_its_bound_runtime_ref(journey, agent):
+    # Behavior facts are reported under the runtime ref; the canonical agent
+    # reads them only through the tenant admin's exact binding (decision 1).
+    slot = _slot(journey, f"agent360:{agent}", "agent_behavior")
+    assert slot["state"] in {"available", "degraded"}
+    assert "slot_evidence_missing" not in slot["reasonCodes"]
+    assert {"agent360.behavior", "agent360.behavior_journey"} <= set(slot["sections"])
+
+
+def test_the_runtime_risk_signal_reaches_the_canonical_agent_risk_summary(journey):
+    slot = _slot(journey, f"agent360:{CLAUDE}", "risk_summary")
+    assert "risk360.evidence" in slot["sections"]
+    assert "risk_assessment" in slot["claimKinds"]
+
+
+def test_an_agent_without_risk_signals_asserts_no_findings(journey):
+    slot = _slot(journey, f"agent360:{SHOPPER}", "risk_summary")
+    assert "risk360.evidence" not in slot["sections"]
+    assert "risk_assessment" not in slot["claimKinds"]

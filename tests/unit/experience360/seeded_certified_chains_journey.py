@@ -23,7 +23,10 @@ tenant then reads the timeline route and each task's chain, and reads Profile
 their own ``agent_timeline`` section: the person's frame shows it in the
 ``agent_delegations`` slot across both agents, and each agent's frame shows it
 in ``actor_attribution`` filtered to that agent, citing each proven row as
-evidence.
+evidence. Each agent's frame also reads its behavior, and Claude's frame its
+risk, under the runtime reference the tenant admin bound to it: Claude reports
+six failed tool calls, the behavior pass raises a risk signal under the runtime
+reference, and the binding carries it to the canonical agent's assessment.
 
 Prints one JSON document; ``test_seeded_certified_chains_journey.py`` asserts
 it. The wallet key below is a fixed throwaway key made for this seeded run; it
@@ -54,6 +57,7 @@ STORE = "cc-store.myshopify.com"
 PREFIX = "/v1/observability/agent/correlation"
 # A fixed correlation signing key for this seeded process only (the release
 # environment supplies its own through AGENT_CORRELATION_TOKEN_KEYS).
+FAILED_TOOL_CALLS = 6
 SEEDED_TOKEN_KEY = "seed1:" + "c2VlZGVkLWNlcnRpZmllZC1jaGFpbnMta2V5LTAwMDE"
 
 
@@ -184,6 +188,18 @@ def _journey() -> dict:
                     "properties": {"runId": run, "agentId": ref, "delegationId": f"cc-delegation-{agent}",
                                    **extra},
                     "context": {"agentDeployment": {"deploymentId": deployments[agent]}, "library": library}})
+        # Claude also reports six failed cancel attempts: enough for the behavior
+        # pass to raise a low tool-success risk signal under its runtime ref,
+        # which the exact binding carries to the canonical agent (WO-13).
+        for attempt in range(FAILED_TOOL_CALLS):
+            batch.append({
+                "id": f"cc-agent-0-fail-{attempt}", "type": "agent_tool_invocation_observed",
+                "timestamp": at(40 + attempt), "userId": PERSON, "anonymousId": "cc-anon-1",
+                "sessionId": "cc-session-1",
+                "properties": {"runId": f"cc-run-{CLAUDE}", "agentId": CLAUDE_REF,
+                               "delegationId": f"cc-delegation-{CLAUDE}",
+                               "toolName": "hyperliquid.cancel_order", "status": "failed"},
+                "context": {"agentDeployment": {"deploymentId": deployments[CLAUDE]}, "library": library}})
         out["agent_batch"] = call("POST", "/v1/batch", {"sentAt": at(60), "batch": batch}).get("accepted")
         _wait_for_outbox()
 
