@@ -16,6 +16,7 @@ import { registerAccessOperationTools } from '../src/access-operation-tools.mjs'
 import { registerProfile360Tools } from '../src/profile360-tools.mjs';
 import { registerRecordTools } from '../src/records-tools.mjs';
 import { registerGovernedTools } from '../src/governed-tools.mjs';
+import { registerAttributionTools } from '../src/agent-attribution-tools.mjs';
 import { registerContinuationTools } from '../src/continuation-tools.mjs';
 import { registerAgentBehaviorTools } from '../src/agent-behavior-tools.mjs';
 import { invokeAccessOperation } from '../src/access-operations.mjs';
@@ -121,6 +122,9 @@ export function createAccessMcpServer(
   registerRecordTools(server, accessEnv);
   // Governed intelligence reads need only `read` as well.
   registerGovernedTools(server, accessEnv);
+  // WO-13 agent attribution reads need only `read`; they never write, so the
+  // read-only delegated OAuth scope gets them too.
+  registerAttributionTools(server, accessEnv);
   // The delegated MCP OAuth token carries a read-only scope. Do not even
   // advertise continuation state tools to that caller; API key and human
   // session callers still receive server-side read/write permission checks.

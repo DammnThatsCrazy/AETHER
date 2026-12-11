@@ -314,6 +314,20 @@ def _journey() -> dict:
             out["finding_reviewed"] = call("POST", f"{PREFIX}/findings/{fid}/review", {
                 "conclusion": "needs_more_evidence", "note": "seeded review"})
             out["finding_listed"] = call("GET", f"{PREFIX}/findings?principal_entity_id={PERSON}")
+
+        # Decision 4: a model the customer brings reads this graph through the
+        # Access Kit (CLI/MCP-marked calls) and can never write it.
+        kit = {"x-aether-access-surface": "cli", "x-aether-access-client": "cli"}
+        read = client.get(f"{PREFIX}/timeline", params={"principal_entity_id": PERSON}, headers=kit)
+        listed = client.get(f"{PREFIX}/findings", params={"principal_entity_id": PERSON}, headers=kit)
+        blocked = client.post(f"{PREFIX}/findings", json={"principal_entity_id": PERSON}, headers=kit)
+        review = client.post(f"{PREFIX}/findings/{finding.get('finding_id')}/review",
+                             json={"conclusion": "dismissed"}, headers=kit)
+        out["access_kit"] = {
+            "timeline": read.status_code, "timeline_rows": len((read.json() or {}).get("rows") or []),
+            "findings": listed.status_code, "open_finding": blocked.status_code,
+            "open_finding_code": blocked.text[:300], "review": review.status_code,
+        }
     out["steps"] = steps
     return out
 

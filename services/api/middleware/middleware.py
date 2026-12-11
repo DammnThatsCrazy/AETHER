@@ -76,6 +76,15 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/governed-reads/coverage"): "governed.coverage.read",
     ("GET", "/v1/governed-reads/lineage/agents/{agent_id:path}"): "governed.lineage.read",
     ("GET", "/v1/governed-reads/graph/changes"): "governed.graph_changes.read",
+    # WO-13 agent attribution reads (decision 4): a model the customer brings
+    # investigates the human -> delegation -> agent -> action graph read-only.
+    # Opening or reviewing a finding, registering a task, reporting an
+    # observation and the agents' own correlation MCP endpoint are not named,
+    # so a CLI- or MCP-marked call to them is refused.
+    ("GET", "/v1/observability/agent/correlation/timeline"): "attribution.timeline.read",
+    ("GET", "/v1/observability/agent/correlation/tasks/{task_ref}/chain"): "attribution.task_chain.read",
+    ("GET", "/v1/observability/agent/correlation/findings"): "attribution.findings.list",
+    ("GET", "/v1/observability/agent/correlation/findings/{finding_id}"): "attribution.finding.read",
 }
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the

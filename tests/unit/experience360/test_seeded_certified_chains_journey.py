@@ -212,3 +212,10 @@ def test_only_an_evidenced_named_review_concludes_and_observations_never_change(
     assert reviewed["review"]["reviewer"] and reviewed["review"]["observations_changed"] is False
     assert reviewed["observations"] == journey["finding"]["observations"] and reviewed["verdict"] is None
     assert [f["finding_id"] for f in journey["finding_listed"]["items"]] == [journey["finding"]["finding_id"]]
+
+
+def test_a_brought_model_reads_the_graph_through_the_access_kit_and_never_writes(journey):
+    kit = journey["access_kit"]
+    assert kit["timeline"] == 200 and kit["timeline_rows"] > 0 and kit["findings"] == 200
+    assert kit["open_finding"] == 403 and "ACCESS_KIT_CAPABILITY_UNAVAILABLE" in kit["open_finding_code"]
+    assert kit["review"] == 403

@@ -20,6 +20,10 @@ export type AccessOperationId =
   | 'governed.coverage'
   | 'governed.lineage'
   | 'governed.graph_changes'
+  | 'attribution.timeline'
+  | 'attribution.task_chain'
+  | 'attribution.findings'
+  | 'attribution.finding'
   | 'usage.summary';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
@@ -158,6 +162,16 @@ export interface AccessClient {
     lineage(agentId: string): Promise<AccessResult>;
     /** GET /v1/governed-reads/graph/changes: ledger rows for one subject, structure only. */
     graphChanges(subjectId: string, input?: { since_offset?: number; limit?: number }): Promise<AccessResult>;
+  };
+  attribution: {
+    /** GET /v1/observability/agent/correlation/timeline: a person's (or one agent's) proven links, candidates and gaps. */
+    timeline(input: { principal_entity_id?: string; agent_entity_id?: string }): Promise<AccessResult>;
+    /** GET /v1/observability/agent/correlation/tasks/{task_ref}/chain: one task's evidence-graded chain. */
+    taskChain(taskRef: string): Promise<AccessResult>;
+    /** GET /v1/observability/agent/correlation/findings: suspicious-activity findings (evidence, never a verdict). */
+    findings(input?: { principal_entity_id?: string }): Promise<AccessResult>;
+    /** GET /v1/observability/agent/correlation/findings/{finding_id}: one finding with any reviewer conclusions. */
+    finding(findingId: string): Promise<AccessResult>;
   };
   records: {
     /** GET /v1/profile/{entity_id}/record: the Entity (or Agent) Record. */

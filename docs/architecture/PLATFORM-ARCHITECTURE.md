@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:5e6d7d34cd683f1bbbbdd8c51f3b83a7f47da2610c9fbf673c3cbf4f72a38d44"
+  "packages/shared/": "sha256:e42f43f416eb136ffe0175c5b9a120d8975bc609e129546ccc3815fd58a39186"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:cd9dab5ab9b8c13820bf57b799d791df64be8a0524182b2231add5c7ea970c21"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -111,7 +111,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:1e236169f665fa2da54b3e76fd892699380ee7b70d939de56d8b533dbb2f4b02"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:43dc517c0c733dd980915f4308f8150cafefbfc89e3baaf68e2bf0ac2d044732"
-  "services/api/middleware/middleware.py": "sha256:1896aa7edc0fd7c31073addaa37674ba6e9e831f53be58c17960d74b5bcd5b85"
+  "services/api/middleware/middleware.py": "sha256:0b15e9afd4be93d37db19c8ce1663eac36a9aed9699e0cc34423fc6e7b02a5d3"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
@@ -218,7 +218,13 @@ attributed read: it needs `read` permission, is recorded like any other Access
 Kit read, and returns slot status, evidence references, and limitations exactly
 as the projection owner reports them. A successful usage-summary read is not
 recorded, so reading the count does not change it; denied or failed reads of it
-are still audited. Calls to the named Access Kit routes are also capped per validated credential
+are still audited. For the WO-13 agent attribution graph, a model the customer
+brings gets exactly four named reads (`attribution.timeline`,
+`attribution.task_chain`, `attribution.findings`, `attribution.finding`) over the
+existing agent correlation `GET` routes. The kit offers no write to that graph,
+so CLI- or MCP-marked calls to open or review a finding, register a task or
+report an observation are refused (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,
 `0` disables) beneath the tenant burst limit; a capped call returns 429 and is
 audited as blocked. See `docs/architecture/target/access-kit-360-w0-matrix.md` and

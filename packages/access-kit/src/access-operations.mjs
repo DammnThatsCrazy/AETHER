@@ -42,6 +42,16 @@ import {
   governedLineageInput,
   governedSourcesInput,
 } from './governed-reads.mjs';
+import {
+  attributionFindingInput,
+  attributionFindingsInput,
+  attributionTaskChainInput,
+  attributionTimelineInput,
+  getAttributionFinding,
+  getAttributionTaskChain,
+  getAttributionTimeline,
+  listAttributionFindings,
+} from './agent-attribution.mjs';
 
 // This is the Access Kit adapter's closed dispatch table. It describes calls
 // this package can make; it is not a tenant grant or an Aether server registry.
@@ -281,6 +291,46 @@ const definitions = [
     mcp: 'governed_graph_changes',
     input: governedGraphChangesInput,
     call: (input, env) => getGovernedGraphChanges(input, env),
+  },
+  {
+    id: 'attribution.timeline',
+    description: 'Read the WO-13 agent attribution timeline for a person across their agents (principal_entity_id) or for one agent (agent_entity_id): proven links, reported-but-unverified records, records near in time but not linked, and gaps, side by side. Read-only.',
+    api: 'GET /v1/observability/agent/correlation/timeline',
+    owner: 'agent_correlation',
+    cli: 'aether attribution timeline',
+    mcp: 'attribution_timeline',
+    input: attributionTimelineInput,
+    call: (input, env) => getAttributionTimeline(input, env),
+  },
+  {
+    id: 'attribution.task_chain',
+    description: 'Read one agent task\'s evidence-graded correlation chain: the observations joined to it, each link\'s proof class, and explicit gaps. Read-only.',
+    api: 'GET /v1/observability/agent/correlation/tasks/{task_ref}/chain',
+    owner: 'agent_correlation',
+    cli: 'aether attribution chain',
+    mcp: 'attribution_task_chain',
+    input: attributionTaskChainInput,
+    call: (input, env) => getAttributionTaskChain(input, env),
+  },
+  {
+    id: 'attribution.findings',
+    description: 'List suspicious-activity findings for this tenant, optionally for one person. A finding shows evidence and open competing hypotheses labelled unusual or unexplained, never a verdict. Opening and reviewing findings are not offered here.',
+    api: 'GET /v1/observability/agent/correlation/findings',
+    owner: 'agent_correlation',
+    cli: 'aether attribution findings',
+    mcp: 'attribution_findings_list',
+    input: attributionFindingsInput,
+    call: (input, env) => listAttributionFindings(input, env),
+  },
+  {
+    id: 'attribution.finding',
+    description: 'Read one suspicious-activity finding: its observations with evidence, competing hypotheses, proven actions, gaps and any reviewer conclusions. Read-only.',
+    api: 'GET /v1/observability/agent/correlation/findings/{finding_id}',
+    owner: 'agent_correlation',
+    cli: 'aether attribution finding',
+    mcp: 'attribution_finding_get',
+    input: attributionFindingInput,
+    call: (input, env) => getAttributionFinding(input, env),
   },
   {
     id: 'usage.summary',

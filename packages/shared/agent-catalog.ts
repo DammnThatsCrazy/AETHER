@@ -62,6 +62,10 @@ export const AGENT_CATALOG = {
         "agent_access_capabilities_overview",
         "agents_behavior",
         "agents_decision",
+        "attribution_finding_get",
+        "attribution_findings_list",
+        "attribution_task_chain",
+        "attribution_timeline",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -92,6 +96,10 @@ export const AGENT_CATALOG = {
         "agent_access_capabilities_overview",
         "agents_behavior",
         "agents_decision",
+        "attribution_finding_get",
+        "attribution_findings_list",
+        "attribution_task_chain",
+        "attribution_timeline",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -121,6 +129,10 @@ export const AGENT_CATALOG = {
         "account_context",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
+        "attribution_finding_get",
+        "attribution_findings_list",
+        "attribution_task_chain",
+        "attribution_timeline",
         "entities_get",
         "entities_list",
         "entities_neighborhood",
@@ -174,6 +186,10 @@ export const AGENT_CATALOG = {
               "governed.coverage",
               "governed.lineage",
               "governed.graph_changes",
+              "attribution.timeline",
+              "attribution.task_chain",
+              "attribution.findings",
+              "attribution.finding",
               "usage.summary"
             ]
           },
@@ -307,6 +323,92 @@ export const AGENT_CATALOG = {
           "agent_ref",
           "decision_id"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_finding_get",
+      "title": "Read a suspicious-activity finding",
+      "description": "One finding: observations with their evidence, competing hypotheses, proven actions, gaps and any reviewer conclusions. Do not describe unusual or unexplained activity as malicious unless a reviewer concluded so.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "pattern": "^asaf_[0-9a-f]{16}$"
+          }
+        },
+        "required": [
+          "finding_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_findings_list",
+      "title": "List suspicious-activity findings",
+      "description": "Findings for this tenant, optionally for one person. Each shows evidence and open competing hypotheses labelled unusual or unexplained. A finding is never a verdict; only a named reviewer records a conclusion, outside this tool.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "principal_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_task_chain",
+      "title": "Read an agent task chain",
+      "description": "One agent task's evidence-graded correlation chain: observations, link proof classes and gaps.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "task_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "task_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_timeline",
+      "title": "Read an agent attribution timeline",
+      "description": "What a person's agents did (principal_entity_id) or what one agent did (agent_entity_id): proven links, reported-but-unverified records, records near in time but not linked, and gaps. A wallet is controlled by the person only with a signed proof; otherwise it was only used. Near in time is never caused by.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "principal_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "agent_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -1122,6 +1224,54 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed graph-changes",
       "mcp": "governed_graph_changes",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.timeline",
+      "description": "Read the WO-13 agent attribution timeline for a person across their agents (principal_entity_id) or for one agent (agent_entity_id): proven links, reported-but-unverified records, records near in time but not linked, and gaps, side by side. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/correlation/timeline",
+      "owner": "agent_correlation",
+      "cli": "aether attribution timeline",
+      "mcp": "attribution_timeline",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.task_chain",
+      "description": "Read one agent task's evidence-graded correlation chain: the observations joined to it, each link's proof class, and explicit gaps. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/correlation/tasks/{task_ref}/chain",
+      "owner": "agent_correlation",
+      "cli": "aether attribution chain",
+      "mcp": "attribution_task_chain",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.findings",
+      "description": "List suspicious-activity findings for this tenant, optionally for one person. A finding shows evidence and open competing hypotheses labelled unusual or unexplained, never a verdict. Opening and reviewing findings are not offered here.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/correlation/findings",
+      "owner": "agent_correlation",
+      "cli": "aether attribution findings",
+      "mcp": "attribution_findings_list",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.finding",
+      "description": "Read one suspicious-activity finding: its observations with evidence, competing hypotheses, proven actions, gaps and any reviewer conclusions. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/correlation/findings/{finding_id}",
+      "owner": "agent_correlation",
+      "cli": "aether attribution finding",
+      "mcp": "attribution_finding_get",
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },

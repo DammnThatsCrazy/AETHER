@@ -12,6 +12,9 @@ stateless MCP HTTP service for bounded customer operations:
 - Read the evidence-qualified Agent360 behavior read model for one agent, or
   one reconstructed agent decision, through the agent behavior routes. These
   two operations declare `required_server_permission: agent:manage`.
+- Investigate the human → delegation → agent → action graph read-only: a
+  person's (or one agent's) attribution timeline, one task's correlation chain,
+  and suspicious-activity findings, through the agent correlation routes.
 - Read a minimal tenant account context through the existing `/v1/me` route.
 - Read the non-billable Access Kit interaction count through the existing
   billing usage authority.
@@ -294,6 +297,29 @@ aether governed graph-changes user:t:1 --limit 50 --json
 MCP hosts get `governed_sources`, `governed_connection`, `governed_coverage`,
 `governed_lineage` and `governed_graph_changes` (delegated OAuth included); the
 Node client has `access.governed.{sources,connection,coverage,lineage,graphChanges}`.
+
+## Agent attribution reads
+
+A model you bring (any MCP host or the CLI) can investigate what a person's
+agents did, read-only, through four named reads over the existing agent
+correlation routes. Each needs only `read`, and the server authorizes every call:
+
+```sh
+aether attribution timeline --person cc-person-1 --json  # every agent of the person
+aether attribution timeline --agent cc-claude-trader --json
+aether attribution chain task_123 --json                 # one task's evidence-graded chain
+aether attribution findings --person cc-person-1 --json  # suspicious-activity findings
+aether attribution finding asaf_0123456789abcdef --json
+```
+
+MCP hosts get `attribution_timeline`, `attribution_task_chain`,
+`attribution_findings_list` and `attribution_finding_get` (delegated OAuth
+included); the Node client has `access.attribution.{timeline,taskChain,findings,finding}`.
+A finding shows evidence and open competing hypotheses labelled `unusual` or
+`unexplained`, never a verdict. Nothing here writes: opening or reviewing a
+finding, registering a task, reporting an observation and the agents' own
+correlation MCP endpoint are not offered, and the API refuses a CLI- or
+MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 
 ## Agent behavior reads
 
