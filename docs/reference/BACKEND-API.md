@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:edcd0d5dc1ceafa0f585c34396ac3916a2e025ad5f9801c6680f469c12ebc301"
+  "services/api/actions/": "sha256:0eb0bfc931d469f631c85edba7e1d3ff52d149d1e46becf0f79a202876f988a1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -4843,7 +4843,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 `AGENT_CORRELATION_ENABLED` (default true) mounts the cross-role agent correlation routes under `/v1/observability/agent/correlation`:
 
 - `POST /tasks` registers an agent task and returns a correlation token (requires `AGENT_CORRELATION_TOKEN_KEYS`; otherwise `503`).
-- `POST /observations/{provider}/{kind}` maps one vendor record (`shopify`, `stripe`, `ramp`, `cloudflare`, `openai`, `aether_mcp`) and returns its link decisions. A record the mapper cannot read returns `422`.
+- `POST /observations/{provider}/{kind}` maps one vendor record (`shopify`, `stripe`, `ramp`, `cloudflare`, `openai`, `aether_mcp`, `hyperliquid`, `polymarket`) and returns its link decisions. Hyperliquid fills and Polymarket trades are named by transaction hash (and Hyperliquid order ID) inside the trading wallet, with that wallet as a `wallet:` actor; a declared wallet makes a match `TENANT_DECLARED`, not proven. A record the mapper cannot read returns `422`.
 - `PUT /account-bindings/{family}` declares the tenant's provider account; when the family has verified provider connections, only one of those accounts is accepted (`422` otherwise).
 - `GET /account-bindings` lists each family's effective binding and whether a verified connection backs it.
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.

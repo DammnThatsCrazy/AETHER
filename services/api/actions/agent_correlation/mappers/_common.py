@@ -190,9 +190,42 @@ def find_object_refs(ctx: MapperContext, *values: Any) -> tuple[ObservedObjectRe
             if stripe is not None:
                 for match in _STRIPE_ID.finditer(text):
                     refs.append(stripe_ref(stripe, _STRIPE_TYPES[match.group(1)], match.group(0)))
+            # A venue transaction hash names a fill exactly, but only within the
+            # tenant's bound wallet for that venue (the account scope).
+            for family in VENUE_FAMILIES:
+                venue = ctx.account_bindings.get(family)
+                if venue is None:
+                    continue
+                for tx_hash in _TX_HASH.findall(text):
+                    refs.append(venue_ref(venue, family, "transaction", tx_hash.lower()))
             if len(refs) >= MAX_OBJECT_REFS:
                 break
     return tuple(dict.fromkeys(refs))[:MAX_OBJECT_REFS]
+
+
+# Venue families whose fills are named by an on-chain transaction hash.
+VENUE_FAMILIES = ("hyperliquid", "polymarket")
+_TX_HASH = re.compile(r"\b0x[0-9a-fA-F]{64}\b")
+_WALLET = re.compile(r"^0x[0-9a-fA-F]{40}$")
+
+
+def wallet_address(value: Any, *, field_name: str) -> str:
+    """A 0x wallet address, lowercased; anything else is rejected, never guessed."""
+    text = opt_str(value)
+    if text is None or not _WALLET.fullmatch(text):
+        raise MappingError(f"{field_name} must be a 0x wallet address")
+    return text.lower()
+
+
+def venue_ref(binding: AccountBinding, family: str, object_type: str, object_id: str) -> ObservedObjectRef:
+    return ObservedObjectRef(
+        provider_family=family,
+        source_account_realm=binding.source_account_realm,  # type: ignore[arg-type]
+        source_account_key=binding.source_account_key,
+        object_type=object_type,
+        object_id=str(object_id),
+        account_verification_ref=binding.verification_ref,
+    )
 
 
 def opt_str(value: Any) -> Optional[str]:
