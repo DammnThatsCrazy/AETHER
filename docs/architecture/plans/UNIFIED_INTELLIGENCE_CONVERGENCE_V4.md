@@ -214,11 +214,17 @@ Next, in order:
    360 `agent_delegations` and Agent 360 `actor_attribution`. The seeded
    journey asserts both through the frames: the person's `agent_delegations`
    slot moved from `unknown` to `available` with both agents' proven effects,
-   and each agent's `actor_attribution` slot shows only that agent's. A
-   remaining gap: a wallet proof binds the
-   subject named at challenge time, and the timeline matches wallet links by
-   the person's entity ID, so a proof made under an anonymous ID does not yet
-   count for the person.
+   and each agent's `actor_attribution` slot shows only that agent's. The
+   anonymous-ID wallet proof gap is closed: a wallet proof binds the subject
+   named at challenge time, and the timeline now counts a proof for the person
+   when that subject is their entity ID, or an anonymous ID that resolves
+   exactly to them (an active, deterministic `anonymous_id` alias an SDK
+   identify bound to their user ID, held by no other entity, in the identity
+   namespace the proof was issued in). A probabilistic or shared anonymous
+   alias is never control, and an unreadable identity read makes wallet
+   control unknown. The seeded journey signs one wallet under the
+   identify-bound anonymous ID and one under a stranger's, and only the first
+   is the resolved person's.
 3. **Behaviour-fact crosswalk** (decision 1): built. Agent 360's
    `behavior_*` sections for a canonical agent read the facts of the one
    runtime reference a tenant admin bound to it. An unreadable binding is
