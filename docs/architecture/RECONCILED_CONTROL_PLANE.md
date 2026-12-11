@@ -30,7 +30,7 @@ reviewed_source_commits:
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "config/route_registry.yaml": "sha256:89319eb749c9c3ebe4fb0d826ff094c90cb3ec74b517640aaa81a2aa3d01c86d"
+  "config/route_registry.yaml": "sha256:7d35e051179117982b5a25578cc415cf6f9c9feafc6c2eb2a6acf831c14e6550"
   "packages/shared/managed-integrations.ts": "sha256:2dda9d93a55a544dcf79b22f810d78003a49ac9593a0ccaedba243d53af1533d"
   "scripts/validate_sdk_control_plane_seam.py": "sha256:321dbeec981f9542054e4be9c70f804414b027befeeb11d5eef4342f6c25f3af"
   "services/api/alembic/versions/20260906_rcp_admission.py": "sha256:ac836b9f4fc08cb325444f9447689efc05031157e0b52d7dc2402d04b7514a1e"
@@ -42,11 +42,11 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_schema_mapping.py": "sha256:e691acb7903a9758863e19c409d6e03847f40402191b557b39d68e7aa6f0d324"
   "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:86f635d8f06d758f8fc42b09a7ac4f853f8983483eff275e9f1190fe5c8dbaf4"
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:2d01381af9228c26b5ed4c24c3ff9cc84af6d08717e771460c9a086491cca760"
-  "services/api/config/settings.py": "sha256:5c9c3d0a12e241dd693f628ca97e27fa7e719f177e4f37d87b20e25dae8d61d2"
+  "services/api/config/settings.py": "sha256:42445c1c43325fb25a9e1bc8b060383d325778f8373229b954ea0e26914dd941"
   "services/api/connectors/managed_integrations/": "sha256:ce5f319f27faa25eced6bedd896c1f40d4b99581383c0e7b5ea30602e7dde195"
   "services/api/governance/kyber/access/": "sha256:babb2a6136fe41d4779e8f4d4c68ec7ef29311eb06c69365b7be118c7a83f2aa"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:07326010a492a76c2174204cd9108141ea6fd4665d1a947214518850f8e8e83b"
+  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)

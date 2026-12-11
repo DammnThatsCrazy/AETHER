@@ -1447,13 +1447,16 @@ class FraudIntelligenceConfig:
 
 
 # ---------------------------------------------------------------------------
-# WO-15 Tenant surfaces (FEATURE_AGENT_COMMUNICATIONS lands with the communication workstream)
+# WO-15 Tenant surfaces and agent communication
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class TenantSurfaceCommunicationConfig:
     # Tenant surface registry, proposals, cross-surface policy and assignment.
     tenant_surfaces_enabled: bool = _env_bool("FEATURE_TENANT_SURFACES", False)
+    # Agent-to-agent communication capture, resolution and governed payloads.
+    agent_communications_enabled: bool = _env_bool("FEATURE_AGENT_COMMUNICATIONS", False)
+    agent_communications_max_payload_bytes: int = _env_int("AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES", 262144)
 
 
 # ---------------------------------------------------------------------------

@@ -22,11 +22,11 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
-  "services/api/config/settings.py": "sha256:5c9c3d0a12e241dd693f628ca97e27fa7e719f177e4f37d87b20e25dae8d61d2"
+  "services/api/config/settings.py": "sha256:42445c1c43325fb25a9e1bc8b060383d325778f8373229b954ea0e26914dd941"
   "services/api/connectors/provider_runtime/": "sha256:2b77c95ec27bb719fc77c3470dd4ae676b55bd537634f47fd259709766d586d3"
   "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
-  "services/api/main.py": "sha256:07326010a492a76c2174204cd9108141ea6fd4665d1a947214518850f8e8e83b"
+  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"

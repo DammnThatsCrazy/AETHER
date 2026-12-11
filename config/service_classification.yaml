@@ -35,6 +35,7 @@ services:
   agent_behavior: {class: experimental, stage: intelligence, reason: "derived, rebuildable agent behavior projections over canonical agent facts (ADR-AB-001)"}
   agent_interface: {class: beta, stage: product, reason: "Agent Interface read over the access audit ledger: agent clients, reads, outcomes, evidence"}
   agent_lineage: {class: experimental, stage: intelligence, reason: "derived, rebuildable principal to agent lineage read model over canonical evidence"}
+  agent_communication: {class: experimental, stage: intake, reason: "WO-15 observation-only agent-to-agent communication capture, crosswalk resolution and audited payload access (FEATURE_AGENT_COMMUNICATIONS)"}
   agent_correlation: {class: experimental, stage: intake, reason: "observation-only cross-role agent correlation routes, MCP tools, and evidence-graded graph links"}
   agent_attribution: {class: experimental, stage: intelligence, reason: "read-only person-centred agent timeline: proven links, candidates and gaps across agents (WO-13)"}
   agent_comm_observability: {class: experimental, stage: intake, reason: "observation-only agent communication routes"}

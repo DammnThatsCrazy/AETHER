@@ -9365,6 +9365,42 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # WO-15 agent communication metadata (agent_behavior); erased by agent_communication_records.
+  - resource_type: agent_communication_observations
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: true
+    requires_permission_hash: false
+
+  # WO-15 captured message bodies (agent_payload, audited opens); erased with their observation.
+  - resource_type: agent_communication_payloads
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: true
+    requires_permission_hash: false
+
   # Tenant configuration (which provider account the tenant observes), not subject data.
   - resource_type: agent_correlation_account_bindings
     authoritative_store: postgres

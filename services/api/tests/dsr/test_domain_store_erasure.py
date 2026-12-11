@@ -194,3 +194,24 @@ async def test_identity_plane_clears_the_dsr_subject_index():
     assert receipt.detail["dsr_subject_index"] == 1
     assert await index.find_impacted(w.tenant, w.user) == {}
     assert await index.find_impacted(w.tenant, "someone-else") == {"silver_facts": ["row-2"]}
+
+
+async def test_agent_communication_observations_and_their_bodies():
+    w = W()
+    t = w.tenant
+    await put("agent_communication_observations", "acm1", {
+        "tenant_id": t, "observation_id": "m1", "sender": "runtime-a", "recipients": ["runtime-b"],
+        "resolution": {"sender": {"ref": "runtime-a", "canonical_agent_entity_id": w.entity}}})
+    await put("agent_communication_observations", "acm2", {
+        "tenant_id": t, "observation_id": "m2", "sender": w.agent, "recipients": ["tool:search"]})
+    await put("agent_communication_observations", "acm3", {
+        "tenant_id": t, "observation_id": "m3", "sender": "runtime-c", "recipients": ["runtime-d"]})
+    for key, oid in (("acp1", "m1"), ("acp2", "m2"), ("acp3", "m3")):
+        await put("agent_communication_payloads", key, {"tenant_id": t, "observation_id": oid, "body": "aGk="})
+    await put("agent_communication_observations", "acm-o", {
+        "tenant_id": w.other_tenant, "observation_id": "m1", "sender": w.agent, "recipients": ["x"]})
+
+    await planes.erase_agent_communication_plane(w.subject())
+    assert [r["observation_id"] for r in rows("agent_communication_observations", t)] == ["m3"]
+    assert [r["observation_id"] for r in rows("agent_communication_payloads", t)] == ["m3"]
+    assert len(rows("agent_communication_observations", w.other_tenant)) == 1

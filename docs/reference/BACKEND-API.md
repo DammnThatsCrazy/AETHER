@@ -44,11 +44,11 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:0c671b7c3ad40bf9026af4ad90d5a2598387530ecf25477ab98bdd944e65df85"
+  "services/api/actions/": "sha256:63503fb8a5df8d6920a1b7c610cdeb64c4957c177e41d6520a4f74dd6b444d2c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
-  "services/api/governance/": "sha256:a4b720182e93c6374724b01523bbe528a22c1baebcae9fb3be1563320739a773"
+  "services/api/governance/": "sha256:b213524c6140e80a3910e05c9d4dbf366e7f166569b963d383afd5524d4f4f57"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
@@ -4667,6 +4667,58 @@ Correlation records keep the surface assigned when they were first stored.
 
 Profile, Episode, Relationship and Risk 360 surface fields, and the WO-13 row
 fields, are absent while the feature is off.
+
+## Agent communication (`/v1/agent-communications/*`, WO-15)
+
+Mounted only when `FEATURE_AGENT_COMMUNICATIONS` is on (off everywhere until
+the WO-15 staging pass). Observation only: Aether records what agents send to
+each other, to tools and through shared resources. It never blocks, relays or
+answers a message.
+
+Every message becomes one contract observation
+(`shared/agent_communication/contracts.py`, contract `1.0.0`). Capture records
+source evidence only:
+
+* **Decode state comes from the payload's shape, not from the reporter.**
+  Visible text and JSON are `decoded`. A numeric array is `vector`, `opaque`,
+  reason `vector_without_decoder`. Base64-like, hex-like or binary bytes are
+  `binary`, `opaque`, reason `unknown_encoding`. A reporter may refine visible
+  text to `code` or `math`, or mark the bytes `encrypted`; nothing else it says
+  changes the state.
+* **A missing body is `not_captured`** with reason `payload_not_supplied`.
+* **An oversize body** (over `AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES`, default
+  256 KiB) keeps its fingerprint but not its bytes, and is recorded
+  `not_captured` with reason `outside_capture_coverage`.
+* **Every stored observation carries the payload's structural fingerprint:**
+  shape, length, entropy and a recurrence hash.
+
+Sender and recipients are resolved through the deployment crosswalk (an exact,
+tenant-admin-explicit, two-way binding). The result is one of:
+
+* `resolved`, with `canonical_agent_entity_id` and `binding_ids`;
+* `unresolved`, with no guess;
+* `not_agent`, for `tool:<name>` recipients;
+* `lookup_failed`, when the crosswalk could not be read.
+
+An observation that carries `surface_identifiers` is assigned a tenant surface
+on path `agent_communication` when `FEATURE_TENANT_SURFACES` is on.
+
+Metadata and bodies are stored apart:
+
+* `agent_communication_observations` holds the metadata. The first write wins
+  per observation id; a repeat is reported as `duplicate`.
+* `agent_communication_payloads` holds the bodies.
+
+Both are erased by the `agent_communication_records` DSR component.
+
+| Method | Path | Permission and behaviour |
+|---|---|---|
+| POST | `/v1/agent-communications/observations` | `write`. Body `{reports: [...]}` (1–500). Each report has `observation_id`, `occurred_at` (with a timezone), `sender`, `recipients`, `channel` and `transport`. Optional: `recipient_scope` (default `direct` for one recipient, `group` for more); `run_id`, `parent_run_id`, `delegation_id`, `task_id`; one of `payload_text`, `payload_json` or `payload_base64`; `payload_kind`, `encrypted`; `declared_runtime` / `declared_model` with `declared_source`; `resource_ref` and `resource_revision` (required for `shared_resource`); `surface_identifiers`, `environment`. Unknown fields reject the report. Covers MCP and Access Kit reports, an A2A gateway tap and shared-resource reads and writes. Returns `stored`, `duplicate` and `rejected` (`{index, reason}`). |
+| POST | `/v1/agent-communications/otel` | `write`. OpenTelemetry GenAI spans, as an OTLP/JSON `resourceSpans` body or `{spans: [...]}`. An `invoke_agent` span is a direct message to `gen_ai.agent.id`. An `execute_tool` span is a tool call to `tool:<gen_ai.tool.name>`. The sender is the nearest ancestor span in the same batch that names an agent; a span without one is rejected, not guessed. `run_id` is the trace id. Content is taken only from `gen_ai.input.messages` or `gen_ai.tool.call.arguments` when present. The runtime and model are `runtime_self_report` (`reported_unverified`). Other operations are ignored. |
+| POST | `/v1/agent-communications/a2a` | `write`. Body `{envelope, sender, recipient, occurred_at}` with one A2A JSON-RPC `message/send` or `message/stream`. The id is `a2a:<messageId>`, `contextId` becomes `run_id` and `taskId` becomes `task_id`. Text parts are the body. |
+| GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first, caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
+| GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
+| GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 
