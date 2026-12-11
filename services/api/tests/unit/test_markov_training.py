@@ -169,3 +169,16 @@ async def test_converted_versions_without_a_bounded_sequence_are_left_out():
     record = await train_tenant_markov("t-mk-u", journeys=_Journeys(rows), repository=MarkovModelRepository())
     assert record["converting_journeys"] == _MIN_CONVERTING_JOURNEYS
     assert record["unbounded_converting_journeys"] == 5
+
+
+@pytest.mark.asyncio
+async def test_overlong_paths_are_left_out_not_truncated():
+    """A truncated prefix would carry the conversion without the channels nearest it."""
+    long_path = ["paid_search", "social"] * 40 + ["email"]
+    rows = _rows("t-mk-l")
+    rows += [_journey("t-mk-l", long_path, True) for _ in range(3)]
+    rows += [_journey("t-mk-l", long_path, False) for _ in range(2)]
+    record = await train_tenant_markov("t-mk-l", journeys=_Journeys(rows), repository=MarkovModelRepository())
+    assert record["converting_journeys"] == _MIN_CONVERTING_JOURNEYS
+    assert record["null_journeys"] == 200
+    assert record["overlong_journeys"] == 5

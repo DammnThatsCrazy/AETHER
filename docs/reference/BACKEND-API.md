@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:7fe501c733b51106601dcc6fe65208eff8796d8c337ec7b4f34dd938872d442a"
-  "services/api/journeys/": "sha256:96212d6290eb925d6104e9d42bef91f1de2a0c2aef26fce535e65121df32b3ec"
+  "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
@@ -1192,7 +1192,8 @@ at its first conversion (column added by
 never trains as part of the path to it; a converted version without that
 sequence (compiled earlier, or with unorderable times) is left out and counted
 as `unbounded_converting_journeys`. Other versions are non-converting paths
-over their full `channel_sequence`. It persists one record per tenant
+over their full `channel_sequence`. A path longer than 64 channel states is
+left out and counted as `overlong_journeys`, never truncated. It persists one record per tenant
 (`attribution_markov_models`) with a `state` of `trained`, `insufficient_data`
 (fewer than 1,000 converting journeys) or `source_truncated` (the read passed
 the bound), an exact `model_version` (`markov-` plus a hash of the training
@@ -4167,7 +4168,7 @@ Unified cross-rail journey compilation — Web2, Web3, agent, x402, and campaign
 | GET | `/v1/journeys/{id}/transitions` | Transition type summary between steps |
 | GET | `/v1/journeys/{id}/explain` | Identity evidence and confidence explanation |
 | POST | `/v1/journeys/{id}/rebuild` | Trigger a manual journey recompile |
-| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it. A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version. Version ids already taken above the current pointer (a declaration interrupted after writing its version row) are skipped, so an orphaned version never blocks later declarations; `409` if the pointer keeps moving after five attempts |
+| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it (when a role marker on the step inventory cannot be typed and a stage is role-matched, unreached stages read as unknown rather than not reached). A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version. Version ids already taken above the current pointer (a declaration interrupted after writing its version row) are skipped, so an orphaned version never blocks later declarations; `409` if the pointer keeps moving after five attempts |
 | GET | `/v1/journeys/stage-definitions/current` | The tenant's current stage definition version (404 when none is declared) |
 | GET | `/v1/profiles/{profile_id}/unified-journey` | Current journey for a profile (Profile360 integration) |
 | POST | `/v1/web3/status-change` | Receive a Web3 tx status update from the chain indexer; updates `canonical_activity` and triggers journey rebuilds |

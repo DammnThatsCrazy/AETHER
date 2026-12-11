@@ -147,3 +147,34 @@ def test_orphaned_version_rows_do_not_block_later_declarations():
     later = asyncio.run(repo.record("t-orphan", definition, declared_by="u2"))
     assert (first["version"], later["version"]) == (1, 8)
     assert asyncio.run(repo.current("t-orphan"))["version_id"] == later["version_id"]
+
+
+def _stage_context(journey_id, version_id, *, role="entry", classifier="3.0"):
+    from graph.operational_intelligence.models import EvidenceRef
+    from journeys.measurement.episodes.provider import _journey_stage_context
+
+    row = {"tenant_id": "t-roles", "journey_id": journey_id, "journey_version_id": version_id,
+           "step_id": "s0", "activity_id": "act-0", "step_position": 0, "journey_role": role,
+           "source_classifier_version": classifier, "activity_type": "signup",
+           "occurred_at": "2026-11-01T00:00:00+00:00"}
+    ref = EvidenceRef(id="s0", type="event", source="journey_steps", uri="store://journey_steps/s0")
+    definition = {**JourneyStageDefinitionInput.model_validate(DEFINITION).model_dump(),
+                  "version_id": "jsd-1", "declared_at": "2026-11-01T00:00:00+00:00"}
+    return _journey_stage_context(steps=[row], step_refs=[ref], steps_available=True,
+                                  step_inventory_complete=True, stage_definition=definition)
+
+
+def _stage_status(context, stage_id):
+    return {s["stageId"]: s["status"] for s in context["declaredStages"]}[stage_id]
+
+
+def test_postgres_uuid_ids_still_type_role_markers():
+    import uuid
+
+    context = _stage_context(uuid.uuid4(), uuid.uuid4())
+    assert _stage_status(context, "visit") == "reached"
+
+
+def test_an_untyped_role_marker_never_makes_a_role_stage_unreached():
+    context = _stage_context("j-1", "v-1", classifier="2.0")
+    assert _stage_status(context, "visit") != "not_reached"

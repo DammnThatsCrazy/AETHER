@@ -5453,9 +5453,10 @@ def _journey_stage_context(
         try:
             typed_marker = JourneySourceRoleMarker.model_validate(
                 {
-                    "tenant_id": row.get("tenant_id"),
-                    "journey_id": row.get("journey_id"),
-                    "journey_version_id": row.get("journey_version_id"),
+                    # PostgreSQL returns native UUIDs for the id columns.
+                    "tenant_id": _journey_text(row.get("tenant_id")),
+                    "journey_id": _journey_text(row.get("journey_id")),
+                    "journey_version_id": _journey_text(row.get("journey_version_id")),
                     "step_id": step_id,
                     "activity_id": _journey_text(row.get("activity_id")),
                     "step_position": position,
@@ -5537,6 +5538,12 @@ def _journey_stage_context(
     definition_ref: Optional[EvidenceRef] = None
     if steps_available and isinstance(stage_definition, dict):
         definition_ref = _stage_definition_ref(stage_definition)
+        # A role marker that could not be typed may belong to a role-matched
+        # stage, so a declared role stage cannot be asserted unreached.
+        role_stages_declared = any(
+            isinstance(stage, dict) and stage.get("journey_roles")
+            for stage in stage_definition.get("stages") or []
+        )
         stage_map = map_steps_to_stages(
             stage_definition,
             steps,
@@ -5546,7 +5553,8 @@ def _journey_stage_context(
                 if observation.get("typedRole") and observation.get("stepId")
             },
             evidence_step_ids=set(refs_by_step_id),
-            inventory_complete=step_inventory_complete,
+            inventory_complete=step_inventory_complete
+            and not (role_stages_declared and untyped_role_count),
         )
     if not steps_available:
         state = "unknown"
@@ -5557,7 +5565,7 @@ def _journey_stage_context(
             state = "degraded"
             coverage = "tenant_declared_stage_definition"
             reason = "a_step_entering_a_declared_stage_lacks_exact_step_evidence"
-        elif step_inventory_complete:
+        elif step_inventory_complete and not (role_stages_declared and untyped_role_count):
             state = "available"
             coverage = "tenant_declared_stage_definition"
             reason = "declared_stages_mapped_onto_complete_current_version_step_inventory"

@@ -9,7 +9,9 @@ ends at the first conversion, so activity after a purchase never reads as part
 of the path to it; a converted version without that bounded sequence (compiled
 before it existed, or with unorderable times) is left out and counted as
 ``unbounded_converting_journeys``. Other versions are non-converting paths
-over their full ``channel_sequence``. The
+over their full ``channel_sequence``. A path longer than 64 channel states is
+left out and counted as ``overlong_journeys`` rather than truncated, since a
+prefix would carry the outcome without the channels closest to it. The
 model trains only on at least 1,000 converting journeys and a complete read;
 fewer journeys, or a read past the bound, persist an untrained state rather
 than a model.
@@ -57,7 +59,7 @@ def record_id(tenant_id: str) -> str:
     return f"markov:{tenant_id}"
 
 
-def _path(journey: dict[str, Any], field: str = "channel_sequence") -> list[str]:
+def _path(journey: dict[str, Any], field: str = "channel_sequence") -> Optional[list[str]]:
     raw = journey.get(field)
     if isinstance(raw, str):
         try:
@@ -76,7 +78,9 @@ def _path(journey: dict[str, Any], field: str = "channel_sequence") -> list[str]
         channel = label.split(":", 1)[0].strip()
         if channel and (not path or path[-1] != channel):
             path.append(channel)
-    return path[:_MAX_PATH_LENGTH]
+    # A truncated prefix would carry the journey's outcome without the
+    # channels closest to it, so an overlong path is not a training path.
+    return path if len(path) <= _MAX_PATH_LENGTH else None
 
 
 def _converted(journey: dict[str, Any]) -> bool:
@@ -105,18 +109,23 @@ async def train_tenant_markov(
     converting: list[list[str]] = []
     null: list[list[str]] = []
     unbounded = 0
+    overlong = 0
     for row in rows[:MAX_TRAINING_JOURNEYS]:
         if not isinstance(row, dict) or row.get("tenant_id") != tenant_id:
             raise ValueError("journey read crossed the tenant scope")
         if _converted(row):
             path = _path(row, "conversion_channel_sequence")
-            if not path:
+            if path is None and row.get("conversion_channel_sequence"):
+                overlong += 1
+            elif not path:
                 unbounded += 1
-                continue
-            converting.append(path)
+            else:
+                converting.append(path)
             continue
         path = _path(row)
-        if path:
+        if path is None and row.get("channel_sequence"):
+            overlong += 1
+        elif path:
             null.append(path)
     counts = Counter(
         ("c" if i < len(converting) else "n", tuple(path))
@@ -134,6 +143,7 @@ async def train_tenant_markov(
         "converting_journeys": len(converting),
         "null_journeys": len(null),
         "unbounded_converting_journeys": unbounded,
+        "overlong_journeys": overlong,
         "minimum_converting_journeys": _MIN_CONVERTING_JOURNEYS,
         "trained_at": now,
         "removal_effects": {},
