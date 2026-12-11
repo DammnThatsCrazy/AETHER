@@ -55,9 +55,9 @@ source_hashes:
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:89e6c2a0c87dd6258521155cd7a01105b97144669be3e01ba4c62b01faf231b4"
+  "services/api/tenancy/": "sha256:b976e328f7c63afdb689985ea97881a23158f07995e0c969343c1a0f3a07e469"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
-  "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
+  "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -4560,6 +4560,38 @@ otherwise `web_storefront`. The tenant then only confirms, renames or merges it.
 
 Events in the batch that triggered the proposal stay `unresolved`. The backfill
 job corrects them.
+
+**Backfill and corrections.** `POST /v1/tenant-surfaces/backfill` (`admin`)
+enqueues the internal `tenant_surfaces.backfill` job. It re-assigns the
+tenant's stored SDK events across full retention under the current
+`mapping_version`. There is one job per mapping version, so a repeat request
+returns the same job.
+
+`GET /v1/tenant-surfaces/backfill` (`read`) returns:
+
+- the checkpoint: cursor, counts and state;
+- the current `mapping_version`;
+- `current`, which is true when the checkpoint is complete for that version.
+
+How the job runs:
+
+- It reads Bronze in keyset pages and checkpoints after every page in
+  `tenant_surface_backfills`, so a retry resumes where it stopped.
+- When the registry changes, the next run starts again from the beginning
+  under the new version.
+- It recovers identifiers from the stored payload, the same way ingestion read
+  them: the bound site from `context.identity_namespace` and the page host.
+- It never creates proposals.
+- Payloads externalized by compaction are counted, not read.
+
+Bronze stays immutable. When the current registry assigns an event
+differently from its effective assignment, the job writes a correction to
+`tenant_surface_assignment_corrections`: one row per event, with `current`
+and up to 20 earlier values in `history`. Each history entry carries its
+`recorded_at` transaction time and its source (`ingestion` or `correction`).
+An event's effective assignment is its correction when one exists, otherwise
+its ingestion stamp. An unstamped event the registry still cannot place gets
+no row.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

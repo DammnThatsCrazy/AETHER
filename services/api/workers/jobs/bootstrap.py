@@ -54,6 +54,10 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
 
     register_catalog_backfill_handler()  # commerce.catalog_backfill (tenant's own catalog)
 
+    from tenancy.surfaces.backfill import register_tenant_surface_backfill_handler
+
+    register_tenant_surface_backfill_handler()  # tenant_surfaces.backfill (internal only)
+
     from graph.temporal360.parity import register_history_parity_handler
 
     register_history_parity_handler()  # graph.history_parity (internal only)

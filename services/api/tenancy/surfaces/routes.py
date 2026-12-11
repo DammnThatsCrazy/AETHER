@@ -199,3 +199,26 @@ async def preview_assignment(request: Request, body: AssignBody) -> APIResponse:
         raise BadRequestError(str(exc)) from exc
     return APIResponse(data={"tenant_surface": assignment.as_context(),
                              "candidates": list(assignment.candidates)})
+
+
+@router.post("/backfill")
+async def start_backfill(request: Request) -> APIResponse:
+    """Enqueue the backfill that re-assigns stored events under the current mapping version."""
+    from tenancy.surfaces.backfill import enqueue_backfill
+
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    job = await enqueue_backfill(tenant.tenant_id, store_factory=_store)
+    return APIResponse(data={"job_id": job.get("id"), "status": job.get("status"),
+                             "replayed": bool(job.get("replayed")),
+                             "mapping_version": (job.get("payload") or {}).get("mapping_version")})
+
+
+@router.get("/backfill")
+async def backfill_progress(request: Request) -> APIResponse:
+    """The backfill checkpoint, and whether it is complete for the current mapping version."""
+    from tenancy.surfaces.backfill import backfill_status
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    return APIResponse(data=await backfill_status(tenant.tenant_id, store_factory=_store))
