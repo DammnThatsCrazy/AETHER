@@ -237,8 +237,13 @@ Next, in order:
    gets no assessment, never "no findings". The seeded chains journey asserts
    both through the frames: Claude's six failed tool calls reach its canonical
    `risk_summary`, and the shopping agent shows no risk content.
-   `risk_summary` stays `degraded` while the capability profile's scope is
-   unknown (a separate gap).
+   The capability-profile gap is closed: an agent with no observed capability
+   installations has an unknown capability profile, and that sibling read no
+   longer caps `risk_summary`. When its own Risk360 read is complete, Agent 360
+   claims the slot through `slotStates`, so Claude's `risk_summary` frame slot
+   is `available`
+   with its Risk360 evidence while the shopping agent's, with no assessment,
+   stays not available.
 4. **Suspicious-activity finding** (decision 7): built.
    `actions/agent_attribution/finding.py` composes the lineage investigation
    read, the shared timeline and each timeline agent's Risk360 signals into

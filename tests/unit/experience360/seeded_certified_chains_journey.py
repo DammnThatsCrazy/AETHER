@@ -140,6 +140,13 @@ def _journey() -> dict:
             "idempotency_key": "cc-consent-1"})
 
         call("POST", "/v1/entities", {"entity_id": PERSON, "entity_type": "human", "display_name": "Person"})
+        # Analytics consent for each canonical agent: Agent 360 reads an
+        # agent's Risk360 assessment only under a current receipt for it.
+        for agent in (CLAUDE, SHOPPER):
+            call("POST", "/v1/consent/records", {
+                "anonymous_id": agent, "user_id": agent, "purposes": ["analytics"],
+                "granted": True, "source": "seeded_certified_chains", "mode": "opt_in",
+                "idempotency_key": f"cc-consent-agent-{agent}"})
         deployments: dict[str, str] = {}
         for agent, platform, ref, tools in (
             (CLAUDE, CLAUDE_PLATFORM, CLAUDE_REF, ["hyperliquid.place_order", "polymarket.place_order"]),

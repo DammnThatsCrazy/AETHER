@@ -175,12 +175,18 @@ def test_the_runtime_risk_signal_reaches_the_canonical_agent_risk_summary(journe
     slot = _slot(journey, f"agent360:{CLAUDE}", "risk_summary")
     assert "risk360.evidence" in slot["sections"]
     assert "risk_assessment" in slot["claimKinds"]
+    # The agent has no observed capability installations; that unknown sibling
+    # read no longer caps its risk, which is composed from its own read.
+    assert slot["state"] == "available"
+    assert "capability_access_profile_scope_unknown" not in slot["reasonCodes"]
 
 
 def test_an_agent_without_risk_signals_asserts_no_findings(journey):
     slot = _slot(journey, f"agent360:{SHOPPER}", "risk_summary")
     assert "risk360.evidence" not in slot["sections"]
     assert "risk_assessment" not in slot["claimKinds"]
+    # No assessment is never "no findings": the slot stays not available.
+    assert slot["state"] != "available"
 
 
 def test_the_finding_shows_evidence_and_hypotheses_without_a_verdict(journey):

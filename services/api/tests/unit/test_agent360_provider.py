@@ -549,6 +549,42 @@ async def test_agent360_risk_summary_requires_exact_outer_slot_authority_before_
 
 
 @pytest.mark.asyncio
+async def test_agent360_risk_summary_slot_is_not_capped_by_an_unknown_capability_profile():
+    # An agent with no observed capability installations has an unknown
+    # capability profile. That degrades the shared state section, but says
+    # nothing about the agent's risk: risk_summary keeps its own read's state.
+    class _NoInstallations(FakeSource):
+        async def capability_access_profile(self, tenant_id, agent_id, canonical_agent_entity_id):
+            return Agent360ReadBatch(rows=[], scope_known=False)
+
+    async def authorize(**kwargs):
+        return True
+
+    async def deny(**kwargs):
+        return False
+
+    allowed = await Agent360Provider(
+        _NoInstallations(), risk_slot_authorizer=authorize
+    ).project(_request(), _context())
+    state = _sections(allowed)["state"]
+    assert state.state == "degraded"
+    assert "capability_access_profile_scope_unknown" in (state.warnings or [])
+    assert state.slotStates == {"risk_summary": "available"}
+
+    denied = await Agent360Provider(
+        _NoInstallations(), risk_slot_authorizer=deny
+    ).project(_request(), _context())
+    # No nested read was made: the section aggregate applies, as before.
+    assert _sections(denied)["state"].slotStates is None
+
+    unresolved = await Agent360Provider(
+        FakeSource(empty=True), risk_slot_authorizer=authorize
+    ).project(_request(), _context())
+    # An unresolved identity is never promoted: the section aggregate applies.
+    assert _sections(unresolved)["state"].slotStates is None
+
+
+@pytest.mark.asyncio
 async def test_agent360_risk_summary_fails_closed_without_outer_slot_authority():
     source = FakeSource()
     result = await Agent360Provider(source).project(_request(), _context())

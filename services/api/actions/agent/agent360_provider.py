@@ -2862,6 +2862,12 @@ class Agent360Provider:
                 "unsupportedSlots": self._unsupported_slots(),
             },
             warnings=self._warnings(data, scope_mismatch, evidence_rows_missing),
+            # risk_summary follows its own inputs, not the section aggregate:
+            # an incomplete sibling read (for example an agent with no observed
+            # capability installations) says nothing about its risk.
+            slotStates=self._risk_summary_slot_states(
+                data, risk_summary_state, scope_mismatch=scope_mismatch
+            ),
         )
 
         timeline_reads = [data[name] for name in ("executions", "activities", "tools")]
@@ -5207,6 +5213,35 @@ class Agent360Provider:
         if read.truncated:
             return "truncated"
         return "available"
+
+    @staticmethod
+    def _risk_summary_slot_states(
+        data: dict[str, "_Read"], risk_summary_state: str, *, scope_mismatch: bool
+    ) -> Optional[dict[str, str]]:
+        """``risk_summary``'s own state where its inputs are complete, else None.
+
+        The shared ``state`` section degrades when any of its reads is
+        incomplete, including reads that say nothing about risk (an agent with
+        no observed capability installations has an unknown capability profile).
+        ``risk_summary`` depends only on the exact identity join and its own
+        canonical Risk360 read. When both are complete and that read returned
+        exact Risk360 evidence (``partial``: agent freshness unassessed, a
+        disclosed limitation), the slot is stated ``available`` so an unrelated
+        read does not cap it. Otherwise nothing is overridden and the slot
+        follows the section aggregate as before: an unresolved, historical,
+        suppressed (no policy decision or no analytics consent), degraded or
+        unknown risk read is never promoted.
+        """
+        if scope_mismatch or risk_summary_state != "partial":
+            return None
+        inputs = [data.get("actor_identity"), data.get("risk_summary")]
+        if any(
+            read is None or not read.available or read.truncated
+            or read.scope_mismatch or not read.scope_known
+            for read in inputs
+        ):
+            return None
+        return {"risk_summary": "available"}
 
     @staticmethod
     def _aggregate_read_state(reads: list[_Read], *, has_rows: bool) -> str:

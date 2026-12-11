@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:e42f43f416eb136ffe0175c5b9a120d8975bc609e129546ccc3815fd58a39186"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:cd9dab5ab9b8c13820bf57b799d791df64be8a0524182b2231add5c7ea970c21"
+  "services/api/actions/agent/agent360_provider.py": "sha256:b28693c90f32186a609d48530244895d45d09437fa3ab998a713aa3c9150a19b"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -105,7 +105,7 @@ source_hashes:
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:bb868971fa49a94c661e2c215cd5c92cc627df954a99765e5acaca1f9b09bc79"
+  "services/api/intelligence/risk360/provider.py": "sha256:0cffeb81d635bf32c17af71e2050cd6cd19354f19ad30cd365a62b633b33891c"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:1e236169f665fa2da54b3e76fd892699380ee7b70d939de56d8b533dbb2f4b02"
@@ -1285,7 +1285,7 @@ and exact-claim rules unchanged). Economic360's shared `evidence` section uses
 it so Value360 `web2_value`, `web3_value` and `confidence` follow their own
 payment and attribution-credit reads: AI execution cost, which has no journey or
 campaign scope, no longer caps them, and a complete read with no qualifying
-claim is `empty`. Legacy records, complete link inventory,
+claim is `empty`. Agent360's shared `state` section no longer lets an incomplete sibling read cap `risk_summary` (an agent with no observed capability installations has an unknown capability profile, which makes the section `partial`). When the section is `partial` and both the actor identity read and Agent360's own canonical Risk360 read are complete, in scope and tenant-exact, the section claims `risk_summary` as `available` through `slotStates`; in every other case it makes no slot claim and the section state decides the slot as before. Risk360's `evidence` section carries `tenantId` like its other sections, so that nested read can pass Agent360's exact-scope check. Legacy records, complete link inventory,
 policy, freshness, and attribution links remain unknown; Journey touchpoints,
 timing, labels, and attribution records do not create episode links. Risk360
 `anomaly_events` remains partial: typed-subject Gold alerts and optional exact

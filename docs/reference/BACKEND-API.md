@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:5dccdf7f6733e544df0e019237272f2457f70dd4034e928555bc811e0fdca129"
+  "services/api/actions/": "sha256:224fa98f763fdd59caf94e8279d5a2bd39d62c0e305eeaf411a968c64291ef49"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
   "services/api/identity/": "sha256:c4afc9588204f581a8a6d629d826061e2d41999cd1636f5b265dfb7f2a84b3d3"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
-  "services/api/intelligence/": "sha256:53f01d2ce68b4d02756a710f73bf2cf938176d0e6dbb089216b7a4405673de03"
+  "services/api/intelligence/": "sha256:0134c34398ef04ec61959940b3822a7d42e4610404cdeda7d10d8d2cbcc00cc2"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
@@ -3077,7 +3077,7 @@ allowed, bound to Risk360, and the projection declares `risk360.read`. The
 envelope binds the exact tenant, subject, slot, consumer, target, capability,
 and evaluated policy decision. An independent actor-granted `risk360.read`
 authority is not yet represented. Agent-specific freshness, historical replay,
-and contagion remain unknown.
+and contagion remain unknown. Agent360's shared `state` section no longer lets an incomplete sibling read cap `risk_summary` (an agent with no observed capability installations has an unknown capability profile, which makes the section `partial`). When the section is `partial` and both the actor identity read and Agent360's own canonical Risk360 read are complete, in scope and tenant-exact, the section claims `risk_summary` as `available` through `slotStates`; in every other case it makes no slot claim and the section state decides the slot as before. Risk360's `evidence` section carries `tenantId` like its other sections, so that nested read can pass Agent360's exact-scope check.
 Execution360's `risk_events` now also reads bounded RiskAssessment snapshots
 through exact tenant/execution subject lookups alongside canonical RiskSignals.
 History and producer coverage, freshness, and causality remain unknown.
