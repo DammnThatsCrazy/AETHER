@@ -296,8 +296,83 @@ def test_adapter_wallet_control_needs_signature_method_and_evidence() -> None:
         _link_row("0xCCC", "wallet_proof", proof=None),
         _link_row("0xDDD", "wallet_proof", subject="someone-else"),
     ])
-    assert asyncio.run(GovernedTimelineReads(links=links).proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
-    assert asyncio.run(GovernedTimelineReads(links=_Links([], fail=True)).proven_wallets(T, PERSON)) is None
+    reads = GovernedTimelineReads(links=links, identity=_Identity(), evidence=_Evidence({}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
+    failing = GovernedTimelineReads(links=_Links([], fail=True), identity=_Identity(), evidence=_Evidence({}))
+    assert asyncio.run(failing.proven_wallets(T, PERSON)) is None
+
+
+class _Identity:
+    """Source identities plus anonymous-id aliases keyed by the scoped raw value."""
+
+    def __init__(self, sources: Optional[list[dict]] = None,
+                 aliases: Optional[dict[str, list[dict]]] = None, fail: bool = False) -> None:
+        self.sources, self.fail = sources or [], fail
+        self.aliases = {_anon_hash(k): v for k, v in (aliases or {}).items()}
+        self._source_identities = self
+
+    async def find_many(self, *, filters: dict, limit: int) -> list[dict]:
+        if self.fail:
+            raise RuntimeError("identity down")
+        return [r for r in self.sources if all(r.get(k) == v for k, v in filters.items())][:limit]
+
+    async def find_aliases_by_signal(self, tenant_id: str, alias_type: Any, alias_hash: str) -> list[dict]:
+        return list(self.aliases.get(alias_hash, []))
+
+
+class _Evidence:
+    def __init__(self, rows: dict[str, dict]) -> None:
+        self.rows = rows
+
+    async def get_for_tenant(self, tenant_id: str, evidence_id: str) -> Optional[dict]:
+        row = self.rows.get(evidence_id)
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+
+def _anon_hash(scoped: str) -> str:
+    from identity.identity.models import IdentitySignalType
+    from identity.identity.resolver import _hash_signal
+
+    return _hash_signal(IdentitySignalType.ANONYMOUS_ID, scoped, T)[0]
+
+
+NS = "site:app-1"
+
+
+def _anon_case(*, tier: str = "deterministic", owners: tuple[str, ...] = (PERSON,),
+               proof_ns: str = NS, evidence_status: str = "active") -> GovernedTimelineReads:
+    sources = [{"tenant_id": T, "canonical_entity_id": PERSON, "anonymous_id": "anon-x",
+                "source_namespace": NS}]
+    aliases = {f"{NS}:anon-x": [{"tenant_id": T, "canonical_entity_id": o, "confidence_tier": tier}
+                                for o in owners]}
+    evidence = _Evidence({"ev-anon": {"tenant_id": T, "evidence_type": "wallet_ownership_verified",
+                                      "status": evidence_status, "identity_namespace": proof_ns}})
+    links = _Links([_link_row("0xEEE", "wallet_proof", subject="anon-x", proof="ev-anon")])
+    return GovernedTimelineReads(links=links, identity=_Identity(sources, aliases), evidence=evidence)
+
+
+def test_adapter_wallet_proof_under_deterministically_bound_anonymous_id_is_control() -> None:
+    assert asyncio.run(_anon_case().proven_wallets(T, PERSON)) == {"wallet:0xeee"}
+
+
+def test_adapter_wallet_proof_under_probabilistic_anonymous_alias_is_not_control() -> None:
+    assert asyncio.run(_anon_case(tier="probable").proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_wallet_proof_under_shared_anonymous_id_is_not_control() -> None:
+    assert asyncio.run(_anon_case(owners=(PERSON, "someone-else")).proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_wallet_proof_from_another_namespace_is_not_control() -> None:
+    # The same raw anonymous id signed in another app is a different subject.
+    assert asyncio.run(_anon_case(proof_ns="site:app-2").proven_wallets(T, PERSON)) == set()
+    assert asyncio.run(_anon_case(evidence_status="revoked").proven_wallets(T, PERSON)) == set()
+
+
+def test_adapter_unreadable_identity_makes_wallet_control_unknown() -> None:
+    reads = GovernedTimelineReads(links=_Links([_link_row("0xAAA", "wallet_proof")]),
+                                  identity=_Identity(fail=True), evidence=_Evidence({}))
+    assert asyncio.run(reads.proven_wallets(T, PERSON)) is None
 
 
 def test_adapter_task_lookup_is_tenant_scoped_and_reports_truncation() -> None:

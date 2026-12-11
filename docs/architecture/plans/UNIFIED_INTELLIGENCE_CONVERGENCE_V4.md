@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk, the suspicious-activity finding and the narrowed bring-your-own-model query built; the anonymous-ID wallet proof gap and live staging chains next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk, the suspicious-activity finding and the narrowed bring-your-own-model query built; the anonymous-ID wallet proof gap closed; live staging chains next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -266,8 +266,7 @@ Next, in order:
    journey asserts both through the real app: a CLI-marked timeline read
    returns the person's rows, and CLI-marked finding open and review are
    refused.
-6. **Remaining:** the anonymous-ID wallet proof subject gap (above), and the
-   three chains live on staging at the credential step.
+6. **Remaining:** the three chains live on staging at the credential step.
 
 ## Decisions (2026-11-24)
 

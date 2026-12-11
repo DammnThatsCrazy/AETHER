@@ -328,6 +328,37 @@ def _journey() -> dict:
             "findings": listed.status_code, "open_finding": blocked.status_code,
             "open_finding_code": blocked.text[:300], "review": review.status_code,
         }
+
+        # A wallet signed under the anonymous id the SDK identify bound to the
+        # person (not their canonical id) is still their proven wallet, read
+        # for the identity-resolved person; a wallet signed under an anonymous
+        # id that never resolved to them is not.
+        from actions.agent_attribution.reads import GovernedTimelineReads
+
+        anon_wallets = {}
+        for label, subject in (("bound", "cc-anon-1"), ("stranger", "cc-anon-stranger")):
+            key = Account.from_key(hashlib.sha256(f"aether-seeded-anon-{label}".encode()).digest())
+            call("POST", "/v1/consent/records", {
+                "anonymous_id": subject, "purposes": ["analytics"], "granted": True,
+                "source": "seeded_certified_chains", "mode": "opt_in",
+                "idempotency_key": f"cc-consent-anon-{label}"})
+            issued = call("POST", "/v1/identity/verification/wallet/challenges", {
+                "anonymous_id": subject, "wallet_address": key.address, "chain_namespace": CHAIN})["data"]
+            signed = key.sign_message(encode_defunct(text=issued["message"])).signature.hex()
+            proof = call("POST", f"/v1/identity/verification/wallet/challenges/{issued['challenge_id']}/verify", {
+                "anonymous_id": subject, "wallet_address": key.address, "chain_namespace": CHAIN,
+                "challenge_id": issued["challenge_id"],
+                "signature": signed if signed.startswith("0x") else "0x" + signed})["data"]
+            call("POST", "/v1/derivatives/account-links/wallet", {
+                "subject_id": subject, "venue": "hyperliquid", "wallet_address": key.address,
+                "chain_namespace": CHAIN, "proof_evidence_id": proof.get("evidence_id"),
+                "consent_receipt_id": receipt})
+            anon_wallets[label] = f"wallet:{key.address.lower()}"
+        proven = client.portal.call(GovernedTimelineReads().proven_wallets, TENANT, profile_id) \
+            if profile_id else None
+        out["anonymous_wallet_proof"] = {
+            **anon_wallets, "proven_for_resolved_person": sorted(proven) if proven is not None else None,
+        }
     out["steps"] = steps
     return out
 

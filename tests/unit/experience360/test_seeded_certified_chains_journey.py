@@ -219,3 +219,13 @@ def test_a_brought_model_reads_the_graph_through_the_access_kit_and_never_writes
     assert kit["timeline"] == 200 and kit["timeline_rows"] > 0 and kit["findings"] == 200
     assert kit["open_finding"] == 403 and "ACCESS_KIT_CAPABILITY_UNAVAILABLE" in kit["open_finding_code"]
     assert kit["review"] == 403
+
+
+def test_a_wallet_proved_under_the_identify_bound_anonymous_id_is_the_persons(journey):
+    # The SDK identify bound cc-anon-1 to the person deterministically, so a
+    # proof signed under it is control for the identity-resolved person; a
+    # proof under an anonymous id that never resolved to them is not.
+    result = journey["anonymous_wallet_proof"]
+    assert result["proven_for_resolved_person"] is not None
+    assert result["bound"] in result["proven_for_resolved_person"]
+    assert result["stranger"] not in result["proven_for_resolved_person"]

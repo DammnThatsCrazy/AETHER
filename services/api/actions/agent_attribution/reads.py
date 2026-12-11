@@ -8,6 +8,10 @@ from actions.agent_attribution.timeline import wallet_ref
 
 BINDING_SCAN_LIMIT = 50
 WALLET_METHOD = "wallet_proof"
+# Anonymous ids recorded on a person's source identities that are checked as
+# wallet-proof subjects. Beyond this the read stops; it never guesses.
+ANONYMOUS_SUBJECT_SCAN_LIMIT = 50
+WALLET_EVIDENCE_TYPE = "wallet_ownership_verified"
 
 
 class GovernedTimelineReads:
@@ -26,12 +30,16 @@ class GovernedTimelineReads:
         tasks: Any = None,
         correlation: Any = None,
         links: Any = None,
+        identity: Any = None,
+        evidence: Any = None,
     ) -> None:
         self._lineage = lineage
         self._bindings = bindings
         self._tasks = tasks
         self._correlation = correlation
         self._links = links
+        self._identity = identity
+        self._evidence = evidence
 
     async def _lineage_repo(self) -> Any:
         if self._lineage is None:
@@ -67,6 +75,20 @@ class GovernedTimelineReads:
 
             self._links = VenueAccountLinkService()
         return self._links
+
+    def _identity_repo(self) -> Any:
+        if self._identity is None:
+            from identity.identity.repository import IdentityResolutionRepository
+
+            self._identity = IdentityResolutionRepository()
+        return self._identity
+
+    def _evidence_repo(self) -> Any:
+        if self._evidence is None:
+            from identity.identity.verification_repository import VerificationEvidenceRepository
+
+            self._evidence = VerificationEvidenceRepository()
+        return self._evidence
 
     async def agents_for_principal(
         self, tenant_id: str, principal_entity_id: str, limit: int
@@ -124,20 +146,109 @@ class GovernedTimelineReads:
             return None
 
     async def proven_wallets(self, tenant_id: str, principal_entity_id: str) -> Optional[set[str]]:
+        """Wallets the person proved control of by signature.
+
+        A proof is signed under the subject the SDK sent as ``anonymous_id``,
+        which is the canonical id only when the app passes it. A proof under
+        another subject counts only when that subject is an anonymous id that
+        resolves exactly to this person: an active, deterministic
+        ``anonymous_id`` alias (an SDK identify bound it to the person's user
+        id) that no other entity holds, under the same identity namespace the
+        proof was issued in. Probabilistic or ambiguous resolution is never
+        control. Any read failure is unknown (``None``), never "no wallets".
+        """
         try:
-            links = await self._link_service().list_links(
-                tenant_id, subject_id=principal_entity_id, active_only=True,
+            anonymous = await self._anonymous_subjects(tenant_id, principal_entity_id)
+            wallets = self._wallet_refs(
+                tenant_id, principal_entity_id,
+                await self._link_service().list_links(
+                    tenant_id, subject_id=principal_entity_id, active_only=True,
+                ),
             )
+            for subject, namespaces in sorted(anonymous.items()):
+                links = await self._link_service().list_links(
+                    tenant_id, subject_id=subject, active_only=True,
+                )
+                for link in links:
+                    if not self._wallet_refs(tenant_id, subject, [link]):
+                        continue
+                    if await self._proof_namespace(tenant_id, link.proof_evidence_id) in namespaces:
+                        wallets.add(wallet_ref(link.account_ref))
         except Exception:  # noqa: BLE001 - unknown control is never shown as control
             return None
+        return wallets
+
+    @staticmethod
+    def _wallet_refs(tenant_id: str, subject_id: str, links: Any) -> set[str]:
         return {
             wallet_ref(link.account_ref) for link in links
             if getattr(link, "tenant_id", None) == tenant_id
-            and getattr(link, "subject_id", None) == principal_entity_id
+            and getattr(link, "subject_id", None) == subject_id
             and str(getattr(link.method, "value", link.method)) == WALLET_METHOD
             and link.proof_evidence_id
         }
 
+    async def _proof_namespace(self, tenant_id: str, evidence_id: str) -> Optional[str]:
+        row = await self._evidence_repo().get_for_tenant(tenant_id, evidence_id)
+        if not (
+            isinstance(row, dict)
+            and row.get("tenant_id") == tenant_id
+            and row.get("evidence_type") == WALLET_EVIDENCE_TYPE
+            and row.get("status") == "active"
+        ):
+            return None
+        return str(row.get("identity_namespace") or "").strip()
+
+    async def _anonymous_subjects(
+        self, tenant_id: str, principal_entity_id: str
+    ) -> dict[str, set[str]]:
+        """Raw anonymous ids that resolve exactly to the person, with their namespaces."""
+        from identity.identity.models import IdentitySignalType
+        from identity.identity.resolver import _hash_signal
+
+        repo = self._identity_repo()
+        rows = await repo._source_identities.find_many(
+            filters={"tenant_id": tenant_id, "canonical_entity_id": principal_entity_id},
+            limit=ANONYMOUS_SUBJECT_SCAN_LIMIT,
+        )
+        candidates: dict[str, set[str]] = {}
+        for row in rows or []:
+            if not (
+                isinstance(row, dict)
+                and row.get("tenant_id") == tenant_id
+                and row.get("canonical_entity_id") == principal_entity_id
+                and isinstance(row.get("anonymous_id"), str)
+                and row["anonymous_id"].strip()
+            ):
+                continue
+            anonymous_id = row["anonymous_id"].strip()
+            if anonymous_id == principal_entity_id:
+                continue
+            namespace = row.get("source_namespace")
+            scopes = candidates.setdefault(anonymous_id, set())
+            if isinstance(namespace, str) and namespace.strip():
+                scopes.add(namespace.strip())
+            else:
+                scopes.update({"", f"tenant:{tenant_id}"})
+        verified: dict[str, set[str]] = {}
+        for anonymous_id, scopes in candidates.items():
+            for namespace in sorted(scopes):
+                scoped = f"{namespace}:{anonymous_id}" if namespace else anonymous_id
+                alias_hash = _hash_signal(IdentitySignalType.ANONYMOUS_ID, scoped, tenant_id)[0]
+                if not alias_hash:
+                    continue
+                aliases = [
+                    a for a in await repo.find_aliases_by_signal(
+                        tenant_id, IdentitySignalType.ANONYMOUS_ID, alias_hash,
+                    )
+                    if isinstance(a, dict) and a.get("tenant_id", tenant_id) == tenant_id
+                ]
+                owners = {a.get("canonical_entity_id") for a in aliases}
+                if owners == {principal_entity_id} and any(
+                    str(a.get("confidence_tier") or "") == "deterministic" for a in aliases
+                ):
+                    verified.setdefault(anonymous_id, set()).add(namespace)
+        return verified
 
 __all__ = ["GovernedTimelineReads"]
 
