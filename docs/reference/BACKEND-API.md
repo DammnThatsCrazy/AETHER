@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:0eb0bfc931d469f631c85edba7e1d3ff52d149d1e46becf0f79a202876f988a1"
+  "services/api/actions/": "sha256:75cb58ae561ac202dee6fc670dce5e59a8eed507ca858e1d00c1538eeae84ece"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -4843,9 +4843,9 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 `AGENT_CORRELATION_ENABLED` (default true) mounts the cross-role agent correlation routes under `/v1/observability/agent/correlation`:
 
 - `POST /tasks` registers an agent task and returns a correlation token (requires `AGENT_CORRELATION_TOKEN_KEYS`; otherwise `503`).
-- `POST /observations/{provider}/{kind}` maps one vendor record (`shopify`, `stripe`, `ramp`, `cloudflare`, `openai`, `aether_mcp`, `hyperliquid`, `polymarket`) and returns its link decisions. Hyperliquid fills and Polymarket trades are named by transaction hash (and Hyperliquid order ID) inside the trading wallet, with that wallet as a `wallet:` actor; a declared wallet makes a match `TENANT_DECLARED`, not proven. A record the mapper cannot read returns `422`.
+- `POST /observations/{provider}/{kind}` maps one vendor record (`shopify`, `stripe`, `ramp`, `cloudflare`, `openai`, `aether_mcp`, `hyperliquid`, `polymarket`) and returns its link decisions. Hyperliquid fills and Polymarket trades are named by transaction hash (and Hyperliquid order ID) inside the trading wallet, with that wallet as a `wallet:` actor. A wallet with an active wallet-signature venue account link (evidence re-checked on every read) is a verified account, so a match on it is `DETERMINISTIC_BINDING`; a declared wallet makes a match `TENANT_DECLARED`, not proven. A record the mapper cannot read returns `422`.
 - `PUT /account-bindings/{family}` declares the tenant's provider account; when the family has verified provider connections, only one of those accounts is accepted (`422` otherwise).
-- `GET /account-bindings` lists each family's effective binding and whether a verified connection backs it.
+- `GET /account-bindings` lists each family's effective binding and what backs it (`binding_source`: `verified_connection`, `wallet_proof` for a Hyperliquid or Polymarket wallet-signature proof, or `tenant_declared`).
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
 - `GET /timeline?principal_entity_id=…` or `?agent_entity_id=…` returns the WO-13 agent timeline described below (read permission; `422` without a subject).
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.

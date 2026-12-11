@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers built; verified wallet scope and seeded certified chains next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope built; seeded certified chains next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -185,11 +185,13 @@ Next, in order:
    `polymarket/trade` map fills to `system_of_record` observations named by
    transaction hash (and Hyperliquid order ID) inside the trading wallet, with
    the wallet as a `wallet:` actor; agent-side records name the same hash.
-   Both kinds are `uncertified` until venue fixtures are recorded. Remaining:
-   a venue fill cannot carry a correlation token, so a proven venue link needs
-   a verified wallet scope. Next is to make an active wallet-signature venue
-   link a verified correlation account binding (today a wallet binding rests
-   on the tenant's declaration, so the match is `TENANT_DECLARED`).
+   Both kinds are `uncertified` until venue fixtures are recorded.
+   **Verified wallet scope: built.** A venue fill cannot carry a correlation
+   token, so an active wallet-signature venue link (evidence re-checked on
+   every read) is now a verified correlation account for that venue's live
+   realm: an agent tool call and a venue fill naming the same transaction in
+   that wallet link as `DETERMINISTIC_BINDING`. A declared wallet still gives
+   `TENANT_DECLARED`.
 2. **Seeded certified chains in CI** (decision 6): Claude → wallet →
    Hyperliquid, Claude → wallet → Polymarket, and a shopping agent →
    Shopify/Stripe, each asserted end to end through the Profile 360 and

@@ -28,7 +28,7 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "scripts/certify_agent_correlation.py": "sha256:9d0bd1ef8e4e9100182487db07425f4acdb041bb55376b807d9f6dc4e3dcc5af"
-  "services/api/actions/agent_correlation/bindings.py": "sha256:a6ca53cae6bca133e09fd5a9016c2e17c436aeff086a6dc93c96f4c2d8cb3bdb"
+  "services/api/actions/agent_correlation/bindings.py": "sha256:cfed9aaa94716e2f6ff02bf5b3c801c752ede3ab51eb5b6288bd530e4ca73cc9"
   "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:17f25d536f73928ac18b8d1dfe6e3b7ca76f51e844c09eaf6d597caa5bd0df58"
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
@@ -300,11 +300,19 @@ way, because Grok exposes no public telemetry API.
 
 Agent-side records name a venue fill by its 0x transaction hash, as a
 `transaction` ref inside the tenant's default wallet binding for that venue;
-with no binding for the venue the hash is dropped. A wallet that rests on the
-tenant's declaration makes the match `declared_object_ref`
-(`TENANT_DECLARED`), never a deterministic binding. Venue fills cannot carry
+with no binding for the venue the hash is dropped. Venue fills cannot carry
 an Aether correlation token (a Hyperliquid `cloid` is 16 bytes), so a proven
-venue link needs a verified wallet scope. The `hyperliquid/fill` and
+venue link needs a verified wallet scope. A wallet is verified (live realm)
+when an active `wallet_proof` venue account link cites
+`wallet_ownership_verified` evidence that is still active, belongs to the
+tenant, hashes to the link's address and namespace, and is bound to the link's
+subject; the binding's verification ref is `venue_account_link:<link_id>`, and
+the evidence is re-checked on every read. A match on a verified wallet is
+`shared_object_ref` (`DETERMINISTIC_BINDING`). A wallet that rests on the
+tenant's declaration makes the match `declared_object_ref`
+(`TENANT_DECLARED`). Once a venue has a verified wallet, records naming
+another wallet of that venue are rejected, as for any verified family; an
+unreadable link or evidence store verifies nothing. The `hyperliquid/fill` and
 `polymarket/trade` kinds are `uncertified` in the certification report until
 venue fixtures are recorded.
 

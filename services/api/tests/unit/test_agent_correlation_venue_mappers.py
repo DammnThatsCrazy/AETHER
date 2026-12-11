@@ -7,6 +7,7 @@ which wallet traded, never who holds its keys.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -127,3 +128,110 @@ async def test_claude_task_joins_a_polymarket_trade_by_its_transaction(correlati
     assert link["key_kind"] == "declared_object_ref"
     assert link["evidence_class"] == "TENANT_DECLARED"
     assert link["status"] != "linked"
+
+
+# --- verified wallet scope from wallet-signature proofs ----------------------
+
+
+class _Links:
+    def __init__(self, links=None, *, broken: bool = False) -> None:
+        self.links = links or []
+        self.broken = broken
+
+    async def list_links(self, tenant_id, *, venue=None, subject_id=None, active_only=True):
+        if self.broken:
+            raise RuntimeError("link store down")
+        return [link for link in self.links if link.venue == venue]
+
+
+class _Evidence:
+    def __init__(self, rows) -> None:
+        self.rows = rows
+
+    async def get_for_tenant(self, tenant_id, evidence_id):
+        return self.rows.get((tenant_id, evidence_id))
+
+
+def _wallet_proof(tenant_id: str, wallet: str, *, subject: str = "person-1", status: str = "active",
+                  evidence_status: str = "active", evidence_subject: str = "person-1",
+                  evidence_wallet: str = ""):
+    from identity.identity.hashing import encrypt_wallet_subject_binding, hash_wallet
+    from value.derivatives.account_links import LinkMethod, LinkStatus, VenueAccountLink
+
+    link = VenueAccountLink(
+        link_id="vl_1", tenant_id=tenant_id, subject_id=subject, venue="polymarket", account_ref=wallet,
+        method=LinkMethod.WALLET_PROOF, consent_receipt_id="cr_1", status=LinkStatus(status),
+        chain_namespace="eip155", proof_evidence_id="ev_1",
+    )
+    evidence = {(tenant_id, "ev_1"): {
+        "evidence_type": "wallet_ownership_verified", "status": evidence_status,
+        "identifier_hash": hash_wallet(evidence_wallet or wallet, "eip155"),
+        "subject_hint_ciphertext": encrypt_wallet_subject_binding(evidence_subject, tenant_id),
+    }}
+    return link, evidence
+
+
+async def _ingest_claude_trade(service, tenant_id):
+    trade = PM["trades"]["data"][0]
+    t0 = datetime.fromtimestamp(trade["timestamp"], tz=timezone.utc)
+
+    async def mcp(name, arguments):
+        reply = await handle_jsonrpc(service, tenant_id, {
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+        assert reply["result"]["isError"] is False, reply
+        return reply["result"]["structuredContent"]
+
+    task = await mcp("aether_register_task", {
+        "agent_platform": "anthropic_claude", "agent_ref": "claude_trader_1", "principal_ref": "alice",
+        "description": "Buy the BTC down contract"})
+    await mcp("aether_report_tool_call", {
+        "correlation_token": task["correlation_token"], "agent_platform": "anthropic_claude",
+        "call_id": "call_pm_1", "tool_name": "polymarket.place_order", "input": {"side": "BUY"},
+        "output": {"status": "matched", "transactionHash": trade["transaction_hash"]},
+        "occurred_at": (t0 - timedelta(seconds=2)).isoformat()})
+    result = await service.ingest_record(tenant_id, "polymarket", "trade", trade)
+    return next(l for l in result[0]["links"]
+                if l["other_observation_id"] == "aether_mcp:tool_call:anthropic_claude:call_pm_1")
+
+
+@pytest.mark.asyncio
+async def test_a_wallet_signature_proof_makes_the_venue_join_deterministic(correlation) -> None:
+    from actions.agent_correlation.bindings import BindingResolver
+
+    service, tenant_id = correlation
+    wallet = PM["trades"]["data"][0]["proxy_wallet"].lower()
+    link, evidence = _wallet_proof(tenant_id, wallet)
+    service.resolver = BindingResolver(declared=service.bindings, venue_links=_Links([link]),
+                                       evidence=_Evidence(evidence))
+    found = await service.resolver.verified_accounts(tenant_id)
+    assert found[("polymarket", "live", wallet)].verification_ref == "venue_account_link:vl_1"
+    described = (await service.resolver.resolve(tenant_id)).describe()
+    assert {"provider_family": "polymarket", "source_account_realm": "live", "verified": True,
+            "binding_source": "wallet_proof"} in described
+
+    link_row = await _ingest_claude_trade(service, tenant_id)
+    assert link_row["key_kind"] == "shared_object_ref"
+    assert link_row["evidence_class"] == "DETERMINISTIC_BINDING"
+    assert link_row["status"] == "linked"
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"status": "revoked"},
+    {"evidence_status": "revoked"},
+    {"evidence_subject": "someone-else"},
+    {"evidence_wallet": "0x" + "9" * 40},
+])
+def test_a_proof_that_no_longer_holds_verifies_nothing(kwargs) -> None:
+    from actions.agent_correlation.bindings import BindingResolver
+
+    wallet = "0x" + "4" * 40
+    link, evidence = _wallet_proof("t-proof", wallet, **kwargs)
+    resolver = BindingResolver(venue_links=_Links([link]), evidence=_Evidence(evidence))
+    assert asyncio.run(resolver.wallet_proven_accounts("t-proof")) == {}
+
+
+def test_an_unreadable_link_store_verifies_nothing() -> None:
+    from actions.agent_correlation.bindings import BindingResolver
+
+    resolver = BindingResolver(venue_links=_Links(broken=True), evidence=_Evidence({}))
+    assert asyncio.run(resolver.wallet_proven_accounts("t-proof")) == {}
