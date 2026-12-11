@@ -242,6 +242,11 @@ class CorrelationService:
                 # provider says acted, never proof of who controls the account.
                 "actor_refs": list(row["observation"].get("actor_refs") or []),
             }
+            surface = row.get("tenant_surface")
+            if isinstance(surface, dict):
+                # WO-15: the surface assigned when the observation was stored.
+                nodes[obs_id]["tenant_surface_id"] = surface.get("id")
+                nodes[obs_id]["tenant_surface_status"] = surface.get("status")
             for v in await self.verdicts.for_observation(tenant_id, obs_id):
                 link = {
                     "verdict_id": v["verdict_id"],

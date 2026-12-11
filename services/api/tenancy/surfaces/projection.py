@@ -11,7 +11,7 @@ Nothing here runs when ``FEATURE_TENANT_SURFACES`` is off: callers get
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from shared.logger.logger import metrics
 
@@ -190,12 +190,14 @@ async def with_episode_surfaces(result: Any, tenant_id: str) -> Any:
 
 
 async def cite_item_surfaces(sections: list[Any], tenant_id: str, *, section_id: str, list_key: str,
-                             event_key: str) -> list[Any]:
+                             event_key: str, only: Optional[Callable[[dict[str, Any]], bool]] = None,
+                             ) -> list[Any]:
     """Add the effective surface to each item of one section that names a source event.
 
     Used where a projection cites observations by event id (Relationship 360's
-    ledger timeline). Items without an event id get ``tenantSurfaceId: null``.
-    Unchanged when the feature is off.
+    ledger timeline, Risk 360's event evidence). Items without an event id get
+    ``tenantSurfaceId: null``. With ``only``, items it rejects are left as they
+    are. Unchanged when the feature is off.
     """
     from tenancy.surfaces.assignment import surfaces_enabled
 
@@ -206,7 +208,12 @@ async def cite_item_surfaces(sections: list[Any], tenant_id: str, *, section_id:
     items = content.get(list_key) if isinstance(content, dict) else None
     if not isinstance(items, list) or not items:
         return sections
-    ids = [str(i[event_key]) for i in items if isinstance(i, dict) and i.get(event_key)]
+    def cited(item: Any) -> bool:
+        return isinstance(item, dict) and (only is None or only(item))
+
+    ids = [str(i[event_key]) for i in items if cited(i) and i.get(event_key)]
+    if only is not None and not ids:
+        return sections
     try:
         effective = await effective_surfaces(tenant_id, await analytics_rows_for_events(tenant_id, ids))
     except Exception:  # noqa: BLE001 - the read stands; the citation is marked unavailable
@@ -214,7 +221,7 @@ async def cite_item_surfaces(sections: list[Any], tenant_id: str, *, section_id:
         effective = None
     new_items = []
     for item in items:
-        if not isinstance(item, dict):
+        if not cited(item):
             new_items.append(item)
             continue
         if effective is None:

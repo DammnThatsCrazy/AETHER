@@ -215,3 +215,66 @@ async def test_relationship_citations_are_unchanged_when_off(monkeypatch):
     sections = [_Section("timeline", {"events": [{"sourceEventId": "e1"}]})]
     assert await projection.cite_item_surfaces(sections, TENANT, section_id="timeline", list_key="events",
                                                event_key="sourceEventId") is sections
+
+
+# ── Risk 360 evidence and the WO-13 timeline and finding (2f, after 2g) ────
+
+
+@pytest.mark.asyncio
+async def test_risk_evidence_cites_surfaces_only_on_event_refs():
+    from repositories.repos import analytics_event_record_id
+
+    events = AnalyticsRepository(None)._events
+    await events.insert(analytics_event_record_id(TENANT, "e1"), _row("e1", US))
+    evidence = [{"id": "e1", "type": "event", "source": "bronze"},
+                {"id": "ent_1", "type": "entity", "source": "graph"}]
+    sections = [_Section("evidence", {"evidence": evidence})]
+    out = await projection.cite_item_surfaces(sections, TENANT, section_id="evidence", list_key="evidence",
+                                              event_key="id", only=lambda i: i.get("type") == "event")
+    cited = out[0].content["evidence"]
+    assert cited[0]["tenantSurfaceId"] == US
+    assert cited[1] == evidence[1]
+    # No event refs at all: the section is returned as it was.
+    only_entities = [_Section("evidence", {"evidence": [evidence[1]]})]
+    assert await projection.cite_item_surfaces(
+        only_entities, TENANT, section_id="evidence", list_key="evidence", event_key="id",
+        only=lambda i: i.get("type") == "event") is only_entities
+
+
+@pytest.mark.asyncio
+async def test_wo13_timeline_rows_and_finding_carry_the_stored_surface():
+    from actions.agent_attribution.finding import _timeline_observations
+    from actions.agent_attribution.timeline import AgentTimeline, _append_task_rows
+
+    def node(obs_id, role, surface=None):
+        out = {"observation_id": obs_id, "source_role": role, "provider": "x", "kind": "record",
+               "provider_family": "x", "occurred_at": "2026-12-01T10:00:00+00:00", "actor_refs": []}
+        if surface is not None:
+            out.update(surface)
+        return out
+
+    chain = {
+        "observations": [node("report:1", "agent_runtime"),
+                         node("shop:order:1", "system_of_record",
+                              {"tenant_surface_id": US, "tenant_surface_status": "resolved"}),
+                         node("shop:order:2", "system_of_record",
+                              {"tenant_surface_id": None, "tenant_surface_status": "unknown"})],
+        "proven_links": [{"verdict_id": "v1", "from": "report:1", "to": "shop:order:1", "status": "linked",
+                          "evidence_class": "DETERMINISTIC_BINDING", "key_kind": "object_ref"}],
+        "unproven_links": [{"verdict_id": "v2", "from": "report:1", "to": "shop:order:2", "status": "candidate",
+                            "evidence_class": "TEMPORALLY_CORRELATED", "key_kind": "time_window",
+                            "reason": "near"}],
+    }
+    timeline = AgentTimeline(tenant_id=TENANT, principal_entity_id="p1", agent_entity_id=None)
+    _append_task_rows(timeline, {"agent_entity_id": "agent-1", "attribution_class": "direct"},
+                      {"task_ref": "t1", "issued_at": "2026-12-01T09:59:00+00:00"}, chain, None)
+    rows = {row["row_id"]: row for row in timeline.rows}
+    assert rows["obs:shop:order:1"]["tenant_surface_id"] == US
+    assert rows["verdict:v2"]["tenant_surface_status"] == "unknown"
+    # An observation stored with the feature off carries no surface keys.
+    assert "tenant_surface_id" not in rows["obs:report:1"]
+    finding = _timeline_observations(timeline.to_dict())
+    near = next(o for o in finding if o["kind"] == "near_in_time_not_linked")
+    assert near["basis"]["tenant_surface_id"] is None
+    unverified = [o for o in finding if o["kind"] == "reported_unverified"]
+    assert all("tenant_surface_id" not in o["basis"] for o in unverified)

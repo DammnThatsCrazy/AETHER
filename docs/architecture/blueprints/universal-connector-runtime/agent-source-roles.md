@@ -38,7 +38,7 @@ source_hashes:
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
   "services/api/actions/agent_correlation/routes.py": "sha256:b39a1fff02f7bea98246dfea994e6e2a5c55fddb72d4fa0b77003a8fee2ab699"
-  "services/api/actions/agent_correlation/service.py": "sha256:475463159da9db11fe3e521f6bc9718a4d00db5085f1da5ef1e46b9c2f1b7baa"
+  "services/api/actions/agent_correlation/service.py": "sha256:20dbb6e641b3b1724ddc6e5b1ca87d2bf11797fdb7d9dc4de1be732778b04871"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -347,7 +347,9 @@ With `FEATURE_TENANT_SURFACES` on, each new observation row also stores a
 `tenant_surface` (WO-15). It is assigned from the account bound for the
 observation's provider family, with the binding's realm as the environment. A
 family with no bound account, such as Aether MCP task registrations, is
-`unknown`. The assignment is fixed when the row is first saved.
+`unknown`. The assignment is fixed when the row is first saved. The chain
+nodes, and the timeline and finding rows built from them, carry it as
+`tenant_surface_id` and `tenant_surface_status`.
 
 A repeated delivery stores nothing new, but it does retry the graph
 projection of every linked verdict for that observation whose checkpoint is

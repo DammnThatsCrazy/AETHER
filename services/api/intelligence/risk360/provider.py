@@ -1830,6 +1830,13 @@ class Risk360Provider:
                 if isinstance(section.content, dict):
                     section.content["subject"] = requested_subject.model_dump(mode="json")
 
+        # WO-15: event evidence cites the surface its observation was assigned.
+        from tenancy.surfaces.projection import cite_item_surfaces
+
+        sections = await cite_item_surfaces(
+            sections, tenant_id, section_id="evidence", list_key="evidence", event_key="id",
+            only=lambda item: item.get("type") == "event",
+        )
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,

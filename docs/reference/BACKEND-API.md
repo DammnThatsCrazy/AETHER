@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:70d4999afd55a1eb0dc4d30752f1925db2751901f28635fd832f6f93aec2ae1e"
+  "services/api/actions/": "sha256:0c671b7c3ad40bf9026af4ad90d5a2598387530ecf25477ab98bdd944e65df85"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
@@ -52,10 +52,10 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
-  "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
+  "services/api/intelligence/": "sha256:e7dfd0343f35833f830c68be607963d61f12d5c3486d26475e7aefca96f4d831"
   "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:a40665b8f9430ff194b4eeaa868b65b9ffc9522b61ad4ddf85f13b5d0c6f01e8"
+  "services/api/tenancy/": "sha256:6d75f48182572d92dfbf8ffd68cc04c31684245d5adb201866d96635219cc63a"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4654,8 +4654,19 @@ Relationship 360 `timeline` entries name the observation behind each ledger
 mutation (`sourceEventId`, when the ledger row records one) and, with the
 feature on, cite its effective `tenantSurfaceId` and `tenantSurfaceStatus`.
 
-Profile, Episode and Relationship 360 surface fields are absent while the
-feature is off.
+Risk 360 `evidence` entries of type `event` cite the same effective
+`tenantSurfaceId` and `tenantSurfaceStatus`. Other evidence types are left as
+they are.
+
+The WO-13 agent timeline (`/v1/observability/agent/correlation/timeline`, and
+the Profile and Agent 360 timeline sections) adds `tenant_surface_id` and
+`tenant_surface_status` to each observation and candidate row whose
+correlation record was stored with a surface (see step 2g above). The finding
+observations built from those rows repeat it in `basis.tenant_surface_id`.
+Correlation records keep the surface assigned when they were first stored.
+
+Profile, Episode, Relationship and Risk 360 surface fields, and the WO-13 row
+fields, are absent while the feature is off.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

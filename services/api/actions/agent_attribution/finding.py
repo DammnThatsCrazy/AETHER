@@ -154,6 +154,11 @@ def _lineage_observations(lineage: dict[str, Any]) -> list[dict[str, Any]]:
     return [o for o in out if o]
 
 
+def _surface_basis(row: dict[str, Any]) -> dict[str, Any]:
+    """The cited record's WO-15 tenant surface, when the timeline row carries one."""
+    return {"tenant_surface_id": row.get("tenant_surface_id")} if "tenant_surface_status" in row else {}
+
+
 def _timeline_observations(timeline: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[Optional[dict[str, Any]]] = []
     for row in (timeline.get("rows") or [])[: MAX_ITEMS * 4]:
@@ -165,7 +170,7 @@ def _timeline_observations(timeline: dict[str, Any]) -> list[dict[str, Any]]:
                 "reported_unverified",
                 "The agent reported this action; no independent record confirms it.",
                 agents=[agent], evidence=[_ref(row.get("observation_id"), "event", "agent_correlation")],
-                basis={"task_ref": row.get("task_ref"), "kind": row.get("kind")}))
+                basis={"task_ref": row.get("task_ref"), "kind": row.get("kind"), **_surface_basis(row)}))
         elif row.get("link") == "near_in_time_not_linked":
             out.append(_observation(
                 "near_in_time_not_linked",
@@ -173,7 +178,7 @@ def _timeline_observations(timeline: dict[str, Any]) -> list[dict[str, Any]]:
                 agents=[agent],
                 evidence=[_ref(row.get("related_observation_id"), "event", "agent_correlation"),
                           _ref(row.get("observation_id"), "event", "agent_correlation")],
-                basis={"task_ref": row.get("task_ref"), "gap": row.get("gap")}))
+                basis={"task_ref": row.get("task_ref"), "gap": row.get("gap"), **_surface_basis(row)}))
     return [o for o in out if o][:MAX_ITEMS]
 
 
