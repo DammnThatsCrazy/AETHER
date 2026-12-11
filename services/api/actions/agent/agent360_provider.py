@@ -1258,8 +1258,11 @@ class Agent360Provider:
         source: Optional[Agent360Source] = None,
         *,
         risk_slot_authorizer: Optional[Any] = None,
+        attribution_timeline_reads: Optional[Any] = None,
     ) -> None:
         self._source = source if source is not None else RepositoryAgent360Source()
+        # WO-13 timeline reads (TimelineReads); None uses the governed reads.
+        self._attribution_timeline_reads = attribution_timeline_reads
         # ProjectionContext contains no outer slot-policy or capability
         # decision. A nested Risk360 read therefore requires an explicit
         # caller-supplied authorization seam and fails closed by default.
@@ -2829,6 +2832,9 @@ class Agent360Provider:
             )
             else "unknown"
         )
+        attribution = await self._attribution_timeline(
+            request, context, tenant_id, delegation_agent_id
+        )
         timeline_section = ProjectionSection(
             id="timeline",
             state=timeline_state,  # type: ignore[arg-type]
@@ -2843,6 +2849,9 @@ class Agent360Provider:
                 else None,
                 "order": "event_timestamp_ascending",
                 "causalRelationsDeclared": False,
+                # WO-13: the shared Profile/Agent 360 timeline filtered to this
+                # agent, with its own state; it never changes this section's.
+                "attribution": attribution,
                 "timeMode": request.temporalMode or "window",
                 "timeSemantics": (
                     "historical_replay_unavailable"
@@ -3321,6 +3330,46 @@ class Agent360Provider:
             degradedReasons=sorted(set(degraded_reasons)),
             temporalMode=request.temporalMode or "window",
             lensIds=request.lensIds,
+        )
+
+    async def _attribution_timeline(
+        self,
+        request: ProjectionRequest,
+        context: ProjectionContext,
+        tenant_id: str,
+        canonical_agent_id: Optional[str],
+    ) -> dict[str, Any]:
+        """The shared WO-13 timeline for this one canonical agent.
+
+        Same gates as the lineage section (telemetry on, ``agent:manage`` read
+        authorization, current state only). It needs the exact canonical agent:
+        a runtime reference that does not resolve to one is ``unknown``.
+        """
+        from config.settings import settings
+
+        telemetry = settings.external_agent_telemetry
+        if not (telemetry.enabled or telemetry.registry_enabled):
+            return {"state": "not_applicable", "reason": "external agent telemetry is not enabled"}
+        authorized = any(
+            auth.capabilityKey == BEHAVIOR_CAPABILITY
+            and auth.policyState == "allowed"
+            and auth.tenantId == tenant_id
+            and auth.targetProjectionId == self.projection_id
+            and auth.sourceSubject.kind == request.subject.kind
+            and auth.sourceSubject.id == request.subject.id
+            for auth in context.experience360ReadAuthorizations
+        )
+        if not authorized:
+            return {"state": "suppressed", "reason": "the agent timeline requires an agent:manage read authorization"}
+        if request.timeRange is not None or request.asOf is not None or context.asOf is not None:
+            return {"state": "unknown", "reason": "the agent timeline holds current state; time anchors are not applied"}
+        if not canonical_agent_id:
+            return {"state": "unknown", "reason": "this agent does not resolve to exactly one canonical agent"}
+        from actions.agent_attribution.reads import read_attribution_timeline
+
+        return await read_attribution_timeline(
+            tenant_id, agent_entity_id=canonical_agent_id,
+            reads=self._attribution_timeline_reads,
         )
 
     async def _lineage_section(

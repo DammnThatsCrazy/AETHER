@@ -140,3 +140,28 @@ class GovernedTimelineReads:
 
 
 __all__ = ["GovernedTimelineReads"]
+
+
+async def read_attribution_timeline(
+    tenant_id: str,
+    *,
+    principal_entity_id: Optional[str] = None,
+    agent_entity_id: Optional[str] = None,
+    reads: Any = None,
+) -> dict[str, Any]:
+    """Shared timeline content for the Profile 360 and Agent 360 sections.
+
+    A failed read is ``unknown`` with its reason, never an empty timeline.
+    """
+    from actions.agent_attribution.timeline import build_agent_timeline, timeline_section_content
+
+    try:
+        timeline = await build_agent_timeline(
+            tenant_id,
+            reads if reads is not None else GovernedTimelineReads(),
+            principal_entity_id=principal_entity_id,
+            agent_entity_id=agent_entity_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - this sub-read degrades alone
+        return {"state": "unknown", "reason": f"agent timeline could not be read: {type(exc).__name__}"}
+    return timeline_section_content(timeline)

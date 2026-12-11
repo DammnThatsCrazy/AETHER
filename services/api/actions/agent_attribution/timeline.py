@@ -98,6 +98,29 @@ class AgentTimeline:
         }
 
 
+# Gaps that mean a read failed, so the timeline is incomplete. Other gaps (an
+# unbound agent, a chain role missing) are part of a complete answer.
+INCOMPLETE_GAP_KINDS = frozenset({
+    "wallet_proofs_unreadable",
+    "agent_binding_unreadable",
+    "task_chain_unavailable",
+})
+
+
+def timeline_section_content(timeline: AgentTimeline) -> dict[str, Any]:
+    """The timeline as 360 section content, with a state Profile and Agent 360 share.
+
+    ``degraded`` when a read failed or a cap truncated it; ``available`` when it
+    has rows or gaps to show; ``empty`` only when every read succeeded and found
+    nothing.
+    """
+    incomplete = timeline.truncated or any(
+        gap.get("kind") in INCOMPLETE_GAP_KINDS for gap in timeline.gaps
+    )
+    state = "degraded" if incomplete else "available" if (timeline.rows or timeline.gaps) else "empty"
+    return {"state": state, **timeline.to_dict()}
+
+
 def wallet_ref(address: str) -> str:
     """Canonical wallet actor ref; EVM-style hex addresses compare case-insensitively."""
     value = address.strip()

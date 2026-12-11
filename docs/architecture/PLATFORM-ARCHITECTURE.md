@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:13b163f221baaa1c6ebca377b456c214d20ee379d65fd914dadb99f32b6e6698"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:1cb2c9972b0f27f708b1578963518a805c8d7ebc9d78228f5cf460b47ff13769"
+  "services/api/actions/agent/agent360_provider.py": "sha256:58357769584542638182312ee36cf115342efb88829f49023bf5cf2645be2315"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -907,7 +907,11 @@ resolved. The Experience 360 frame runtime issues that authorization only when
 the caller holds `agent:manage`. On Agent 360 it is tied to the optional
 `agent_behavior` slot. On Profile 360 it is tied to the `agent_delegations` slot
 for a person, whose section then lists the agents acting for that person
-(recorded grant or declared beneficiary, never an identity merge).
+(recorded grant or declared beneficiary, never an identity merge). Under the
+same authorization, both surfaces carry the shared WO-13 agent timeline with
+its own state: Profile 360 as `agentTimeline` for the person across their
+agents, and Agent 360's `timeline` section as `attribution`, filtered to the
+exact canonical agent (`actions/agent_attribution`).
 
 Signals360 `quality` now separately reads a current tenant/site installation
 record for an accepted SDK observation carrying the authenticated server-stamped

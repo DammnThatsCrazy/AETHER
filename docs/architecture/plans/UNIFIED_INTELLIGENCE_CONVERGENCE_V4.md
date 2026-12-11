@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | open — design decisions recorded 2026-12-10 (see below); build next |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); seeded certified chains next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -158,6 +158,51 @@ build. Not started until WO-08 is complete.
 8. **Near-in-time is unlinked.** A wallet transaction close in time to an
    agent task, with no exact reference or token, is listed beside the task as
    "near in time, not linked", with the gap reason, and never as caused by it.
+
+### WO-13 build status (2026-12-11)
+
+Built:
+
+* **Shared timeline** (`actions/agent_attribution`): one read-only builder for
+  person → agent (lineage) → task → correlation chain → wallets and effects,
+  served by `GET /v1/observability/agent/correlation/timeline`. It enforces
+  decision 1 (a task joins an agent only by an exact
+  `(agent_platform, agent_ref)` = `(source_namespace, source_agent_ref)`
+  binding), decision 2 (`controlled_by_person` only with a wallet-signature
+  link), decision 3 (agent-runtime records are `reported_unverified` until an
+  independent record links by proof) and decision 8 (`near_in_time_not_linked`
+  with the gap reason). Failed reads are gaps, never empty results.
+* **Timeline in the 360s** (decision 5): Profile 360's person
+  `agent_delegations` section carries it as `agentTimeline`, and Agent 360's
+  `timeline` section carries it as `attribution`, filtered to the exact
+  canonical agent. Both use the `agent_behavior` authorization, have their own
+  state (`available`, `empty`, `degraded`, `unknown`), are current state only,
+  and never change the state of the section that holds them.
+
+Next, in order:
+
+1. **Venue fill correlation mappers.** Hyperliquid and Polymarket fills enter
+   the correlation engine as `system_of_record` observations, with the wallet
+   as an actor ref and any correlation token or order reference as join keys.
+   No mapper exists for them yet (the current mappers are Aether MCP,
+   Cloudflare, OpenAI Agents, Ramp, Shopify and Stripe).
+2. **Seeded certified chains in CI** (decision 6): Claude → wallet →
+   Hyperliquid, Claude → wallet → Polymarket, and a shopping agent →
+   Shopify/Stripe, each asserted end to end through the Profile 360 and
+   Agent 360 timelines in an `experience360` seeded scenario. The live runs
+   follow on staging at the credential step.
+3. **Behaviour-fact crosswalk** (decision 1): join agent behaviour facts
+   reported under a source agent reference to the canonical agent through the
+   same exact bindings, so Agent 360 `risk_summary` and the agent-scoped
+   Risk 360 slots can leave `degraded`. A zero-signal assessment is still never
+   persisted as "no findings".
+4. **Suspicious-activity finding** (decision 7): lineage, shared
+   infrastructure, actions, evidence and competing hypotheses as "unusual" or
+   "unexplained", built from the timeline and the risk fan-out. Only a
+   reviewer can record a conclusion.
+5. **Bring-your-own-model query, narrowed** (decision 4): restrict it to
+   read-only investigation of this graph through the same governed reads, with
+   no writes and no new data access.
 
 ## Decisions (2026-11-24)
 

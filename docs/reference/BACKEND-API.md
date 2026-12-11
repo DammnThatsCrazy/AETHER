@@ -44,13 +44,13 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:ffe85469d992dbd4fb6abf7fb49b42599fb912c6f4a6211f89d6147cf86e6e67"
+  "services/api/actions/": "sha256:edcd0d5dc1ceafa0f585c34396ac3916a2e025ad5f9801c6680f469c12ebc301"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
-  "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
+  "services/api/identity/": "sha256:eeb35a4e23aae2a064a38c4e99d772db4ad92d00543159a9d0ab46c1e16cc623"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:d6319b7a51dc6b3732c778033c9135d7900131f97f7dcd1f59c193fc3d9469c5"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
@@ -4861,6 +4861,8 @@ The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read t
 - `candidate`: any other weaker match.
 
 Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
+
+The same timeline is served inside the 360s, each copy with its own `state`. A copy is `degraded` when a binding, chain or wallet-proof read failed or a cap truncated it, `available` when it has rows or gaps to show, `empty` only when every read succeeded and found nothing, and `unknown` (with the reason) when the timeline could not be built. Profile 360 puts it in the person's `agent_delegations` section as `agentTimeline`, beside `principalAgents`. Agent 360 puts it in the `timeline` section as `attribution`, filtered to the exact canonical agent; a runtime reference that does not resolve to exactly one canonical agent is `unknown`. Both use the `agent_behavior` (`agent:manage`) read authorization. Agent 360 also needs external agent telemetry enabled (otherwise `not_applicable`). Both copies are current state: with a time window they are `unknown`. Neither copy changes the state of the section that holds it.
 
 Only links with proof-class evidence project to the graph, as `CORRELATED_ACROSS_SOURCES` edges. See `docs/architecture/blueprints/universal-connector-runtime/agent-source-roles.md`.
 

@@ -302,3 +302,82 @@ def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
     result = _run(reads, principal_entity_id=PERSON)
     task_rows = {r["row_id"] for r in result["rows"] if r["kind"] == "task"}
     assert task_rows == {"task:t-claude"}
+
+
+# --- shared section content (Profile 360 and Agent 360) --------------------
+
+
+def _content(reads: FakeReads, **kw: Any) -> dict[str, Any]:
+    from actions.agent_attribution.timeline import timeline_section_content
+
+    return timeline_section_content(asyncio.run(build_agent_timeline(T, reads, **kw)))
+
+
+def test_section_content_is_available_with_rows_and_honest_gaps() -> None:
+    content = _content(FakeReads(), principal_entity_id=PERSON)
+    assert content["state"] == "available"  # agent_unbound is an answer, not a failed read
+
+
+def test_section_content_is_degraded_when_a_read_failed() -> None:
+    reads = FakeReads()
+    reads.wallets = None
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "degraded"
+    reads = FakeReads()
+    reads.chains["t-grok"] = None
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "degraded"
+
+
+def test_section_content_is_empty_only_when_every_read_found_nothing() -> None:
+    reads = FakeReads()
+    reads.agents = []
+    assert _content(reads, principal_entity_id=PERSON)["state"] == "empty"
+
+
+def test_a_failed_timeline_read_is_unknown_not_empty() -> None:
+    from actions.agent_attribution.reads import read_attribution_timeline
+
+    class Broken(FakeReads):
+        async def agents_for_principal(self, tenant_id, principal, limit):
+            raise RuntimeError("lineage down")
+
+    content = asyncio.run(read_attribution_timeline(T, principal_entity_id=PERSON, reads=Broken()))
+    assert content == {"state": "unknown", "reason": "agent timeline could not be read: RuntimeError"}
+
+
+# --- Agent 360 gates ---------------------------------------------------------
+
+
+def _agent360_attribution(monkeypatch, *, telemetry: bool = True, authorized: bool = True,
+                          canonical: Optional[str] = "agent-claude", time_range: Any = None):
+    import dataclasses
+    from types import SimpleNamespace
+
+    from actions.agent.agent360_provider import Agent360Provider
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "external_agent_telemetry", dataclasses.replace(
+        settings.external_agent_telemetry, enabled=telemetry, registry_enabled=telemetry))
+    subject = SimpleNamespace(kind="agent", id="claude-src-1")
+    auth = SimpleNamespace(capabilityKey="agent_behavior", policyState="allowed", tenantId=T,
+                           targetProjectionId="agent360", sourceSubject=subject)
+    request = SimpleNamespace(subject=subject, timeRange=time_range, asOf=None)
+    context = SimpleNamespace(experience360ReadAuthorizations=[auth] if authorized else [], asOf=None)
+    provider = Agent360Provider(source=object(), attribution_timeline_reads=FakeReads())
+    return asyncio.run(provider._attribution_timeline(request, context, T, canonical))
+
+
+def test_agent360_serves_the_shared_timeline_filtered_to_its_agent(monkeypatch) -> None:
+    content = _agent360_attribution(monkeypatch)
+    assert content["state"] == "available"
+    assert content["agent_entity_id"] == "agent-claude"
+    assert {row["agent_entity_id"] for row in content["rows"]} == {"agent-claude"}
+
+
+@pytest.mark.parametrize("kwargs, state", [
+    ({"telemetry": False}, "not_applicable"),
+    ({"authorized": False}, "suppressed"),
+    ({"canonical": None}, "unknown"),
+    ({"time_range": object()}, "unknown"),
+])
+def test_agent360_timeline_gates(monkeypatch, kwargs, state) -> None:
+    assert _agent360_attribution(monkeypatch, **kwargs)["state"] == state

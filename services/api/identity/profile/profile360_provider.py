@@ -1914,10 +1914,13 @@ class Profile360Provider:
         *,
         agent_provider: Optional[IntelligenceProjectionProvider] = None,
         relationship_provider: Optional[IntelligenceProjectionProvider] = None,
+        attribution_timeline_reads: Optional[Any] = None,
     ) -> None:
         self._source = source if source is not None else RepositoryProfile360Source()
         self._agent_provider = agent_provider
         self._relationship_provider = relationship_provider
+        # WO-13 timeline reads (TimelineReads); None uses the governed reads.
+        self._attribution_timeline_reads = attribution_timeline_reads
 
     async def project(
         self,
@@ -3332,7 +3335,23 @@ class Profile360Provider:
             data = await build_principal_agents(request.tenantId, request.subject.id)
         except Exception:  # noqa: BLE001 - fail closed at the cross-domain boundary
             return unknown("principal_agents_source_unavailable", state="degraded")
-        # A capped fact read is incomplete evidence, not a full answer.
+        # WO-13: the shared timeline of what this person's agents did (proven
+        # links, candidates and gaps side by side), the same rows Agent 360
+        # filters to one agent.
+        from actions.agent_attribution.reads import read_attribution_timeline
+
+        if request.timeRange is not None:
+            agent_timeline = {
+                "state": "unknown",
+                "reason": "the agent timeline holds current state; time anchors are not applied",
+            }
+        else:
+            agent_timeline = await read_attribution_timeline(
+                request.tenantId, principal_entity_id=request.subject.id,
+                reads=self._attribution_timeline_reads,
+            )
+        # A capped fact read is incomplete evidence, not a full answer. The
+        # timeline carries its own state and never changes this one.
         state = "degraded" if data.get("source_truncated") else "available"
         return (
             ProjectionSection(
@@ -3343,6 +3362,7 @@ class Profile360Provider:
                     "state": state,
                     "subjectRole": "principal",
                     "principalAgents": data,
+                    "agentTimeline": agent_timeline,
                     "identityMerge": "not_performed",
                     "linkBases": ["recorded_grant", "declared_beneficiary"],
                     "limitations": [
