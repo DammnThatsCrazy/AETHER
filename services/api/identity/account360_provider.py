@@ -23,6 +23,7 @@ policy evaluation as an allow.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Sequence
@@ -62,6 +63,8 @@ ACCOUNT_PROFILES_SLOT = "profiles"
 ACCOUNT_RISK_SLOT = "risk"
 ACCOUNT_JOURNEYS_SLOT = "journeys"
 ACCOUNT_CONTRACTS_SLOT = "contracts"
+ACCOUNT_COMMUNICATIONS_SLOT = "communications"
+ACCOUNT_VALUE_SLOT = "value"
 _RISK_CONTEXT_PROJECTION_ID = "risk360"
 _MAX_ACCOUNT_MEMBER_EDGES = 10_000
 _MAX_ACCOUNT_MEMBER_LEDGER_ROWS = 100_000
@@ -69,6 +72,10 @@ _MAX_ACCOUNT_MEMBER_PROFILE_FRAMES = 100
 _MAX_ACCOUNT_MEMBER_PROFILE_CONCURRENCY = 4
 _MAX_ACCOUNT_MEMBER_JOURNEY_FRAMES = 100
 _MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY = 4
+_MAX_ACCOUNT_MEMBER_COMMUNICATION_FRAMES = 100
+_MAX_ACCOUNT_MEMBER_COMMUNICATION_ITEMS = 100
+_MAX_ACCOUNT_MEMBER_VALUE_FRAMES = 100
+_PROFILE_COMMUNICATION_FACT_SOURCE = "services/api/journeys/comms/silver_comms_facts"
 _MAX_ACCOUNT_MEMBER_RISK_FRAMES = 100
 #: Member-risk reasons that mean a member's risk could not be read, as opposed
 #: to a disclosed coverage limit (policy withheld, no risk, roster unknown).
@@ -85,6 +92,11 @@ _MAX_ACCOUNT_CONTRACT_RECORDS = 100
 # account. Account360 may represent either account kind, but never a person,
 # agent, system actor, or other entity merely because its tenant/id match.
 _ACCOUNT_ENTITY_TYPES = frozenset({"account", "organization"})
+#: Account contract authorities: tenant contract profiles and billing-provider
+#: subscriptions the tenant tagged with the exact account id.
+_ACCOUNT_CONTRACT_AUTHORITIES = frozenset(
+    {"tenant_contract_profiles", "account_subscription_contracts"}
+)
 
 
 @dataclass(frozen=True)
@@ -332,6 +344,38 @@ class AccountMemberJourneysRead:
 
 
 @dataclass(frozen=True)
+class AccountMemberCommunicationsRead:
+    """Bounded consent-bound messages to policy-approved human members."""
+
+    state: str
+    members: tuple[dict[str, Any], ...] = ()
+    evidence_refs: tuple[EvidenceRef, ...] = ()
+    provenance: tuple[Experience360ProjectionProvenance, ...] = ()
+    reason_codes: tuple[str, ...] = ()
+    source_as_of: Optional[str] = None
+    truncated: bool = False
+    # Every member of a ledger-complete roster was read under its own policy,
+    # each member's own communication read was complete, nothing was capped.
+    complete: bool = False
+
+
+@dataclass(frozen=True)
+class AccountMemberValueRead:
+    """Bounded per-member Value360 value summaries under each member's policy."""
+
+    state: str
+    members: tuple[dict[str, Any], ...] = ()
+    evidence_refs: tuple[EvidenceRef, ...] = ()
+    provenance: tuple[Experience360ProjectionProvenance, ...] = ()
+    reason_codes: tuple[str, ...] = ()
+    source_as_of: Optional[str] = None
+    truncated: bool = False
+    # Every member of a ledger-complete roster was read, each member's own
+    # value rollup was complete in USD, and nothing was capped.
+    complete: bool = False
+
+
+@dataclass(frozen=True)
 class AccountMemberRisksRead:
     """Bounded, per-member policy-evaluated Risk360 frames."""
 
@@ -348,6 +392,12 @@ AccountMemberProfileReader = Callable[
     [AccountMember, Experience360FrameRequest], Awaitable[Experience360Frame]
 ]
 AccountMemberJourneyReader = Callable[
+    [AccountMember, Experience360FrameRequest], Awaitable[Experience360Frame]
+]
+AccountMemberCommunicationsReader = Callable[
+    [AccountMember, Experience360FrameRequest], Awaitable[Experience360Frame]
+]
+AccountMemberValueReader = Callable[
     [AccountMember, Experience360FrameRequest], Awaitable[Experience360Frame]
 ]
 AccountMemberRiskReader = Callable[
@@ -835,6 +885,16 @@ class RepositoryAccount360Source:
                 filters={"tenant_id": tenant_id, "account_id": account_entity_id},
                 limit=bounded_limit + 1,
             )
+            # Billing-provider subscriptions the tenant tagged with this exact
+            # account id (signed Stripe subscription events).
+            from value.commerce.subscription_contracts import (
+                AccountSubscriptionContractRepository,
+            )
+
+            subscription_rows = await AccountSubscriptionContractRepository().find_many(
+                filters={"tenant_id": tenant_id, "account_id": account_entity_id},
+                limit=bounded_limit + 1,
+            )
         except Exception:  # noqa: BLE001 - keep commerce source failure opaque
             return AccountContractsRead(
                 "unavailable",
@@ -842,7 +902,7 @@ class RepositoryAccount360Source:
                 account_entity_id,
                 reason_codes=("account_contract_commerce_authority_unavailable",),
             )
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or not isinstance(subscription_rows, list):
             return AccountContractsRead(
                 "unknown",
                 tenant_id,
@@ -850,11 +910,18 @@ class RepositoryAccount360Source:
                 reason_codes=("account_contract_commerce_authority_invalid_response",),
             )
 
-        truncated = len(rows) > bounded_limit
-        selected = rows[:bounded_limit]
+        truncated = (
+            len(rows) > bounded_limit
+            or len(subscription_rows) > bounded_limit
+            or len(rows) + len(subscription_rows) > bounded_limit
+        )
+        tagged = [("tenant_contract_profiles", row) for row in rows] + [
+            ("account_subscription_contracts", row) for row in subscription_rows
+        ]
+        selected = tagged[:bounded_limit]
         records: list[AccountContractRecord] = []
         seen_ids: set[str] = set()
-        for row in selected:
+        for authority, row in selected:
             if not isinstance(row, dict):
                 return AccountContractsRead(
                     "unknown",
@@ -949,7 +1016,7 @@ class RepositoryAccount360Source:
             evidence_ref = EvidenceRef(
                 id=contract_id,
                 type="document",
-                source="tenant_contract_profiles",
+                source=authority,
                 observedAt=observed_at,
             )
             records.append(
@@ -1022,6 +1089,8 @@ class Account360Provider:
         member_journey_reader: Optional[AccountMemberJourneyReader] = None,
         member_risk_reader: Optional[AccountMemberRiskReader] = None,
         generated_at: Optional[str] = None,
+        member_communications_reader: Optional[AccountMemberCommunicationsReader] = None,
+        member_value_reader: Optional[AccountMemberValueReader] = None,
     ) -> Experience360Frame:
         """Build an Account360 frame without relaxing policy or source scope.
 
@@ -1160,6 +1229,8 @@ class Account360Provider:
             ACCOUNT_AGENTS_SLOT,
             ACCOUNT_PROFILES_SLOT,
             ACCOUNT_JOURNEYS_SLOT,
+            ACCOUNT_COMMUNICATIONS_SLOT,
+            ACCOUNT_VALUE_SLOT,
         } & set(requested_slot_ids)
         risk_policy_allows_members = (
             ACCOUNT_RISK_SLOT in requested_slot_ids
@@ -1245,6 +1316,58 @@ class Account360Provider:
                     member_journey_reader=member_journey_reader,
                 )
 
+        member_communications_read: Optional[AccountMemberCommunicationsRead] = None
+        if (
+            ACCOUNT_COMMUNICATIONS_SLOT in requested_slot_ids
+            and effective_slot_policy[ACCOUNT_COMMUNICATIONS_SLOT].state
+            in {"allowed", "not_applicable"}
+        ):
+            if not request.includeEvidence:
+                member_communications_read = AccountMemberCommunicationsRead(
+                    "unknown",
+                    reason_codes=("account_member_communications_evidence_not_requested",),
+                )
+            elif members_read is None:
+                member_communications_read = AccountMemberCommunicationsRead(
+                    "unknown",
+                    reason_codes=("account_member_communication_membership_unavailable",),
+                )
+            elif identity.entity_type != "organization":
+                member_communications_read = AccountMemberCommunicationsRead(
+                    "unknown",
+                    reason_codes=("account_member_communication_organization_subject_required",),
+                )
+            else:
+                member_communications_read = await self._read_member_communications(
+                    request,
+                    members_read,
+                    member_communications_reader=member_communications_reader,
+                )
+
+        member_value_read: Optional[AccountMemberValueRead] = None
+        if (
+            ACCOUNT_VALUE_SLOT in requested_slot_ids
+            and effective_slot_policy[ACCOUNT_VALUE_SLOT].state
+            in {"allowed", "not_applicable"}
+        ):
+            if not request.includeEvidence:
+                member_value_read = AccountMemberValueRead(
+                    "unknown", reason_codes=("account_member_value_evidence_not_requested",)
+                )
+            elif members_read is None:
+                member_value_read = AccountMemberValueRead(
+                    "unknown", reason_codes=("account_member_value_membership_unavailable",)
+                )
+            elif identity.entity_type != "organization":
+                member_value_read = AccountMemberValueRead(
+                    "unknown",
+                    reason_codes=("account_member_value_organization_subject_required",),
+                )
+            else:
+                member_value_read = await self._read_member_value(
+                    request, members_read, member_value_reader=member_value_reader
+                )
+
         risk_read: Optional[AccountRiskRead] = None
         member_risks_read: Optional[AccountMemberRisksRead] = None
         if ACCOUNT_RISK_SLOT in requested_slot_ids:
@@ -1302,6 +1425,18 @@ class Account360Provider:
         frame = self._attach_member_journeys_context(
             frame,
             member_journeys_read,
+            include_evidence=request.includeEvidence,
+            requested_slot_ids=requested_slot_ids,
+        )
+        frame = self._attach_member_communications_context(
+            frame,
+            member_communications_read,
+            include_evidence=request.includeEvidence,
+            requested_slot_ids=requested_slot_ids,
+        )
+        frame = self._attach_member_value_context(
+            frame,
+            member_value_read,
             include_evidence=request.includeEvidence,
             requested_slot_ids=requested_slot_ids,
         )
@@ -1432,7 +1567,7 @@ class Account360Provider:
                 or not isinstance(record.evidence_ref, EvidenceRef)
                 or record.evidence_ref.id != record.contract_profile_id
                 or record.evidence_ref.type != "document"
-                or record.evidence_ref.source != "tenant_contract_profiles"
+                or record.evidence_ref.source not in _ACCOUNT_CONTRACT_AUTHORITIES
             ):
                 return AccountContractsRead(
                     "unknown",
@@ -2136,6 +2271,10 @@ class Account360Provider:
             risk_slot = risk_slots[0]
             if risk_slot.policyDisposition.state not in {"allowed", "not_applicable"}:
                 return None, "account_member_risk_policy_withheld_or_unknown"
+            if risk_slot.state == "missing":
+                # Risk360 read the member and holds no assessment for it: a
+                # disclosed coverage gap, not a failed read.
+                return None, "account_member_risk_not_assessed"
             risk_refs = _unique_evidence_refs(
                 [
                     *risk_slot.evidenceRefs,
@@ -2629,6 +2768,573 @@ class Account360Provider:
         return frame.model_copy(update={"slots": slots})
 
     @staticmethod
+    async def _read_member_communications(
+        request: Experience360FrameRequest,
+        members_read: AccountMembersRead,
+        *,
+        member_communications_reader: Optional[AccountMemberCommunicationsReader],
+    ) -> AccountMemberCommunicationsRead:
+        """Join messages to current human members through governed Profile360.
+
+        Each member's own Profile360 ``communications`` slot is read under that
+        member's policy and consent; only messages it already joined as the
+        member's consent-bound recipient messages, each citing its exact
+        communication fact, are carried. It does not assert the member belonged
+        to the account when a message was sent, and never fans out to agents.
+        """
+
+        def unknown(*reasons: str, state: str = "unknown") -> AccountMemberCommunicationsRead:
+            return AccountMemberCommunicationsRead(
+                state, reason_codes=tuple(sorted(set(reasons))),
+                source_as_of=members_read.source_as_of,
+            )
+
+        if request.asOf is not None or request.timeRange is not None:
+            return unknown("account_member_communication_valid_time_unavailable")
+        if member_communications_reader is None:
+            return unknown("account_member_communication_reader_unavailable")
+        if members_read.state not in {"degraded", "truncated"}:
+            state = (
+                members_read.state
+                if members_read.state in {"unavailable", "conflicted", "truncated"}
+                else "unknown"
+            )
+            return unknown(
+                *members_read.reason_codes,
+                "account_member_communication_membership_scope_not_usable",
+                state=state,
+            )
+        human_members = sorted(
+            (member for member in members_read.members if member.entity_type == "human"),
+            key=lambda item: item.entity_id,
+        )
+        if not human_members:
+            return unknown(
+                *members_read.reason_codes,
+                "account_member_communication_human_members_not_observed",
+            )
+
+        selected = human_members[:_MAX_ACCOUNT_MEMBER_COMMUNICATION_FRAMES]
+        fanout_truncated = len(human_members) > len(selected)
+        semaphore = asyncio.Semaphore(_MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY)
+        partially_read: set[str] = set()
+
+        async def read_one(member: AccountMember) -> tuple[
+            Optional[dict[str, Any]],
+            tuple[EvidenceRef, ...],
+            tuple[Experience360ProjectionProvenance, ...],
+            Optional[str],
+        ]:
+            async with semaphore:
+                try:
+                    profile_frame = await member_communications_reader(member, request)
+                except Exception:  # noqa: BLE001 - member policy/provider failures are opaque
+                    return None, (), (), "account_member_communication_read_unavailable"
+            if (
+                not isinstance(profile_frame, Experience360Frame)
+                or profile_frame.surfaceId != "profile360"
+                or profile_frame.tenantId != request.tenantId
+                or profile_frame.subject.kind != "entity"
+                or profile_frame.subject.id != member.entity_id
+                or profile_frame.contractVersion != INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION
+            ):
+                return None, (), (), "account_member_communication_frame_scope_or_contract_invalid"
+            matching = [slot for slot in profile_frame.slots if slot.id == "communications"]
+            if len(matching) != 1:
+                return None, (), (), "account_member_communication_profile_slot_missing_or_ambiguous"
+            slot = matching[0]
+            if slot.policyDisposition.state not in {"allowed", "not_applicable"}:
+                return None, (), (), "account_member_communication_profile_policy_withheld_or_unknown"
+            content = slot.content
+            sections = [
+                section
+                for section in (content.get("sections") if isinstance(content, dict) else None) or []
+                if isinstance(section, dict)
+                and section.get("projectionId") == "profile360"
+                and section.get("sectionId") == "interactions"
+            ]
+            if len(sections) != 1:
+                return None, (), (), "account_member_communication_profile_section_missing_or_ambiguous"
+            section_content = sections[0].get("content")
+            raw_items = (
+                section_content.get("items") if isinstance(section_content, dict) else None
+            )
+            if not isinstance(raw_items, list):
+                return None, (), (), "account_member_communication_profile_content_invalid"
+            if not raw_items:
+                return None, (), (), "account_member_communication_profile_items_not_observed"
+            if len(raw_items) > _MAX_ACCOUNT_MEMBER_COMMUNICATION_ITEMS:
+                return None, (), (), "account_member_communication_profile_item_limit_exceeded"
+            if slot.state != "available":
+                partially_read.add(member.entity_id)
+
+            messages: list[dict[str, Any]] = []
+            message_refs: list[EvidenceRef] = []
+            for item in raw_items:
+                message_id = item.get("messageId") if isinstance(item, dict) else None
+                if not isinstance(message_id, str) or not message_id.strip():
+                    return None, (), (), "account_member_communication_identity_incomplete"
+                try:
+                    refs = [EvidenceRef.model_validate(ref) for ref in item.get("evidenceRefs") or []]
+                except Exception:  # noqa: BLE001 - upstream refs are untrusted input
+                    return None, (), (), "account_member_communication_evidence_invalid"
+                fact_refs = [ref for ref in refs if ref.source == _PROFILE_COMMUNICATION_FACT_SOURCE]
+                if len(fact_refs) != 1:
+                    return None, (), (), "account_member_communication_evidence_missing_or_unscoped"
+                message_refs.extend(refs)
+                messages.append(
+                    {
+                        "messageId": message_id,
+                        "occurredAt": item.get("occurredAt")
+                        if isinstance(item.get("occurredAt"), str) else None,
+                        "channel": item.get("channel")
+                        if isinstance(item.get("channel"), str) else None,
+                        "direction": item.get("direction")
+                        if isinstance(item.get("direction"), str) else None,
+                        "factEvidenceRefId": fact_refs[0].id,
+                    }
+                )
+            membership_refs = _unique_evidence_refs(
+                [member.membership_evidence_ref, member.entity_evidence_ref]
+            )
+            combined = _unique_evidence_refs([*membership_refs, *message_refs])
+            membership_provenance = Experience360ProjectionProvenance(
+                tenantId=request.tenantId,
+                sourceState="degraded",
+                generatedAt=profile_frame.generatedAt,
+                sourceKind="authority",
+                claimOrigin="canonical_authority",
+                evidenceRefs=membership_refs,
+                canonicalAuthorityRefs=["graph", "entity_registry"],
+            )
+            message_ids = {ref.id for ref in message_refs}
+            message_provenance = [
+                line for line in slot.provenance
+                if any(ref.id in message_ids for ref in line.evidenceRefs)
+            ]
+            return (
+                {
+                    "member": {"kind": "entity", "id": member.entity_id},
+                    "membershipEvidenceRefIds": [ref.id for ref in membership_refs],
+                    "messages": messages,
+                },
+                tuple(combined),
+                tuple([membership_provenance, *message_provenance]),
+                None,
+            )
+
+        results = await asyncio.gather(*(read_one(member) for member in selected))
+        reasons = set(members_read.reason_codes)
+        if fanout_truncated:
+            reasons.add("account_member_communication_fanout_truncated")
+        if partially_read:
+            reasons.add("account_member_communication_member_read_partial")
+        members_out: list[dict[str, Any]] = []
+        evidence: list[EvidenceRef] = []
+        provenance: list[Experience360ProjectionProvenance] = []
+        for result, refs, lines, reason in results:
+            if reason is not None:
+                reasons.add(reason)
+                continue
+            if result is not None:
+                members_out.append(result)
+                evidence.extend(refs)
+                provenance.extend(lines)
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and len(members_out) == len(human_members)
+        )
+        if not complete:
+            reasons.add("account_member_communication_roster_completeness_unknown")
+        reasons.add("account_member_communication_membership_temporal_scope_unproven")
+        if not members_out:
+            return AccountMemberCommunicationsRead(
+                "unknown", reason_codes=tuple(sorted(reasons)),
+                source_as_of=members_read.source_as_of, truncated=fanout_truncated,
+            )
+        return AccountMemberCommunicationsRead(
+            "degraded",
+            members=tuple(members_out),
+            evidence_refs=tuple(_unique_evidence_refs(evidence)),
+            provenance=tuple(_unique_provenance(provenance)),
+            reason_codes=tuple(sorted(reasons)),
+            source_as_of=members_read.source_as_of,
+            truncated=fanout_truncated,
+            complete=complete,
+        )
+
+    @staticmethod
+    def _attach_member_communications_context(
+        frame: Experience360Frame,
+        read: Optional[AccountMemberCommunicationsRead],
+        *,
+        include_evidence: bool,
+        requested_slot_ids: Sequence[str],
+    ) -> Experience360Frame:
+        """Attach members' consent-bound messages without implying account ownership."""
+
+        if ACCOUNT_COMMUNICATIONS_SLOT not in requested_slot_ids:
+            return frame
+        slots = list(frame.slots)
+        index = next(
+            (i for i, slot in enumerate(slots) if slot.id == ACCOUNT_COMMUNICATIONS_SLOT), None
+        )
+        if index is None:
+            return frame
+        slot = slots[index]
+        if slot.policyDisposition.state not in {"allowed", "not_applicable"}:
+            return frame
+        if read is None:
+            # The fan-out was not attempted; keep the account entity's own read.
+            return frame
+        reasons = set(read.reason_codes)
+        if not include_evidence:
+            reasons.add("account_member_communications_evidence_not_requested")
+        if (
+            not include_evidence
+            or read.state != "degraded"
+            or not read.members
+            or not read.evidence_refs
+        ):
+            # Nothing reached members: the account entity's own read stands,
+            # with the fan-out's reasons disclosed beside it.
+            slots[index] = slot.model_copy(
+                update={
+                    "limitations": sorted(set([*slot.limitations, *reasons])),
+                    "reasonCodes": sorted(set([*slot.reasonCodes, *reasons])),
+                }
+            )
+            return frame.model_copy(update={"slots": slots})
+        disclosed = {
+            "account_member_communication_membership_temporal_scope_unproven",
+            "account_member_communications_recipient_spine_only",
+            "account_member_communications_freshness_sla_unconfigured",
+        }
+        complete = read.complete and not (
+            reasons - {
+                "account_member_communication_roster_completeness_unknown",
+                "account_member_communication_membership_temporal_scope_unproven",
+            }
+        )
+        if complete:
+            reasons -= disclosed
+        else:
+            reasons.update({"account_member_communication_roster_completeness_unknown", *disclosed})
+        stale = {"slot_provider_not_connected"}
+        evidence_refs = _unique_evidence_refs([*slot.evidenceRefs, *read.evidence_refs])
+        provenance = list(slot.provenance)
+        for line in read.provenance:
+            if line not in provenance:
+                provenance.append(line)
+        content = {
+            "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
+            "association": "current_member_to_consent_bound_recipient_message",
+            "members": list(read.members),
+            "coverage": (
+                {"state": "complete_through_mutation_ledger", "membersReturned": len(read.members)}
+                if complete
+                else {
+                    "state": "partial",
+                    "membersReturned": len(read.members),
+                    "reason": "account_member_communication_roster_completeness_unknown",
+                }
+            ),
+        }
+        slots[index] = slot.model_copy(
+            update={
+                "state": "available" if complete else "degraded",
+                "content": content,
+                "provenance": provenance,
+                "evidenceRefs": evidence_refs,
+                "freshness": Experience360Freshness(state="unknown", sourceAsOf=read.source_as_of),
+                "quality": Experience360Quality(
+                    state="adequate" if complete else "partial",
+                    evidenceRefs=evidence_refs,
+                    reasonCodes=sorted(reasons),
+                ),
+                "limitations": sorted((set(slot.limitations) - stale) | reasons | disclosed),
+                "reasonCodes": sorted((set(slot.reasonCodes) - stale) | reasons),
+            }
+        )
+        return frame.model_copy(update={"slots": slots})
+
+    @staticmethod
+    async def _read_member_value(
+        request: Experience360FrameRequest,
+        members_read: AccountMembersRead,
+        *,
+        member_value_reader: Optional[AccountMemberValueReader],
+    ) -> AccountMemberValueRead:
+        """Read each current human member's own Value360 value summary.
+
+        Each member's ``value_summary`` slot is read under that member's own
+        policy. Only an Economic360 summary bound to that exact member, with a
+        USD total and its value evidence, is carried. Members' values are each
+        member's own observed order value; they are not account-attributed
+        revenue, and the account itself owns none of them.
+        """
+
+        def unknown(*reasons: str, state: str = "unknown") -> AccountMemberValueRead:
+            return AccountMemberValueRead(
+                state, reason_codes=tuple(sorted(set(reasons))),
+                source_as_of=members_read.source_as_of,
+            )
+
+        if request.asOf is not None or request.timeRange is not None:
+            return unknown("account_member_value_valid_time_unavailable")
+        if member_value_reader is None:
+            return unknown("account_member_value_reader_unavailable")
+        if members_read.state not in {"degraded", "truncated"}:
+            state = (
+                members_read.state
+                if members_read.state in {"unavailable", "conflicted", "truncated"}
+                else "unknown"
+            )
+            return unknown(
+                *members_read.reason_codes,
+                "account_member_value_membership_scope_not_usable",
+                state=state,
+            )
+        human_members = sorted(
+            (member for member in members_read.members if member.entity_type == "human"),
+            key=lambda item: item.entity_id,
+        )
+        if not human_members:
+            return unknown(*members_read.reason_codes, "account_member_value_human_members_not_observed")
+
+        selected = human_members[:_MAX_ACCOUNT_MEMBER_VALUE_FRAMES]
+        fanout_truncated = len(human_members) > len(selected)
+        semaphore = asyncio.Semaphore(_MAX_ACCOUNT_MEMBER_JOURNEY_CONCURRENCY)
+        incomplete: set[str] = set()
+
+        async def read_one(member: AccountMember) -> tuple[
+            Optional[dict[str, Any]],
+            tuple[EvidenceRef, ...],
+            tuple[Experience360ProjectionProvenance, ...],
+            Optional[str],
+        ]:
+            async with semaphore:
+                try:
+                    value_frame = await member_value_reader(member, request)
+                except Exception:  # noqa: BLE001 - member policy/provider failures are opaque
+                    return None, (), (), "account_member_value_read_unavailable"
+            if (
+                not isinstance(value_frame, Experience360Frame)
+                or value_frame.surfaceId != "value360"
+                or value_frame.tenantId != request.tenantId
+                or value_frame.subject.kind != "entity"
+                or value_frame.subject.id != member.entity_id
+                or value_frame.contractVersion != INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION
+            ):
+                return None, (), (), "account_member_value_frame_scope_or_contract_invalid"
+            matching = [slot for slot in value_frame.slots if slot.id == "value_summary"]
+            if len(matching) != 1:
+                return None, (), (), "account_member_value_slot_missing_or_ambiguous"
+            slot = matching[0]
+            if slot.policyDisposition.state not in {"allowed", "not_applicable"}:
+                return None, (), (), "account_member_value_policy_withheld_or_unknown"
+            content = slot.content
+            sections = [
+                section
+                for section in (content.get("sections") if isinstance(content, dict) else None) or []
+                if isinstance(section, dict)
+                and section.get("projectionId") == "economic360"
+                and section.get("sectionId") == "summary"
+            ]
+            if len(sections) != 1:
+                return None, (), (), "account_member_value_summary_missing_or_ambiguous"
+            summary = sections[0].get("content")
+            if not isinstance(summary, dict):
+                return None, (), (), "account_member_value_summary_content_invalid"
+            subject = summary.get("subject")
+            if subject != {"kind": "entity", "id": member.entity_id}:
+                return None, (), (), "account_member_value_summary_subject_mismatch"
+            try:
+                total_usd = Decimal(str(summary.get("total_usd")))
+            except (InvalidOperation, ValueError):
+                return None, (), (), "account_member_value_usd_total_missing"
+            if not total_usd.is_finite():
+                return None, (), (), "account_member_value_usd_total_missing"
+            value_ref_ids = {
+                ref_id for ref_id in summary.get("valueEvidenceRefIds") or []
+                if isinstance(ref_id, str)
+            }
+            value_refs = [ref for ref in slot.evidenceRefs if ref.id in value_ref_ids]
+            if not value_ref_ids or {ref.id for ref in value_refs} != value_ref_ids:
+                return None, (), (), "account_member_value_evidence_missing"
+            if (
+                slot.state != "available"
+                or sections[0].get("state") != "available"
+                or summary.get("rollup_status") != "complete"
+            ):
+                incomplete.add(member.entity_id)
+            membership_refs = _unique_evidence_refs(
+                [member.membership_evidence_ref, member.entity_evidence_ref]
+            )
+            membership_provenance = Experience360ProjectionProvenance(
+                tenantId=request.tenantId,
+                sourceState="degraded",
+                generatedAt=value_frame.generatedAt,
+                sourceKind="authority",
+                claimOrigin="canonical_authority",
+                evidenceRefs=membership_refs,
+                canonicalAuthorityRefs=["graph", "entity_registry"],
+            )
+            value_provenance = [
+                line for line in slot.provenance
+                if any(ref.id in value_ref_ids for ref in line.evidenceRefs)
+            ]
+            return (
+                {
+                    "member": {"kind": "entity", "id": member.entity_id},
+                    "membershipEvidenceRefIds": [ref.id for ref in membership_refs],
+                    "totalUsd": str(total_usd),
+                    "nativeCurrency": summary.get("native_currency")
+                    if isinstance(summary.get("native_currency"), str) else None,
+                    "rollupStatus": summary.get("rollup_status")
+                    if isinstance(summary.get("rollup_status"), str) else None,
+                    "valueEvidenceRefIds": sorted(value_ref_ids),
+                },
+                tuple(_unique_evidence_refs([*membership_refs, *value_refs])),
+                tuple([membership_provenance, *value_provenance]),
+                None,
+            )
+
+        results = await asyncio.gather(*(read_one(member) for member in selected))
+        reasons = set(members_read.reason_codes)
+        if fanout_truncated:
+            reasons.add("account_member_value_fanout_truncated")
+        if incomplete:
+            reasons.add("account_member_value_member_rollup_incomplete")
+        members_out: list[dict[str, Any]] = []
+        evidence: list[EvidenceRef] = []
+        provenance: list[Experience360ProjectionProvenance] = []
+        for result, refs, lines, reason in results:
+            if reason is not None:
+                reasons.add(reason)
+                continue
+            if result is not None:
+                members_out.append(result)
+                evidence.extend(refs)
+                provenance.extend(lines)
+        complete = (
+            members_read.roster_complete
+            and not reasons
+            and len(members_out) == len(human_members)
+        )
+        if not complete:
+            reasons.add("account_member_value_roster_completeness_unknown")
+        reasons.add("account_member_value_membership_temporal_scope_unproven")
+        if not members_out:
+            return AccountMemberValueRead(
+                "unknown", reason_codes=tuple(sorted(reasons)),
+                source_as_of=members_read.source_as_of, truncated=fanout_truncated,
+            )
+        return AccountMemberValueRead(
+            "degraded",
+            members=tuple(members_out),
+            evidence_refs=tuple(_unique_evidence_refs(evidence)),
+            provenance=tuple(_unique_provenance(provenance)),
+            reason_codes=tuple(sorted(reasons)),
+            source_as_of=members_read.source_as_of,
+            truncated=fanout_truncated,
+            complete=complete,
+        )
+
+    @staticmethod
+    def _attach_member_value_context(
+        frame: Experience360Frame,
+        read: Optional[AccountMemberValueRead],
+        *,
+        include_evidence: bool,
+        requested_slot_ids: Sequence[str],
+    ) -> Experience360Frame:
+        """Attach members' own observed value; the total is their USD sum."""
+
+        if ACCOUNT_VALUE_SLOT not in requested_slot_ids:
+            return frame
+        slots = list(frame.slots)
+        index = next((i for i, slot in enumerate(slots) if slot.id == ACCOUNT_VALUE_SLOT), None)
+        if index is None:
+            return frame
+        slot = slots[index]
+        if slot.policyDisposition.state not in {"allowed", "not_applicable"} or read is None:
+            return frame
+        reasons = set(read.reason_codes)
+        if not include_evidence:
+            reasons.add("account_member_value_evidence_not_requested")
+        if not include_evidence or read.state != "degraded" or not read.members or not read.evidence_refs:
+            slots[index] = slot.model_copy(
+                update={
+                    "limitations": sorted(set([*slot.limitations, *reasons])),
+                    "reasonCodes": sorted(set([*slot.reasonCodes, *reasons])),
+                }
+            )
+            return frame.model_copy(update={"slots": slots})
+        disclosed = {
+            "account_member_value_membership_temporal_scope_unproven",
+            "account_member_value_observed_order_value_not_attributed",
+            "account_member_value_freshness_sla_unconfigured",
+        }
+        complete = read.complete and not (
+            reasons - {
+                "account_member_value_roster_completeness_unknown",
+                "account_member_value_membership_temporal_scope_unproven",
+            }
+        )
+        if complete:
+            reasons -= disclosed
+        else:
+            reasons.update({"account_member_value_roster_completeness_unknown", *disclosed})
+        # The account entity's own economics read stays private to the
+        # economic360 binding; it never adds to the members' sum.
+        stale = {
+            "bound_projection_section_missing",
+            "slot_provider_not_connected",
+            "entity_commerce_evidence_partial",
+            "projection_provider_degraded",
+        }
+        evidence_refs = _unique_evidence_refs([*slot.evidenceRefs, *read.evidence_refs])
+        provenance = list(slot.provenance)
+        for line in read.provenance:
+            if line not in provenance:
+                provenance.append(line)
+        member_total = sum((Decimal(member["totalUsd"]) for member in read.members), Decimal("0"))
+        content = {
+            "subject": {"kind": frame.subject.kind, "id": frame.subject.id},
+            "association": "current_member_own_observed_value",
+            "members": list(read.members),
+            "memberTotalUsd": str(member_total) if complete else None,
+            "coverage": (
+                {"state": "complete_through_mutation_ledger", "membersReturned": len(read.members)}
+                if complete
+                else {
+                    "state": "partial",
+                    "membersReturned": len(read.members),
+                    "reason": "account_member_value_roster_completeness_unknown",
+                }
+            ),
+        }
+        slots[index] = slot.model_copy(
+            update={
+                "state": "available" if complete else "degraded",
+                "content": content,
+                "provenance": provenance,
+                "evidenceRefs": evidence_refs,
+                "freshness": Experience360Freshness(state="unknown", sourceAsOf=read.source_as_of),
+                "quality": Experience360Quality(
+                    state="adequate" if complete else "partial",
+                    evidenceRefs=evidence_refs,
+                    reasonCodes=sorted(reasons),
+                ),
+                "limitations": sorted((set(slot.limitations) - stale) | reasons | disclosed),
+                "reasonCodes": sorted((set(slot.reasonCodes) - stale) | reasons),
+            }
+        )
+        return frame.model_copy(update={"slots": slots})
+
+    @staticmethod
     def _attach_member_journeys_context(
         frame: Experience360Frame,
         journeys_read: Optional[AccountMemberJourneysRead],
@@ -2988,15 +3694,17 @@ class Account360Provider:
                 "reason": "account_risk_related_entity_join_not_available",
             },
         }
-        # An evidenced direct account assessment, with a complete member read,
-        # is available: unjoined related context, roster completeness and
-        # freshness stay disclosed on its reasons. A truncated member read, or
-        # one where some member's risk could not be read (reader error,
-        # invalid frame, missing evidence, unusable membership), is degraded.
+        # Account risk is the evidenced direct account assessment and/or any
+        # member's evidenced Risk360 assessment. With a complete member read it
+        # is available: unassessed members, unjoined related context, roster
+        # completeness and freshness stay disclosed on its reasons. A truncated
+        # member read, or one where some member's risk could not be read
+        # (reader error, invalid frame, missing evidence, unusable membership),
+        # is degraded.
         member_read_failed = bool(member_reason_codes & _ACCOUNT_MEMBER_RISK_READ_FAILURES)
         risk_state = (
             "available"
-            if direct_assessment_evidenced
+            if (direct_assessment_evidenced or member_risks)
             and evidence_refs
             and not (member_risks_read is not None and member_risks_read.truncated)
             and not member_read_failed
@@ -3304,11 +4012,14 @@ class Account360Provider:
             )
             return frame.model_copy(update={"slots": slots})
 
-        reasons.add("account_contract_freshness_sla_unconfigured")
+        # A freshness SLA is a disclosed limit: on a complete read it stays a
+        # limitation, never a reason that holds the slot below available.
+        disclosed = {"account_contract_freshness_sla_unconfigured"}
         if contracts_read.truncated or contracts_read.state == "truncated":
             reasons.add("account_contract_read_truncated")
         if any(record.evidence_ref.observedAt is None for record in records):
             reasons.add("account_contract_source_timestamp_unknown")
+        complete = not reasons
         evidence_refs = _unique_evidence_refs(
             [record.evidence_ref for record in records]
         )
@@ -3342,13 +4053,16 @@ class Account360Provider:
         ]
         slots[index] = slot.model_copy(
             update={
-                "state": "degraded",
+                "state": "available" if complete else "degraded",
                 "content": {
-                    "state": "partial",
+                    "state": "complete" if complete else "partial",
                     "accountEntityId": frame.subject.id,
                     "records": record_content,
                     "coverage": {
                         "source": "tenant_contract_profiles",
+                        "sources": sorted(
+                            {record.evidence_ref.source for record in records}
+                        ),
                         "exactAccountMatch": True,
                         "returned": len(records),
                         "truncated": contracts_read.truncated,
@@ -3361,6 +4075,7 @@ class Account360Provider:
                     },
                     "limitations": [
                         "Only tenant contract profiles whose stored account_id equals this canonical account entity are included.",
+                        "Billing-provider subscriptions are included only when the tenant tagged the subscription with this exact account id.",
                         "Signed external agreement text and legal obligation coverage are not joined.",
                     ],
                 },
@@ -3371,11 +4086,11 @@ class Account360Provider:
                     state="unknown", sourceAsOf=contracts_read.source_as_of
                 ),
                 "quality": Experience360Quality(
-                    state="partial",
+                    state="adequate" if complete else "partial",
                     evidenceRefs=evidence_refs,
                     reasonCodes=sorted(reasons),
                 ),
-                "limitations": sorted(reasons),
+                "limitations": sorted(reasons | disclosed),
                 "reasonCodes": sorted(reasons),
             }
         )

@@ -16,10 +16,10 @@ reviewed_source_commits:
   - {'commit': 'd1173be9', 'reason': 'Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. Intent authority semantics are unchanged.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. The commerce intent authority is unchanged; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:75fecfcdf189e451163f4bde1b2cc57167e6a7a2365bfea921c07caed8649374"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5dc2cf971ba104798b68821c8e57e70f78cc97fd152b3b33dd250109295b92f2"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/tests/unit/test_commerce_intent_authority.py": "sha256:2f80185b0b0ae04a08b2342152b81a311b017ce2cf87ded2ca8aa615b08fad87"
-  "services/api/value/commerce/commerce360_provider.py": "sha256:ae0a8573f3e980d86b30ed679142ccd5fb45ce3a8073dce8576fa9b64a81457c"
+  "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
 canonical_owner: commerce@aether
 estimated_read_minutes: 8
@@ -125,9 +125,17 @@ canonical subject kinds:
       "sectionIds": ["intent"]
     }
   ],
-  "partialImplementationReason": "explicit_intent_subject_join_is_implemented_for_product_and_offer_only; commerce_sku_and_checkout_authorities_are_not_connected; freshness_threshold_is_unconfigured"
+  "disclosedLimitations": [
+    "Intent is an explicit declaration by a signed-in tenant user (POST /v1/commerce/intents) joined to one exact canonical product or offer; views, carts, checkouts and payments never imply it, and SKU-level or checkout intent is not read. Freshness is not evaluated against a threshold."
+  ]
 }
 ```
+
+The slot carries no build gap: it reads available once a declaration exists for
+the exact product or offer, and its limits are disclosed on every read. The
+commerce routes mount behind `IG_COMMERCE_LAYER` (on in staging, off in
+production); the seeded provider journey declares purchase intent for a synced
+provider product and reads the slot available.
 
 This binding does not declare the overall Commerce360 surface complete. The
 other required slots and unsupported intent subjects remain independently

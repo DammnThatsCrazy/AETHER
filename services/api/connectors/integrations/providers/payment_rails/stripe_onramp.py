@@ -73,6 +73,10 @@ class StripeOnrampAdapter(PaymentRailAdapter):
         session = (event.payload.get("data") or {}).get("object") or {}
         if str(event.event_type or "") == "payment_intent.succeeded":
             return self._normalize_payment_intent(tenant_id, event, session)
+        if str(event.event_type or "").startswith("customer.subscription."):
+            # Subscription contracts are a side record (account contracts),
+            # never a funding session.
+            return None
         if str(event.event_type or "") == "charge.refunded":
             # Refunds are distinct source facts in the commerce evidence ledger,
             # not replacement funding-session states.

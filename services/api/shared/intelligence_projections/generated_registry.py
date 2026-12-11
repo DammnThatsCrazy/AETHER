@@ -193,7 +193,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
     },
     "campaign360": {
         "id": "campaign360",
-        "displayName": "Campaign 360",
+        "displayName": "Campaign360",
         "projectionKind": "measurement_360",
         "implementationState": "in_flight",
         "implementationBlueprint": "docs/blueprints/campaign360.md",
@@ -204,7 +204,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("communication360", "economic360", "episode360", "outcome360", "population360"),
         "optionalProjectionDependencies": [],
         "inputRefs": ("EntityRef", "EvidenceRef", "FilterExpression", "GraphResult", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("anomalies", "evidence", "findings", "outcomes", "state", "summary"),
+        "outputSections": ("anomalies", "evidence", "findings", "outcomes", "performance", "state", "summary"),
         "supportedTemporalModes": ("compare", "relative", "window"),
         "surfaceIds": ("campaign360", "comparison_workbench"),
         "capabilityKeys": ("campaign360.explore", "campaign360.read"),
@@ -746,7 +746,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "implementationBlueprint": "docs/architecture/blueprints/geographic360.md",
         "ownsCanonicalTruth": False,
         "subjectKinds": ("entity", "population", "source"),
-        "canonicalAuthorities": ("campaign_facts", "campaign_touchpoints", "context_capsules", "economic_facts", "entity_graph", "geo_observations", "geo_temporal_timezone_assertions", "gold_temporal_heatmap", "identity", "journeys", "locations", "risk_outputs", "risk_signals", "temporal"),
+        "canonicalAuthorities": ("campaign_facts", "campaign_touchpoints", "canonical_conversions", "context_capsules", "economic_facts", "entity_graph", "geo_observations", "geo_temporal_timezone_assertions", "gold_temporal_heatmap", "identity", "journeys", "locations", "risk_outputs", "risk_signals", "temporal"),
         "hardDependencies": ("context_capsule_semantics", "temporal_kernel"),
         "projectionDependencies": ("profile360", "temporal360"),
         "optionalProjectionDependencies": [],
@@ -1706,7 +1706,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
     "account360": {
         "backendCapabilities": {
             "required": ("experience360.evidence.provenance", "experience360.frame.compose", "experience360.freshness.evaluate", "experience360.policy.evaluate", "experience360.tenant_scope.enforce"),
-            "projectionCapabilityKeys": ("communication360.explore", "communication360.read", "economic360.explore", "economic360.read", "profile360.explore", "profile360.read", "relationship360.explore", "relationship360.read"),
+            "projectionCapabilityKeys": ("economic360.explore", "economic360.read", "profile360.explore", "profile360.read", "relationship360.explore", "relationship360.read"),
             "providerCapabilityStatus": "registry_requirements_not_route_attestation"
         },
         "blueprintContract": {
@@ -1723,8 +1723,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         "directProviderBindings": [
             {
                 "bindingStatus": "runtime_wired",
-                "canonicalAuthorityRefs": ("commerce", "entities", "entity_registry", "graph", "identity", "journeys", "risk_outputs", "tenant_contract_profiles"),
-                "domainSlotIds": ("account_summary", "agents", "contracts", "journeys", "members", "profiles", "risk"),
+                "canonicalAuthorityRefs": ("account_subscription_contracts", "commerce", "communication_facts", "entities", "entity_registry", "graph", "identity", "journeys", "risk_outputs", "tenant_contract_profiles"),
+                "domainSlotIds": ("account_summary", "agents", "communications", "contracts", "journeys", "members", "profiles", "risk"),
                 "implementationRef": "services/api/identity/account360_provider.py",
                 "providerClass": "Account360Provider",
                 "providerKind": "surface_frame_provider",
@@ -1778,24 +1778,17 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("communication_facts",),
-                "description": "Account communications linked to exact tenant-owned entity participants under governing frame policy, without member fanout.",
+                "canonicalAuthorityRefs": ("communication_facts", "entity_registry", "graph"),
+                "description": "Consent-bound messages to current human members, joined through exact MEMBER_OF graph evidence and each member's independently policy-approved Profile360 communications slot.",
+                "disclosedLimitations": ("Messages are joined through exact observed human membership and each member's own Profile360 recipient-message read under that member's policy and consent. When the member roster is complete through Aether's mutation ledger and every human member's read is complete, coverage spans every member declared to Aether; messages sent before the person joined, sender-side threads, direct account-alias messages and a freshness SLA remain unknown.",),
                 "id": "communications",
-                "partialImplementationReason": "Only exact tenant-owned entity subjects are joined; account/workspace aliases and member fanout are unavailable. Communication360 preserves source timestamps but does not evaluate freshness; policy and historical consent remain frame-runtime responsibilities.",
-                "projectionBindings": [
-                    {
-                        "projectionId": "communication360",
-                        "role": "primary",
-                        "subjectKinds": ("entity",),
-                        "sectionIds": ("evidence", "interactions", "timeline")
-                    }
-                ],
+                "projectionBindings": [],
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("commerce", "tenant_contract_profiles"),
-                "description": "Exact tenant and canonical account-id contract profiles from the commerce billing authority; tenant defaults do not imply account contracts.",
-                "disclosedLimitations": ("Tenant contract profiles are exact current account-linked records; obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown.",),
+                "canonicalAuthorityRefs": ("account_subscription_contracts", "commerce", "tenant_contract_profiles"),
+                "description": "Exact tenant and canonical account-id contract profiles from the commerce billing authority, and billing-provider subscriptions the tenant tagged with the exact account id; tenant defaults do not imply account contracts.",
+                "disclosedLimitations": ("Tenant contract profiles and signed billing-provider subscriptions (Stripe, tagged with the exact account id) are exact current account-linked records; untagged subscriptions, obligation execution, upstream contract completeness, historical replay, and freshness SLA remain unknown.",),
                 "id": "contracts",
                 "projectionBindings": [],
                 "requirement": "required"
@@ -1890,10 +1883,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts"),
-                "description": "Direct entity-scoped economic value for the canonical account profile, without member or execution-cost aggregation.",
+                "canonicalAuthorityRefs": ("ai_execution_facts", "economic_facts", "entity_registry", "graph"),
+                "description": "Each current human member's own observed value from their policy-checked Value360 value summary, joined through exact MEMBER_OF graph evidence, with the members' USD sum when every member's rollup is complete.",
+                "disclosedLimitations": ("Members' values are each member's own observed USD order value (gross less refunds) read under that member's policy; they are not account-attributed revenue, and membership is current, not proven for when a purchase happened. Non-USD orders, historical replay and a freshness SLA remain unknown.",),
                 "id": "value",
-                "partialImplementationReason": "Economic360 summary reads only exact entity-scoped computed economic results and AI execution facts. No producer persists entity-scoped computed economics (gold materialization covers journey and campaign scopes and runs only through the Kyber operator backfill) and AI execution facts are off in the staging release, so entity value stays missing; observed entity orders are shown by Commerce 360 purchase and value instead.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",
@@ -1955,12 +1948,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         },
         "projectionBindings": [
             {
-                "projectionId": "communication360",
-                "role": "primary",
-                "bindingStatus": "catalog_only",
-                "providerImplementationState": "implemented"
-            },
-            {
                 "projectionId": "economic360",
                 "role": "primary",
                 "bindingStatus": "catalog_only",
@@ -1980,7 +1967,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("ai_execution_facts", "commerce", "communication_facts", "economic_facts", "entities", "entity_registry", "evidence", "graph", "identity", "journeys", "observations", "relationship_facts", "risk_outputs", "temporal", "tenant_contract_profiles"),
+            "canonicalAuthorities": ("account_subscription_contracts", "ai_execution_facts", "commerce", "communication_facts", "economic_facts", "entities", "entity_registry", "evidence", "graph", "identity", "journeys", "observations", "relationship_facts", "risk_outputs", "temporal", "tenant_contract_profiles"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
@@ -2396,7 +2383,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
     "campaign360": {
         "backendCapabilities": {
             "required": ("experience360.evidence.provenance", "experience360.frame.compose", "experience360.freshness.evaluate", "experience360.policy.evaluate", "experience360.tenant_scope.enforce"),
-            "projectionCapabilityKeys": ("campaign360.explore", "campaign360.read", "communication360.explore", "communication360.read", "economic360.explore", "economic360.read", "outcome360.explore", "outcome360.read"),
+            "projectionCapabilityKeys": ("campaign360.explore", "campaign360.read", "communication360.explore", "communication360.read", "outcome360.explore", "outcome360.read"),
             "providerCapabilityStatus": "registry_requirements_not_route_attestation"
         },
         "blueprintContract": {
@@ -2410,7 +2397,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
         },
         "contractStatus": "source_aligned",
         "description": "Governed view of canonical campaign identity, source classification, signals, touchpoints, journeys, conversions, attribution, cohorts, performance, anomalies, and evidence.",
-        "displayName": "Campaign 360",
+        "displayName": "Campaign360",
         "domainSlots": [
             {
                 "canonicalAuthorityRefs": ("risk_outputs", "source_provenance", "targeting_leakage_findings"),
@@ -2520,22 +2507,16 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 ]
             },
             {
-                "canonicalAuthorityRefs": ("ai_execution_facts", "attribution_credits", "canonical_conversions", "commerce", "economic_facts", "outcome_facts", "payments", "spend_records"),
+                "canonicalAuthorityRefs": ("attribution_credits", "canonical_conversions", "spend_records"),
                 "description": "Exact active-attribution conversion revenue and bounded campaign spend ledger observations, with incomplete aggregates left unknown.",
+                "disclosedLimitations": ("Performance is the campaign's own join: attributed revenue is active attribution credits on exact tenant conversion records, and spend is complete only inside the importer's campaign-wide coverage attestations (capped at attestation time; an open window is the campaign lifetime). ROAS is derived only when complete spend and attributed gross revenue share one currency; amounts are never converted. Unattributed conversions are outside the join, attribution is the tenant's active model rather than causal lift, and ROI stays unknown because no campaign cost and return definition is attested.",),
                 "id": "performance",
-                "partialImplementationReason": "Spend ledger lacks a coverage watermark, so spend totals, ROAS and ROI are unknown. Only complete active-credit conversion joins yield currency-scoped attributed revenue; unattributed conversions and adjusted-after-run amounts remain unknown.",
                 "projectionBindings": [
                     {
                         "projectionId": "campaign360",
-                        "role": "supporting",
-                        "subjectKinds": ("campaign",),
-                        "sectionIds": ("state",)
-                    },
-                    {
-                        "projectionId": "economic360",
                         "role": "primary",
                         "subjectKinds": ("campaign",),
-                        "sectionIds": ("evidence", "outcomes", "summary")
+                        "sectionIds": ("performance", "state")
                     }
                 ],
                 "requirement": "required"
@@ -2611,10 +2592,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                     "maxAgeSeconds": 86400,
                     "watermarkAuthorities": ("campaign_touchpoints",)
                 },
-                "performance": {
-                    "maxAgeSeconds": 86400,
-                    "watermarkAuthorities": ("ai_execution_facts", "economic_facts")
-                },
                 "source_classification": {
                     "maxAgeSeconds": 86400,
                     "watermarkAuthorities": ("campaign_touchpoints",)
@@ -2653,12 +2630,6 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "providerImplementationState": "implemented"
             },
             {
-                "projectionId": "economic360",
-                "role": "primary",
-                "bindingStatus": "catalog_only",
-                "providerImplementationState": "implemented"
-            },
-            {
                 "projectionId": "outcome360",
                 "role": "primary",
                 "bindingStatus": "catalog_only",
@@ -2666,7 +2637,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("ai_execution_facts", "attribution_credits", "campaign_facts", "campaign_population_link_events", "campaign_touchpoints", "canonical_conversions", "cluster_definitions", "cluster_membership", "cohort_membership", "commerce", "communication_facts", "economic_facts", "events", "journeys", "measurement_contract", "observations", "outcome_facts", "payments", "population_definitions", "relationship_facts", "risk_outputs", "source_facts", "source_provenance", "spend_records", "targeting_leakage_findings", "touchpoints"),
+            "canonicalAuthorities": ("attribution_credits", "campaign_facts", "campaign_population_link_events", "campaign_touchpoints", "canonical_conversions", "cluster_definitions", "cluster_membership", "cohort_membership", "communication_facts", "events", "journeys", "measurement_contract", "observations", "outcome_facts", "population_definitions", "relationship_facts", "risk_outputs", "source_facts", "source_provenance", "spend_records", "targeting_leakage_findings", "touchpoints"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
@@ -2694,8 +2665,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("commerce_product_offer_graph", "source_provenance"),
                 "description": "Exact tenant product or offer catalog lifecycle evidence, with inventory availability, current offer price, and freshness represented independently.",
+                "disclosedLimitations": ("Price and availability are the provider's catalog snapshot carried on the offer revision (amount, currency, availableForSale and inventory quantity at the revision's observedAt), not a live inventory or pricing feed; the slot is available only when every active offer reports price, currency and availableForSale.",),
                 "id": "availability_price",
-                "partialImplementationReason": "Exact tenant product and offer catalog revisions provide lifecycle and provenance evidence only; inventory availability, current offer price, and freshness remain unknown because their authorities and joins are not connected.",
                 "projectionBindings": [
                     {
                         "projectionId": "commerce360",
@@ -2782,8 +2753,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("commerce_intent_authority", "commerce_product_offer_graph", "source_provenance"),
                 "description": "Explicit tenant-owned intent records joined to an exact product or offer subject, with actor, source revision, timestamps, and evidence.",
+                "disclosedLimitations": ("Intent is an explicit declaration by a signed-in tenant user (POST /v1/commerce/intents) joined to one exact canonical product or offer; views, carts, checkouts and payments never imply it, and SKU-level or checkout intent is not read. Freshness is not evaluated against a threshold.",),
                 "id": "intent",
-                "partialImplementationReason": "explicit_intent_subject_join_is_implemented_for_product_and_offer_only; commerce_sku_and_checkout_authorities_are_not_connected; freshness_threshold_is_unconfigured",
                 "projectionBindings": [
                     {
                         "projectionId": "commerce360",
@@ -4154,8 +4125,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("events", "evidence", "journeys"),
                 "description": "Versioned source-role markers on exact current-version journey steps, with typed v3.0 role and event evidence; business stages remain distinct.",
+                "disclosedLimitations": ("Stages are the tenant's declared taxonomy (PUT /v1/journeys/stage-definitions): a step enters the stage listing its activity type, else its typed v3.0 source role. Stages are not inferred, unreached stages are established only on a complete current-version step inventory, and historical definition versions are not replayed.",),
                 "id": "stages",
-                "partialImplementationReason": "Exact v3.0 role markers and a bounded, fully evidenced current-version marker inventory are available. No canonical business-stage definition or boundary authority exists, so stage taxonomy and stage completeness remain unknown.",
                 "projectionBindings": [
                     {
                         "projectionId": "episode360",
@@ -4477,9 +4448,9 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("context_capsules", "economic_facts", "geo_temporal_timezone_assertions", "locations"),
+                "canonicalAuthorityRefs": ("canonical_conversions", "context_capsules", "economic_facts", "geo_temporal_timezone_assertions", "locations"),
                 "description": "Economic facts linked to place without subject inference.",
-                "disclosedLimitations": ("Economic facts join only by exact location source observation ID for entity subjects; causal location value, other subject kinds, history, and freshness remain unknown.",),
+                "disclosedLimitations": ("Economic facts and canonical purchases join only by exact location source observation ID for entity subjects (a purchase counts only when its own source event recorded the place); causal location value, other subject kinds, history, and freshness remain unknown.",),
                 "id": "value",
                 "projectionBindings": [
                     {
@@ -4561,7 +4532,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             }
         ],
         "sourceOfTruth": {
-            "canonicalAuthorities": ("campaign_facts", "campaign_touchpoints", "cohort_membership", "context_capsules", "economic_facts", "entity_graph", "entity_registry", "geo_observations", "geo_temporal_timezone_assertions", "gold_temporal_heatmap", "graph", "identity", "journeys", "locations", "population_definitions", "risk_outputs", "risk_signals", "temporal"),
+            "canonicalAuthorities": ("campaign_facts", "campaign_touchpoints", "canonical_conversions", "cohort_membership", "context_capsules", "economic_facts", "entity_graph", "entity_registry", "geo_observations", "geo_temporal_timezone_assertions", "gold_temporal_heatmap", "graph", "identity", "journeys", "locations", "population_definitions", "risk_outputs", "risk_signals", "temporal"),
             "ownsCanonicalTruth": False,
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
@@ -4632,7 +4603,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("consent_policy_decisions", "semantic_context_cards", "semantic_embedding_metadata"),
                 "description": "Append-only exact tenant/subject embedding producer metadata linked through canonical context cards and source evidence.",
-                "disclosedLimitations": ("Metadata is bounded and always degraded when present because vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown.",),
+                "disclosedLimitations": ("Metadata is bounded: vector existence, provider inventory, actor identity resolution, complete producer coverage, and freshness thresholds remain unknown. A complete exact read of reported metadata joined to its cards and write-time policy is available; an incomplete read stays degraded.",),
                 "id": "embeddings_meta",
                 "projectionBindings": [
                     {
@@ -5208,8 +5179,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "evidence", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_outputs", "risk_signals", "social_relationship_evidence_events", "transfers"),
                 "description": "Persisted agentic delegation abuse signal only for exact agent subject.",
+                "disclosedLimitations": ("Amplification is delegated transfer fan-out: an agent's transfers under one recorded, active delegation reaching five distinct recipients, cited delegation and transfer by transfer. It is a derived, unscored pattern for review, never proof of abuse; fan-out outside transfers (sub-agent spawning, messaging) is not read.",),
                 "id": "agent_amplification",
-                "partialImplementationReason": "Requires a persisted agentic delegation abuse RiskSignal for the exact agent. Its only producer is the fraud-network detector, which flags from transfer fan-out count alone, so no evidence-backed amplification signal exists to prove the slot.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5470,8 +5441,8 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             {
                 "canonicalAuthorityRefs": ("bronze_sdk_events", "computation", "entity_graph", "flow_trace_paths", "flow_traces", "graph", "relationship_facts", "risk_assessments", "risk_intervention_records", "risk_signals", "social_relationship_evidence_events", "source_provenance", "transfers"),
                 "description": "Gateway stamped ingress classification for an exact source subject; reliability remains unknown.",
+                "disclosedLimitations": ("Source trust is a recorded reliability evaluation from the source's own ingestion outcomes over 30 days (accepted, duplicate and rejected records through the provider bridge, plus open poisoning evidence), classified reliable, degraded or unreliable by a fixed rule; at least three outcomes are required. It is not a calibrated reputation score, records rejected before rights admission are not attributable to a source, and SDK-only sources are not evaluated.",),
                 "id": "source_trust",
-                "partialImplementationReason": "Gateway ingress classification is read for an exact source subject, but no source reliability evaluation producer exists, so coverage is at best partial and the slot cannot be available.",
                 "projectionBindings": [
                     {
                         "projectionId": "risk360",
@@ -5670,10 +5641,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("behavioral_signals",),
-                "description": "Evidence references for bounded derived signal records.",
+                "canonicalAuthorityRefs": ("behavioral_signals", "events"),
+                "description": "Evidence references for bounded derived signal records, traced to the recorded analytics events each engine signal read.",
+                "disclosedLimitations": ("Engine signals are traced through the analytics event ids they record, matched within the exact tenant and canonical entity against a bounded read of the most recent 1000 events. Translator-derived signals and engines that read Silver identity records declare no source events, so a subject with such signals stays degraded; the trace proves which events a signal read, not why it was emitted.",),
                 "id": "evidence_trace",
-                "partialImplementationReason": "Stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs and the source-event lineage join is not implemented, so the trace is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -5685,10 +5656,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "requirement": "required"
             },
             {
-                "canonicalAuthorityRefs": ("behavioral_signals",),
-                "description": "Source timestamps retained from bounded derived signal records; freshness threshold remains unknown.",
+                "canonicalAuthorityRefs": ("behavioral_signals", "events"),
+                "description": "Whether each stored behavioral-engine signal still reflects the entity's recorded analytics events, and its age against the contract threshold.",
+                "disclosedLimitations": ("A signal is current when no analytics event was recorded for the exact entity in this tenant after the signal was computed, read from the 1000 most recently recorded events. Translator-derived signals carry no computation time against the event record, so a subject with them stays degraded; freshness says whether a signal reflects the recorded events, not whether its conclusion is still right.",),
                 "id": "freshness",
-                "partialImplementationReason": "Only translator timestamps and local stale flags exist; no canonical source freshness SLA is defined for derived signals, so the section is at most degraded.",
                 "projectionBindings": [
                     {
                         "projectionId": "signals360",
@@ -6589,7 +6560,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "attribution_credits", "attribution_runs", "canonical_conversions", "model_governance"),
-                "description": "Evidence-linked, model-reported attribution confidence only; not a calibrated estimate of realized value or ROI.",
+                "description": "Evidence-linked, model-reported attribution confidence only (for Markov runs, the share of credited touchpoints whose channel the tenant's trained chain covers); not a calibrated estimate of realized value or ROI.",
                 "disclosedLimitations": ("Exact conversion/run/credit-linked model-reported confidence binds model_governance through durable exact tenant/run/config snapshot lineage and authenticated administrator approval or rejection with actor, permission and authorization-time provenance. A separately identified value-credit-temporal-eligibility.v1 evaluation rejoins bounded canonical credit, conversion and touchpoint samples and validates its manifest and temporal eligibility metric; it does not calibrate model-reported confidence. Missing, changed, conflicting, future or truncated evidence remains unknown. Confidence calibration remains unvalidated; independent attribution correctness, causal value, credit-weight validity, historical config immutability, applicability to realized value and complete producer coverage remain unknown.",),
                 "id": "confidence",
                 "projectionBindings": [
@@ -6713,10 +6684,10 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "commerce", "currency_value_normalization", "economic_facts", "evidence", "payments"),
-                "description": "Separate source-native economic and commerce observations with exact settlement-to-payment references; cross-source reconciliation remains explicit.",
+                "description": "Purchase conversion rows reconciled to the commerce ledger by exact order and payment IDs, amount and currency, with unmatched rows and orphan ledger orders listed.",
+                "disclosedLimitations": ("Reconciliation is exact-ID only: each purchase conversion row is matched to the commerce ledger by its order and payment IDs with the same amount, refund and currency. The subject is reconciled only when every row matches on a complete ledger read and complete conversion inventory, with no ledger order left without an economic row. Aggregate computed results carry no order IDs and are not matched; an order with more than one completed payment is never reconciled; amounts are not converted between currencies; settlement finality is not established.",),
                 "id": "reconciliation",
                 "implementationCrosswalk": ("value_source_reconciliation_observations",),
-                "partialImplementationReason": "Subject-scoped economic rows and exact order-linked commerce facts remain separate observations. Settlement-to-payment links require the explicit provider payment ID and same commerce order reference; only native USD identity normalization is accepted. Economic records lack exact order, payment, and settlement IDs, so cross-source matching, non-USD commerce normalization, reconciled totals, and completeness remain unavailable.",
                 "projectionBindings": [
                     {
                         "projectionId": "economic360",

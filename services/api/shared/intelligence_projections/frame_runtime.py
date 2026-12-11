@@ -783,6 +783,78 @@ async def build_experience360_frame(
                 max_concurrency=1,
             )
 
+        async def read_account_member_communications(
+            member: Any, account_request: Experience360FrameRequest
+        ) -> Experience360Frame:
+            """Read one member's communications slot under Profile360 policy."""
+
+            profile_lens_ids = (
+                PRODUCT_360_SURFACE_DEFINITIONS.get("profile360", {})
+                .get("lensContract", {})
+                .get("lensIds", [])
+            )
+            lens_ids = None
+            if account_request.lensIds is not None:
+                allowed = {lens for lens in profile_lens_ids if isinstance(lens, str)}
+                lens_ids = [lens for lens in account_request.lensIds if lens in allowed] or None
+            profile_request = Experience360FrameRequest(
+                surfaceId="profile360",
+                tenantId=account_request.tenantId,
+                subject=ProjectionSubject(kind="entity", id=member.entity_id),
+                requestedSlotIds=["communications"],
+                asOf=account_request.asOf,
+                timeRange=account_request.timeRange,
+                includeEvidence=account_request.includeEvidence,
+                lensIds=lens_ids,
+                requestedBy=account_request.requestedBy,
+                purpose=account_request.purpose,
+                authorizationContextRef=account_request.authorizationContextRef,
+            )
+            return await build_experience360_frame(
+                profile_request,
+                policy_evaluator=evaluator,
+                projection_runtime=runner,
+                actor_attribution=actor_attribution,
+                generated_at=generated_timestamp,
+                max_concurrency=1,
+            )
+
+        async def read_account_member_value(
+            member: Any, account_request: Experience360FrameRequest
+        ) -> Experience360Frame:
+            """Read one member's own Value360 value summary under its policy."""
+
+            value_lens_ids = (
+                PRODUCT_360_SURFACE_DEFINITIONS.get("value360", {})
+                .get("lensContract", {})
+                .get("lensIds", [])
+            )
+            lens_ids = None
+            if account_request.lensIds is not None:
+                allowed = {lens for lens in value_lens_ids if isinstance(lens, str)}
+                lens_ids = [lens for lens in account_request.lensIds if lens in allowed] or None
+            value_request = Experience360FrameRequest(
+                surfaceId="value360",
+                tenantId=account_request.tenantId,
+                subject=ProjectionSubject(kind="entity", id=member.entity_id),
+                requestedSlotIds=["value_summary"],
+                asOf=account_request.asOf,
+                timeRange=account_request.timeRange,
+                includeEvidence=account_request.includeEvidence,
+                lensIds=lens_ids,
+                requestedBy=account_request.requestedBy,
+                purpose=account_request.purpose,
+                authorizationContextRef=account_request.authorizationContextRef,
+            )
+            return await build_experience360_frame(
+                value_request,
+                policy_evaluator=evaluator,
+                projection_runtime=runner,
+                actor_attribution=actor_attribution,
+                generated_at=generated_timestamp,
+                max_concurrency=1,
+            )
+
         async def read_account_member_risk(
             member: Any, account_request: Experience360FrameRequest
         ) -> Experience360Frame:
@@ -841,6 +913,8 @@ async def build_experience360_frame(
             member_profile_reader=read_account_member_profile,
             member_journey_reader=read_account_member_journey,
             member_risk_reader=read_account_member_risk,
+            member_communications_reader=read_account_member_communications,
+            member_value_reader=read_account_member_value,
             generated_at=generated_timestamp,
         )
     frame = compose_experience360_frame(

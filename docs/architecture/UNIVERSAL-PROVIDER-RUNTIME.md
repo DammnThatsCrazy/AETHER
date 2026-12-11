@@ -23,10 +23,10 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
 source_hashes:
   "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
-  "services/api/connectors/provider_runtime/": "sha256:09e6d7bdfe8baaff82d665b7a136881fa1319fc657bf2b15ce8c2270d49f668c"
-  "services/api/connectors/providers/": "sha256:63bae4e926bf31c8baeff0bec3c86af3f59d5130a4528f851e235700714ede54"
+  "services/api/connectors/provider_runtime/": "sha256:e24a224467bb4b7ede9f108899a808fefbe99ba52ad90745955aa97dffccf40a"
+  "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
-  "services/api/main.py": "sha256:bd80f529e31303fe791fe4d07a1eca5ba5954484b3810329299eb2e388c80842"
+  "services/api/main.py": "sha256:43dc517c0c733dd980915f4308f8150cafefbfc89e3baaf68e2bf0ac2d044732"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
@@ -215,6 +215,9 @@ Event bridge
      admitted the raw record, its source/grant/`rdec_` refs, raw-record lineage)
   2. SDK_EVENTS_VALIDATED outbox row in the same database transaction
   3. supervised event-outbox relay → event bus when enabled
+  4. per-source ingestion outcome (accepted / duplicate / rejected) →
+     source_ingestion_outcomes → source reliability evaluation (Risk360
+     source_trust); best effort, never fails the delivery
         ▼
 Downstream consumers (analytics, outbox, intelligence)
 ```
@@ -417,6 +420,9 @@ payloads — and are operator-gated.
   snapshot: the account (Shopify shop, WooCommerce store host, TikTok shop) keys
   the source and the snapshot checksum is the revision, so an edited price or
   title lands as a new Bronze revision while an exact re-read stays idempotent.
+  Each offer revision carries the variant's price and currency, its `available`
+  flag and stock quantity when the provider reports them (TikTok Shop SKU stock
+  included); Commerce360 `availability_price` reads them as the snapshot's terms.
   Shopify reads every variant page of a product (up to 20 extra pages, past
   which the snapshot is marked `variants_incomplete`), WooCommerce every
   variation page (up to 20, past which the read fails retryably) and Stripe

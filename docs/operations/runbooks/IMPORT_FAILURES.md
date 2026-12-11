@@ -17,7 +17,7 @@ reviewed_source_commits:
     reason: "Reviewed commit failure and retry handling for missing graph-ledger Rights ancestry, including repair of an already projected same-commit edge."
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/imports/commit.py": "sha256:d788a55d0ec80dc0aff8a2d1786e9d14c3c0a1967aa4746f60ca923e183221e2"
+  "services/api/ingestion/imports/commit.py": "sha256:b493c07c8e9b0756f6b979d4411d2a88a1fb2a3c9f3cbdb6cea29a8937604d7c"
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
   "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"

@@ -40,8 +40,12 @@ ANONYMOUS = "seed-campaign-anon-1"
 USER = os.environ.get("WORLD_USER", "seed-campaign-user-1")
 SESSION = "seed-campaign-session-1"
 #: A well-formed canonical campaign UUID the seeded tenant does not own.
+MARKOV_HISTORY_CONVERTING = 1000
+MARKOV_HISTORY_NULL = 200
 FORGED_CAMPAIGN_ID = "00000000-0000-4000-8000-00000000f0f0"
 SURFACES = (("campaign360", "campaign"), ("value360", "campaign"))
+TARGET_CLUSTER = "seed-campaign-cluster-prospects"
+EXCLUDED_CLUSTER = "seed-campaign-cluster-existing-customers"
 UTM = {
     "utm_source": "newsletter",
     "utm_medium": "email",
@@ -113,7 +117,8 @@ def _journey() -> dict:
         client.portal.call(lambda: AdminRepository().update(TENANT, {"plan_tier": "gamma"}))
         campaign = call("POST", "/v1/campaigns", {
             "name": "Seed spring launch", "channel": "email",
-            "start_date": "2026-11-01", "budget_usd": 500.0, "utm_params": UTM,
+            "start_date": "2026-11-01", "end_date": "2026-11-30", "budget_usd": 500.0,
+            "utm_params": UTM,
         })["data"]
         campaign_id = campaign["campaign_id"]
         call("POST", "/v1/consent/records", {
@@ -230,6 +235,80 @@ def _journey() -> dict:
                 break
             time.sleep(0.5)
 
+        # The tenant trains its Markov chain on its own journey history (the
+        # buyer's converting path plus earlier journeys over the same channels,
+        # converting and not), then runs Markov attribution for each campaign
+        # conversion: the run records the training version, and each credit
+        # carries the chain's training coverage as its model confidence.
+        from journeys.measurement.repositories.journey_repo import JourneyRepository
+
+        async def _seed_history() -> list[str]:
+            repo = JourneyRepository()
+            current = await repo.list_current(TENANT, limit=200)
+            # Converting paths end at the conversion: the buyer's compiled
+            # journey carries that bounded sequence, and so does each seeded
+            # converting history journey.
+            paths = [list(j.get("conversion_channel_sequence") or []) for j in current
+                     if j.get("conversion_ids") and j.get("conversion_channel_sequence")]
+            path = paths[0] if paths else []
+            if path:
+                for i in range(MARKOV_HISTORY_CONVERTING + MARKOV_HISTORY_NULL):
+                    converted = i < MARKOV_HISTORY_CONVERTING
+                    version = {
+                        "tenant_id": TENANT, "journey_id": f"seed-markov-history-{i}",
+                        "journey_state": "closed",
+                        "channel_sequence": path if converted else path[:1] + ["direct"],
+                        "conversion_ids": [f"seed-markov-history-conv-{i}"] if converted else [],
+                    }
+                    if converted:
+                        version["conversion_channel_sequence"] = path
+                    await repo.create_version(version)
+            return path
+
+        markov_path = client.portal.call(_seed_history)
+        # The tenant's ad importer delivers the campaign's spend for its whole
+        # run and attests the ledger is complete across every platform for
+        # November (the spend ledger's coverage watermark).
+        spend_import = call("POST", "/v1/spend/imports", {
+            "records": [
+                {"platform": "meta", "campaign_id": campaign_id, "source_record_id": "seed-spend-meta-1",
+                 "period_start": "2026-11-01T00:00:00Z", "period_end": "2026-11-16T00:00:00Z",
+                 "media_spend": "60.00", "platform_fees": "2.00"},
+                {"platform": "google", "campaign_id": campaign_id, "source_record_id": "seed-spend-google-1",
+                 "period_start": "2026-11-16T00:00:00Z", "period_end": "2026-12-01T00:00:00Z",
+                 "media_spend": "38.00"},
+            ],
+            "coverage": [{"campaign_id": campaign_id, "covered_from": "2026-11-01T00:00:00Z",
+                          "covered_through": "2026-12-01T00:00:00Z"}],
+        })["data"]
+        markov_training = call("POST", "/v1/attribution/markov/train", {})["data"]
+        markov_runs = [
+            call("POST", "/v1/attribution/runs",
+                 {"conversion_id": conversion_id, "model_type": "markov"})["data"]
+            for conversion_id in sorted(wanted)
+        ] if markov_training.get("state") == "trained" else []
+
+        # The tenant declares who the campaign must not reach (existing
+        # customers), snapshots eligibility, then records what the ad provider
+        # reported reaching. The provider reached the excluded cluster, so the
+        # observation derives an exclusion-leakage finding for the campaign
+        # (Campaign 360 anomalies).
+        intent = call("POST", "/v1/targeting-intelligence/intents", {
+            "campaignId": campaign_id, "source": "tenant_declared",
+            "includeClusters": [TARGET_CLUSTER], "excludeClusters": [EXCLUDED_CLUSTER],
+        })["data"]["intent"]
+        snapshot = call("POST", f"/v1/targeting-intelligence/intents/{intent['id']}/eligibility-snapshot",
+                        {})["data"]["snapshot"]
+        observation = call("POST", "/v1/targeting-intelligence/observations", {
+            "campaignId": campaign_id, "targetingIntentId": intent["id"],
+            "eligibilitySnapshotId": snapshot["snapshotId"], "sourceProvider": "meta_ads",
+            "reachedClusters": [TARGET_CLUSTER], "reachedIncludedClusters": [TARGET_CLUSTER],
+            "reachedExcludedClusters": [EXCLUDED_CLUSTER],
+            "providerMappingQuality": {"mappingRate": 0.9, "touchpointResolutionRate": 0.9,
+                                       "identityResolutionRate": 0.9, "clusterAssignmentRate": 0.9},
+        })["data"]
+        leakage_findings = len(observation.get("leakageFindings") or [])
+
         # Signals360 describes the exact landing event, linked to the campaign
         # by its tenant-scoped touchpoint.
         reads = [(surface, kind, campaign_id, surface) for surface, kind in SURFACES]
@@ -241,6 +320,37 @@ def _journey() -> dict:
         if profile_id:
             reads.append(("location360", "entity", profile_id, "location360"))
             reads.append(("risk360", "entity", profile_id, "risk360:entity"))
+        # The tenant segments the campaign's buyers: a marketing-consented
+        # cluster, the buyer added through the governed membership path
+        # (MEMBER_OF edge with ledger provenance), and the cluster linked to
+        # the campaign as its audience (Campaign 360 cohorts and syndicates).
+        if profile_id:
+            from repositories.repos import EntityRepository
+
+            if not client.portal.call(lambda: EntityRepository().find_by_id(profile_id)):
+                call("POST", "/v1/entities", {"entity_id": profile_id, "entity_type": "human",
+                                              "display_name": "Seed buyer"})
+            # Segment consent is the resolved person's own receipt (marketing for
+            # the segment, analytics for relationship reads between members).
+            call("POST", "/v1/consent/records", {
+                "user_id": profile_id, "purposes": ["analytics", "marketing"], "granted": True,
+                "source": "seeded_campaign_journey", "mode": "opt_in",
+                "idempotency_key": "seed-campaign-segment-consent-1"})
+            cluster = call("POST", "/v1/population/groups", {
+                "name": "Seed spring buyers", "population_type": "cluster",
+                "definition": {"rule": "converted_on_campaign", "campaign_id": campaign_id},
+                "consent_purpose": "marketing",
+            })["data"]
+            call("POST", f"/v1/population/groups/{cluster['id']}/members",
+                 {"entity_ids": [profile_id]})
+            call("POST", f"/v1/campaigns/{campaign_id}/population-links", {
+                "population_id": cluster["id"], "event_type": "linked",
+                "source_record_id": f"audience:{cluster['id']}",
+                "source_revision_id": str(cluster.get("definition_version") or "1"),
+                "source_event_id": "seed-campaign-audience-link-1",
+                "source_observed_at": "2026-11-21T10:10:00+00:00",
+                "effective_at": "2026-11-21T10:10:00+00:00",
+            })
         for surface, kind, subject_id, key in reads:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
@@ -250,8 +360,14 @@ def _journey() -> dict:
                 for slot in frame["slots"]
             ]
     return {"steps": steps, "batch_accepted": batch.get("accepted"),
+            "spend_coverage": (spend_import.get("coverage") or {}).get("state"),
             "batch_events": batch.get("events"), "conversions": len(conversions),
-            "attribution_runs": attribution_runs, "frames": frames}
+            "attribution_runs": attribution_runs, "leakage_findings": leakage_findings,
+            "markov_path": markov_path, "markov_training_state": markov_training.get("state"),
+            "markov_runs": [{"model_type": r.get("model_type"), "model_version": r.get("model_version"),
+                             "status": r.get("status"), "model_confidence": r.get("model_confidence")}
+                            for r in markov_runs],
+            "frames": frames}
 
 
 if __name__ == "__main__":

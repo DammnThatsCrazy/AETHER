@@ -46,6 +46,7 @@ USER = os.environ.get("WORLD_USER", "seed-comms-recipient-1")
 ANONYMOUS = "seed-comms-anon-1"
 SESSION = "seed-comms-session-1"
 RECIPIENT = "seed-recipient@example.com"
+ORGANIZATION = "seed-comms-org"
 MESSAGE = "seed-klaviyo-message-1"
 THREAD = "seed-klaviyo-thread-1"
 CONVERSATION = "seed-comms-conversation-1"
@@ -56,6 +57,9 @@ CONSENT_PURPOSES = ["analytics", "marketing", "personalization"]
 PROVIDER = "klaviyo"
 PROVIDER_ACCOUNT = "seed-klaviyo-account-1"
 PROVIDER_PROFILE = "seed-klaviyo-profile-1"
+AGENT_ENTITY = "seed-comms-agent-1"
+AGENT_PROFILE = "seed-klaviyo-agent-profile-1"
+DELEGATION_REF = "seed-klaviyo-delegation-1"
 LIFECYCLE = (
     ("evt-sent", "email_sent", "2026-11-25T08:00:00+00:00"),
     ("evt-delivered", "email_delivered", "2026-11-25T08:00:05+00:00"),
@@ -90,6 +94,21 @@ def _wait_for_outbox(repos) -> None:
         time.sleep(0.25)
     time.sleep(3.0)
 
+
+
+def _settled_journey_steps(call, journey_id: str) -> list[dict]:
+    """The journey's steps once two reads a rebuild window apart agree."""
+    deadline = time.monotonic() + 20
+    previous = None
+    steps: list[dict] = []
+    while time.monotonic() < deadline:
+        steps = call("GET", f"/v1/journeys/{journey_id}/steps").get("data") or []
+        current = tuple(sorted(str(step.get("step_id")) for step in steps))
+        if current and current == previous:
+            return steps
+        previous = current
+        time.sleep(2.0)
+    return steps
 
 def _journey() -> dict:
     from fastapi.testclient import TestClient
@@ -173,6 +192,31 @@ def _journey() -> dict:
                            if row.get("provider_profile_id") == PROVIDER_PROFILE)
         call("POST", f"/v1/comms/identities/{identity_id}/resolve",
              {"canonical_entity_id": profile_id})
+        # The tenant's sending agent writes on the recipient's behalf: its ESP
+        # sender profile resolves to an agent entity, and the recipient's
+        # delegation grants it communication.author on this thread.
+        call("POST", "/v1/entities", {"entity_id": AGENT_ENTITY, "entity_type": "agent",
+                                      "display_name": "Seed sending agent"})
+        call("POST", "/v1/comms/webhook", {"provider": PROVIDER, "events": [{
+            "event_type": f"{PROVIDER}.profile", "external_id": AGENT_PROFILE,
+            "occurred_at": "2026-11-25T07:59:30+00:00",
+            "properties": {"provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                           "provider_profile_id": AGENT_PROFILE,
+                           "recipient_email": "agent@seed.example"},
+        }]})
+        provisional = call("GET", "/v1/comms/identities/provisional")["data"]["items"]
+        agent_identity_id = next(row["identity_id"] for row in provisional
+                                 if row.get("provider_profile_id") == AGENT_PROFILE)
+        call("POST", f"/v1/comms/identities/{agent_identity_id}/resolve",
+             {"canonical_entity_id": AGENT_ENTITY})
+        call("POST", "/v1/delegations", {
+            "grantor_entity_id": profile_id, "grantee_entity_id": AGENT_ENTITY,
+            "scope": {"actions": ["communication.author"],
+                      "resources": [f"communication:{PROVIDER}:{PROVIDER_ACCOUNT}:{THREAD}"]},
+            "starts_at": "2026-11-25T08:00:00+00:00",
+            "metadata": {"provider": PROVIDER, "provider_account_id": PROVIDER_ACCOUNT,
+                         "provider_delegation_ref": DELEGATION_REF},
+        })
         # The recipient's email marketing opt-in, recorded for the canonical
         # person the communication consent gate evaluates.
         call("POST", "/v1/consent/records", {
@@ -279,13 +323,20 @@ def _journey() -> dict:
 
         roster = {
             "conversation_id": THREAD, "provider_account_id": PROVIDER_ACCOUNT,
-            "completeness_state": "complete", "expected_binding_count": 1,
+            "completeness_state": "complete", "expected_binding_count": 2,
             "completeness_evidence_refs": [evidence("seed-roster-snapshot-1")],
             "bindings": [{
                 "binding_id": "seed-binding-recipient-1",
                 "source_identity": {"provider_profile_id": PROVIDER_PROFILE},
                 "role": "actor", "valid_from": "2026-11-25T08:00:00+00:00",
                 "evidence_refs": [evidence("seed-roster-role-1")],
+            }, {
+                "binding_id": "seed-binding-agent-author-1",
+                "source_identity": {"provider_profile_id": AGENT_PROFILE},
+                "role": "author", "valid_from": "2026-11-25T08:00:00+00:00",
+                "principal_source_identity": {"provider_profile_id": PROVIDER_PROFILE},
+                "provider_delegation_ref": DELEGATION_REF,
+                "evidence_refs": [evidence("seed-roster-role-2")],
             }],
             "membership": {"conversation_id": CONVERSATION, "external_thread_id": THREAD,
                            "evidence_refs": [evidence("seed-roster-membership-1")]},
@@ -318,7 +369,39 @@ def _journey() -> dict:
         }]})["data"]
         diagnostics["replies"] = replies
         _wait_for_outbox(repos)
+        if journey_id:
+            # The tenant's operator recommends a follow-up on the journey's
+            # current version, citing the step it responds to. The intent is
+            # recorded only; it cannot dispatch anything.
+            # Journey rebuilds are debounced, so a late rebuild (the reply's
+            # step) could move the current version after the intent is
+            # recorded. Wait until the step set holds still across a rebuild
+            # window before citing it.
+            journey_steps = _settled_journey_steps(call, journey_id)
+            step_ids = [step["step_id"] for step in journey_steps if step.get("step_id")][:1]
+            if step_ids:
+                intent = call("POST", f"/v1/journeys/{journey_id}/action-intents", {
+                    "recommendation_id": "seed-rec-follow-up-1",
+                    "action_key": "send_follow_up", "action_type": "send_message",
+                    "label": "Send a follow-up to the replying recipient",
+                    "step_ids": step_ids,
+                })
+                diagnostics["action_intent_recorded"] = bool((intent.get("data") or {}).get("record_id"))
+        # The recipient is the only member of a customer organization: the
+        # tenant registers the organization and records the human MEMBER_OF
+        # edge, so Account 360 joins the member's own consent-bound messages.
+        from repositories.repos import EntityRepository
+
+        call("POST", "/v1/entities", {"entity_id": ORGANIZATION, "entity_type": "organization",
+                                      "display_name": "Seed comms customer"})
+        if profile_id:
+            if not client.portal.call(lambda: EntityRepository().find_by_id(profile_id)):
+                call("POST", "/v1/entities", {"entity_id": profile_id, "entity_type": "human",
+                                              "display_name": "Seed recipient"})
+            call("POST", f"/v1/entities/{profile_id}/membership",
+                 {"organization_entity_id": ORGANIZATION, "role": "owner"})
         reads = [
+            ("account360", "account360", "entity", ORGANIZATION),
             ("communications360:campaign", "communications360", "campaign", campaign_id),
             ("communications360:message", "communications360", "message", MESSAGE),
             ("campaign360", "campaign360", "campaign", campaign_id),
@@ -329,6 +412,9 @@ def _journey() -> dict:
             ("profile360:recipient", "profile360", "entity", profile_id),
             ("communications360:conversation", "communications360", "thread", CONVERSATION),
             ("communications360:reply", "communications360", "message", REPLY),
+            # The delegated sending agent's own view: its author bindings and
+            # their event-time delegation decisions.
+            ("communications360:agent", "communications360", "agent", AGENT_ENTITY),
         ]
         if recipient_entity:
             reads.append(("risk360:recipient", "risk360", "entity", recipient_entity))

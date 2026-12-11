@@ -156,6 +156,21 @@ def test_an_operator_review_is_recorded_against_the_persisted_assessment(journey
     assert journey["diagnostics"].get("anomaly_alert_signal") is None
 
 
+def test_the_scans_signals_trace_back_to_the_persons_recorded_events(journey):
+    """The behavioral scan records which analytics events each signal read.
+    Signals360 finds every one of them for the person in this tenant, so the
+    signal evidence trace is available rather than a placeholder."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["signals360"]}
+    assert slots["evidence_trace"]["state"] == "available", slots["evidence_trace"]
+
+
+def test_the_scans_signals_reflect_every_event_recorded_before_them(journey):
+    """No analytics event was recorded for the person after the behavioral
+    scan computed its signals, so Signals360 freshness reads them current."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["signals360"]}
+    assert slots["freshness"]["state"] == "available", slots["freshness"]
+
+
 def test_the_visits_network_place_is_recorded_for_the_person(journey):
     """The visit arrived from one public address the fixture geo table places
     in San Francisco. With network-egress places enabled and the person's
@@ -169,6 +184,16 @@ def test_the_visits_network_place_is_recorded_for_the_person(journey):
     # longer report it missing.
     for slot_id in ("campaigns", "journeys", "value"):
         assert "location_source_observation_unavailable" not in slots[slot_id]["reasonCodes"]
+
+
+def test_the_purchase_is_value_recorded_at_its_own_place(journey):
+    """The person later buys from a second address (Oakland). That purchase's
+    own SDK event is the place's source observation, so the canonical
+    conversion it produced is value recorded there."""
+    slots = {slot["id"]: slot for slot in journey["frames"]["location360"]}
+    value = slots["value"]
+    assert value["state"] == "available", value
+    assert "slot_disclosed_limitations" in value["reasonCodes"]
 
 
 def test_the_persons_reported_follows_are_a_risk_propagation_path(journey):
@@ -192,3 +217,17 @@ def test_resolution_makes_the_person_a_vertex_and_registration_is_marked(journey
     assert person == {"identity_resolved": True, "tenant_registered": None, "registration_source": None}
     assert (friend["tenant_registered"], friend["registration_source"]) == (True, "tenant_api")
     assert friend["identity_resolved"] is None
+
+
+def test_declared_stages_map_the_journey_steps(journey: dict) -> None:
+    """The tenant declares browse, purchase and retention. The journey's page
+    views enter browse and its purchase enters purchase; with the complete step
+    inventory checked, retention is established as not reached."""
+    assert journey["stage_definition_version"] == 1
+    statuses = {stage["stageId"]: stage["status"] for stage in journey["declared_stages"]}
+    assert statuses == {"browse": "reached", "purchase": "reached", "retention": "not_reached"}
+    assert all(stage["matchedBy"] == "activity_type"
+               for stage in journey["declared_stages"] if stage["status"] == "reached")
+    stages = next(slot for slot in journey["frames"]["journey360"] if slot["id"] == "stages")
+    assert stages["state"] == "available", stages
+    assert "slot_partial_implementation" not in stages["reasonCodes"]

@@ -282,11 +282,10 @@ async def test_economic_claims_route_to_value360_facts_slot(
     spend_claim = next(claim for claim in result.claims if claim.id == "summary.campaign_spend")
     assert summary_claim.domainSlotIds == [
         "economic_facts_and_state",
-        "performance",
         "value_summary",
         "evidence_trace",
     ]
-    assert spend_claim.domainSlotIds == ["economic_facts_and_state", "performance"]
+    assert spend_claim.domainSlotIds == ["economic_facts_and_state"]
     assert summary_claim.evidenceRefs
 
 
@@ -318,39 +317,35 @@ async def test_exact_subject_economic_claim_routes_to_value360_financial_risk() 
     assert "financial_risk" in economic_claim.domainSlotIds
 
 
-async def test_economic_campaign_claims_compose_into_campaign_performance_slot(
+async def test_economic_campaign_claims_do_not_feed_campaign_performance_slot(
     healthy_source: FakeSource,
 ) -> None:
+    """Campaign360 performance binds campaign360's own join, not Economic360."""
     from shared.intelligence_projections.composition import compose_experience360_frame
     from shared.intelligence_projections.contracts import (
         Experience360FrameRequest,
         Experience360PolicyDisposition,
     )
+    from shared.intelligence_projections.errors import ProjectionError
 
     subject = ProjectionSubject(kind="campaign", id="camp_1")
     result = await Economic360Provider(sources=healthy_source).project(
         _request(subject=subject), await _make_context(ProviderRegistry())
     )
-    frame = compose_experience360_frame(
-        Experience360FrameRequest(
-            surfaceId="campaign360",
-            tenantId="tenant-a",
-            subject=subject,
-            requestedSlotIds=["performance"],
-            includeEvidence=True,
-        ),
-        [result],
-        frame_policy=Experience360PolicyDisposition(state="allowed"),
-        generated_at="2026-10-20T12:00:00Z",
-    )
-
-    performance_slot = frame.slots[0]
-    assert performance_slot.id == "performance"
-    assert {claim.kind for claim in performance_slot.claims} >= {
-        "economic_rollup",
-        "campaign_spend",
-    }
-    assert {ref.id for ref in performance_slot.evidenceRefs} >= {"a_spend", "a_gross"}
+    assert all("performance" not in claim.domainSlotIds for claim in result.claims)
+    with pytest.raises(ProjectionError, match="not bound to a requested 360 slot"):
+        compose_experience360_frame(
+            Experience360FrameRequest(
+                surfaceId="campaign360",
+                tenantId="tenant-a",
+                subject=subject,
+                requestedSlotIds=["performance"],
+                includeEvidence=True,
+            ),
+            [result],
+            frame_policy=Experience360PolicyDisposition(state="allowed"),
+            generated_at="2026-10-20T12:00:00Z",
+        )
 
 
 @pytest.mark.parametrize("evaluation_sources_valid", [True, False])
@@ -1991,7 +1986,6 @@ async def test_campaign_commerce_payment_claim_routes_to_value360_slot_with_evid
     payment_claim = next(claim for claim in result.claims if claim.kind == "commerce_economic_fact")
     assert payment_claim.domainSlotIds == [
         "payments_and_commerce_evidence",
-        "performance",
         "evidence_trace",
         "revenue_events",
     ]
@@ -2160,7 +2154,8 @@ async def test_value_reconciliation_exposes_separate_exact_source_observations(
     assert reconciliation["economicRecords"][0]["amountUsd"] == "11.00"
     assert reconciliation["crossSourceMatch"] == {
         "state": "unavailable",
-        "reason": "economic_records_do_not_retain_exact_commerce_order_payment_or_settlement_ids",
+        "reason": "no_purchase_conversion_with_exact_ledger_ids_for_subject",
+        "aggregateEconomicRecords": "computed_aggregates_carry_no_order_ids_and_are_not_matched",
     }
     assert "subject_economic_and_commerce_amounts_are_not_compared_or_aggregated" in (
         reconciliation["limitations"]

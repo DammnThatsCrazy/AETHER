@@ -49,6 +49,7 @@ ORDER_ID = "5770001"
 COMMERCE_ORDER_REF = f"tiktok:{ACCOUNT_ID}:{ORDER_ID}"
 PRODUCT_ID = "seed-product-1"
 SUPPORT_CASE, SUPPORT_AGENT = "ticket-1001", "seed-support-agent"
+HELPDESK_REQUESTER, HELPDESK_THREAD = "seed-helpdesk-requester-1", "ticket-1001-thread"
 # A product the provider owns: synced from TikTok Shop's product search (served
 # locally, no network), then also viewed through the SDK, which must not
 # displace the provider revision.
@@ -238,6 +239,25 @@ def _journey() -> dict:
             raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
                                          "body": delivery.text[:500], "steps": steps}))
 
+        # TikTok re-sends the same order webhook (a duplicate delivery), then
+        # delivers a second order from the shop. The bridge records each
+        # outcome against the source, so its reliability evaluation covers an
+        # accepted, a duplicate and a second accepted record (risk360
+        # source_trust).
+        second_order = dict(ORDER, order_id="5770002", create_time=ORDER["create_time"] + 3600,
+                            update_time=ORDER["update_time"] + 3600)
+        for label, payload in (("redelivered", ORDER), ("second order", second_order)):
+            resend = json.dumps({"type": 1, "shop_id": SHOP_ID, "data": payload}).encode()
+            response = client.post(
+                f"/v1/provider-webhooks/{IDENTITY_KEY}", content=resend,
+                headers={"X-Aether-Tenant-ID": TENANT,
+                         "X-Tiktok-Shop-Sign": hmac.new(WEBHOOK_SECRET.encode(), resend,
+                                                        hashlib.sha256).hexdigest(),
+                         "Content-Type": "application/json"},
+            )
+            steps.append({"step": f"POST /v1/provider-webhooks/{IDENTITY_KEY} ({label})",
+                          "status": response.status_code})
+
         # Provider product sync: TikTok Shop products, same shop and credential.
         # The product search is served locally (no outbound request).
         import httpx
@@ -364,6 +384,72 @@ def _journey() -> dict:
             "source_revision_id": "assign-1-r1", "source_event_id": "ticket-evt-2",
             "event_type": "support_agent_assigned", "agent_entity_id": SUPPORT_AGENT,
             "source_observed_at": "2026-11-22T11:01:00Z", "effective_at": "2026-11-22T11:01:00Z"})
+        # The helpdesk's requester record is identity evidence; the tenant
+        # resolves it to the buyer's canonical profile, then the helpdesk
+        # reports the buyer's message on the ticket: a support communication
+        # fact on the exact case connection and source case id (support360
+        # conversation_history).
+        buyer_profile = (call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data")
+                         or {}).get("canonical_entity_id")
+        # The ticket's own provider reports its messages.
+        HELPDESK = PRODUCTS_IDENTITY_KEY
+        helpdesk = {"provider": HELPDESK, "provider_account_id": ACCOUNT_ID,
+                    "provider_profile_id": HELPDESK_REQUESTER}
+        call("POST", "/v1/comms/webhook", {"provider": HELPDESK, "events": [{
+            "event_type": f"{HELPDESK}.profile", "external_id": HELPDESK_REQUESTER,
+            "occurred_at": "2026-11-22T10:59:00Z",
+            "properties": {**helpdesk, "recipient_email": "buyer@seed-provider.example"},
+        }]})
+        requester_identity = next(
+            row["identity_id"]
+            for row in call("GET", "/v1/comms/identities/provisional")["data"]["items"]
+            if row.get("provider_profile_id") == HELPDESK_REQUESTER)
+        call("POST", f"/v1/comms/identities/{requester_identity}/resolve",
+             {"canonical_entity_id": buyer_profile})
+        # The buyer's analytics consent, recorded for the canonical person the
+        # communication consent gate evaluates.
+        call("POST", "/v1/consent/records", {
+            "user_id": buyer_profile, "purposes": ["analytics"], "granted": True,
+            "source": "seeded_provider_journey_helpdesk", "mode": "opt_in",
+            "idempotency_key": "seed-provider-consent-helpdesk",
+        })
+        # The message carries the provider's signed roster for the ticket
+        # thread on the connection's selected account: the requester bound to
+        # the buyer is its one participant (support360 participants).
+        from governance.security.integration_security import sign_payload
+
+        comms_secret = call("POST", "/v1/comms/webhook-secret")["data"]["webhook_secret"]
+
+        def roster_evidence(ref: str) -> dict:
+            return {"id": ref, "type": "event", "source": HELPDESK,
+                    "observedAt": "2026-11-22T11:00:30+00:00"}
+
+        message_body = json.dumps({"provider": HELPDESK, "events": [{
+            "event_type": "message_received_observed", "external_id": "ticket-msg-1",
+            "occurred_at": "2026-11-22T11:00:30Z",
+            "properties": {**helpdesk, "message_category": "support", "channel": "message",
+                           "source_connector_id": products_connection,
+                           "support_case_id": SUPPORT_CASE,
+                           "external_thread_id": HELPDESK_THREAD,
+                           "external_message_id": "ticket-msg-1"},
+            "participant_roster": {
+                "conversation_id": HELPDESK_THREAD, "provider_account_id": ACCOUNT_ID,
+                "completeness_state": "complete", "expected_binding_count": 1,
+                "completeness_evidence_refs": [roster_evidence("ticket-roster-snapshot-1")],
+                "bindings": [{
+                    "binding_id": "ticket-binding-requester-1",
+                    "source_identity": {"provider_profile_id": HELPDESK_REQUESTER},
+                    "role": "actor", "valid_from": "2026-11-22T11:00:00+00:00",
+                    "evidence_refs": [roster_evidence("ticket-roster-role-1")],
+                }],
+            },
+        }]}).encode()
+        signed_message = client.request("POST", "/v1/comms/webhook", content=message_body, headers={
+            **sign_payload(comms_secret, message_body), "Content-Type": "application/json"})
+        steps.append({"step": "POST /v1/comms/webhook (signed)", "status": signed_message.status_code})
+        if signed_message.status_code >= 300:
+            raise SystemExit(json.dumps({"failed_step": "POST /v1/comms/webhook (signed)",
+                                         "body": signed_message.text[:500], "steps": steps}))
         call("POST", "/v1/support/cases/callbacks/ingest", {
             "connection_id": products_connection, "case_id": case_id, "source_callback_id": "cb-1",
             "source_event_id": "ticket-evt-3", "event_type": "support_callback_scheduled",
@@ -428,12 +514,31 @@ def _journey() -> dict:
         stores = {
             name: len(repos._IN_MEMORY_STORES.get(name, {}))
             for name in ("bronze_provider_records", "rights_decisions", "bronze_sdk_events",
-                         "event_outbox", "provider_accounts")
+                         "event_outbox", "provider_accounts", "source_ingestion_outcomes",
+                         "source_reliability_evaluations")
         }
+        # A signed-in tenant user declares purchase intent for the synced
+        # kettle: the explicit declaration authority (commerce360 intent),
+        # mounted by IG_COMMERCE_LAYER (on in staging).
+        call("POST", "/v1/commerce/intents", {
+            "idempotency_key": "seed-provider-kettle-intent-1",
+            "subject_kind": "product", "subject_id": CATALOG_PROVIDER_PRODUCT_ID,
+            "intent_kind": "purchase",
+        })
         buyer = _seed_social_contagion(call, client)
         # social360:origin reads from the friend-of-friend, where the observed
         # FOLLOWS paths start (the buyer only has inbound follows).
-        for surface, kind, subject_id in (("social360", "entity", buyer), ("risk360", "entity", buyer),
+        # The provider bridge recorded every rights-admitted record's ingestion
+        # outcome against its source; the source with the most outcomes is
+        # the one the frame reads (risk360 source_trust).
+        outcome_counts: dict[str, int] = {}
+        for row in repos._IN_MEMORY_STORES.get("source_ingestion_outcomes", {}).values():
+            data = row.get("data", row) if isinstance(row, dict) else {}
+            if isinstance(data, dict) and data.get("source_id"):
+                outcome_counts[data["source_id"]] = outcome_counts.get(data["source_id"], 0) + 1
+        trusted_source = max(sorted(outcome_counts), key=lambda key: outcome_counts[key]) if outcome_counts else None
+        source_reads = (("risk360:source", "source", trusted_source),) if trusted_source else ()
+        for surface, kind, subject_id in source_reads + (("social360", "entity", buyer), ("risk360", "entity", buyer),
                                           ("social360:origin", "entity", FRIEND_OF_FRIEND),
                                           ("account360", "entity", ORGANIZATION),
                                           ("commerce360", "entity", ORGANIZATION),
@@ -452,6 +557,13 @@ def _journey() -> dict:
         "accounts": accounts,
         "source_grant_id": selected.get("source_grant_id"),
         "webhook": delivery.json().get("data"),
+        "source_outcomes": sorted(
+            (data.get("source_id"), data.get("outcome"), data.get("event_id"))
+            for row in repos._IN_MEMORY_STORES.get("source_ingestion_outcomes", {}).values()
+            for data in [row.get("data", row) if isinstance(row, dict) else {}]
+            if isinstance(data, dict)
+        ),
+        "trusted_source": trusted_source,
         "outbox": [{"status": row.get("status"),
                     "event_type": (row.get("payload") or {}).get("event_type")} for row in outbox],
         "stores": stores,

@@ -133,6 +133,8 @@ runtime:
       - AETHER_SOCIAL360_ENABLED
       - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
       - FEATURE_FLOW_TRACE
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      - IG_COMMERCE_LAYER
     # Named string settings the staging task definitions carry (the ECS
     # module reads this mapping, staging only). The graph mutation gateway
     # runs in shadow on staging: writes are ledgered beside the projection and
@@ -159,6 +161,10 @@ runtime:
       # WO-01 retention: the retention authority's decision beside the storage
       # retention sweep, recorded only (the sweep runs on staging).
       RIGHTS_RETENTION_ROLLOUT: shadow
+      # WO-08 decision: relationship-fidelity vectors measured on promoted
+      # FOLLOWS edges are persisted (observe/compare only, never enforced), so
+      # Social360 influence paths carry per-hop measurements. Production stays off.
+      AETHER_RELATIONSHIP_FIDELITY_MODE: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -219,6 +225,18 @@ runtime:
       # cycle becomes transaction risk on each entity and the cycle path
       # (Risk360 financial_contagion). Production stays off until reviewed.
       - FEATURE_FLOW_TRACE
+      # Cluster Targeting Intelligence tenant routes (/v1/targeting-intelligence):
+      # targeting intents, eligibility snapshots and provider observations,
+      # with exclusion-leakage findings derived from them (Campaign360
+      # anomalies). Observation only: Aether never executes targeting. Exports,
+      # OODA suggestions and the Kyber page stay off. This flag also mounts the
+      # operator-only Kyber health route (/v1/admin/kyber/targeting/health).
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      # Commerce service routes (/v1/commerce): declared product/offer intents
+      # (Commerce360 intent), recorded payments and hires, and commerce
+      # analytics. Each route checks commerce:read or commerce:write; x402
+      # stays observation-only and its own flag stays off. Production stays off.
+      - IG_COMMERCE_LAYER
     "off":
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
@@ -240,7 +258,6 @@ runtime:
       - AETHER_CATALYST_CYCLE_AUTOMATION_ENABLED
       - AETHER_CLIENT_SYNC_ENABLED
       - AETHER_CLOUDFLARE_PROXY_ENABLED
-      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
       - AETHER_COMMAND_CENTER_ENABLED
       - AETHER_COMPARISON_INTELLIGENCE_ENABLED
       - AETHER_CONNECTORS_ENABLED
@@ -336,7 +353,6 @@ runtime:
       - FEATURE_RISK_OVERLAYS
       - FIRST_ADMIN_BOOTSTRAP_ENABLED
       - IG_AGENT_LAYER
-      - IG_COMMERCE_LAYER
       - IG_ONCHAIN_LAYER
       - IG_TRUST_SCORING
       - IG_X402_LAYER

@@ -93,6 +93,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # pending) in the same change.
 AUTHORITY_INDEX = frozenset(
     {
+        "account_subscription_contracts",
         "actions",
         "agent_access",
         "agent_entities",
@@ -280,6 +281,8 @@ _OUTPUT_SECTIONS = frozenset(
         "interactions",
         "journeys",
         "anomalies",
+        # Campaign360's own attributed-outcome, attested-spend and ROAS join.
+        "performance",
         "normalization",
         "stages",
         "paths",
@@ -526,9 +529,12 @@ EXPECTED_DIRECT_PROVIDER_BINDINGS = {
                 "risk",
                 "journeys",
                 "contracts",
+                "communications",
             ],
             "canonicalAuthorityRefs": [
+                "account_subscription_contracts",
                 "commerce",
+                "communication_facts",
                 "entities",
                 "entity_registry",
                 "graph",

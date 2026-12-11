@@ -27,6 +27,7 @@ from intelligence.signals.signals360_provider import (  # noqa: E402
     RiskFlagsRead,
     RepositorySignal360Source,
     SignalCampaignLink,
+    SignalSourceEventsRead,
     SignalSummaryRead,
     SiteInstallHealthRead,
     SiteSourceFactRead,
@@ -643,9 +644,13 @@ async def test_signals360_projects_only_tenant_scoped_translator_records() -> No
     assert all(sections[slot_id].content["reasonCode"] for slot_id in unsupported)
     assert sections["freshness"].state == "degraded"
     assert sections["freshness"].content["sourceFreshnessState"] == "unknown"
-    assert sections["freshness"].content["freshnessThresholdSeconds"] is None
+    assert sections["freshness"].content["freshnessThresholdSeconds"] == 900
     assert sections["evidence_trace"].state == "degraded"
-    assert sections["evidence_trace"].content["sourceEventEvidenceState"] == "unknown"
+    assert sections["evidence_trace"].content["sourceEventEvidenceState"] == "not_joined"
+    assert (
+        sections["evidence_trace"].content["reasonCode"]
+        == "signal_source_events_not_recorded"
+    )
 
 
 @pytest.mark.asyncio
@@ -1775,3 +1780,219 @@ def test_engine_rows_from_other_writers_are_not_reinterpreted() -> None:
     assert _normalize_signal_row(other) is other
     translator = {"signal_id": "T:1", "id": "x-2", "signal_family": "f", "source_tag": "behavioral_engine"}
     assert _normalize_signal_row(translator) is translator
+
+
+def _engine_row(row_id: str, source_events: list[str]) -> dict[str, Any]:
+    return {
+        "id": row_id, "entity_id": ENTITY_ID, "tenant_id": TENANT_A,
+        "signal_family": "intent_residue", "outputs": {}, "explanation": "",
+        "confidence": 0.6, "source_events": source_events,
+        "source_tag": "behavioral_engine", "created_at": "2026-11-26T10:00:00+00:00",
+    }
+
+
+class FakeSourceEventSignalSource(FakeSignalSource):
+    def __init__(self, read: SignalSummaryRead, events: SignalSourceEventsRead | None) -> None:
+        super().__init__(read)
+        self.events = events
+        self.event_calls: list[tuple[str, str, tuple[str, ...]]] = []
+
+    async def signal_source_events(self, *, tenant_id, entity_id, event_ids):
+        self.event_calls.append((tenant_id, entity_id, tuple(event_ids)))
+        if self.events is None:
+            raise RuntimeError("analytics store down")
+        return self.events
+
+
+@pytest.mark.asyncio
+async def test_signals360_evidence_trace_joins_engine_signals_to_recorded_events() -> None:
+    rows = (_engine_row("engine-a", ["ev-1", "ev-2"]), _engine_row("engine-b", ["ev-2"]))
+    events = SignalSourceEventsRead(
+        TENANT_A, ENTITY_ID,
+        {"ev-1": "2026-11-26T09:00:00+00:00", "ev-2": None},
+        True, True,
+    )
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), events)
+    result = await Signals360Provider(source=source).project(_request(), _context())
+    trace = _sections(result)["evidence_trace"]
+
+    assert source.event_calls == [(TENANT_A, ENTITY_ID, ("ev-1", "ev-2"))]
+    assert trace.state == "available"
+    assert trace.content["sourceEventEvidenceState"] == "joined"
+    assert trace.content["reasonCode"] is None
+    assert [t["traced"] for t in trace.content["signalTraces"]] == [True, True]
+    refs = trace.content["sourceEventRefs"]
+    assert [(r["id"], r["type"], r["source"]) for r in refs] == [
+        ("ev-1", "event", "analytics_events"),
+        ("ev-2", "event", "analytics_events"),
+    ]
+    assert refs[0]["observedAt"] == "2026-11-26T09:00:00+00:00"
+    assert trace.canonicalAuthorityRefs == ["behavioral_signals", "events"]
+    trace_claims = [c for c in result.claims if c.domainSlotIds == ["evidence_trace"]]
+    assert [c.id for c in trace_claims] == [
+        "signals360.signal_source_events.engine-a",
+        "signals360.signal_source_events.engine-b",
+    ]
+    assert [(r.type, r.id) for r in trace_claims[0].evidenceRefs] == [
+        ("model_output", "engine-a"), ("event", "ev-1"), ("event", "ev-2")]
+
+
+@pytest.mark.asyncio
+async def test_signals360_evidence_trace_degrades_when_a_source_event_is_missing() -> None:
+    rows = (_engine_row("engine-a", ["ev-1", "ev-gone"]),)
+    events = SignalSourceEventsRead(TENANT_A, ENTITY_ID, {"ev-1": None}, True, True)
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), events)
+    trace = _sections(await Signals360Provider(source=source).project(_request(), _context()))[
+        "evidence_trace"
+    ]
+
+    assert trace.state == "degraded"
+    assert trace.content["reasonCode"] == "signal_source_event_not_found"
+    assert trace.content["sourceEventEvidenceState"] == "partial"
+    assert trace.content["signalTraces"][0] == {
+        "signalId": "engine-a", "declaredSourceEventCount": 2,
+        "joinedSourceEventCount": 1, "traced": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_signals360_evidence_trace_degrades_when_events_cannot_be_read() -> None:
+    rows = (_engine_row("engine-a", ["ev-1"]),)
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), None)
+    trace = _sections(await Signals360Provider(source=source).project(_request(), _context()))[
+        "evidence_trace"
+    ]
+
+    assert trace.state == "degraded"
+    assert trace.content["reasonCode"] == "analytics_event_repository_unavailable"
+    assert trace.content["sourceEventRefs"] == []
+
+
+@pytest.mark.asyncio
+async def test_signals360_evidence_trace_degrades_when_any_signal_declares_no_events() -> None:
+    rows = (_engine_row("engine-a", ["ev-1"]), _engine_row("engine-b", []))
+    events = SignalSourceEventsRead(TENANT_A, ENTITY_ID, {"ev-1": None}, True, True)
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), events)
+    trace = _sections(await Signals360Provider(source=source).project(_request(), _context()))[
+        "evidence_trace"
+    ]
+
+    assert trace.state == "degraded"
+    assert trace.content["reasonCode"] == "signal_source_events_not_recorded"
+    assert trace.content["sourceEventEvidenceState"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_repository_signal_source_events_keep_only_exact_tenant_and_entity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import repositories.repos as repos
+
+    seen: list[tuple[str, dict, int]] = []
+
+    class Analytics:
+        def __init__(self, _cache) -> None:
+            pass
+
+        async def query_events(self, tenant_id, params, limit=100):
+            seen.append((tenant_id, dict(params), limit))
+            return [
+                {"tenant_id": TENANT_A, "canonical_entity_id": ENTITY_ID,
+                 "event_id": "ev-1", "occurred_at": "2026-11-26T09:00:00Z"},
+                {"tenant_id": TENANT_A, "canonical_entity_id": ENTITY_ID,
+                 "event_id": "ev-unrequested", "created_at": "2026-11-26T09:30:00Z"},
+                {"tenant_id": "tenant-other", "canonical_entity_id": ENTITY_ID,
+                 "event_id": "ev-2", "created_at": "2026-11-26T11:00:00Z"},
+            ]
+
+    monkeypatch.setattr(repos, "AnalyticsRepository", Analytics)
+    read = await RepositorySignal360Source().signal_source_events(
+        tenant_id=TENANT_A, entity_id=ENTITY_ID, event_ids=("ev-1", "ev-2")
+    )
+
+    assert seen == [(TENANT_A, {"canonical_entity_id": ENTITY_ID}, 1001)]
+    assert read.available is True
+    assert read.complete is False  # the cross-tenant row is dropped, not matched
+    assert read.observed_at == {"ev-1": "2026-11-26T09:00:00+00:00"}
+    # Only the exact tenant's rows set the entity's newest recorded event time.
+    assert read.newest_recorded_at == "2026-11-26T09:30:00+00:00"
+
+
+def test_behavioral_engines_record_the_event_ids_they_read() -> None:
+    from intelligence.behavioral.engines import _make_signal, _source_event_ids
+
+    ids = _source_event_ids(
+        [{"event_id": "ev-1"}, {"event_id": "ev-1"}, {"event_id": " "}, {}, {"event_id": "ev-2"}]
+    )
+    assert ids == ["ev-1", "ev-2"]
+    import inspect
+    import intelligence.behavioral.engines as engines
+
+    source = inspect.getsource(engines)
+    assert source.count("source_events=_source_event_ids(events)") == source.count(
+        "analytics.query_events("
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("newest", "verdict"),
+    [("2026-11-26T09:59:00+00:00", "current"), ("2026-11-26T10:05:00+00:00", "behind")],
+)
+async def test_signals360_freshness_compares_signals_with_the_newest_recorded_event(
+    newest: str, verdict: str
+) -> None:
+    rows = (_engine_row("engine-a", ["ev-1"]),)  # computed 2026-11-26T10:00:00Z
+    events = SignalSourceEventsRead(
+        TENANT_A, ENTITY_ID, {"ev-1": None}, True, True, newest_recorded_at=newest
+    )
+    source = FakeSourceEventSignalSource(SignalSummaryRead(rows, True, True), events)
+    result = await Signals360Provider(source=source).project(_request(), _context())
+    freshness = _sections(result)["freshness"]
+
+    assert freshness.state == "available", freshness.content
+    assert freshness.content["sourceFreshnessState"] == verdict
+    entry = freshness.content["derivedSignalTimestamps"][0]
+    assert entry["computedAt"] == "2026-11-26T10:00:00+00:00"
+    assert entry["newestRecordedEventAt"] == newest
+    assert entry["withinThreshold"] in (True, False)
+    claims = [c for c in result.claims if c.domainSlotIds == ["freshness"]]
+    assert [c.id for c in claims] == ["signals360.signal_freshness.engine-a"]
+
+
+@pytest.mark.asyncio
+async def test_signals360_freshness_degrades_without_event_recency_or_for_translator_signals() -> None:
+    engine = _engine_row("engine-a", ["ev-1"])
+    no_recency = FakeSourceEventSignalSource(
+        SignalSummaryRead((engine,), True, True),
+        SignalSourceEventsRead(TENANT_A, ENTITY_ID, {"ev-1": None}, True, True),
+    )
+    freshness = _sections(
+        await Signals360Provider(source=no_recency).project(_request(), _context())
+    )["freshness"]
+    assert freshness.state == "degraded"
+    assert freshness.content["reasonCode"] == "analytics_event_recency_not_observed"
+
+    mixed = FakeSourceEventSignalSource(
+        SignalSummaryRead((engine, _row("AT_RISK_OF_CHURN:entity-a:1")), True, True),
+        SignalSourceEventsRead(
+            TENANT_A, ENTITY_ID, {"ev-1": None}, True, True,
+            newest_recorded_at="2026-11-26T09:00:00+00:00",
+        ),
+    )
+    freshness = _sections(await Signals360Provider(source=mixed).project(_request(), _context()))[
+        "freshness"
+    ]
+    assert freshness.state == "degraded"
+    assert freshness.content["reasonCode"] == "signal_computation_time_not_recorded"
+    assert freshness.content["sourceFreshnessState"] == "unknown"
+
+
+def test_signals360_freshness_threshold_matches_the_surface_contract() -> None:
+    from intelligence.signals.signals360_provider import _SIGNAL_FRESHNESS_MAX_AGE_SECONDS
+    from shared.intelligence_projections.generated_registry import (
+        PRODUCT_360_SURFACE_DEFINITIONS,
+    )
+
+    policy = PRODUCT_360_SURFACE_DEFINITIONS["signals360"]["freshnessPolicy"]
+    assert policy["maxAgeSeconds"] == _SIGNAL_FRESHNESS_MAX_AGE_SECONDS

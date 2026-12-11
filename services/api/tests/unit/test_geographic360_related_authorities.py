@@ -373,6 +373,100 @@ async def test_risk_and_value_require_exact_source_event_evidence(monkeypatch):
     assert value["content"]["valuesOwnedBy"] == "economic360"
 
 
+def _conversion(profile_id, conversion_id, source_event_id, tenant_id=TENANT):
+    return {
+        "tenant_id": tenant_id,
+        "profile_id": profile_id,
+        "conversion_id": conversion_id,
+        "conversion_type": "purchase",
+        "source_event_id": source_event_id,
+        "occurred_at": "2026-10-24T11:00:00+00:00",
+        "revenue": "30.00",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("alias_read", "rows", "state", "reason"),
+    [
+        # The purchase's own event recorded the place: value recorded there.
+        ({"user_ids": ("sdk-user-1",)},
+         [_conversion("sdk-user-1", "conv-here", EVENT), _conversion("sdk-user-1", "conv-elsewhere", "other")],
+         "available", None),
+        # A purchase from another event is not value recorded at this place.
+        ({"user_ids": ("sdk-user-1",)}, [_conversion("sdk-user-1", "conv-elsewhere", "other")],
+         "unknown", "no_economic_fact_cites_exact_location_observation"),
+        # A partial alias read keeps a found purchase degraded.
+        ({"user_ids": ("sdk-user-1",), "truncated": True}, [_conversion("sdk-user-1", "conv-here", EVENT)],
+         "degraded", "economic_fact_source_incomplete"),
+        # A row outside the profile it was read under is never linked.
+        ({"user_ids": ("sdk-user-1",)}, [_conversion("sdk-user-2", "conv-here", EVENT)],
+         "unknown", "economic_fact_source_incomplete"),
+        ({"user_ids": ("sdk-user-1",)}, [_conversion("sdk-user-1", "conv-here", EVENT, tenant_id="other")],
+         "unknown", "economic_fact_source_incomplete"),
+    ],
+)
+async def test_value_joins_a_purchase_whose_own_event_recorded_the_place(
+    monkeypatch, alias_read, rows, state, reason
+):
+    from identity.identity import profile_identity
+    from journeys.measurement.repositories import conversion_repo
+    from value.economic import economic360_provider
+
+    async def resolved(tenant_id, entity_id):
+        assert (tenant_id, entity_id) == (TENANT, ENTITY)
+        return profile_identity.SdkUserIdsRead(**alias_read)
+
+    class NoEconomicFacts:
+        async def records(self, *, tenant_id, subject):
+            return []
+
+    reads = []
+
+    class FakeConversions:
+        async def list_by_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            assert (tenant_id, identity_type) == (TENANT, "profile")
+            reads.append(profile_id)
+            return list(rows) if profile_id == "sdk-user-1" else []
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", resolved)
+    monkeypatch.setattr(economic360_provider, "RepositoryEconomicSourceReader", NoEconomicFacts)
+    monkeypatch.setattr(conversion_repo, "ConversionRepository", FakeConversions)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+
+    value = slots["value"]
+    assert reads == [ENTITY, "sdk-user-1"]
+    assert value["state"] == state, value
+    if reason:
+        assert value["reasonCode"] == reason
+    if state != "unknown":
+        records = value["content"]["records"]
+        assert [row["conversionId"] for row in records] == ["conv-here"]
+        assert "revenue" not in records[0]
+        refs = {(ref["id"], ref["type"]) for ref in value["evidenceRefs"]}
+        assert ("conv-here", "transaction") in refs and (EVENT, "event") in refs
+
+
+@pytest.mark.asyncio
+async def test_value_stays_unknown_when_the_purchase_read_fails(monkeypatch):
+    from journeys.measurement.repositories import conversion_repo
+    from value.economic import economic360_provider
+
+    class NoEconomicFacts:
+        async def records(self, *, tenant_id, subject):
+            return []
+
+    class BrokenConversions:
+        async def list_by_profile(self, *args, **kwargs):
+            raise RuntimeError("store down")
+
+    monkeypatch.setattr(economic360_provider, "RepositoryEconomicSourceReader", NoEconomicFacts)
+    monkeypatch.setattr(conversion_repo, "ConversionRepository", BrokenConversions)
+    slots = await RepositoryGeographicRelatedAuthorityReader().related_slots(**_scope())
+    assert slots["value"]["state"] == "unknown"
+    assert slots["value"]["reasonCode"] == "economic_fact_source_incomplete"
+
+
 @pytest.mark.asyncio
 async def test_location_risk_assessment_requires_exact_subject_and_event_evidence(monkeypatch):
     from intelligence.risk360 import store as risk_store

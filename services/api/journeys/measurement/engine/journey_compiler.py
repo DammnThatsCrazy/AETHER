@@ -380,6 +380,7 @@ class JourneyCompiler:
                     if a.get("activity_family") == ActivityFamily.x402.value]
 
         channel_sequence = _build_channel_sequence(activities)
+        conversion_channel_sequence = _conversion_channel_sequence(activities, conversions)
         journey_state = _derive_journey_state(activities, conversions)
 
         # ── 3. Confidence scoring ────────────────────────────────────────────
@@ -440,6 +441,7 @@ class JourneyCompiler:
             "device_ids": device_ids,
             "campaign_ids": campaign_ids,
             "channel_sequence": channel_sequence,
+            "conversion_channel_sequence": conversion_channel_sequence,
             "step_count": len(activities),
             "web3_activity_ids": web3_ids,
             "agent_activity_ids": agent_ids,
@@ -1022,6 +1024,33 @@ def _build_channel_sequence(activities: list[dict[str, Any]]) -> list[str]:
             sequence.append(label)
             prev = label
     return sequence
+
+
+def _conversion_channel_sequence(
+    activities: list[dict[str, Any]],
+    conversions: list[dict[str, Any]],
+) -> Optional[list[str]]:
+    """The channel sequence up to and including the first conversion.
+
+    ``channel_sequence`` spans the whole journey, so activity after a purchase
+    would read as part of the path that led to it. ``None`` when nothing
+    converted, or when any activity or conversion time cannot be ordered: an
+    unbounded path is never passed off as a converting one.
+    """
+    if not conversions:
+        return None
+    times = [_parse_ts(c.get("occurred_at")) for c in conversions]
+    if any(t is None for t in times):
+        return None
+    first = min(t for t in times if t is not None)
+    before: list[dict[str, Any]] = []
+    for act in activities:
+        at = _parse_ts(act.get("occurred_at"))
+        if at is None:
+            return None
+        if at <= first:
+            before.append(act)
+    return _build_channel_sequence(before)
 
 
 def _derive_journey_state(

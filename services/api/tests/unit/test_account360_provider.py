@@ -2015,14 +2015,17 @@ async def test_account_contracts_join_only_exact_account_bound_commerce_records(
     slot = next(item for item in frame.slots if item.id == ACCOUNT_CONTRACTS_SLOT)
     assert source.contract_calls == [(TENANT_ID, SUBJECT.id, 100)]
     assert slot.policyDisposition.state == "allowed"
-    assert slot.state == "degraded"
+    # A complete, timestamped, untruncated read is available; the freshness
+    # SLA stays a disclosed limitation.
+    assert slot.state == "available"
     assert slot.content["records"][0]["contractProfileId"] == "contract-profile-1"
     assert slot.content["records"][0]["status"] == "active"
     assert slot.content["records"][0]["contractEndDate"] == "2026-12-31"
     assert [(ref.source, ref.id) for ref in slot.evidenceRefs] == [
         ("tenant_contract_profiles", "contract-profile-1")
     ]
-    assert "account_contract_freshness_sla_unconfigured" in slot.reasonCodes
+    assert "account_contract_freshness_sla_unconfigured" in slot.limitations
+    assert "account_contract_freshness_sla_unconfigured" not in slot.reasonCodes
     assert "internal_notes" not in str(slot.content)
 
 
@@ -2323,3 +2326,440 @@ async def test_a_capped_member_journey_read_keeps_account_journeys_degraded():
     assert slot.content["coverage"]["state"] == "partial"
     assert "account_member_journey_member_read_partial" in slot.reasonCodes
     assert "account_member_journey_roster_completeness_unknown" in slot.reasonCodes
+
+
+def _unassessed_risk_result(subject: ProjectionSubject) -> ProjectionResult:
+    """Risk360 read the subject and holds no assessment for it."""
+    return ProjectionResult(
+        projectionId="risk360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id=section_id,
+                state="missing",
+                content=None,
+                warnings=["no risk assessment exists for the subject"],
+            )
+            for section_id in ("summary", "state")
+        ],
+        claims=[],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second_member, expected_state, expected_reason", [
+    # No assessment exists for the second member: a disclosed coverage gap.
+    ("unassessed", "available", "account_member_risk_not_assessed"),
+    # The second member's risk could not be read: degraded.
+    ("raise", "degraded", "account_member_risk_read_unavailable"),
+])
+async def test_account_risk_reads_from_a_member_assessment_without_a_direct_one(
+    second_member, expected_state, expected_reason,
+):
+    assessed = _account_member("member-risk-assessed", "human", "edge-risk-assessed")
+    other = _account_member("member-risk-other", "agent", "edge-risk-other")
+    source = _MembersSource(
+        AccountIdentityRead("resolved", evidence_refs=(IDENTITY_EVIDENCE,),
+                            entity_type="organization"),
+        AccountMembersRead("degraded", TENANT_ID, SUBJECT.id, members=(assessed, other),
+                           source_as_of="2026-10-17T09:50:00Z"),
+    )
+
+    async def read_member_risk(member, _request):
+        if member.entity_id == assessed.entity_id:
+            return _member_risk_frame(member)
+        if second_member == "raise":
+            raise RuntimeError("risk store down")
+        subject = ProjectionSubject(kind="agent", id=member.entity_id)
+        return compose_experience360_frame(
+            Experience360FrameRequest(surfaceId="risk360", tenantId=TENANT_ID, subject=subject,
+                                      includeEvidence=True, requestedSlotIds=["risk_summary"]),
+            [_unassessed_risk_result(subject)],
+            frame_policy=Experience360PolicyDisposition(state="allowed"),
+            policy_by_slot={"risk_summary": Experience360PolicyDisposition(state="allowed")},
+        )
+
+    frame = await Account360Provider(
+        source, risk_provider=_RiskProvider(_unassessed_risk_result(SUBJECT)),
+    ).compose(
+        _request(requested_slot_ids=[ACCOUNT_RISK_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_risk_reader=read_member_risk,
+    )
+    slot = next(item for item in frame.slots if item.id == ACCOUNT_RISK_SLOT)
+    assert slot.state == expected_state, slot.reasonCodes
+    assert expected_reason in slot.content["memberCoverage"]["reasonCodes"]
+    assert slot.content["summary"] is None
+    assert [entry["member"]["id"] for entry in slot.content["memberRiskContext"]] == [
+        "member-risk-assessed"
+    ]
+    assert {"risk-member-risk-assessed", "edge-risk-assessed"} <= {
+        ref.id for ref in slot.evidenceRefs
+    }
+
+
+@pytest.mark.asyncio
+async def test_repository_account_contracts_join_tagged_provider_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Billing-provider subscriptions tagged with the exact account id join
+    beside tenant contract profiles, cited under their own authority."""
+    from billing.billing.revops import TenantContractProfileRepository
+    from value.commerce.subscription_contracts import AccountSubscriptionContractRepository
+
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    async def no_profiles(self, *, filters, limit=50, **_kwargs):
+        calls.append(("profiles", filters))
+        return []
+
+    async def subscriptions(self, *, filters, limit=50, **_kwargs):
+        calls.append(("subscriptions", filters))
+        return [{
+            "contract_profile_id": "stripe:sub_exact",
+            "tenant_id": TENANT_ID,
+            "account_id": SUBJECT.id,
+            "contract_status": "active",
+            "billing_model": "flat_subscription",
+            "billing_period": "monthly",
+            "package_id": "prod_team",
+            "plan_tier": "team_monthly",
+            "currency": "USD",
+            "contract_start_date": "2026-11-01",
+            "renewal_date": "2026-12-01",
+            "updated_at": "2026-11-01T10:00:00+00:00",
+        }]
+
+    monkeypatch.setattr(TenantContractProfileRepository, "find_many", no_profiles)
+    monkeypatch.setattr(AccountSubscriptionContractRepository, "find_many", subscriptions)
+    result = await RepositoryAccount360Source().account_contracts(TENANT_ID, SUBJECT.id, limit=5)
+
+    scope = {"tenant_id": TENANT_ID, "account_id": SUBJECT.id}
+    assert calls == [("profiles", scope), ("subscriptions", scope)]
+    assert result.state == "available"
+    record = result.records[0]
+    assert (record.contract_profile_id, record.billing_period) == ("stripe:sub_exact", "monthly")
+    assert record.evidence_ref.source == "account_subscription_contracts"
+
+
+@pytest.mark.asyncio
+async def test_repository_account_contracts_reject_a_subscription_for_another_account(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from billing.billing.revops import TenantContractProfileRepository
+    from value.commerce.subscription_contracts import AccountSubscriptionContractRepository
+
+    async def no_profiles(self, *, filters, limit=50, **_kwargs):
+        return []
+
+    async def foreign(self, *, filters, limit=50, **_kwargs):
+        return [{"contract_profile_id": "stripe:sub_other", "tenant_id": TENANT_ID,
+                 "account_id": "another-account"}]
+
+    monkeypatch.setattr(TenantContractProfileRepository, "find_many", no_profiles)
+    monkeypatch.setattr(AccountSubscriptionContractRepository, "find_many", foreign)
+    result = await RepositoryAccount360Source().account_contracts(TENANT_ID, SUBJECT.id, limit=5)
+    assert result.state == "unknown"
+    assert result.reason_codes == ("account_contract_scope_mismatch",)
+
+
+# ── Account communications: member fan-out through Profile360 ──────────────
+
+from identity.account360_provider import ACCOUNT_COMMUNICATIONS_SLOT  # noqa: E402
+
+
+def _member_communications_frame(
+    member: AccountMember,
+    *,
+    section_state: str = "available",
+    fact_source: str = "services/api/journeys/comms/silver_comms_facts",
+) -> Experience360Frame:
+    fact = EvidenceRef(
+        id=f"comms-fact-{member.entity_id}",
+        type="event",
+        source=fact_source,
+        uri=f"store://silver_comms_facts/comms-fact-{member.entity_id}",
+    )
+    subject = ProjectionSubject(kind="entity", id=member.entity_id)
+    request = Experience360FrameRequest(
+        surfaceId="profile360",
+        tenantId=TENANT_ID,
+        subject=subject,
+        includeEvidence=True,
+        requestedSlotIds=["communications"],
+    )
+    result = ProjectionResult(
+        projectionId="profile360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id="interactions",
+                state=section_state,
+                content={
+                    "coverage": "recipient_message_spine_with_recorded_consent_only",
+                    "complete": False,
+                    "count": 1,
+                    "items": [
+                        {
+                            "messageId": f"message-{member.entity_id}",
+                            "occurredAt": "2026-10-17T09:30:00Z",
+                            "channel": "email",
+                            "direction": "outbound",
+                            "evidenceRefs": [fact.model_dump(mode="json")],
+                        }
+                    ],
+                },
+                canonicalAuthorityRefs=["communication_facts"],
+            )
+        ],
+        claims=[
+            ClaimEnvelope(
+                id=f"profile360.communication.message-{member.entity_id}",
+                kind="profile_recipient_communication",
+                subject=subject,
+                evidenceRefs=[fact],
+                claims=["A message is linked to this exact profile as its consent-bound recipient."],
+                claimState="observed",
+                domainSlotIds=["communications"],
+            )
+        ],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+    return compose_experience360_frame(
+        request,
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot={"communications": Experience360PolicyDisposition(state="allowed")},
+    )
+
+
+async def _account_communications(reader, *members):
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_COMMUNICATIONS_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_communications_reader=reader,
+    )
+    return next(slot for slot in frame.slots if slot.id == ACCOUNT_COMMUNICATIONS_SLOT)
+
+
+@pytest.mark.asyncio
+async def test_account_communications_join_every_member_of_a_complete_roster():
+    members = (
+        _account_member("member-comms-1", "human", "membership-comms-1"),
+        _account_member("member-comms-2", "human", "membership-comms-2"),
+        _account_member("member-comms-agent", "agent", "membership-comms-agent"),
+    )
+    read = []
+
+    async def reader(member, _request):
+        read.append(member.entity_id)
+        return _member_communications_frame(member)
+
+    slot = await _account_communications(reader, *members)
+    assert slot.state == "available", slot.reasonCodes
+    # Agents are never fanned out.
+    assert sorted(read) == ["member-comms-1", "member-comms-2"]
+    assert slot.content["coverage"]["state"] == "complete_through_mutation_ledger"
+    assert [item["messages"][0]["factEvidenceRefId"] for item in slot.content["members"]] == [
+        "comms-fact-member-comms-1", "comms-fact-member-comms-2"]
+    ref_ids = {ref.id for ref in slot.evidenceRefs}
+    assert {"comms-fact-member-comms-1", "membership-comms-1"} <= ref_ids
+    assert "account_member_communication_membership_temporal_scope_unproven" in slot.limitations
+    assert "account_member_communication_membership_temporal_scope_unproven" not in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["raise", "partial", "unscoped_fact"])
+async def test_a_failed_partial_or_unscoped_member_read_keeps_account_communications_degraded(bad):
+    members = (
+        _account_member("member-comms-1", "human", "membership-comms-1"),
+        _account_member("member-comms-2", "human", "membership-comms-2"),
+    )
+
+    async def reader(member, _request):
+        if member.entity_id == "member-comms-2":
+            if bad == "raise":
+                raise RuntimeError("profile provider unavailable")
+            if bad == "partial":
+                return _member_communications_frame(member, section_state="degraded")
+            return _member_communications_frame(member, fact_source="somewhere_else")
+        return _member_communications_frame(member)
+
+    slot = await _account_communications(reader, *members)
+    assert slot.state == "degraded"
+    assert slot.content["coverage"]["state"] == "partial"
+    assert "account_member_communication_roster_completeness_unknown" in slot.reasonCodes
+    expected = {
+        "raise": "account_member_communication_read_unavailable",
+        # A degraded member section is not carried in the slot content.
+        "partial": "account_member_communication_profile_section_missing_or_ambiguous",
+        "unscoped_fact": "account_member_communication_evidence_missing_or_unscoped",
+    }[bad]
+    assert expected in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_communications_without_a_reader_disclose_why():
+    slot = await _account_communications(
+        None, _account_member("member-comms-1", "human", "membership-comms-1"))
+    assert slot.state != "available"
+    assert "account_member_communication_reader_unavailable" in slot.reasonCodes
+
+
+# ── Account value: member fan-out through Value360 ────────────────────────
+
+from identity.account360_provider import ACCOUNT_VALUE_SLOT  # noqa: E402
+
+
+def _member_value_frame(
+    member: AccountMember,
+    *,
+    total_usd: str = "42.5",
+    rollup_status: str = "complete",
+    subject_id: str | None = None,
+) -> Experience360Frame:
+    value_ref = EvidenceRef(
+        id=f"value-{member.entity_id}",
+        type="model_output",
+        source="services/api/value/economic/computed_results",
+        uri="store://computed_results/measurement.net_value",
+    )
+    subject = ProjectionSubject(kind="entity", id=member.entity_id)
+    request = Experience360FrameRequest(
+        surfaceId="value360",
+        tenantId=TENANT_ID,
+        subject=subject,
+        includeEvidence=True,
+        requestedSlotIds=["value_summary"],
+    )
+    result = ProjectionResult(
+        projectionId="economic360",
+        tenantId=TENANT_ID,
+        contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+        sections=[
+            ProjectionSection(
+                id="summary",
+                state="available",
+                content={
+                    "subject": {"kind": "entity", "id": subject_id or member.entity_id},
+                    "total_usd": total_usd,
+                    "native_currency": "USD",
+                    "rollup_status": rollup_status,
+                    "valueEvidenceRefIds": [value_ref.id],
+                },
+                canonicalAuthorityRefs=["economic_facts"],
+            )
+        ],
+        claims=[
+            ClaimEnvelope(
+                id=f"summary.total_value_observed.{member.entity_id}",
+                kind="economic_rollup",
+                subject=subject,
+                evidenceRefs=[value_ref],
+                claims=["entity-scoped trusted USD economic total observed"],
+                claimState="observed",
+                domainSlotIds=["value_summary"],
+            )
+        ],
+        dependencyState=[],
+        generatedAt="2026-10-17T10:01:00Z",
+        degradedReasons=[],
+    )
+    return compose_experience360_frame(
+        request,
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot={"value_summary": Experience360PolicyDisposition(state="allowed")},
+    )
+
+
+async def _account_value(reader, *members):
+    frame = await Account360Provider(_complete_roster_source(*members)).compose(
+        _request(requested_slot_ids=[ACCOUNT_VALUE_SLOT]),
+        [],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        policy_by_slot=_allowed_slots(),
+        member_value_reader=reader,
+    )
+    return next(slot for slot in frame.slots if slot.id == ACCOUNT_VALUE_SLOT)
+
+
+def test_member_value_fixture_composes_an_available_value_summary():
+    frame = _member_value_frame(_account_member("member-value-1", "human", "membership-value-1"))
+    slot = next(slot for slot in frame.slots if slot.id == "value_summary")
+    assert slot.state == "available", slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_value_sums_every_human_members_own_value():
+    members = (
+        _account_member("member-value-1", "human", "membership-value-1"),
+        _account_member("member-value-2", "human", "membership-value-2"),
+        _account_member("member-value-agent", "agent", "membership-value-agent"),
+    )
+    read = []
+
+    async def reader(member, _request):
+        read.append(member.entity_id)
+        total = "42.5" if member.entity_id == "member-value-1" else "7.25"
+        return _member_value_frame(member, total_usd=total)
+
+    slot = await _account_value(reader, *members)
+    assert slot.state == "available", slot.reasonCodes
+    assert sorted(read) == ["member-value-1", "member-value-2"]
+    assert slot.content["memberTotalUsd"] == "49.75"
+    assert [m["totalUsd"] for m in slot.content["members"]] == ["42.5", "7.25"]
+    ref_ids = {ref.id for ref in slot.evidenceRefs}
+    assert {"value-member-value-1", "value-member-value-2", "membership-value-1"} <= ref_ids
+    assert "account_member_value_observed_order_value_not_attributed" in slot.limitations
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["raise", "rollup_partial", "other_subject", "no_total"])
+async def test_an_incomplete_member_value_read_withholds_the_account_total(bad):
+    members = (
+        _account_member("member-value-1", "human", "membership-value-1"),
+        _account_member("member-value-2", "human", "membership-value-2"),
+    )
+
+    async def reader(member, _request):
+        if member.entity_id == "member-value-2":
+            if bad == "raise":
+                raise RuntimeError("value provider unavailable")
+            if bad == "rollup_partial":
+                return _member_value_frame(member, rollup_status="partial")
+            if bad == "other_subject":
+                return _member_value_frame(member, subject_id="someone-else")
+            return _member_value_frame(member, total_usd="not-a-number")
+        return _member_value_frame(member)
+
+    slot = await _account_value(reader, *members)
+    assert slot.state == "degraded"
+    assert slot.content["memberTotalUsd"] is None
+    assert slot.content["coverage"]["state"] == "partial"
+    expected = {
+        "raise": "account_member_value_read_unavailable",
+        "rollup_partial": "account_member_value_member_rollup_incomplete",
+        "other_subject": "account_member_value_summary_subject_mismatch",
+        "no_total": "account_member_value_usd_total_missing",
+    }[bad]
+    assert expected in slot.reasonCodes
+
+
+@pytest.mark.asyncio
+async def test_account_value_without_a_reader_discloses_why():
+    slot = await _account_value(
+        None, _account_member("member-value-1", "human", "membership-value-1"))
+    assert slot.state != "available"
+    assert "account_member_value_reader_unavailable" in slot.reasonCodes

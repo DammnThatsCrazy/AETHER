@@ -1422,6 +1422,27 @@ def _communication_required_slot_coverage(
         author_slot = slot(
             "unknown", "unknown", "historical_agent_authorship_replay_unavailable"
         )
+    elif (
+        author_refs
+        and author_delegations
+        and not author_delegations_truncated
+        and all(read.state in {"allowed", "denied"} for read in author_delegations)
+    ):
+        # Every observed agent author binding resolved to an exact tenant
+        # delegation evaluated at its event time (allowed or denied) and no
+        # read was capped. The author roster, current action authority and
+        # freshness stay disclosed limitations.
+        author_slot = slot(
+            "available",
+            "complete_for_observed_author_bindings",
+            "observed_agent_author_bindings_with_exact_event_time_delegation_decisions",
+            _dedupe_refs([*author_refs, *delegation_refs]),
+        )
+        author_slot["limitations"] = [
+            "agent_author_roster_completeness_unknown",
+            "agent_current_action_authority_not_evaluated",
+            "agent_authorship_freshness_sla_unconfigured",
+        ]
     elif author_refs:
         author_slot = slot(
             "degraded",

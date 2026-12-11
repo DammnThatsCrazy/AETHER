@@ -9,7 +9,7 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:6bfe327dc62701099be1cf853167533f2cffd4b3c036d31f261f23a02b61cd89"
+  "config/storage_policies.yaml": "sha256:56bc5b6fcf380bfc10ecd42a46fe1beb17931947f6f37ac4c34102cfaeabe130"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:dca5e1a76dc44abe532e93e2ac07b187501e65ceb0656db440c033fdb5c548d8"
   "services/api/governance/consent/erasure_planes.py": "sha256:6ee029e93aa339cd6f883d585960bee9a6edd7205e3733948adbd86b9d6b2c65"
@@ -127,7 +127,7 @@ regenerable, 7-day derived copy. The value-semantics snapshot stores
 (`value_valuation_snapshots`, `value_rollup_snapshots`,
 `value_price_snapshots`, `valuation_snapshots`,
 `stablecoin_valuation_snapshots`) record asset and metric valuations with no
-subject key; `test_value_snapshot_stores_carry_no_subject_key` pins that. The agent behavior snapshot store (`agent_behavior_snapshots`) is likewise a derived, rebuildable cache: it holds aggregated rates and Silver event ids keyed by tenant, source-reported agent ref and window, with no payloads or person identifiers. It has no DSR component of its own; erasing the underlying Silver facts is followed by recomputation, and `delete_by_agent` / `purge_before` give operators a physical delete. Silver
+subject key; `test_value_snapshot_stores_carry_no_subject_key` pins that. The agent behavior snapshot store (`agent_behavior_snapshots`) is likewise a derived, rebuildable cache: it holds aggregated rates and Silver event ids keyed by tenant, source-reported agent ref and window, with no payloads or person identifiers. It has no DSR component of its own; erasing the underlying Silver facts is followed by recomputation, and `delete_by_agent` / `purge_before` give operators a physical delete. The source reliability stores (`source_ingestion_outcomes`, `source_reliability_evaluations`) are keyed by tenant, rights-admitted provider source and canonical event id and hold only outcome labels, rejection reason codes and counts, no payloads or person identifiers, so they have no DSR component; the Risk360 signal and assessment they produce likewise name the source subject, not a person. The journey stage definition store (`journey_stage_definitions`) holds only a tenant's declared stage taxonomy (stage ids, names, activity types and source roles) and the declaring API principal; it names no end user, so it has no DSR component. Silver
 tables owned by another component are excluded from `silver_facts`:
 `silver_campaign_touchpoint_facts` and `canonical_conversions`
 (`attribution_records`). The semantic handler owns and hard-deletes

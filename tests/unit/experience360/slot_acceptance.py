@@ -60,11 +60,17 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # consent decision AETHER recorded at write time.
         # policy_state: that write-time decision plus the agent subject's
         # current consent for the purpose it was written under.
-        "memory360": ("cards", "conflicts", "decay", "evidence_trace", "memories", "policy_state",
-                      "semantic_summary", "source_links", "topics"),
+        # embeddings_meta: the tenant's embedding producer reports the vector
+        # it wrote for that card, joined to the card and its write-time
+        # consent decision (vector existence is a disclosed limitation).
+        "memory360": ("cards", "conflicts", "decay", "embeddings_meta", "evidence_trace",
+                      "memories", "policy_state", "semantic_summary", "source_links", "topics"),
         # policy_flags: the tenant reports agent risk over the observability
         # route; it is read back as an exact current reported observation.
-        "risk360": ("policy_flags",),
+        # agent_amplification: the agent moves funds under its delegation to
+        # five distinct recipients; the derived fan-out signal cites the grant
+        # and every transfer.
+        "risk360": ("agent_amplification", "policy_flags"),
     },
     # Proved by the whole-catalog read (``test_seeded_catalog_run.py``): every
     # surface read over the public frames route for the seeded journeys' subjects.
@@ -87,7 +93,18 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
     "campaign": {
         # conversions: the canonical conversion joined to the campaign through
         # the touchpoints its SDK user ids made (verified identity crosswalk).
-        "campaign360": ("attribution", "campaign_identity", "conversions", "evidence_trace"),
+        # anomalies: the provider reached the cluster the tenant excluded, so
+        # the targeting observation derived an exclusion-leakage finding; the
+        # exact targeting and campaign Risk360 reads both completed.
+        # cohorts_syndicates: the buyer cluster linked as the campaign audience,
+        # its definition revision and the consented buyer's MEMBER_OF ledger
+        # membership all resolved for the exact tenant.
+        # performance: the importer attests the campaign's November spend
+        # complete across platforms, the active Markov credits carry their run
+        # completion on exact conversions, so attributed revenue and complete
+        # spend in one currency give the campaign's ROAS.
+        "campaign360": ("anomalies", "attribution", "campaign_identity", "cohorts_syndicates",
+                        "conversions", "evidence_trace", "performance"),
         # campaigns: the newsletter landing's network place, recorded keyed by
         # the landing event, joins that event's canonical campaign touchpoint.
         # journeys: the buyer's SDK-user journey (read through the entity's
@@ -106,7 +123,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # campaign-spoofing detector evidence on the person.
         "risk360": ("poisoning_evidence",),
         "signals360": ("campaign_links",),
-        "value360": ("attribution_credits", "conversion_inventory"),
+        "value360": ("attribution_credits", "confidence", "conversion_inventory"),
     },
     "comms": {
         "campaign360": ("evidence_trace", "touchpoints"),
@@ -125,13 +142,21 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # risk_flags: a later campaign email to the bound address hard-bounced,
         # observed communication risk on the recipient read under the
         # person's current analytics consent.
+        # agent_authorship: the roster binds the tenant's sending agent as the
+        # thread's author on the recipient's behalf; the recipient's
+        # delegation (communication.author on that thread) resolves by its
+        # provider reference and is allowed at the binding's event time.
         "communications360": (
-            "campaign_links", "evidence_trace", "journey_links", "message_inventory", "participants",
-            "policy_state", "profile_links", "response_events", "risk_flags",
+            "agent_authorship", "campaign_links", "evidence_trace", "journey_links",
+            "message_inventory", "participants", "policy_state", "profile_links",
+            "response_events", "risk_flags",
         ),
         # communications: that roster's explicit journey and session-episode
         # context (the episode the recipient's own web session formed).
-        "journey360": ("communications",),
+        # recommended_actions: the operator records a non-executable follow-up
+        # intent on the journey's current version, citing one of its steps
+        # (POST /v1/journeys/{id}/action-intents).
+        "journey360": ("communications", "recommended_actions"),
         "episode360": ("communications",),
         # anomaly_events: the tenant's alerting records a Gold anomaly_alert
         # on the recipient citing the persisted hard-bounce RiskSignal; the
@@ -141,13 +166,24 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # joined by verified provider identity; the recipient-only spine is a
         # disclosed limitation.
         "profile360": ("communications",),
+        # communications: the recipient is the only member of a customer
+        # organization (a human MEMBER_OF edge in the mutation ledger); the
+        # complete roster's member Profile360 messages are each read under
+        # that member's policy and consent.
+        "account360": ("communications",),
     },
     "commerce_slots": {
         # journeys / profiles: the buyer is the organization's owner, a human
         # MEMBER_OF edge in the mutation ledger; the complete roster's member
         # Profile 360 frames and current journeys are each read under policy.
-        "account360": ("account_summary", "agents", "journeys", "members", "profiles",
-                       "relationships"),
+        # risk: the owner's evidenced Risk360 assessment is the organization's
+        # member risk; the unassessed agent member stays disclosed.
+        # contracts: the organization's Stripe subscription, tagged by the
+        # tenant with the exact account id, arrives as a signed webhook.
+        # value: the buyer member's own policy-checked Value360 value summary,
+        # summed in USD across the complete member roster.
+        "account360": ("account_summary", "agents", "contracts", "journeys", "members",
+                       "profiles", "relationships", "risk", "value"),
         "campaign360": ("evidence_trace", "journeys"),
         "commerce360": ("campaign_links", "evidence_trace", "purchase", "value"),
         # Stripe payment rails: a signed card PaymentIntent and a crypto onramp
@@ -159,8 +195,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # order, so it is a revenue adjustment on that exact canonical purchase.
         # financial_risk: the reported chargeback on that purchase is observed
         # payment risk on the buyer, scored as the disputed share and assessed.
-        "value360": ("evidence_trace", "financial_risk", "ltv", "revenue_events", "value_summary",
-                     "web2_value", "web3_value"),
+        # reconciliation: the second buyer's purchase conversion matches the
+        # commerce ledger by exact order and payment IDs, amount and currency
+        # (value360:buyer2). The first buyer pays twice (card + onramp), so
+        # that order is never reconciled.
+        "value360": ("evidence_trace", "financial_risk", "ltv", "reconciliation", "revenue_events",
+                     "value_summary", "web2_value", "web3_value"),
         # The buyer's session episode: the paid order's own SDK event is an
         # event the episode recorded, so the purchase outcome and its active
         # attribution credits link to that exact episode.
@@ -204,26 +244,41 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
                        "syndicates"),
         # syndicates: Social360 reads the same verified cohort membership.
         "social360": ("syndicates",),
+        # value: a later purchase arrives from a second city; its own SDK
+        # event is that place's source observation, so the canonical
+        # conversion it produced is value recorded there.
+        "location360": ("value",),
         # The site's explicit journey_abandoned event becomes a journey step
         # (journey lifecycle projector) and the compiler records it as the
-        # current version's dropoff fact.
-        "journey360": ("dropoffs", "episodes", "evidence_trace", "touchpoints"),
+        # current version's dropoff fact. stages: the tenant declares browse,
+        # purchase and retention; the journey's page views and purchase enter
+        # the first two and retention is not reached on the complete inventory.
+        "journey360": ("dropoffs", "episodes", "evidence_trace", "stages", "touchpoints"),
         # An operator's proposed review, grounded on the person's persisted
         # assessment, is the intervention record and its audit history.
         # The person's reported X follows (person -> friend -> friend of
         # friend) are a bounded observed FOLLOWS path beside the assessment.
         "risk360": ("audit_history", "evidence_trace", "interventions", "propagation_paths",
                     "risk_summary"),
-        "signals360": ("classification", "linked_entities", "normalization", "signal_summary",
-                       "source_inventory"),
+        # Each behavioral-engine signal records the analytics events it read;
+        # every one is found for the person in the tenant (evidence_trace).
+        # No event was recorded for the person after the scan (freshness).
+        "signals360": ("classification", "evidence_trace", "freshness", "linked_entities",
+                       "normalization", "signal_summary", "source_inventory"),
     },
     "social": {
         # Imported follows between bound people promoted to governed FOLLOWS
         # edges; Alice -> Bob -> Carol is a bounded observed two-hop path.
         # The tenant operator's authenticated assertion that Bob trusts Alice
-        # is the directional trust edge on Alice.
-        "social360": ("communities", "evidence_trace", "multi_hop_paths", "relationship_map",
-                      "trust_edges"),
+        # is the directional trust edge on Alice. influence_paths: each promoted
+        # FOLLOWS edge is measured (M7 relationship fidelity, staging shadow mode)
+        # on its own follow evidence, so every hop of Alice -> Bob -> Carol
+        # carries a bound measurement. risk_edges: two app users sign in on
+        # one device from the web and iOS apps; the two independent surfaces
+        # promote SHARES_RISK_CONTEXT_WITH between them, and each person's
+        # identity risk signal cites that edge's own sign-in events.
+        "social360": ("communities", "evidence_trace", "influence_paths", "multi_hop_paths",
+                      "relationship_map", "risk_edges", "trust_edges"),
         # financial_contagion: Alice -> Bob -> Carol -> Alice transfers close
         # a cycle; the traced cycle path and each person on it carry derived
         # transaction risk citing the three exact transfers, after analytics
@@ -235,15 +290,23 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # risk: the processor's chargeback is observed payment risk on the
         # catalog product the disputed order named; an exact, complete read is
         # available with freshness/history/causality disclosed.
-        "commerce360": ("risk",),
+        # availability_price: TikTok Shop's product snapshot reports the
+        # kettle's one SKU at 39.00 USD with stock, kept on its offer revision.
+        # intent: a signed-in tenant user declares purchase intent for that
+        # kettle through POST /v1/commerce/intents (IG_COMMERCE_LAYER).
+        "commerce360": ("availability_price", "intent", "risk"),
         # risk: the provider escalated the ticket before resolving it, an
         # observed operational Risk360 signal assessed on the exact case.
         # sla: a tenant-adopted provider policy binds the ticket's reported
         # first-response timer; journey_links: the provider links the ticket
-        # to the buyer's compiled journey.
+        # to the buyer's compiled journey; conversation_history: the ticket's
+        # provider reports the buyer's message on the exact case connection
+        # and source case id; participants: that message carries the
+        # provider's signed roster for the ticket thread on the connection's
+        # selected account.
         "support360": (
-            "agents", "callbacks", "case_summary", "evidence_trace", "journey_links",
-            "resolution", "risk", "sla",
+            "agents", "callbacks", "case_summary", "conversation_history",
+            "evidence_trace", "journey_links", "participants", "resolution", "risk", "sla",
         ),
         # social_contagion: the tenant asserts that the buyer's chargeback
         # reached them over an observed FOLLOWS path (friend-of-friend ->
@@ -252,7 +315,10 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         # propagation: read from the friend-of-friend, the observed FOLLOWS
         # path is exact, untruncated, certified for propagation analysis and
         # in source-time order; component measurements stay a disclosed limit.
-        "risk360": ("social_contagion",),
+        # source_trust: the shop's webhook source delivered two orders and one
+        # duplicate; the bridge recorded each outcome and the source's
+        # reliability evaluation (reliable, three outcomes) is read back.
+        "risk360": ("social_contagion", "source_trust"),
         "social360": ("propagation", "social_contagion"),
     },
 }
@@ -262,24 +328,12 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
 #: disclosed rather than blocking, so each waits for a seeded proof like any
 #: other unmarked slot.
 AWAITING_PROOF: dict[str, tuple[str, ...]] = {
-    "account360": ('contracts', 'risk'),
-    "campaign360": ('anomalies', 'cohorts_syndicates'),
-    "communications360": ('agent_authorship',),
-    "journey360": ('recommended_actions',),
-    "location360": (
-        'value',
-    ),
-    "memory360": ('embeddings_meta',),
+    # likely_next_states waits for a real churn/journey model trained and
+    # promoted through model governance; a seeded or heuristic stand-in would
+    # not be a prediction (decided 2026-12-10).
     "profile360": (
         'likely_next_states',
     ),
-    "social360": (
-        'influence_paths', 'risk_edges',
-    ),
-    "support360": (
-        'conversation_history', 'participants',
-    ),
-    "value360": ('confidence',),
 }
 
 

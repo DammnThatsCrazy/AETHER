@@ -143,6 +143,7 @@ async def record_provider_product_event(payload: dict[str, Any]) -> int:
                 observed_at=observed_at, source_provider=provider,
                 source_record_id=source_record_id, source_revision_id=_revision_id(revision, offer_id),
                 evidence_refs=evidence, native_id=native_offer_id, source_account_id=account_id,
+                **_offer_commercial_terms(variant),
             )
         )
         written += 1
@@ -154,6 +155,37 @@ async def record_provider_product_event(payload: dict[str, Any]) -> int:
         title=title, source_record_id=source_record_id, evidence=evidence,
     )
     return written
+
+
+def _offer_commercial_terms(variant: dict[str, Any]) -> dict[str, Any]:
+    """The provider-reported price, availability and stock for one variant.
+
+    Each term is kept only when the snapshot states it in a usable form; an
+    unparseable price or a price without its currency is dropped rather than
+    guessed, so a reader sees "not reported" instead of a wrong value.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    terms: dict[str, Any] = {}
+    amount, currency = variant.get("price"), variant.get("currency")
+    if amount not in (None, "") and isinstance(currency, str):
+        try:
+            parsed = Decimal(str(amount))
+        except InvalidOperation:
+            parsed = None
+        code = currency.strip().upper()
+        if (
+            parsed is not None and parsed.is_finite() and parsed >= 0
+            and len(code) == 3 and code.isalpha()
+        ):
+            terms["price_amount"] = str(parsed)
+            terms["price_currency"] = code
+    if isinstance(variant.get("available"), bool):
+        terms["available_for_sale"] = variant["available"]
+    quantity = variant.get("inventory_quantity")
+    if isinstance(quantity, int) and not isinstance(quantity, bool) and quantity >= 0:
+        terms["inventory_quantity"] = quantity
+    return terms
 
 
 async def _retire_missing_offers(

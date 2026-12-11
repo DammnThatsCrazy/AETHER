@@ -186,6 +186,9 @@ known_prefixes:
   - /v1/capability-risk
   - /v1/clusters
   - /v1/command-center
+  # Commerce service (IG_COMMERCE_LAYER): intents, payments, hires and
+  # commerce analytics; each route checks commerce:read/write.
+  - /v1/commerce
   - /v1/comms
   - /v1/communication360
   - /v1/computations
@@ -275,6 +278,9 @@ known_prefixes:
   - /v1/stablecoins
   - /v1/status
   - /v1/support
+  # Cluster Targeting Intelligence (observation only): targeting intents,
+  # eligibility snapshots, provider observations and leakage findings.
+  - /v1/targeting-intelligence
   - /v1/tenant
   - /v1/tenant-integrations
   - /v1/tenants

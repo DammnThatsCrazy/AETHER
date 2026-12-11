@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
@@ -111,15 +112,37 @@ class CommerceProductRecord(_CatalogRecord):
 
 
 class CommerceOfferRecord(_CatalogRecord):
-    """One immutable offer revision with an explicit product reference."""
+    """One immutable offer revision with an explicit product reference.
+
+    ``price_amount``/``price_currency``, ``available_for_sale`` and
+    ``inventory_quantity`` are what the provider's snapshot reported for this
+    offer at ``observed_at``; ``None`` means the snapshot did not say.
+    """
 
     offer_id: str = Field(min_length=1, max_length=256)
     product_id: str = Field(min_length=1, max_length=256)
+    price_amount: Optional[str] = Field(default=None, max_length=64)
+    price_currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
+    available_for_sale: Optional[bool] = None
+    inventory_quantity: Optional[int] = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_offer_identity(self) -> "CommerceOfferRecord":
         _validate_identifier(self.offer_id, "offer_id")
         _validate_identifier(self.product_id, "product_id")
+        if self.price_amount is not None:
+            try:
+                amount = Decimal(self.price_amount)
+            except InvalidOperation as exc:
+                raise ValueError("price_amount must be a decimal amount") from exc
+            if not amount.is_finite() or amount < 0:
+                raise ValueError("price_amount must be a finite non-negative amount")
+        if (self.price_amount is None) != (self.price_currency is None):
+            raise ValueError("price_amount and price_currency are recorded together")
+        if self.price_currency is not None and not (
+            self.price_currency.isalpha() and self.price_currency.isupper()
+        ):
+            raise ValueError("price_currency must be an ISO 4217 code")
         return self
 
 
@@ -222,8 +245,19 @@ class CommerceProductOfferCatalogRepository:
         pool = await self._pool()
         if pool is None:
             existing = self._local_offers.get(key)
-            if existing is not None and not _same_content(existing, payload):
-                raise ValueError("offer source revision id reused with different content")
+            if existing is not None:
+                if not _same_content(existing, payload):
+                    raise ValueError("offer source revision id reused with different content")
+                enriched = {
+                    **existing,
+                    **{
+                        k: payload[k]
+                        for k in _ENRICHMENT_FIELDS
+                        if existing.get(k) is None and payload.get(k) is not None
+                    },
+                }
+                self._local_offers[key] = enriched
+                return CommerceOfferRecord.model_validate(enriched)
             self._local_offers[key] = payload
             return offer
 
@@ -265,12 +299,45 @@ class CommerceProductOfferCatalogRepository:
                 offer.offer_id,
                 offer.source_revision_id,
             )
-        if existing is None:
-            raise RuntimeError("offer revision write did not persist")
-        stored = _json_object(existing["data"])
-        if not _same_content(stored, payload):
-            raise ValueError("offer source revision id reused with different content")
-        return CommerceOfferRecord.model_validate(stored)
+            if existing is None:
+                raise RuntimeError("offer revision write did not persist")
+            stored = _json_object(existing["data"])
+            if not _same_content(stored, payload):
+                raise ValueError("offer source revision id reused with different content")
+            backfill = {
+                key: payload[key]
+                for key in _ENRICHMENT_FIELDS
+                if stored.get(key) is None and payload.get(key) is not None
+            }
+            if not backfill:
+                return CommerceOfferRecord.model_validate(stored)
+            # Same revision, enriched: fill only the terms it never carried.
+            # The update is conditional on the row still holding what was
+            # read, so a concurrent enrichment is never overwritten.
+            enriched = {**stored, **backfill}
+            updated = await conn.fetchrow(
+                """UPDATE commerce_catalog_offers SET data=$4::jsonb
+                   WHERE tenant_id=$1 AND offer_id=$2 AND revision_id=$3
+                     AND data=$5::jsonb
+                   RETURNING data""",
+                offer.tenant_id,
+                offer.offer_id,
+                offer.source_revision_id,
+                json.dumps(enriched),
+                json.dumps(stored),
+            )
+            if updated is None:
+                latest = await conn.fetchrow(
+                    """SELECT data FROM commerce_catalog_offers
+                       WHERE tenant_id=$1 AND offer_id=$2 AND revision_id=$3""",
+                    offer.tenant_id,
+                    offer.offer_id,
+                    offer.source_revision_id,
+                )
+                if latest is None:
+                    raise RuntimeError("offer revision disappeared during enrichment")
+                return CommerceOfferRecord.model_validate(_json_object(latest["data"]))
+            return CommerceOfferRecord.model_validate(_json_object(updated["data"]))
 
     async def get_product(
         self, tenant_id: str, product_id: str, *, as_of: Optional[datetime] = None
@@ -461,14 +528,27 @@ class CommerceProductOfferCatalogRepository:
         return offers, truncated
 
 
+#: Offer fields added after revisions were first written. A stored revision
+#: that predates them may be replayed with them set; that replay is the same
+#: revision, enriched, not a conflicting reuse of its id.
+_ENRICHMENT_FIELDS = frozenset(
+    {"price_amount", "price_currency", "available_for_sale", "inventory_quantity"}
+)
+
+
 def _same_content(stored: dict[str, Any], payload: dict[str, Any]) -> bool:
     """Revision equality that ignores absent-vs-null optional fields.
 
     Rows written before an optional field existed omit its key; a replay of
     the same revision now serializes it as ``null``. Both mean "not set".
+    Enrichment fields a stored revision never carried are ignored likewise.
     """
-    return {k: v for k, v in stored.items() if v is not None} == {
-        k: v for k, v in payload.items() if v is not None
+    ignored = {
+        key for key in _ENRICHMENT_FIELDS
+        if stored.get(key) is None
+    }
+    return {k: v for k, v in stored.items() if v is not None and k not in ignored} == {
+        k: v for k, v in payload.items() if v is not None and k not in ignored
     }
 
 

@@ -61,6 +61,17 @@ ORDER = json.loads((FIXTURES / "shopify_order_paid.json").read_text(encoding="ut
 SHOP = json.loads((FIXTURES / "shopify_shop.json").read_text(encoding="utf-8"))
 ORDER_ID = str(ORDER["id"])
 COMMERCE_ORDER_REF = f"shopify:{SHOP_ACCOUNT}:{ORDER_ID}"
+# A second buyer's order, paid by exactly one card PaymentIntent and outside
+# the campaign: Value360 reconciles it to the ledger by exact ids. (The first
+# order is paid twice, card and onramp, which the ledger flags as a possible
+# double count, so it never reconciles.)
+USER_2 = "seed-commerce-buyer-2"
+ANONYMOUS_2 = "seed-commerce-anon-2"
+SESSION_2 = "seed-commerce-session-2"
+ORDER_2 = {**ORDER, "id": ORDER["id"] + 1000, "name": "#1002",
+           "admin_graphql_api_id": f"gid://shopify/Order/{ORDER['id'] + 1000}"}
+ORDER_2_ID = str(ORDER_2["id"])
+COMMERCE_ORDER_REF_2 = f"shopify:{SHOP_ACCOUNT}:{ORDER_2_ID}"
 
 
 def _drain_outbox(repos) -> None:
@@ -149,7 +160,7 @@ STRIPE_WEBHOOK_SECRET = "whsec_seed_commerce_stripe"  # local fixture value, nev
 STRIPE_ONRAMP_TX = "0xseedcommerceonramp0000000000000000000000000000000000000000000001"
 
 
-def _stripe_payments(client, call, steps: list[dict]) -> None:
+def _stripe_payments(client, call, steps: list[dict]) -> str:
     """The tenant connects Stripe payment rails and Stripe reports two payments
     for the Shopify order: a card PaymentIntent and a crypto onramp session.
 
@@ -185,19 +196,37 @@ def _stripe_payments(client, call, steps: list[dict]) -> None:
                                  "transaction_hash": STRIPE_ONRAMP_TX,
                                  "wallet_address": "0x00000000000000000000000000000000000c0ffe",
                                  "fees": {"network_fee": "0.01", "transaction_fee": "0.09"}}}}},
+        # The organization's Stripe subscription: the tenant tags it with the
+        # exact account id, so it becomes Account360's contract record.
+        {"id": "evt_seed_commerce_sub", "type": "customer.subscription.created", "created": 1763975000,
+         "data": {"object": {"id": "sub_seed_commerce_1", "object": "subscription",
+                             "status": "active", "currency": "usd", "customer": "cus_seed_commerce_org",
+                             "start_date": 1763974800, "current_period_end": 1766566800,
+                             "cancel_at_period_end": False,
+                             "metadata": {"aether_account_id": ORGANIZATION},
+                             "items": {"data": [{"price": {
+                                 "id": "price_seed_team_monthly", "product": "prod_seed_team",
+                                 "currency": "usd", "lookup_key": "team_monthly",
+                                 "recurring": {"interval": "month", "interval_count": 1,
+                                               "usage_type": "licensed"}}}]}}}},
     ]
     for event in events:
-        body = json.dumps(event).encode()
-        stamp = str(int(time.time()))
-        mac = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
-        path = f"/v1/integrations/webhooks/payment-rails/stripe/{endpoint_id}"
-        response = client.post(path, content=body, headers={
-            "Stripe-Signature": f"t={stamp},v1={mac}", "Content-Type": "application/json"})
-        steps.append({"step": f"POST {path} [{event['type']}]", "status": response.status_code})
-        if response.status_code >= 300:
-            raise SystemExit(json.dumps({"failed_step": f"stripe {event['type']}",
-                                         "status": response.status_code,
-                                         "body": response.text[:800], "steps": steps}))
+        _send_stripe_event(client, endpoint_id, event, steps)
+    return endpoint_id
+
+
+def _send_stripe_event(client, endpoint_id: str, event: dict, steps: list[dict]) -> None:
+    body = json.dumps(event).encode()
+    stamp = str(int(time.time()))
+    mac = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), f"{stamp}.".encode() + body, hashlib.sha256).hexdigest()
+    path = f"/v1/integrations/webhooks/payment-rails/stripe/{endpoint_id}"
+    response = client.post(path, content=body, headers={
+        "Stripe-Signature": f"t={stamp},v1={mac}", "Content-Type": "application/json"})
+    steps.append({"step": f"POST {path} [{event['type']}]", "status": response.status_code})
+    if response.status_code >= 300:
+        raise SystemExit(json.dumps({"failed_step": f"stripe {event['type']}",
+                                     "status": response.status_code,
+                                     "body": response.text[:800], "steps": steps}))
 
 
 def _journey() -> dict:
@@ -261,24 +290,27 @@ def _journey() -> dict:
         call("POST", f"/v1/provider-connections/{connection_id}/accounts/select",
              {"account_id": SHOP_ACCOUNT})
 
-        body = json.dumps(ORDER).encode()
-        signature = base64.b64encode(
-            hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).digest()
-        ).decode()
-        delivery = client.post(
-            f"/v1/provider-webhooks/{SHOPIFY_IDENTITY}", content=body,
-            headers={"X-Aether-Tenant-ID": TENANT, "X-Shopify-Hmac-SHA256": signature,
-                     "X-Shopify-Shop-Domain": SHOP_DOMAIN, "X-Shopify-Topic": "orders/update",
-                     "X-Shopify-Webhook-Id": "seed-commerce-delivery-1",
-                     "Content-Type": "application/json"},
-        )
-        steps.append({"step": f"POST /v1/provider-webhooks/{SHOPIFY_IDENTITY}",
-                      "status": delivery.status_code})
-        if delivery.status_code >= 300:
-            raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
-                                         "body": delivery.text[:800], "steps": steps}))
+        def deliver_order(order: dict, delivery_id: str):
+            body = json.dumps(order).encode()
+            signature = base64.b64encode(
+                hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).digest()
+            ).decode()
+            delivery = client.post(
+                f"/v1/provider-webhooks/{SHOPIFY_IDENTITY}", content=body,
+                headers={"X-Aether-Tenant-ID": TENANT, "X-Shopify-Hmac-SHA256": signature,
+                         "X-Shopify-Shop-Domain": SHOP_DOMAIN, "X-Shopify-Topic": "orders/update",
+                         "X-Shopify-Webhook-Id": delivery_id,
+                         "Content-Type": "application/json"},
+            )
+            steps.append({"step": f"POST /v1/provider-webhooks/{SHOPIFY_IDENTITY}",
+                          "status": delivery.status_code})
+            if delivery.status_code >= 300:
+                raise SystemExit(json.dumps({"failed_step": "webhook", "status": delivery.status_code,
+                                             "body": delivery.text[:800], "steps": steps}))
+            return delivery
 
-        _stripe_payments(client, call, steps)
+        delivery = deliver_order(ORDER, "seed-commerce-delivery-1")
+        stripe_endpoint = _stripe_payments(client, call, steps)
         call("POST", "/v1/consent/records", {
             "anonymous_id": ANONYMOUS, "user_id": USER, "purposes": CONSENT_PURPOSES,
             "granted": True, "source": "seeded_commerce_slots_journey", "mode": "opt_in",
@@ -333,6 +365,46 @@ def _journey() -> dict:
         diagnostics["refund_accepted"] = refund.get("accepted")
         _drain_outbox(repos)
 
+        # The second buyer: their own Shopify order, one card PaymentIntent for
+        # it, and their storefront session naming the same order reference.
+        deliver_order(ORDER_2, "seed-commerce-delivery-2")
+        amount_minor = int(round(float(ORDER_2["total_price"]) * 100))
+        _send_stripe_event(client, stripe_endpoint, {
+            "id": "evt_seed_commerce_pi_2", "type": "payment_intent.succeeded", "created": 1763975100,
+            "data": {"object": {"id": "pi_seed_commerce_2", "object": "payment_intent",
+                                "amount": amount_minor, "amount_received": amount_minor,
+                                "currency": ORDER_2["currency"].lower(), "status": "succeeded",
+                                "payment_method_types": ["card"],
+                                "metadata": {"aether_order_ref": COMMERCE_ORDER_REF_2}}}}, steps)
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": ANONYMOUS_2, "user_id": USER_2, "purposes": CONSENT_PURPOSES,
+            "granted": True, "source": "seeded_commerce_slots_journey", "mode": "opt_in",
+            "idempotency_key": "seed-commerce-consent-2",
+        })
+        plain = {"library": {"name": "@olympuslabs/aether-web", "version": "0.1.0-alpha.0"},
+                 "surface": "web", "schemaVersion": "1.0.0", "page": checkout,
+                 "consent": {"purposes": CONSENT_PURPOSES}, "locale": "en-US", "timezone": "UTC",
+                 "utcOffsetMinutes": 0, "timeZoneSource": "device", "clockSource": "device"}
+        call("POST", "/v1/batch", {
+            "sentAt": "2026-11-24T10:03:05.000Z",
+            "batch": [
+                {"id": "seed-commerce-2-evt-0", "type": "identify", "timestamp": "2026-11-24T10:00:00.000Z",
+                 "sessionId": SESSION_2, "anonymousId": ANONYMOUS_2, "userId": USER_2,
+                 "properties": {"traits": {"name": "Second buyer"}},
+                 "context": {**plain, "sequence": {"event": 1, "session": 1}}},
+                {"id": "seed-commerce-2-evt-1", "type": "order_completed",
+                 "timestamp": "2026-11-24T10:03:00.000Z",
+                 "sessionId": SESSION_2, "anonymousId": ANONYMOUS_2, "userId": USER_2,
+                 "properties": {"orderId": ORDER_2_ID, "revenue": float(ORDER_2["total_price"]),
+                                "currency": ORDER_2["currency"],
+                                "commerceOrderRef": COMMERCE_ORDER_REF_2},
+                 "context": {**plain, "sequence": {"event": 2, "session": 1}}},
+            ],
+        })
+        _drain_outbox(repos)
+        buyer_2 = (call("POST", "/v1/profile/resolve", {"user_id": USER_2}).get("data") or {}
+                   ).get("canonical_entity_id")
+
         resolved = call("POST", "/v1/profile/resolve", {"user_id": USER}).get("data") or {}
         profile_id = resolved.get("canonical_entity_id")
         from journeys.measurement.repositories import activity_repo
@@ -366,6 +438,7 @@ def _journey() -> dict:
             ("commerce360:profile", "commerce360", "entity", profile_id),
             ("commerce360:campaign", "commerce360", "campaign", campaign_id),
             ("value360:profile", "value360", "entity", profile_id),
+            ("value360:buyer2", "value360", "entity", buyer_2),
             ("campaign360", "campaign360", "campaign", campaign_id),
             ("account360", "account360", "entity", ORGANIZATION),
         ]
@@ -373,7 +446,11 @@ def _journey() -> dict:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject_id}})
             frames[key] = _slots(frame)
-            if key == "value360:profile":
+            if key in {"value360:profile", "value360:buyer2"}:
+                slot = next((s for s in frame["slots"] if s["id"] == "reconciliation"), {})
+                diagnostics.setdefault("reconciliation_claims", {})[key] = sorted(
+                    claim.get("kind") for claim in ((slot.get("content") or {}).get("claims") or [])
+                )
                 purchase_ids = sorted({
                     row.get("conversionId")
                     for slot in frame["slots"] if slot["id"] == "conversion_inventory"

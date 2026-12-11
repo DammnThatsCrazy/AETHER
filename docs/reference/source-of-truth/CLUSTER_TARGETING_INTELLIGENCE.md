@@ -126,6 +126,19 @@ never expose raw tenant-private data.
 `AETHER_TARGETING_OODA_SUGGESTIONS_ENABLED`,
 `KYBER_TARGETING_INTELLIGENCE_ENABLED`.
 
+Staging turns on `AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED` only
+(`config/release/feature_flags/staging.yaml`, both `on` and
+`task_environment`), so tenants can record intents, eligibility snapshots and
+provider observations, and leakage findings reach Campaign360 `anomalies`.
+Exports, OODA suggestions and the Kyber page stay off; production stays off.
+The master flag on its own still mounts the operator-only Kyber health route
+(`/v1/admin/kyber/targeting/health`, `kyber_routes.py`), because that router
+mounts when either the master flag or `KYBER_TARGETING_INTELLIGENCE_ENABLED`
+is on. Only the Kyber frontend page stays behind its own flag.
+The `/v1/targeting-intelligence` prefix is classified in
+`config/route_registry.yaml`; without it the API refuses to start with the
+flag on (`ROUTE_POLICY_UNCLASSIFIED`).
+
 ## Storage
 
 Migration `20260711_targeting_intelligence.py` — store-backing tables for

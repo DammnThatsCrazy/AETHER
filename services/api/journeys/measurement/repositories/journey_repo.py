@@ -144,12 +144,12 @@ class JourneyRepository:
                         identity_version, data_watermark,
                         compiler_version, computed_at, is_current,
                         step_count, web3_activity_ids, agent_activity_ids, x402_activity_ids,
-                        excluded_source_noise_count
+                        excluded_source_noise_count, conversion_channel_sequence
                     ) VALUES (
                         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
                         $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                         $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
-                        $31,$32,$33,$34,$35
+                        $31,$32,$33,$34,$35,$36
                     )
                     """,
                     _uuid_or_none(version_id), _uuid_or_none(journey_id), journey.get("tenant_id"),
@@ -182,6 +182,11 @@ class JourneyRepository:
                     list(journey.get("agent_activity_ids") or []),
                     list(journey.get("x402_activity_ids") or []),
                     journey.get("excluded_source_noise_count", 0),
+                    (
+                        json.dumps(journey["conversion_channel_sequence"], default=str)
+                        if isinstance(journey.get("conversion_channel_sequence"), list)
+                        else None
+                    ),
                 )
                 if steps:
                     from journeys.measurement.repositories.journey_step_repo import (

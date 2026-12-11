@@ -28,6 +28,11 @@ ALICE_X, BOB_X, CAROL_X = "x:alice", "x:bob", "x:carol"
 FLOWS_TRANSFERS = "/v1/flows/transfers"
 COMMUNITY = "x:community:builders"
 AT = "2026-11-26T09:00:00Z"
+# Two app users sign in on one shared device: one from the web app, one from
+# the iOS app. Independent surfaces put two people on one device.
+SHARED_DEVICE = "soc-shared-device-1"
+DEVICE_USERS = (("soc-device-user-1", "web", "@olympuslabs/aether-web"),
+                ("soc-device-user-2", "ios", "AetherSDK-iOS"))
 
 
 def _records() -> list[dict]:
@@ -151,7 +156,62 @@ def _journey() -> dict:
                          {"surfaceId": surface, "subject": {"kind": "entity", "id": ALICE}})
             frames[surface] = [{"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
                                 "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
-    return {"steps": steps, "ingest": ingest, "frames": frames, "cycle_path": cycle_path}
+        device_people = []
+        for index, (user, surface, library) in enumerate(DEVICE_USERS):
+            call("POST", "/v1/consent/records", {
+                "anonymous_id": f"soc-device-anon-{index}", "user_id": user,
+                "purposes": ["analytics", "marketing", "personalization"],
+                "granted": True, "source": "seeded_social_journey", "mode": "opt_in",
+                "idempotency_key": f"social-device-consent-{user}"})
+            call("POST", "/v1/batch", {"sentAt": f"2026-11-26T10:0{index}:05.000Z", "batch": [
+                {"id": f"soc-device-{kind}-{index}", "type": kind,
+                 "timestamp": f"2026-11-26T10:0{index}:0{offset}.000Z",
+                 "sessionId": f"soc-device-session-{index}", "anonymousId": f"soc-device-anon-{index}",
+                 "userId": user, "properties": props,
+                 "context": {"library": {"name": library, "version": "0.1.0-alpha.0"},
+                             "surface": surface, "schemaVersion": "1.0.0",
+                             "consent": {"purposes": ["analytics", "marketing", "personalization"]},
+                             "sequence": {"event": offset + 1}}}
+                for offset, (kind, props) in enumerate((
+                    ("identify", {"traits": {"name": f"Device user {index + 1}",
+                                            "email": f"device-user-{index + 1}@example.com"}}),
+                    ("login_succeeded", {"method": "password", "deviceId": SHARED_DEVICE}),
+                ))]})
+            deadline = time.monotonic() + 20
+            person = None
+            while time.monotonic() < deadline and person is None:
+                resolved = client.post("/v1/profile/resolve", json={"user_id": user})
+                if resolved.status_code == 200:
+                    person = (resolved.json().get("data") or {}).get("canonical_entity_id")
+                if person is None:
+                    time.sleep(0.25)
+            device_people.append(person)
+            if person:
+                call("POST", "/v1/consent/records", {
+                    "user_id": person, "purposes": ["analytics", "marketing", "personalization"],
+                    "granted": True, "source": "seeded_social_journey", "mode": "opt_in",
+                    "idempotency_key": f"social-device-consent-{person}"})
+        # The second sign-in lands after both people resolve; re-send it so the
+        # device's sightings are inferred with both owners known.
+        call("POST", "/v1/batch", {"sentAt": "2026-11-26T10:05:05.000Z", "batch": [
+            {"id": "soc-device-login-again", "type": "login_succeeded",
+             "timestamp": "2026-11-26T10:05:00.000Z", "sessionId": "soc-device-session-1",
+             "anonymousId": "soc-device-anon-1", "userId": DEVICE_USERS[1][0],
+             "properties": {"method": "password", "deviceId": SHARED_DEVICE},
+             "context": {"library": {"name": DEVICE_USERS[1][2], "version": "0.1.0-alpha.0"},
+                         "surface": "ios", "schemaVersion": "1.0.0",
+                         "consent": {"purposes": ["analytics", "marketing", "personalization"]},
+                         "sequence": {"event": 3}}}]})
+        _wait_for_outbox()
+        time.sleep(1.0)
+        if device_people[0]:
+            frame = call("POST", "/v1/experience360/frames",
+                         {"surfaceId": "social360", "subject": {"kind": "entity", "id": device_people[0]}})
+            frames["social360:shared_device"] = [
+                {"id": s["id"], "state": s["state"], "reasonCodes": s.get("reasonCodes", []),
+                 "evidenceCount": len(s.get("evidenceRefs") or [])} for s in frame["slots"]]
+    return {"steps": steps, "ingest": ingest, "frames": frames, "cycle_path": cycle_path,
+            "device_people": device_people}
 
 
 if __name__ == "__main__":

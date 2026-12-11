@@ -93,10 +93,23 @@ def test_the_recipients_reply_is_a_response_event(journey, key):
     assert slots["response_events"]["evidenceRefs"] >= 1
 
 
+def test_the_delegated_agent_authorship_is_available(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["communications360:agent"]}
+    assert slots["agent_authorship"]["state"] == "available"
+    assert slots["agent_authorship"]["evidenceRefs"] >= 2
+
+
 def test_the_journey_shows_its_communications(journey):
     slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
     assert slots["communications"]["state"] == "available"
     assert slots["communications"]["evidenceRefs"] >= 1
+
+
+def test_the_journey_shows_the_operators_recommended_action(journey):
+    assert journey["diagnostics"]["action_intent_recorded"] is True
+    slots = {slot["id"]: slot for slot in journey["frames"]["journey360"]}
+    assert slots["recommended_actions"]["state"] == "available"
+    assert slots["recommended_actions"]["evidenceRefs"] >= 2
 
 
 def test_the_session_episode_shows_its_communications(journey):
@@ -146,6 +159,16 @@ def test_the_recipients_profile_shows_their_messages(journey):
     assert slots["communications"]["state"] == "available"
     assert "slot_disclosed_limitations" in slots["communications"]["reasonCodes"]
     assert slots["communications"]["evidenceRefs"] >= 1
+
+
+def test_the_customer_account_shows_its_members_messages(journey):
+    slots = {slot["id"]: slot for slot in journey["frames"]["account360"]}
+    comms = slots["communications"]
+    # The account's only member is the recipient; their consent-bound messages
+    # join through the membership edge, with historical membership disclosed.
+    assert comms["state"] == "available", comms["reasonCodes"]
+    assert comms["evidenceRefs"] > 0
+    assert "slot_disclosed_limitations" in comms["reasonCodes"]
 
 
 def test_slot_acceptance_proofs_hold(journey):

@@ -699,6 +699,68 @@ def _intent_record_output(record: CommerceIntentRecord) -> dict[str, Any]:
     }
 
 
+def _live_offers(offers: list[Any]) -> list[CommerceOfferRecord]:
+    return [
+        offer for offer in offers
+        if isinstance(offer, CommerceOfferRecord) and offer.lifecycle_state == "active"
+    ]
+
+
+def _offer_terms_reported(offers: list[Any]) -> bool:
+    """Every live offer states both its price and whether it is for sale."""
+    live = _live_offers(offers)
+    return bool(live) and all(
+        offer.price_amount is not None
+        and offer.price_currency is not None
+        and offer.available_for_sale is not None
+        for offer in live
+    )
+
+
+def _offer_terms_output(offers: list[Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Per-offer availability and price, exactly as each provider snapshot said."""
+    live = _live_offers(offers)
+    reported = _offer_terms_reported(offers)
+    if not reported:
+        # Terms are reported per offer or not at all: a partial set is not a
+        # price or availability answer for the subject.
+        return (
+            {"state": "unknown", "reasonCode": _AVAILABILITY_UNKNOWN},
+            {"state": "unknown", "reasonCode": _OFFER_PRICE_UNKNOWN},
+        )
+    availability = {
+        "state": "observed",
+        "basis": "provider_snapshot_available_for_sale",
+        "sellableOfferCount": sum(1 for offer in live if offer.available_for_sale is True),
+        "liveOfferCount": len(live),
+        "offers": [
+            {
+                "offerId": offer.offer_id,
+                "availableForSale": offer.available_for_sale,
+                "inventoryQuantity": offer.inventory_quantity,
+                "observedAt": offer.observed_at.isoformat(),
+                "sourceRevisionId": offer.source_revision_id,
+            }
+            for offer in live
+        ],
+    }
+    price = {
+        "state": "observed",
+        "basis": "provider_snapshot_offer_price",
+        "offers": [
+            {
+                "offerId": offer.offer_id,
+                "amount": offer.price_amount,
+                "currency": offer.price_currency,
+                "observedAt": offer.observed_at.isoformat(),
+                "sourceRevisionId": offer.source_revision_id,
+            }
+            for offer in live
+        ],
+    }
+    return availability, price
+
+
 def _availability_catalog_record_output(
     record: CommerceProductRecord | CommerceOfferRecord,
     *,
@@ -1778,7 +1840,9 @@ class Commerce360Provider:
         offers = catalog.get("offers", [])
         has_exact_catalog_evidence = product is not None or bool(offers)
         availability_price_state = (
-            "degraded"
+            "available"
+            if state == "available" and _offer_terms_reported(offers)
+            else "degraded"
             if state in {"available", "degraded"} and has_exact_catalog_evidence
             else "unknown"
         )
@@ -2240,6 +2304,7 @@ class Commerce360Provider:
                     if catalog_reason:
                         reason_codes.append(catalog_reason)
                     reason_codes.append(_AVAILABILITY_PRICE_PARTIAL)
+                availability_terms, price_terms = _offer_terms_output(offers)
                 content = _slot_content(
                     state=state,
                     request=request,
@@ -2247,8 +2312,8 @@ class Commerce360Provider:
                     as_of=as_of,
                     joinBasis=catalog.get("join_basis"),
                     catalogLifecycleRecords=catalog_records,
-                    availability={"state": "unknown", "reasonCode": _AVAILABILITY_UNKNOWN},
-                    price={"state": "unknown", "reasonCode": _OFFER_PRICE_UNKNOWN},
+                    availability=availability_terms,
+                    price=price_terms,
                     sourceCompleteness=catalog.get("sourceCompleteness", "unknown"),
                     freshness={
                         "state": "unknown",
@@ -2679,6 +2744,31 @@ class Commerce360Provider:
                     )
                 )
 
+        if states.get("availability_price") == "available":
+            for offer in _live_offers(offers):
+                refs = _parse_evidence_refs(
+                    [ref.model_dump(mode="json") for ref in offer.evidence_refs]
+                )
+                if not refs:
+                    continue
+                claims.append(
+                    ClaimEnvelope(
+                        id=_stable_id(
+                            "commerce.availability_price.offer_terms",
+                            f"{offer.tenant_id}:offer:{offer.offer_id}:{offer.source_revision_id}",
+                        ),
+                        kind="commerce_offer_terms_observation",
+                        subject=request.subject,
+                        evidenceRefs=refs,
+                        claims=[
+                            f"provider snapshot {offer.source_revision_id} reports offer "
+                            f"{offer.offer_id} at {offer.price_amount} {offer.price_currency}, "
+                            + ("available for sale" if offer.available_for_sale else "not available for sale")
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=["availability_price"],
+                    )
+                )
         if states.get("availability_price") == "degraded":
             lifecycle_records: list[CommerceProductRecord | CommerceOfferRecord] = []
             if product is not None:

@@ -60,7 +60,10 @@ _SCAN_FILES = (BACKEND / "shared" / "projection_engine" / "composition.py",)
 _PATTERNS = (
     re.compile(r"currency"),
     re.compile(r"exchange_rate"),
-    re.compile(r"conversion_rate"),
+    # Currency-qualified only: a bare ``conversion_rate`` is the funnel
+    # metric (conversions per entity) that the geo summary publishes, not FX.
+    re.compile(r"(?:fx|usd|fiat|crypto)_conversion"),
+    re.compile(r"conversion_rates?_(?:to|from|for)_[a-z]{3}\b"),
     re.compile(r"fx_rate"),
     re.compile(r"fx_provider"),
     re.compile(r"fx_snapshot"),

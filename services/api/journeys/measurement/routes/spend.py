@@ -12,12 +12,17 @@ from pydantic import BaseModel, Field
 
 from shared.common.common import APIResponse, BadRequestError
 from shared.logger.logger import get_logger
+from journeys.measurement.repositories.spend_coverage_repo import (
+    SpendCoverageRepository,
+    parse_bound,
+)
 from journeys.measurement.repositories.spend_repo import SpendRepository
 
 logger = get_logger("aether.measurement.routes.spend")
 router = APIRouter(prefix="/v1/spend", tags=["Spend"])
 
 _spend_repo = SpendRepository()
+_spend_coverage = SpendCoverageRepository()
 
 
 def _require_tenant(request: Request):
@@ -56,8 +61,23 @@ class SpendRecordInput(BaseModel):
     idempotency_key: Optional[str] = None
 
 
+class SpendCoverageInput(BaseModel):
+    """The importer attests the ledger holds the campaign's complete spend.
+
+    Campaign-wide: every platform the campaign spent on during
+    ``[covered_from, covered_through)`` is in the spend ledger once this
+    import lands. Campaign360 treats spend as complete only inside such a
+    window; rows without one stay observations.
+    """
+
+    campaign_id: str = Field(..., min_length=1, max_length=200)
+    covered_from: str = Field(..., description="ISO datetime with offset (inclusive)")
+    covered_through: str = Field(..., description="ISO datetime with offset (exclusive)")
+
+
 class SpendImportRequest(BaseModel):
     records: list[SpendRecordInput] = Field(..., min_length=1, max_length=500)
+    coverage: list[SpendCoverageInput] = Field(default_factory=list, max_length=50)
 
 
 @router.get("")
@@ -97,6 +117,15 @@ async def import_spend(request: Request, body: SpendImportRequest):
     tenant = _require_tenant(request)
     imported = 0
     errors: list[str] = []
+    coverage_windows: list[tuple[str, datetime, datetime]] = []
+    for cov in body.coverage:
+        covered_from = parse_bound(cov.covered_from)
+        covered_through = parse_bound(cov.covered_through)
+        if covered_from is None or covered_through is None or covered_through <= covered_from:
+            raise BadRequestError(
+                "coverage needs timezone-aware covered_from < covered_through"
+            )
+        coverage_windows.append((cov.campaign_id, covered_from, covered_through))
 
     for rec in body.records:
         try:
@@ -151,10 +180,36 @@ async def import_spend(request: Request, body: SpendImportRequest):
         except Exception as exc:
             errors.append(str(exc)[:200])
 
+    # A partial import cannot attest completeness: coverage is recorded only
+    # when every record in this request landed.
+    attested: list[dict] = []
+    coverage_state = "not_requested"
+    if coverage_windows:
+        coverage_state = "rejected_incomplete_import"
+        if not errors and imported == len(body.records):
+            for campaign_id, covered_from, covered_through in coverage_windows:
+                record_count = sum(1 for rec in body.records if rec.campaign_id == campaign_id)
+                row = await _spend_coverage.attest(
+                    tenant.tenant_id,
+                    campaign_id,
+                    covered_from=covered_from,
+                    covered_through=covered_through,
+                    source="spend_import",
+                    spend_record_count=record_count,
+                )
+                attested.append({
+                    "attestation_id": row.get("id"),
+                    "campaign_id": campaign_id,
+                    "covered_from": row.get("covered_from"),
+                    "covered_through": row.get("covered_through"),
+                })
+            coverage_state = "attested"
+
     return APIResponse(data={
         "imported": imported,
         "total": len(body.records),
         "errors": errors,
+        "coverage": {"state": coverage_state, "attestations": attested},
     }).to_dict()
 
 

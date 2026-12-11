@@ -1,0 +1,304 @@
+"""WO-13 shared agent timeline: proven links, candidates and gaps side by side."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Optional
+
+import pytest
+
+from actions.agent_attribution.timeline import (
+    NEAR_IN_TIME_GAP,
+    UNBOUND_AGENT_GAP,
+    build_agent_timeline,
+    wallet_ref,
+)
+
+T = "tenant-a"
+PERSON = "person-1"
+WALLET = "0xAbCdEf0000000000000000000000000000000001"
+
+
+def _node(obs_id: str, role: str, at: str, *, kind: str = "record", family: str = "x",
+          actors: Optional[list[str]] = None) -> dict[str, Any]:
+    return {"observation_id": obs_id, "source_role": role, "provider": family, "kind": kind,
+            "provider_family": family, "occurred_at": at, "actor_refs": actors or []}
+
+
+def _link(vid: str, a: str, b: str, status: str, cls: str, key: str) -> dict[str, Any]:
+    return {"verdict_id": vid, "from": a, "to": b, "status": status, "evidence_class": cls,
+            "key_kind": key, "supporting_keys": [key], "reason": f"matched_{key}"}
+
+
+class FakeReads:
+    def __init__(self) -> None:
+        self.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"},
+                       {"agent_entity_id": "agent-grok", "attribution_class": "direct"},
+                       {"agent_entity_id": "agent-unbound", "attribution_class": "direct"}]
+        self.refs: dict[str, Optional[set[tuple[str, str]]]] = {
+            "agent-claude": {("claude", "claude-src-1")}, "agent-grok": {("grok", "grok-src-1")},
+            "agent-unbound": set()}
+        self.tasks = [
+            {"task_ref": "t-claude", "agent_ref": "claude-src-1", "agent_platform": "claude",
+             "issued_at": "2026-12-01T10:00:00+00:00", "declared_principal_ref": PERSON},
+            {"task_ref": "t-grok", "agent_ref": "grok-src-1", "agent_platform": "grok",
+             "issued_at": "2026-12-01T11:00:00+00:00"},
+            # Reported under a ref no binding names: must not attach to any agent.
+            {"task_ref": "t-stray", "agent_ref": "someone-else", "agent_platform": "deepseek",
+             "issued_at": "2026-12-01T12:00:00+00:00"},
+        ]
+        self.wallets: Optional[set[str]] = {WALLET}
+        self.chains: dict[str, Optional[dict[str, Any]]] = {
+            "t-claude": {
+                "observations": [
+                    _node("aether_mcp:task:t-claude", "agent_runtime", "2026-12-01T10:00:00+00:00",
+                          kind="task_registered", family="aether_mcp"),
+                    _node("claude:report:1", "agent_runtime", "2026-12-01T10:01:00+00:00", family="claude"),
+                    _node("hl:fill:1", "system_of_record", "2026-12-01T10:02:00+00:00", family="hyperliquid",
+                          actors=[f"wallet:{WALLET}"]),
+                    _node("pm:fill:9", "system_of_record", "2026-12-01T10:03:00+00:00", family="polymarket",
+                          actors=["wallet:0x9999999999999999999999999999999999999999"]),
+                ],
+                "proven_links": [
+                    _link("v1", "claude:report:1", "aether_mcp:task:t-claude", "linked",
+                          "DETERMINISTIC_BINDING", "aether_correlation_token"),
+                    _link("v2", "claude:report:1", "hl:fill:1", "linked",
+                          "DETERMINISTIC_BINDING", "aether_correlation_token"),
+                    _link("v3", "pm:fill:9", "aether_mcp:task:t-claude", "linked",
+                          "DETERMINISTIC_BINDING", "aether_correlation_token"),
+                ],
+                "unproven_links": [
+                    _link("v4", "hl:fill:1", "hl:fill:2", "candidate", "TEMPORALLY_CORRELATED", "time_window"),
+                    _link("v5", "pm:fill:9", "shop:order:3", "candidate", "TENANT_DECLARED",
+                          "declared_object_ref"),
+                ],
+                "gaps": ["no authority record is linked: what the agent was allowed to do is unknown"],
+                "truncated": False,
+            },
+            "t-grok": {
+                "observations": [
+                    _node("aether_mcp:task:t-grok", "agent_runtime", "2026-12-01T11:00:00+00:00",
+                          kind="task_registered", family="aether_mcp"),
+                    _node("grok:report:1", "agent_runtime", "2026-12-01T11:05:00+00:00", family="grok"),
+                ],
+                "proven_links": [_link("v6", "grok:report:1", "aether_mcp:task:t-grok", "linked",
+                                       "DETERMINISTIC_BINDING", "aether_correlation_token")],
+                "unproven_links": [], "gaps": [], "truncated": False,
+            },
+        }
+        self.calls: list[tuple[str, Any]] = []
+
+    async def agents_for_principal(self, tenant_id, principal, limit):
+        assert tenant_id == T and principal == PERSON
+        return list(self.agents), False
+
+    async def source_refs_for_agent(self, tenant_id, agent):
+        return self.refs.get(agent)
+
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
+        self.calls.append(("tasks", frozenset(refs)))
+        return [t for t in self.tasks if t["agent_ref"] in refs], False
+
+    async def chain_for_task(self, tenant_id, task_ref):
+        return self.chains.get(task_ref)
+
+    async def proven_wallets(self, tenant_id, principal):
+        return self.wallets
+
+
+def _run(reads: FakeReads, **kw: Any) -> dict[str, Any]:
+    return asyncio.run(build_agent_timeline(T, reads, **kw)).to_dict()
+
+
+def _row(result: dict[str, Any], row_id: str) -> dict[str, Any]:
+    return next(r for r in result["rows"] if r["row_id"] == row_id)
+
+
+def test_person_timeline_shows_proven_reported_and_nearby_side_by_side() -> None:
+    result = _run(FakeReads(), principal_entity_id=PERSON)
+    ids = [r["row_id"] for r in result["rows"]]
+    assert "task:t-claude" in ids and "task:t-grok" in ids
+    assert "task:t-stray" not in ids  # unbound source ref never attaches
+    # A Claude report corroborated by an independent venue fill.
+    assert _row(result, "obs:claude:report:1")["link"] == "reported_corroborated"
+    assert _row(result, "obs:hl:fill:1")["link"] == "proven"
+    assert _row(result, "obs:hl:fill:1")["kind"] == "effect"
+    # Grok has no telemetry feed: its own report stays a claim.
+    assert _row(result, "obs:grok:report:1")["link"] == "reported_unverified"
+    # Time-only join: listed beside the task, never as caused by it.
+    nearby = _row(result, "verdict:v4")
+    assert nearby["link"] == "near_in_time_not_linked" and nearby["gap"] == NEAR_IN_TIME_GAP
+    assert _row(result, "verdict:v5")["link"] == "candidate"
+    assert result["counts"]["near_in_time_not_linked"] == 1
+    assert any(g["kind"] == "chain_role_missing" for g in result["gaps"])
+
+
+def test_wallet_control_requires_a_signature_proof_bound_to_the_person() -> None:
+    result = _run(FakeReads(), principal_entity_id=PERSON)
+    hl = _row(result, "obs:hl:fill:1")["wallets"]
+    pm = _row(result, "obs:pm:fill:9")["wallets"]
+    assert hl == [{"wallet": wallet_ref(WALLET), "relationship": "controlled_by_person",
+                   "basis": "active wallet-signature proof bound to the person"}]
+    assert pm[0]["relationship"] == "used_in_task"
+
+
+def test_unreadable_wallet_proofs_never_imply_control() -> None:
+    reads = FakeReads()
+    reads.wallets = None
+    result = _run(reads, principal_entity_id=PERSON)
+    assert _row(result, "obs:hl:fill:1")["wallets"][0]["relationship"] == "used_in_task"
+    assert any(g["kind"] == "wallet_proofs_unreadable" for g in result["gaps"])
+
+
+def test_agent_without_exact_binding_is_a_gap() -> None:
+    result = _run(FakeReads(), principal_entity_id=PERSON)
+    gap = next(g for g in result["gaps"] if g.get("agent_entity_id") == "agent-unbound")
+    assert gap == {"kind": "agent_unbound", "agent_entity_id": "agent-unbound", "reason": UNBOUND_AGENT_GAP}
+
+
+def test_unreadable_binding_is_reported_not_skipped_silently() -> None:
+    reads = FakeReads()
+    reads.refs["agent-grok"] = None
+    result = _run(reads, principal_entity_id=PERSON)
+    assert not any(r["agent_entity_id"] == "agent-grok" for r in result["rows"])
+    assert {"kind": "agent_binding_unreadable", "agent_entity_id": "agent-grok"} in result["gaps"]
+
+
+def test_agent_view_is_the_same_rows_filtered_to_one_agent() -> None:
+    person = _run(FakeReads(), principal_entity_id=PERSON)
+    agent = _run(FakeReads(), principal_entity_id=PERSON, agent_entity_id="agent-claude")
+    assert agent["rows"] == [r for r in person["rows"] if r["agent_entity_id"] == "agent-claude"]
+
+
+def test_agent_view_without_principal_shows_no_wallet_control() -> None:
+    result = _run(FakeReads(), agent_entity_id="agent-claude")
+    assert all(w["relationship"] == "used_in_task"
+               for r in result["rows"] for w in r.get("wallets") or [])
+
+
+def test_agent_outside_principal_lineage_is_a_gap() -> None:
+    result = _run(FakeReads(), principal_entity_id=PERSON, agent_entity_id="agent-other")
+    assert result["rows"] == []
+    assert result["gaps"] == [{"kind": "agent_not_in_principal_lineage", "agent_entity_id": "agent-other"}]
+
+
+def test_missing_chain_is_a_gap_and_truncation_propagates() -> None:
+    reads = FakeReads()
+    reads.chains["t-grok"] = None
+    reads.chains["t-claude"]["truncated"] = True
+    result = _run(reads, principal_entity_id=PERSON)
+    assert {"kind": "task_chain_unavailable", "task_ref": "t-grok"} in result["gaps"]
+    assert result["truncated"] is True
+
+
+def test_temporally_correlated_proven_link_is_ignored_as_proof() -> None:
+    reads = FakeReads()
+    reads.chains["t-grok"]["observations"].append(
+        _node("shop:order:7", "system_of_record", "2026-12-01T11:06:00+00:00", family="shopify"))
+    reads.chains["t-grok"]["proven_links"].append(
+        _link("v7", "grok:report:1", "shop:order:7", "linked", "TEMPORALLY_CORRELATED", "time_window"))
+    result = _run(reads, principal_entity_id=PERSON)
+    assert _row(result, "obs:grok:report:1")["link"] == "reported_unverified"
+    assert "obs:shop:order:7" not in [r["row_id"] for r in result["rows"]]
+
+
+def test_subject_is_required() -> None:
+    with pytest.raises(ValueError):
+        asyncio.run(build_agent_timeline(T, FakeReads()))
+
+
+def test_wallet_ref_normalises_hex_case_only() -> None:
+    assert wallet_ref("0xABC") == "wallet:0xabc"
+    assert wallet_ref("wallet:So1anaBase58") == "wallet:So1anaBase58"
+
+
+# ── production read adapter ────────────────────────────────────────────────
+
+from types import SimpleNamespace  # noqa: E402
+
+from actions.agent_attribution.reads import GovernedTimelineReads  # noqa: E402
+
+
+class _Repo:
+    def __init__(self, rows: list[dict[str, Any]], fail: bool = False) -> None:
+        self.rows, self.fail, self.seen = rows, fail, []
+
+    async def find_many(self, filters: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+        self.seen.append(filters)
+        if self.fail:
+            raise RuntimeError("down")
+        return [r for r in self.rows if all(r.get(k) == v for k, v in filters.items())][:limit]
+
+
+class _Links:
+    def __init__(self, links: list[Any], fail: bool = False) -> None:
+        self.links, self.fail = links, fail
+
+    async def list_links(self, tenant_id: str, *, subject_id: str, active_only: bool) -> list[Any]:
+        if self.fail:
+            raise RuntimeError("down")
+        return [link for link in self.links if link.subject_id == subject_id]
+
+
+def _link_row(account: str, method: str, *, subject: str = PERSON, proof: Optional[str] = "ev-1") -> Any:
+    return SimpleNamespace(tenant_id=T, subject_id=subject, account_ref=account,
+                           method=SimpleNamespace(value=method), proof_evidence_id=proof)
+
+
+def test_adapter_binds_only_active_tenant_admin_refs() -> None:
+    bindings = _Repo([
+        {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
+         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-1",
+         "source_namespace": "Anthropic"},
+        {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
+         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-4"},
+        {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
+         "binding_authority": "reviewer_continuity", "source_agent_ref": "src-2"},
+        {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "revoked",
+         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-3"},
+    ])
+    reads = GovernedTimelineReads(bindings=bindings)
+    assert asyncio.run(reads.source_refs_for_agent(T, "a1")) == {("anthropic", "src-1")}
+    assert asyncio.run(GovernedTimelineReads(bindings=_Repo([], fail=True)).source_refs_for_agent(T, "a1")) is None
+
+
+def test_adapter_wallet_control_needs_signature_method_and_evidence() -> None:
+    links = _Links([
+        _link_row("0xAAA", "wallet_proof"),
+        _link_row("0xBBB", "credential"),
+        _link_row("0xCCC", "wallet_proof", proof=None),
+        _link_row("0xDDD", "wallet_proof", subject="someone-else"),
+    ])
+    assert asyncio.run(GovernedTimelineReads(links=links).proven_wallets(T, PERSON)) == {"wallet:0xaaa"}
+    assert asyncio.run(GovernedTimelineReads(links=_Links([], fail=True)).proven_wallets(T, PERSON)) is None
+
+
+def test_adapter_task_lookup_is_tenant_scoped_and_reports_truncation() -> None:
+    tasks = _Repo([{"tenant_id": T, "agent_ref": "src-1", "task_ref": f"t{i}", "issued_at": f"2026-12-0{i}"}
+                   for i in range(1, 5)] + [{"tenant_id": "other", "agent_ref": "src-1", "task_ref": "x"}])
+    rows, truncated = asyncio.run(GovernedTimelineReads(tasks=tasks).tasks_for_agent_refs(T, {"src-1"}, 3))
+    assert truncated is True and len(rows) == 3 and all(r["tenant_id"] == T for r in rows)
+
+
+def test_adapter_unavailable_chain_is_none() -> None:
+    class _Boom:
+        async def chain_for_task(self, tenant_id: str, task_ref: str) -> Any:
+            raise RuntimeError("down")
+
+    assert asyncio.run(GovernedTimelineReads(correlation=_Boom()).chain_for_task(T, "t1")) is None
+
+
+def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
+    """Claude's agent-1 and Grok's agent-1 are different agents."""
+    reads = FakeReads()
+    reads.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"}]
+    reads.refs = {"agent-claude": {("claude", "agent-1")}}
+    reads.tasks = [
+        {"task_ref": "t-claude", "agent_ref": "agent-1", "agent_platform": "claude",
+         "issued_at": "2026-12-01T10:00:00+00:00"},
+        {"task_ref": "t-grok", "agent_ref": "agent-1", "agent_platform": "grok",
+         "issued_at": "2026-12-01T11:00:00+00:00"},
+    ]
+    result = _run(reads, principal_entity_id=PERSON)
+    task_rows = {r["row_id"] for r in result["rows"] if r["kind"] == "task"}
+    assert task_rows == {"task:t-claude"}

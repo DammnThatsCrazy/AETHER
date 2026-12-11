@@ -824,8 +824,16 @@ class AttributionRunRepository:
                 run_id for run_id, run in _local_runs.items()
                 if run.get("tenant_id") == tenant_id and run.get("is_active")
             }
+            # Project the run fields the SQL path joins (model type/version and
+            # run completion), so local credits carry the same shape.
             credits = [
-                c for c in _local_credits
+                {
+                    **c,
+                    "model_type": _local_runs[c["attribution_run_id"]].get("model_type"),
+                    "model_version": _local_runs[c["attribution_run_id"]].get("model_version"),
+                    "run_completed_at": _local_runs[c["attribution_run_id"]].get("completed_at"),
+                }
+                for c in _local_credits
                 if c.get("tenant_id") == tenant_id
                 and c.get("attribution_run_id") in active_run_ids
                 and c.get("campaign_id") == campaign_id

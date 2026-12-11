@@ -471,7 +471,9 @@ class SemanticEmbeddingMetadataRepository:
         if warnings:
             state = "degraded"
         elif resolved:
-            state = "degraded"  # producer metadata is explicit but artifact existence is unverified
+            # Every reported row joined its cards and write-time policy on an
+            # untruncated page; vector existence stays a disclosed limitation.
+            state = "available"
         else:
             state = "unknown"  # no vector producer inventory is connected to this authority
         return MemoryAuthorityRead(

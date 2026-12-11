@@ -1873,7 +1873,7 @@ async def test_influence_paths_join_exact_graph_edges_to_tenant_fidelity_and_pre
 
     section = result.sections[0]
     assert section.id == "influence"
-    assert section.state == "degraded"
+    assert section.state == "available"  # every hop measured; completeness/freshness disclosed
     assert section.canonicalAuthorityRefs == [
         "computation",
         "graph",

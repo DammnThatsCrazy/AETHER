@@ -21,7 +21,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Experience 360 commerce paragraph for campaign scope validation and profile alias reads.'}
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:75fecfcdf189e451163f4bde1b2cc57167e6a7a2365bfea921c07caed8649374"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5dc2cf971ba104798b68821c8e57e70f78cc97fd152b3b33dd250109295b92f2"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/economic.py": "sha256:97ae74cc0595758a6bfc23ff9be140a442dd445ca193ea84b5df63327c3de976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -31,16 +31,16 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
-  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
-  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
+  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
+  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/value/commerce/": "sha256:410c19ee54f302729a807b15d5f4cadf11caf559e713858b02b039fdc22d3891"
+  "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:8f8c390eae741b8083b30fe6dfcc448d685a0aac8203230885e8f23f4fdd06e6"
+  "services/api/value/economic/economic360_provider.py": "sha256:7fc964f1a13ebefe1e1d71e8b328f0a61067f553c1b2c8ac72d31fdf0c1a1b64"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"
@@ -99,18 +99,19 @@ tenant with any unrecoverable event keeps its legacy rows, and cleanup only
 removes a legacy row whose qualified replacement exists, so a product whose
 events expired under Bronze retention is kept. This projection does not add checkout, payment, price/availability,
 or execution authority to the agentic commerce control plane. The
-`availability_price` slot now exposes exact catalog lifecycle revisions and
-provenance as partial context; inventory availability, current offer price,
-and freshness remain unknown until their canonical authorities and joins exist.
+`availability_price` slot exposes exact catalog lifecycle revisions and
+provenance. Provider product syncs (Shopify, Stripe, WooCommerce, TikTok Shop) now carry each variant's price, currency, `available` flag and stock onto its offer revision, so `availability_price` is available when every live offer reports its terms: a provider snapshot at the revision's `observedAt`, not a live inventory or pricing feed. A partial set stays degraded with price and availability unknown.
 
-Commerce360 also has a partial `intent` path for explicit declarations against
+Commerce360 also has an `intent` path for explicit declarations against
 an exact tenant-owned product or offer. `POST /v1/commerce/intents` requires
 `commerce:write` and an authenticated human principal; it stores immutable,
 idempotent revisions with actor, effective and observed times, and evidence.
 Views, cart changes, checkout starts, and payment attempts do not create an
-intent. Agent-authored declarations, commerce/SKU/checkout subjects, and a
-source freshness timestamp remain unsupported, so the projection does not grant
-purchase or execution authority and the slot remains partial.
+intent. The routes mount behind `IG_COMMERCE_LAYER` (on in staging, off in
+production). The slot reads available when a declaration exists for the exact
+product or offer; it discloses, rather than gates on, the limits: agent-authored
+declarations, SKU/checkout subjects and a freshness threshold are not read, and
+the projection never grants purchase or execution authority.
 
 Agent360's capabilities slot exposes bounded persisted `capability.invoke`
 policy evaluations with exact Agent, capability, grant reference, outcome, and
@@ -287,6 +288,11 @@ PaymentIntents map to a specific Web2 rail only when one explicit payment
 method is present; unknown or ambiguous method types remain unclassified.
 Stripe crypto-onramp evidence joins only when metadata supplies an exact
 commerce order reference and the source supplies a valid fiat amount/currency.
+Signed Stripe subscription events are account contract records
+(`value/commerce/subscription_contracts.py`), never funding sessions; they carry
+no amounts and bind to an account only through the tenant's exact
+`metadata.aether_account_id` tag. Event ordering and the write are one
+compare-and-set, so overlapping deliveries cannot let an older event land last.
 Value360 labels Web2 only for explicit supported card, ACH, wire, SEPA, or
 bank-transfer rails. It labels Web3 only when an exact linked payment has an
 explicit crypto flow or on-chain rail, a complete native amount/asset/chain

@@ -1202,13 +1202,25 @@ def _render_memory_slots(
         embedding_state = "unknown"
         embedding_items = []
         embedding_refs = []
+    embeddings_complete_read = bool(
+        embedding_items and read.embeddings_complete and not embedding_join_incomplete
+    )
     if embedding_items:
-        embedding_state = "degraded"
+        # A complete exact read (every reported row joined its cards and
+        # write-time policy, nothing truncated) is available; vector existence,
+        # provider inventory and freshness stay disclosed limitations.
+        embedding_state = "available" if embeddings_complete_read else "degraded"
     embedding_content = _slot_content(
         state=embedding_state,
-        coverage="partial" if embedding_items else "unknown",
+        coverage=(
+            "complete_for_reported_embedding_metadata"
+            if embeddings_complete_read
+            else "partial" if embedding_items else "unknown"
+        ),
         reason=(
-            "explicit_embedding_metadata_reports_joined_to_cards_but_vector_existence_unverified"
+            "explicit_embedding_metadata_reports_joined_to_cards_and_write_time_policy"
+            if embeddings_complete_read
+            else "explicit_embedding_metadata_reports_joined_to_cards_but_read_incomplete"
             if embedding_items
             else "embedding_provider_inventory_or_vector_store_authority_unavailable"
         ),

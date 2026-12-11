@@ -956,7 +956,8 @@ async def test_context_card_and_embedding_metadata_have_exact_writer_reader_and_
     )
     assert await embeddings.create(metadata) == metadata
     embedding_page = await embeddings.read_for_subject(TENANT, ENTITY, offset=0, limit=20)
-    assert embedding_page.embeddings_state == "degraded"
+    assert embedding_page.embeddings_state == "available"
+    assert embedding_page.embeddings_complete is True
     assert len(embedding_page.embeddings) == 1
     assert embedding_page.embeddings[0].artifact_verification_state == "unknown"
     assert {ref.id for ref in embedding_page.embeddings[0].evidence_refs} == {
@@ -983,11 +984,29 @@ async def test_context_card_and_embedding_metadata_have_exact_writer_reader_and_
     sections = _sections(projected)
     assert sections["cards"].state == "available"
     assert sections["cards"].content["items"][0]["sourceMemoryIds"] == [memory_id]
-    assert sections["embeddings_meta"].state == "degraded"
+    assert sections["embeddings_meta"].state == "available"
+    assert sections["embeddings_meta"].content["reason"] == (
+        "explicit_embedding_metadata_reports_joined_to_cards_and_write_time_policy"
+    )
+    assert sections["embeddings_meta"].content["vectorArtifactExistence"] == "not_independently_verified"
     item = sections["embeddings_meta"].content["items"][0]
     assert item["artifactVerificationState"] == "unknown"
     assert item["dimensions"] == 384
     assert sections["evidence_trace"].content["evidenceRefs"]
+
+    # A reported row whose write-time policy no longer joins makes the read
+    # incomplete: the joined row is still shown, but the slot stays degraded.
+    import copy
+
+    stored_rows = embeddings._records.rows
+    orphan = copy.deepcopy(stored_rows[0])
+    payload = orphan.get("payload") if isinstance(orphan.get("payload"), dict) else orphan
+    payload["embedding_id"] = "embedding-meta-orphan-0001"
+    stored_rows.append(orphan)
+    incomplete = await embeddings.read_for_subject(TENANT, ENTITY, offset=0, limit=20)
+    assert incomplete.embeddings_state == "degraded"
+    assert incomplete.embeddings_complete is False
+    assert len(incomplete.embeddings) == 1
 
 
 async def test_context_card_and_embedding_writers_fail_closed_on_wrong_tenant_source() -> None:

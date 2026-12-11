@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:75fecfcdf189e451163f4bde1b2cc57167e6a7a2365bfea921c07caed8649374"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:5dc2cf971ba104798b68821c8e57e70f78cc97fd152b3b33dd250109295b92f2"
 ---
 
 # 360 System Blueprint
@@ -162,10 +162,10 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, 11 carry a build gap and 129 carry only
+Of 196 required slots, none carries a build gap and 140 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
-with evidence (the WO-08 slot acceptance ledger). **11 of 18 surfaces**
+with evidence (the WO-08 slot acceptance ledger). **All 18 surfaces**
 have no build gap today.
 
 | Surface | Required | Build gaps | Slots with a build gap | Disclosure only |
@@ -175,18 +175,18 @@ have no build gap today.
 | Episode360 | 11 | 0 | none | 7 |
 | Profile360 | 13 | 0 | none | 9 |
 | Identity360 | 10 | 0 | none | 2 |
-| Journey360 | 11 | 1 | stages | 8 |
+| Journey360 | 11 | 0 | none | 9 |
 | Communications360 | 11 | 0 | none | 8 |
-| Risk360 | 12 | 2 | agent_amplification, source_trust | 10 |
-| Value360 | 11 | 1 | reconciliation | 10 |
+| Risk360 | 12 | 0 | none | 12 |
+| Value360 | 11 | 0 | none | 11 |
 | Social360 | 10 | 0 | none | 7 |
-| Campaign360 | 11 | 1 | performance | 5 |
-| Signals360 | 10 | 2 | evidence_trace, freshness | 8 |
-| Account360 | 11 | 2 | communications, value | 7 |
+| Campaign360 | 11 | 0 | none | 6 |
+| Signals360 | 10 | 0 | none | 10 |
+| Account360 | 11 | 0 | none | 9 |
 | Location360 | 11 | 0 | none | 8 |
 | Workflow360 | 11 | 0 | none | 8 |
 | Memory360 | 10 | 0 | none | 4 |
-| Commerce360 | 11 | 2 | availability_price, intent | 5 |
+| Commerce360 | 11 | 0 | none | 7 |
 | Support360 | 10 | 0 | none | 10 |
 
 Communications360 response events also expose explicit `In-Reply-To` associations

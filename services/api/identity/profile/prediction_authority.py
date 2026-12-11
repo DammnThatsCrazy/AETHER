@@ -29,6 +29,7 @@ TABLE_NAME = "profile_prediction_outputs"
 MAX_PROFILE_PREDICTION_STATES = 20
 MAX_PROFILE_PREDICTION_EVIDENCE_REFS = 20
 MAX_PROFILE_PREDICTION_EVIDENCE_EVENTS = 1_000
+STAGE_STATE_PREFIX = "stage:"
 MAX_PROFILE_PREDICTION_READ = 100
 MAX_PROFILE_PREDICTION_AGE = timedelta(hours=24)
 PROFILE_FUTURE_STATE_SCHEMA_VERSION = "profile_future_state.v1"
@@ -119,7 +120,7 @@ class ProfilePredictionOutput(BaseModel):
     valid_until: datetime
     states: list[FutureStatePrediction] = Field(min_length=1, max_length=MAX_PROFILE_PREDICTION_STATES)
     evidence_refs: list[PredictionAuthorityEvidence] = Field(
-        min_length=3, max_length=MAX_PROFILE_PREDICTION_EVIDENCE_REFS + 3
+        min_length=3, max_length=MAX_PROFILE_PREDICTION_EVIDENCE_REFS + 4
     )
 
     @model_validator(mode="after")
@@ -416,6 +417,81 @@ class ProfilePredictionOutputRepository(TypedTableRepository):
         return decoded[:bounded], len(decoded) > bounded
 
 
+
+async def _crosswalked_source_events(
+    analytics: Any, tenant_id: str, entity_id: str, *, limit: int
+) -> Optional[list[dict[str, Any]]]:
+    """Analytics events recorded under SDK user ids that resolve to ``entity_id``.
+
+    Returns ``None`` when the crosswalk or event read is unavailable or
+    truncated, so callers fall back to canonical-only evidence. Rows must be
+    tenant-scoped and either unstamped or stamped to this exact entity.
+    """
+    try:
+        from identity.identity.profile_identity import resolved_sdk_user_ids
+
+        crosswalk = await resolved_sdk_user_ids(tenant_id, entity_id)
+    except Exception:  # noqa: BLE001 - crosswalk unavailable stays canonical-only
+        return None
+    if not crosswalk.available or crosswalk.truncated:
+        return None
+    rows: list[dict[str, Any]] = []
+    for user_id in crosswalk.user_ids:
+        try:
+            found = await analytics.query_events(tenant_id, {"user_id": user_id}, limit=limit + 1)
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(found, list) or len(found) > limit:
+            return None
+        for row in found:
+            if (
+                not isinstance(row, dict)
+                or row.get("tenant_id") != tenant_id
+                or row.get("user_id") != user_id
+                or not str(row.get("event_id") or "").strip()
+            ):
+                continue
+            stamped = str(row.get("canonical_entity_id") or "")
+            if stamped and stamped != entity_id:
+                continue
+            rows.append(row)
+        if len(rows) > limit:
+            return None
+    return rows
+
+
+async def _stage_state_evidence(
+    tenant_id: str, stage_ids: list[str]
+) -> tuple[Optional[PredictionAuthorityEvidence], str]:
+    """Bind ``stage:<id>`` states to the tenant's current journey stage taxonomy."""
+    try:
+        from journeys.stages.definitions import (
+            DEFINITION_SOURCE,
+            JourneyStageDefinitionRepository,
+        )
+
+        definition = await JourneyStageDefinitionRepository().current(tenant_id)
+    except Exception:  # noqa: BLE001 - taxonomy unavailable fails closed
+        return None, "prediction_stage_taxonomy_unavailable"
+    if not isinstance(definition, dict) or not definition.get("version_id"):
+        return None, "prediction_stage_taxonomy_not_declared"
+    declared = {
+        str(stage.get("stage_id"))
+        for stage in definition.get("stages") or []
+        if isinstance(stage, dict) and stage.get("stage_id")
+    }
+    if any(stage_id not in declared for stage_id in stage_ids):
+        return None, "prediction_stage_state_not_in_current_taxonomy"
+    return (
+        PredictionAuthorityEvidence(
+            id=str(definition["version_id"]),
+            type="annotation",
+            source=DEFINITION_SOURCE,
+            observed_at=_utc(definition.get("declared_at")),
+        ),
+        "",
+    )
+
 async def record_eligible_profile_prediction(
     *,
     tenant_id: str,
@@ -605,7 +681,8 @@ async def record_eligible_profile_prediction(
             cache = get_cache()
         from repositories.repos import AnalyticsRepository
 
-        source_events = await AnalyticsRepository(cache).query_events(
+        analytics = AnalyticsRepository(cache)
+        source_events = await analytics.query_events(
             tenant_id,
             {"canonical_entity_id": entity_id},
             limit=MAX_PROFILE_PREDICTION_EVIDENCE_EVENTS + 1,
@@ -627,6 +704,18 @@ async def record_eligible_profile_prediction(
         for row in source_events
         if str(row.get("event_id") or "").strip()
     }
+    if any(ref_id not in by_event_id for ref_id in evidence_ids):
+        # Events sent before the person resolved are recorded under the SDK
+        # user id. Read them through the same crosswalk the journey and
+        # campaign joins use; an unavailable or truncated crosswalk never
+        # widens the lookup, and a row stamped to another entity never counts.
+        crosswalk_rows = await _crosswalked_source_events(
+            analytics, tenant_id, entity_id, limit=MAX_PROFILE_PREDICTION_EVIDENCE_EVENTS
+        )
+        if crosswalk_rows is None:
+            return skip("prediction_input_evidence_not_found_for_exact_entity")
+        for row in crosswalk_rows:
+            by_event_id.setdefault(str(row["event_id"]), row)
     resolved_events: list[PredictionSourceEvidence] = []
     for ref_id in evidence_ids:
         row = by_event_id.get(ref_id)
@@ -642,6 +731,15 @@ async def record_eligible_profile_prediction(
             )
         )
 
+    stage_evidence: Optional[PredictionAuthorityEvidence] = None
+    stage_ids = [
+        row.state[len(STAGE_STATE_PREFIX):] for row in states if row.state.startswith(STAGE_STATE_PREFIX)
+    ]
+    if stage_ids:
+        stage_evidence, stage_reason = await _stage_state_evidence(tenant_id, stage_ids)
+        if stage_evidence is None:
+            return skip(stage_reason)
+
     evidence_refs = [
         PredictionAuthorityEvidence(
             id=ref.record_id,
@@ -653,6 +751,8 @@ async def record_eligible_profile_prediction(
     ]
     if identity_evidence is not None:
         evidence_refs.append(identity_evidence)
+    if stage_evidence is not None:
+        evidence_refs.append(stage_evidence)
     artifact_checksum = str(getattr(artifact, "checksum_sha256", "") or "")
     if len(artifact_checksum) != 64:
         return skip("prediction_model_artifact_checksum_unavailable")

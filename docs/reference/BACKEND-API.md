@@ -44,19 +44,19 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:c7245c3c08a0dda0f8aa9427815e48aade97304501fa92e202aa8d85debb5cf1"
+  "services/api/actions/": "sha256:ffe85469d992dbd4fb6abf7fb49b42599fb912c6f4a6211f89d6147cf86e6e67"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:41ee364413417c50d0ac0d7c1dd322d432d2ade6d04f2f5cca1629dcfa17f36f"
+  "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:7a436d515450d8e6f5cde3c2023f4527b006c4e8c109eca3f11c80e7680bc807"
-  "services/api/identity/": "sha256:ed87bb6eee6865e4f916851a375e63367af863830132826904934d7088f09ea8"
-  "services/api/ingestion/": "sha256:ce5646a081659bc1d6158a6398b61690b03afd7b396cd0f91265b331cbded94d"
-  "services/api/intelligence/": "sha256:f85ad96cd94fb9f63f620cb07980142b32daaf3d0d4d43800cf772885d410abc"
-  "services/api/journeys/": "sha256:804e86dd1aee917564e6d0f1f3b8dfcbdb0aec0c0799bfed2b0907713b4bd09d"
+  "services/api/graph/": "sha256:a71209767e1f3529c7251533e3b358bf8f6d812a439d092e3972b53dcd8ade3c"
+  "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
+  "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
+  "services/api/intelligence/": "sha256:d6319b7a51dc6b3732c778033c9135d7900131f97f7dcd1f59c193fc3d9469c5"
+  "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:46963ba529cb6872aa9c09e8b9052652e41b408707631b3044e9bb866a94efaa"
+  "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -1181,6 +1181,35 @@ currency (USD: native amount × the conversion's recorded `exchange_rate`); a
 conversion whose currency has no known FX rate is attributed with null revenue
 and excluded from the revenue totals rather than counted 1:1.
 
+**Tenant Markov attribution:**
+
+`POST /v1/attribution/markov/train` trains the tenant's Markov removal-effect
+model from its own current journey versions (at most 50,000), each reduced to
+channels as one path. A version that records a canonical conversion is a
+converting path built from `conversion_channel_sequence`, the sequence ending
+at its first conversion (column added by
+`20261213_journey_conversion_channel_sequence`), so activity after a purchase
+never trains as part of the path to it; a converted version without that
+sequence (compiled earlier, or with unorderable times) is left out and counted
+as `unbounded_converting_journeys`. Other versions are non-converting paths
+over their full `channel_sequence`. A path longer than 64 channel states is
+left out and counted as `overlong_journeys`, never truncated. It persists one record per tenant
+(`attribution_markov_models`) with a `state` of `trained`, `insufficient_data`
+(fewer than 1,000 converting journeys) or `source_truncated` (the read passed
+the bound), an exact `model_version` (`markov-` plus a hash of the training
+paths), the journey counts and the normalized removal effect per channel.
+
+`POST /v1/attribution/runs` with `model_type: "markov"` uses that record: the
+run records its `model_version` and training counts in the model snapshot, and
+the run and each credit carry `model_confidence`, the share of credited
+touchpoints whose channel the trained chain covers (training coverage, not
+calibrated accuracy). A tenant without a trained record is refused with
+`markov_model_not_trained` before a run is created; a conversion none of whose
+channels the chain covers fails the run with
+`markov_model_covers_no_conversion_channel` rather than silently using the
+position-based fallback. Automatic conversion attribution keeps its default
+model.
+
 **Legacy SourceInfo response shape remains compatible:**
 ```json
 {
@@ -2230,7 +2259,7 @@ Communication360 Agent authorship requires an exact tenant-owned canonical
 Agent author binding with provider scope, event-time role validity, and trusted
 source evidence. Historical authorship remains unknown until participant-role
 replay is available, and provider conversation scope does not establish
-canonical Conversation membership.
+canonical Conversation membership. The slot reads available on an Agent frame when every observed agent author binding resolves to an exact tenant delegation (by grant id, or by a unique provider delegation reference in the grant metadata) and that delegation's `communication.author` scope on the thread is decided, allowed or denied, at the binding's event time with no capped read. Author roster completeness, current action authority and freshness stay disclosed limitations; any unknown decision keeps the slot degraded.
 
 Frame responses retain slot state, evidence/provenance, freshness, quality,
 policy, and actor/authority metadata where canonical sources support them.
@@ -2255,6 +2284,21 @@ Account360 contract evidence requires an explicit `contract_profile_id` from
 the exact tenant and account billing record; a generic repository `id` is not
 treated as contract identity. Contract obligation, history, and freshness
 coverage remain partial.
+Account360 `contracts` also reads billing-provider subscriptions
+(`account_subscription_contracts`): a signature-verified Stripe
+`customer.subscription.created|updated|deleted` event on the tenant's
+payment-rails webhook endpoint becomes one contract record per subscription
+(`stripe:<subscription id>`) with typed terms only (status, billing model and
+period, product and price references, currency, start, end and renewal dates;
+no amounts). It is bound to an account only when the subscription's
+`metadata.aether_account_id` names an existing `account` or `organization`
+entity in the same tenant; untagged subscriptions stay unbound and never reach
+Account360. A newer Stripe event replaces an older one; a redelivery never
+regresses it. Distinct events with the same one-second `created` resolve by
+lifecycle order (deleted, then updated, then created), then a terminal status,
+then event id, so any delivery order converges. The ordering check and the write are one compare-and-set on the stored row, so of two overlapping webhooks for the same subscription an older one can never land last; a delivery that keeps losing that race fails so the provider retries it. Subscription events never become funding sessions. A complete,
+timestamped, untruncated contract read is available, with the freshness SLA
+disclosed (`account_contract_freshness_sla_unconfigured`).
 Account360's `profiles` slot follows
 tenant-scoped `MEMBER_OF` edges to exact entity-registry members and requests
 each member's Profile360 frame under that member's own policy; denied profile
@@ -2305,6 +2349,13 @@ binding. When every returned message joins that way and the read is not
 truncated, the slot is available, with the recipient-only spine disclosed;
 a skipped sender-side, unbound or unconsented message, or a truncated read,
 keeps it degraded.
+The prediction writer resolves each input event under the exact canonical
+entity. When one is missing there, it also reads events recorded under the SDK
+user ids that currently resolve to that entity. A crosswalk that is unavailable
+or truncated never widens the lookup, and an event stamped to another entity
+never counts. A predicted state written `stage:<stage_id>` must name a stage in
+the tenant's current journey stage definition, and that definition version is
+cited as `journey_stage_definitions` evidence. Other state codes are unchanged.
 Profile360 `likely_next_states` rechecks the recorded inference decision and,
 for session models, the exact current identity binding before returning a
 prediction. It reads outcome truth only through the exact tenant, prediction
@@ -2340,12 +2391,19 @@ historical validity, freshness, or action authorization.
 `POST /v1/agents` stamps the edge's `idempotency_key` (the claim's evidence
 id) itself, so the join works in every mutation-gateway mode, including the
 default `off`.
-Account360's required `communications` slot now consumes Communication360
-evidence, interactions, and timeline for exact tenant-owned entity subjects
-whose communication endpoints have matching tenant identity bindings. It does
-not expand through account/workspace aliases or membership edges. Slot policy
-can suppress content, claims, and evidence references; source freshness and
-historical consent coverage remain unknown.
+Account360's required `communications` slot fans out to the account's
+current human members: each member joined through exact observed `MEMBER_OF`
+graph evidence has their own Profile360 `communications` read under their own
+policy, and every message must cite exactly one canonical comms fact. The slot
+is available only when the member roster is complete and every member's read
+succeeds; otherwise it is degraded with the reason. Delivery completeness, the
+recipient spine and a freshness SLA remain disclosed limitations.
+Account360's required `value` slot reads each current human member's own
+Value360 `value_summary` under that member's policy: the Economic360 summary
+must be bound to that exact member with a USD total and its value evidence. The
+slot is available, with the members' USD sum, only when the roster is complete
+and every member's rollup is complete; these are members' own observed order
+values, not account-attributed revenue.
 Journey360's required `communications` slot now consumes Communication360
 evidence and interactions only for tenant-scoped canonical facts whose typed
 `journey_id` or `journey_ids` contains the exact requested journey ID. Message
@@ -2481,14 +2539,20 @@ severity, complete event coverage, and freshness remain unknown.
 Campaign360's `anomalies` slot includes exact campaign-scoped targeting-leakage
 findings with their targeting-observation and eligibility-snapshot evidence;
 it separately reads bounded canonical Risk360 assessments for the exact tenant
-and campaign subject, preserving assessment claim state and evidence. Campaign
-risk producer coverage, source anomalies, history, policy, and freshness remain
+and campaign subject, preserving assessment claim state and evidence. When both
+exact reads complete (neither capped, no finding outside the period without a
+timestamp, no assessment missing time or evidence) and at least one records an
+output, the slot reads `available`; campaign risk producer coverage, source
+anomalies and the freshness SLA stay disclosed `limitations`. An empty pair of
+complete reads stays partial: it is not an all-clear. History and policy remain
 unknown.
 Campaign360 `cohorts_syndicates` can return bounded current FOLLOWS edges
 between verified members of an explicitly linked population after slot policy
 and analytics consent for both endpoints. The result preserves graph and
 relationship evidence; complete topology, other predicates and history remain
-unknown.
+unknown. When every explicit link, its membership read and its relationship
+read resolve without a cap or failure, the slot reads `available` with broader
+cohort and syndicate membership left as unknown dimensions.
 Location360's `risk` slot now also reads bounded canonical RiskAssessments for
 the exact typed subject only when timestamped event evidence cites the exact
 location source observation. It keeps RiskSignals separate; cause, producer
@@ -2551,6 +2615,23 @@ keep it degraded. Episode360 `communications` binds only communication
 facts carrying the exact episode ID; the complete message spine and conversation
 membership are not joined. These additions remain partial provider paths and do
 not complete their respective 360 surfaces.
+
+Social360 `risk_edges` reads current `SHARES_RISK_CONTEXT_WITH` edges inferred
+from shared devices. After the Silver writer stores identity sightings with a
+device id (`login_succeeded`, `signup_completed`, `sso_observed`,
+`identity_verified`, `device_registered`), two people resolved from distinct
+SDK users on that device are promoted as an undirected edge, provided their
+sightings come from at least two independent `context.surface` values (persisted
+on `silver_identity_evidence_facts.surface` since revision
+`20261212_silver_identity_evidence_surface`; earlier rows carry none and do not
+count). Each person
+then receives an `identity` RiskSignal (source `shared_device_context`) citing
+that edge's own sighting event ids; when the edge already exists, the signals
+keep citing the evidence persisted on it, and their `observed_at` is the edge's
+own observation time (later sightings do not advance it); they are left
+unchanged when that edge or its time cannot be read. With analytics consent for both endpoints,
+the slot is available as correlated context. Policy, freshness, trust,
+propagation, contagion and causality stay disclosed as unestablished.
 
 Execution360 `tool_calls` also exposes bounded historical server-owned MCP
 invocation receipts (written before ADR-012 retired Aether-side invocation)
@@ -2618,8 +2699,26 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
+Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at` (the read pages through a campaign's attestations newest first, up to 5,000, so recently attested windows are never hidden behind older ones; a missing attestation can only leave spend incomplete); an open request window is the campaign lifetime (start date to end date or now, UTC days; the registry's `start_at`/`end_at` are read as those days). Every totaled spend row must also lie inside that window; a row past it keeps spend partial (`campaign_spend_rows_extend_beyond_attested_window`). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. Attributed revenue requires each active credit's run completion to be no earlier than its conversion's last adjustment. The slot binds Campaign360's own `performance` section (state `available` only when the attributed outcome is measured and spend is complete, `degraded` when either is partial), so unrelated Economic360 aggregates no longer cap it; Economic360 claims carry only Economic360's own slot ids and are rejected if requested for Campaign360 `performance`.
+
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
+
+Signals360 `evidence_trace` traces each stored behavioral-engine signal to the
+analytics events it read: the engines record those event ids, and Signals360
+finds each one among the exact tenant's recorded events for the same canonical
+entity (a bounded read of the 1,000 most recent). It emits typed `event`
+evidence refs and one claim per traced signal. The slot is available only when
+the signal read is complete and every signal is traced; a signal that declares
+no source events (translator signals, identity and source-shadow engines) or an
+event that is not found leaves it degraded with the reason.
+
+Signals360 `freshness` says whether each engine signal still reflects the
+person's recorded events: a signal is `current` when no analytics event was
+recorded for the exact entity in the tenant after it was computed, and
+`behind` otherwise, with its age against the surface's 900-second threshold and
+one claim per evaluated signal. Translator signals have no computation time
+against the event record, so a subject with them stays degraded.
 Identified people's activity now forms episodes: each canonical activity
 naming a person (`profile_id`), a session and a source event joins that
 person's `activity_session` episode for the session (a new session closes the
@@ -2663,8 +2762,10 @@ the subject currently consents to it; AETHER records and persists its
 denied decision refuses the write (403) and an unreachable authority fails
 closed (503); a memory cannot cite a caller-supplied decision, while a card or
 embedding names exactly one of `purpose` or an existing `policy_decision_ref`.
-Memory360 `embeddings_meta` stays degraded when present (vector existence and
-provider inventory are unknown). These gaps need tenant-scoped source records with evidence and policy/freshness
+Memory360 `embeddings_meta` is available when every reported metadata row on an
+untruncated page joins its cards and write-time consent decision; vector
+existence, provider inventory and freshness stay disclosed limitations, and an
+incomplete read stays degraded. These gaps need tenant-scoped source records with evidence and policy/freshness
 semantics before providers can connect them.
 
 WO-08 slot work (seeded public-route proofs in `tests/unit/experience360/`):
@@ -2697,8 +2798,10 @@ other part matched; only a successful read that found nothing citing the
 observation counts as clean. This applies to Location360's related slots (each emitting a
 `geographic.related.<slot>` claim routed to that slot), Support360
 `participants` and `conversation_history`, Commerce360 product `risk` and
-Account360 `risk` on directly evidenced assessments (a member whose risk read
-failed keeps it degraded). Location360 `campaigns`
+Account360 `risk` on a directly evidenced account assessment or any member's
+evidenced Risk360 assessment (a member whose risk read failed keeps it
+degraded; a member Risk360 holds no assessment for is a disclosed
+`account_member_risk_not_assessed` gap). Location360 `campaigns`
 skips organic touchpoints, whose `campaign_id` is unset until a canonical
 campaign resolves; a blank or malformed campaign id still reads invalid.
 Location360 `journeys` reads the entity's own current journey versions and
@@ -2706,6 +2809,14 @@ those of the SDK user ids identity resolution currently resolves to that exact
 entity (journeys compile per SDK user id); a partial alias read keeps the join
 degraded (`journey_profile_alias_read_partial`). The journey compiler now
 records each version's ordered, unique source event ids (`event_ids`).
+Location360 `value` joins economic facts citing the exact source observation
+and canonical purchases (`canonical_conversions`) whose own source event is
+that observation, read under the entity and the SDK user ids currently
+resolved to it (conversions carry the SDK user id); a purchase made elsewhere
+is not value recorded at the place. A partial alias read
+(`canonical_conversion_alias_read_partial`), a failed purchase read or a row
+outside the profile it was read under keeps the slot degraded or unknown. The
+slot cites the conversion id, never the amount, which stays with Economic360.
 A recorded network-egress place on a datacenter network (datacenter
 likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
@@ -2852,8 +2963,13 @@ freshness disclosed as unknown; a capped scan or an unrecognized membership
 state keeps it degraded. Historical or bounded reads return unknown.
 Commerce360
 `availability_price` exposes lifecycle and provenance for exact product/offer
-catalog revisions only. Inventory availability, current offer price, and
-freshness remain unknown. Location360 `timezone` reads only explicit source
+catalog revisions. Provider product syncs carry each variant's price, currency,
+`available` flag and stock onto its offer revision; when every live offer
+reports price, currency and `availableForSale` the slot is available, with
+per-offer terms and an `offer_terms` claim each. Replaying a revision stored
+before these terms existed fills only the terms it never carried; its other
+fields never change. It is the provider snapshot at
+the revision's `observedAt`, not live inventory. Location360 `timezone` reads only explicit source
 assertions recorded for the exact canonical location fact. When the server's
 IP lookup that located a network-egress place also names that place's IANA
 zone (`server_context.time_zone`, from MaxMind `location.time_zone`), the zone
@@ -3014,7 +3130,15 @@ bounded `influence` section. It joins tenant-scoped directed FOLLOWS paths to
 persisted per-hop RelationshipFidelity measurements only when all vector
 evidence IDs match the exact graph edge's relationship-fact evidence; path
 completeness, freshness, actual influence, trust, and causal contagion remain
-unknown. Workflow360 `triggers` resolves allowlisted event metadata only for
+unknown. Since 2026-12-10 the measurements have a producer: `POST
+/v1/social360/records` measures each promoted FOLLOWS edge on its own follow
+evidence; an existing edge is measured only when its one live edge carries a
+single evidence ref and an observation time, using that stored time (and this
+record's platform only when the stored ref is this record), and is skipped
+otherwise, since per-observation times are not stored on the edge, through the relationship-fidelity coordinator (30-day
+window; persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is not `off`, which
+staging sets to `shadow`), and a complete read whose every hop is measured is
+`available`, with completeness and freshness disclosed. Workflow360 `triggers` resolves allowlisted event metadata only for
 exact tenant events referenced by run-linked AgentExecutions. That stored
 reference does not prove event causation or complete trigger coverage. The
 changes add no HTTP routes and leave both projections partial. Execution360
@@ -3253,7 +3377,7 @@ Derived signals from data Aether already collects. 10 signal families detecting 
 |--------|----------|-------------|
 | GET | `/v1/behavioral/entity/{id}` | Full behavioral scan (all 10 engines) |
 | GET | `/v1/behavioral/entity/{id}/signals` | Persisted signals filtered by `family` |
-| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; the stored observations feed Signals360 `signal_summary`, and the computed families become derived Risk360 signals and a persisted assessment for that entity (`risk_assessment` in the response) |
+| POST | `/v1/behavioral/scan/{id}` | Trigger full behavioral scan; each stored observation records the analytics event ids its engine read, and the observations feed Signals360 `signal_summary` and `evidence_trace`, and the computed families become derived Risk360 signals and a persisted assessment for that entity (`risk_assessment` in the response) |
 | GET | `/v1/behavioral/summary` | Population behavioral signal distribution |
 | GET | `/v1/behavioral/registry` | Signal definitions and output contracts |
 
@@ -4047,10 +4171,12 @@ Unified cross-rail journey compilation — Web2, Web3, agent, x402, and campaign
 | GET | `/v1/journeys/{id}/transitions` | Transition type summary between steps |
 | GET | `/v1/journeys/{id}/explain` | Identity evidence and confidence explanation |
 | POST | `/v1/journeys/{id}/rebuild` | Trigger a manual journey recompile |
+| PUT | `/v1/journeys/stage-definitions` | Declare the tenant's journey stage taxonomy (write): 1–20 stages, each with a slug `stage_id`, a `name`, and `activity_types` and/or typed `journey_roles` (each listed in at most one stage). Each call stores a new immutable version and makes it current; Journey360 `stages` maps journey steps to it (when a role marker on the step inventory cannot be typed and a stage is role-matched, unreached stages read as unknown rather than not reached). A version row is created only if absent and the current pointer moves by compare-and-set, so overlapping declarations never share or rewrite a version. Version ids already taken above the current pointer (a declaration interrupted after writing its version row) are skipped, so an orphaned version never blocks later declarations; `409` if the pointer keeps moving after five attempts |
+| GET | `/v1/journeys/stage-definitions/current` | The tenant's current stage definition version (404 when none is declared) |
 | GET | `/v1/profiles/{profile_id}/unified-journey` | Current journey for a profile (Profile360 integration) |
 | POST | `/v1/web3/status-change` | Receive a Web3 tx status update from the chain indexer; updates `canonical_activity` and triggers journey rebuilds |
 
-**Permissions:** `read` for GET endpoints; `write` required for `/v1/web3/status-change` and `/v1/journeys/{id}/rebuild`
+**Permissions:** `read` for GET endpoints; `write` required for `/v1/web3/status-change`, `/v1/journeys/{id}/rebuild` and `PUT /v1/journeys/stage-definitions`
 
 ---
 
@@ -4139,7 +4265,7 @@ Value-flow primitives — asset transfers between entities, wallet links, and as
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/flows/transfers` | Record an asset transfer between two entities (projects `TRANSFERRED` edge to graph) |
+| POST | `/v1/flows/transfers` | Record an asset transfer between two entities (projects `TRANSFERRED` edge to graph). A transfer with both `attributed_agent_id` and `delegation_id` re-checks that agent's delegated fan-out: five or more distinct recipients under the delegation's grant window become a Risk360 `agent_amplification` signal |
 | GET | `/v1/flows/transfers` | List transfers for an entity (`entity_id` query param required) |
 | POST | `/v1/flows/wallets` | Link a wallet address to an owner entity (projects `OWNS` edge to graph) |
 | GET | `/v1/flows/wallets` | List wallets linked to an entity (`entity_id` query param required) |
@@ -4648,6 +4774,8 @@ A successful redemption also queues the internal `journey.handoff_continuation` 
 
 `POST /v1/journeys/{journey_id}/rebuild` rebuilds the journey's own identity type: anonymous, profile or cluster.
 
+`POST /v1/journeys/{journey_id}/action-intents` (write) records a governed, non-executable action recommendation on the journey's current version: `recommendation_id`, `action_key`, `action_type`, `label`, one to twenty `step_ids`, optional `policy_decision_ref` and `occurred_at`. The version, step evidence and actor are server-derived; every cited step must belong to the current version (400 otherwise), a missing or non-current journey is 404, and re-recording the same recommendation and action key on a version with different content is 409. Journey360 `recommended_actions` reads these intents; the intent cannot authorize or dispatch anything.
+
 ### Journey activity rebuilds (flag `JOURNEY_ACTIVITY_REBUILD_ENABLED`)
 
 When on, canonical activity emitted by the silver projectors requests a debounced compile of the journey that owns it: profile, then cluster, then anonymous. One compile runs per identity per window (`AETHER_JOURNEY_ACTIVITY_REBUILD_WINDOW_SECONDS`, default 30). The queue is process-local and best effort, and a lost flush heals on the next activity. There is no route. Staging turns it on; production keeps it off.
@@ -4719,8 +4847,20 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `PUT /account-bindings/{family}` declares the tenant's provider account; when the family has verified provider connections, only one of those accounts is accepted (`422` otherwise).
 - `GET /account-bindings` lists each family's effective binding and whether a verified connection backs it.
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
+- `GET /timeline?principal_entity_id=…` or `?agent_entity_id=…` returns the WO-13 agent timeline described below (read permission; `422` without a subject).
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.
 - `POST /mcp` is an MCP endpoint (JSON-RPC 2.0) with the `aether_register_task`, `aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain` tools.
+
+Chain observations include their provider-reported `actor_refs` (for example `wallet:<address>`), which name who the provider says acted and never imply key control.
+
+The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read through `GovernedTimelineReads`) builds one evidence-graded timeline for a person across all their agents, or the same rows filtered to one agent. Lineage gives the person's agents. A registered task joins an agent only when its source agent reference is the canonical agent ID, or when the task's `(agent_platform, agent_ref)` pair exactly matches the `(source_namespace, source_agent_ref)` of an active tenant-admin binding (namespaces compared case-insensitively, so a reference reused in another namespace never joins); an agent with no such binding and no tasks is listed as a gap. Each row carries a `link` state:
+
+- `proven`: an independent record joined by an exact reference, correlation token or signed request.
+- `reported_corroborated` or `reported_unverified`: an agent-runtime record, depending on whether an independent record links to it by proof.
+- `near_in_time_not_linked`: a record joined only by time, listed with the gap reason.
+- `candidate`: any other weaker match.
+
+Wallets on a row are `controlled_by_person` only with an active wallet-signature link bound to the person; otherwise they are `used_in_task`. Unreadable bindings, chains or wallet proofs appear as gaps, never as empty results. The builder only reads.
 
 Only links with proof-class evidence project to the graph, as `CORRELATED_ACROSS_SOURCES` edges. See `docs/architecture/blueprints/universal-connector-runtime/agent-source-roles.md`.
 

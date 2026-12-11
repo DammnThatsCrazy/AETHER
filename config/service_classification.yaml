@@ -36,6 +36,7 @@ services:
   agent_interface: {class: beta, stage: product, reason: "Agent Interface read over the access audit ledger: agent clients, reads, outcomes, evidence"}
   agent_lineage: {class: experimental, stage: intelligence, reason: "derived, rebuildable principal to agent lineage read model over canonical evidence"}
   agent_correlation: {class: experimental, stage: intake, reason: "observation-only cross-role agent correlation routes, MCP tools, and evidence-graded graph links"}
+  agent_attribution: {class: experimental, stage: intelligence, reason: "read-only person-centred agent timeline: proven links, candidates and gaps across agents (WO-13)"}
   agent_comm_observability: {class: experimental, stage: intake, reason: "observation-only agent communication routes"}
   agent_marketplace: {class: experimental, stage: intake, reason: "provider-neutral, observation-only agent marketplace catalog and run lineage"}
   agentic_observability: {class: experimental, stage: intake, reason: "observation-only agent activity routes"}
@@ -166,6 +167,7 @@ services:
   silver: {class: core, stage: normalization, reason: "Bronze to typed Silver fact normalization"}
   stablecoin: {class: experimental, stage: intake, reason: "bounded stablecoin observation domain"}
   stablecoins: {class: experimental, stage: intake, reason: "canonical stablecoin intelligence domain"}
+  stages: {class: core, stage: intelligence, reason: "tenant-declared journey stage taxonomy read by Journey360 stages"}
   storage_lifecycle: {class: core, stage: control-plane, reason: "object-backed Bronze storage lifecycle workers"}
   suggestions: {class: beta, stage: action, reason: "OODA suggestion intelligence"}
   support360: {class: beta, stage: product, reason: "tenant-scoped support case and workflow intelligence projection"}
