@@ -55,7 +55,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
+  "services/api/tenancy/": "sha256:7e506ddef5d3620ca3463eab3330b5dee61c61fe24bd5162e161927e9a875ebd"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -4493,6 +4493,41 @@ is refused, does not hide the same place on that person's next event.
 | GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
 | POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
+
+## Tenant surfaces (`/v1/tenant-surfaces/*`, WO-15)
+
+Mounted only when `FEATURE_TENANT_SURFACES` is on (off everywhere until the
+WO-15 staging pass).
+
+A tenant surface says **where** activity happened: a web storefront, a mobile
+app, an API or MCP server, or an offline import. It never decides **who**.
+Linking identities, building journeys, aggregating, exporting or training
+across two surfaces stays `blocked` until the tenant allows that pair for that
+operation. A pair is never implied through a third surface, and a `test`
+surface never pairs with a `live` one.
+
+The registry is stored as tenant configuration (`tenant_surface_registries`,
+one row per tenant). Saves use compare-and-set on `revision`, so a stale editor
+gets `400` and reloads. An identifier claimed by another tenant (indexed in
+`tenant_surface_identifier_claims`) or by two of the tenant's own surfaces over
+overlapping dates is rejected.
+
+`mapping_version` and `policy_version` are content hashes, so an assignment
+or policy result cites exactly the configuration that produced it. Contract:
+`packages/shared/contracts/tenant-surface-registry.json`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/tenant-surfaces` | `read`. Returns:<ul><li>the surfaces: `tenant_surface_id`, name, kind, environment, state (`proposed`, `confirmed`, `merged` or `retired`) and dated identifiers;</li><li>the pair allowances;</li><li>`revision`, `mapping_version` and `policy_version`;</li><li>the vocabulary.</li></ul> |
+| POST | `/v1/tenant-surfaces/proposals` | `admin`. Body `{identifier_type, value, kind, environment?, display_name?}`. Proposes a surface for an observed identifier. An existing claimant wins, and no duplicate is created. Traffic matched to a proposed surface is assigned `proposed` and never dropped. |
+| POST | `/v1/tenant-surfaces/{id}/confirm` | `admin`. Confirms a proposed surface, optionally renaming it. |
+| POST | `/v1/tenant-surfaces/{id}/rename` | `admin`. |
+| POST | `/v1/tenant-surfaces/{id}/identifiers` | `admin`. Body `{identifier_type, value, effective_from?, effective_to?}`. Timestamps need a timezone. |
+| POST | `/v1/tenant-surfaces/{id}/merge` | `admin`. Body `{into}`. Moves the identifiers and pair allowances into the target. The source is kept as `merged`. |
+| POST | `/v1/tenant-surfaces/{id}/retire` | `admin`. Stops assignment to the surface, drops its pairs and releases its identifier claims. |
+| PUT | `/v1/tenant-surfaces/policy/pairs` | `admin`. Body `{surfaces: [s1, s2], operations}`. Operations are `identity_link`, `journey`, `aggregate_metric`, `export` and `model_use`. An empty list removes the pair. |
+| GET | `/v1/tenant-surfaces/policy/check?s1=&s2=&operation=` | `read`. `allowed` or `blocked`, with `policy_version`. |
+| POST | `/v1/tenant-surfaces/assign` | `read`. A dry run. Body `{identifiers: {type: value}, environment?, at?}`. Returns the `context.tenant_surface` an observation would get: `id`, `status` (`resolved`, `proposed`, `unresolved`, `conflicting` or `unknown`), the matched `rule` and `mapping_version`, plus any conflicting `candidates`. Precedence: provider source account, then app ID, then SDK key, then page host. A request origin is never used. |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

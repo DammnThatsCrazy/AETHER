@@ -1447,6 +1447,16 @@ class FraudIntelligenceConfig:
 
 
 # ---------------------------------------------------------------------------
+# WO-15 Tenant surfaces (FEATURE_AGENT_COMMUNICATIONS lands with the communication workstream)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class TenantSurfaceCommunicationConfig:
+    # Tenant surface registry, proposals, cross-surface policy and assignment.
+    tenant_surfaces_enabled: bool = _env_bool("FEATURE_TENANT_SURFACES", False)
+
+
+# ---------------------------------------------------------------------------
 # Pattern Discovery & Unstructured Evidence Intelligence
 # ---------------------------------------------------------------------------
 
@@ -2286,6 +2296,8 @@ class Settings:
 
     # Fraud Network Intelligence + Flow-of-Funds (disabled by default)
     fraud_intelligence: FraudIntelligenceConfig = field(default_factory=FraudIntelligenceConfig)
+    tenant_surface_communication: TenantSurfaceCommunicationConfig = field(
+        default_factory=TenantSurfaceCommunicationConfig)
     pattern_discovery: PatternDiscoveryConfig = field(default_factory=PatternDiscoveryConfig)
 
     # Delivery Worker (durable provider dispatch + outcome tracking)

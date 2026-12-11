@@ -286,6 +286,9 @@ known_prefixes:
   - /v1/targeting-intelligence
   - /v1/tenant
   - /v1/tenant-integrations
+  # WO-15 tenant surfaces (FEATURE_TENANT_SURFACES): reads need read, changes
+  # need admin, always the caller's own tenant.
+  - /v1/tenant-surfaces
   - /v1/tenants
   - /v1/track
   - /v1/traffic
