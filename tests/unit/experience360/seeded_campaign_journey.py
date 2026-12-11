@@ -245,18 +245,24 @@ def _journey() -> dict:
         async def _seed_history() -> list[str]:
             repo = JourneyRepository()
             current = await repo.list_current(TENANT, limit=200)
-            paths = [list(j.get("channel_sequence") or []) for j in current
-                     if j.get("conversion_ids") and j.get("channel_sequence")]
+            # Converting paths end at the conversion: the buyer's compiled
+            # journey carries that bounded sequence, and so does each seeded
+            # converting history journey.
+            paths = [list(j.get("conversion_channel_sequence") or []) for j in current
+                     if j.get("conversion_ids") and j.get("conversion_channel_sequence")]
             path = paths[0] if paths else []
             if path:
                 for i in range(MARKOV_HISTORY_CONVERTING + MARKOV_HISTORY_NULL):
                     converted = i < MARKOV_HISTORY_CONVERTING
-                    await repo.create_version({
+                    version = {
                         "tenant_id": TENANT, "journey_id": f"seed-markov-history-{i}",
                         "journey_state": "closed",
                         "channel_sequence": path if converted else path[:1] + ["direct"],
                         "conversion_ids": [f"seed-markov-history-conv-{i}"] if converted else [],
-                    })
+                    }
+                    if converted:
+                        version["conversion_channel_sequence"] = path
+                    await repo.create_version(version)
             return path
 
         markov_path = client.portal.call(_seed_history)
