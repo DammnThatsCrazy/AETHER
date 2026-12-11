@@ -3616,7 +3616,32 @@ async def test_a_runtime_ref_also_bound_to_another_canonical_agent_is_ambiguous(
     profile = await source.capability_access_profile("t", "agent-c", "agent-c")
     assert profile.rows == [] and profile.scope_known is False
 
-    capped = [row("agent-c", "rt-1")] * (A._FORWARD_BINDING_SCAN + 1)
+    capped = [row("agent-c", "rt-1")] * (A._BINDING_SCAN + 1)
     source._identity_bindings = Bindings(capped)
     bound = await source.bound_runtime_refs("t", "agent-c")
     assert bound is not None and len(bound) > 1
+
+
+async def test_a_capped_reverse_binding_scan_is_ambiguous():
+    """Duplicate namespaced bindings to one runtime ref must not hide a second
+    ref beyond the reverse scan's cap."""
+    from actions.agent import agent360_provider as A
+
+    def row(ref, ns):
+        return {"tenant_id": "t", "canonical_agent_entity_id": "agent-c", "status": "active",
+                "binding_authority": "tenant_admin_explicit", "source_agent_ref": ref, "namespace": ns}
+
+    class Bindings:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def find_many(self, filters=None, limit=100):
+            return [r for r in self.rows if all(r.get(k) == v for k, v in (filters or {}).items())][:limit]
+
+    rows = [row("rt-a", f"ns-{i}") for i in range(A._BINDING_SCAN)] + [row("rt-b", "ns-b")]
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings(rows)
+    bound = await source.bound_runtime_refs("t", "agent-c")
+    assert bound is not None and len(bound) > 1
+    profile = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert profile.rows == [] and profile.scope_known is False

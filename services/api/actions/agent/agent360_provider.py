@@ -258,9 +258,10 @@ class Agent360Source(Protocol):
         ...
 
 
-# Forward-ownership scan for a canonical Agent's one bound runtime ref.
-_FORWARD_BINDING_SCAN = 5
-_FORWARD_SCAN_CAPPED = "binding_scan_capped"
+# Binding scans (reverse: a canonical Agent's runtime refs; forward: its one
+# ref's canonical Agents). A scan past the cap reads as ambiguous.
+_BINDING_SCAN = 5
+_BINDING_SCAN_CAPPED = "binding_scan_capped"
 
 
 class RepositoryAgent360Source:
@@ -686,10 +687,14 @@ class RepositoryAgent360Source:
             rows = await self._identity_bindings.find_many(
                 filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical_agent_entity_id,
                          "status": "active"},
-                limit=3,
+                limit=_BINDING_SCAN + 1,
             )
         except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not empty
             return None
+        if len(rows or []) > _BINDING_SCAN:
+            # A capped reverse scan could hide a second runtime ref behind
+            # duplicate namespaced bindings to the first: ambiguous, never a pick.
+            return {_BINDING_SCAN_CAPPED, "reverse"}
         refs = {
             str(row["source_agent_ref"]) for row in rows or []
             if isinstance(row, dict) and row.get("tenant_id") == tenant_id
@@ -707,12 +712,12 @@ class RepositoryAgent360Source:
         try:
             forward = await self._identity_bindings.find_many(
                 filters={"tenant_id": tenant_id, "source_agent_ref": ref, "status": "active"},
-                limit=_FORWARD_BINDING_SCAN + 1,
+                limit=_BINDING_SCAN + 1,
             )
         except Exception:  # noqa: BLE001 - an unreadable forward check is unknown, not owned
             return None
-        if len(forward or []) > _FORWARD_BINDING_SCAN:
-            return {ref, _FORWARD_SCAN_CAPPED}
+        if len(forward or []) > _BINDING_SCAN:
+            return {ref, _BINDING_SCAN_CAPPED}
         others = {
             str(row["canonical_agent_entity_id"]) for row in forward or []
             if isinstance(row, dict) and row.get("tenant_id") == tenant_id

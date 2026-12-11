@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:e42f43f416eb136ffe0175c5b9a120d8975bc609e129546ccc3815fd58a39186"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:17b09350dfb07c0f2d8feffd0f188bab219fa7f67461ddfd942d1303215fd2c2"
+  "services/api/actions/agent/agent360_provider.py": "sha256:533f044b36a33975d2a9e5e377c224f5be134ae9c54d8a9d7f810873ede7ccff"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
