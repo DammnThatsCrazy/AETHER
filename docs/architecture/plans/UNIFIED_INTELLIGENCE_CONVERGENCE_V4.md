@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk, the suspicious-activity finding and the narrowed bring-your-own-model query built; the anonymous-ID wallet proof gap closed; live staging chains next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk, the suspicious-activity finding and the narrowed bring-your-own-model query built; the anonymous-ID wallet proof gap closed, Agent 360 `risk_summary` no longer capped by an unknown capability profile; live staging chains deferred; tenant surface context and identity across surfaces designed (see below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -241,9 +241,8 @@ Next, in order:
    installations has an unknown capability profile, and that sibling read no
    longer caps `risk_summary`. When its own Risk360 read is complete, Agent 360
    claims the slot through `slotStates`, so Claude's `risk_summary` frame slot
-   is `available`
-   with its Risk360 evidence while the shopping agent's, with no assessment,
-   stays not available.
+   is `available` with its Risk360 evidence while the shopping agent's, with
+   no assessment, stays not available.
 4. **Suspicious-activity finding** (decision 7): built.
    `actions/agent_attribution/finding.py` composes the lineage investigation
    read, the shared timeline and each timeline agent's Risk360 signals into
@@ -277,7 +276,177 @@ Next, in order:
    journey asserts both through the real app: a CLI-marked timeline read
    returns the person's rows, and CLI-marked finding open and review are
    refused.
-6. **Remaining:** the three chains live on staging at the credential step.
+6. **Remaining:** the three chains live on staging at the credential step
+   (deferred for now). After that, the tenant surface extension below.
+
+### WO-13 extension: tenant surface context and identity across surfaces (added 2026-12-11)
+
+**Thesis.** A tenant often runs several places where activity happens: a US
+storefront, an EU storefront, a mobile app, a docs site. Aether has to answer
+two questions separately: *where did this observation happen* and *does it
+belong to an entity we already know*. Surface context describes where.
+Identity resolution decides who. A surface filter changes what you see; it
+never creates an identity boundary, and seeing two surfaces together never
+gives permission to join them. This belongs in WO-13 because the person's
+agents act across these surfaces too. A shopping agent buying on the EU
+storefront and Claude using a wallet from the app are cross-surface facts
+about the same human, so the timeline and the finding need the surface of
+every row.
+
+Example tenant: Northstar Outfitters runs `surface_us` (a web storefront on
+Shopify), `surface_eu` (a second Shopify shop) and `surface_app` (iOS and
+Android). It installs one SDK package everywhere. A second, separate SDK per
+surface would split the person's journey, so registered source configuration
+per surface is the answer.
+
+**Naming.** "Surface" is already taken twice in this repo:
+`InteractionPayload.surface_id` (`shared/product/models.py`) is a UI surface
+inside a product (product → area → feature → surface → control), and
+projection frames use `surface_id = "identity360"`. In this design the term is
+always **tenant surface**, with the field `tenant_surface_id`. Never use a bare
+`surface_id` for it.
+
+#### What Aether already has (inventory 2026-12-11)
+
+| Layer | Exists | Where | Gap |
+| --- | --- | --- | --- |
+| Raw web context | The web SDK sends sanitized `context.page` on every event: `url`, `path`, `title`, `referrer` and `search`, with fragments dropped | `packages/sdk/web/src/utils/index.ts` `getPageContext()` | The host is never resolved into a tenant surface |
+| Server-observed context | `server_context` (network enrichment, agent verification, Web Bot Auth, verified forwarded-request evidence) is kept on the Silver envelope | `ingestion/ingestion/batch.py` `_build_server_context`, `workers.py` | It records the collector side; none of it names the tenant surface |
+| Provider context | The Shopify shop domain is validated from the webhook header and body; provider records carry a source account and its `live`/`test` realm | `connectors/providers/shopify/webhook.py`, `shared/integration_contracts/events.py` | The source account is not mapped to a tenant surface |
+| Mobile context | Mobile core validates the app's identity fields | `packages/sdk/mobile-core/src/validate.ts` | Not mapped to a tenant surface |
+| Touchpoints | `landing_url` and the referrer domain or path hash are projected | `ingestion/silver/projectors/touchpoint_projector.py` | No surface on the touchpoint, and no surface filter |
+| SDK keys | Activation mints labelled keys per tenant | `tenancy/activation/service.py` | A key is not tied to a surface, so the label is the only hint |
+| Identity decisions | Merge decisions are explicit, versioned and reversible; every merge writes an `identity_decision`, updates `identity_edges`, bumps the graph version and queues projection restatement. Merge policy, pending review, conflicts, decision evidence and explainability already exist | `identity/identity/merge_ledger.py`, `merge_policy.py`, `pending_review.py`, `decision_evidence.py`, `explainability.py` | Decisions don't record the surfaces involved or a per-operation policy result |
+| Purpose and consent | Consent records carry purposes; there is a rights authority and an integration consent registry | `/v1/consent/records`, `tenancy/rights_authority/`, `shared/privacy/` | No per-surface-pair setting for "may these surfaces be joined for X" |
+| Time | Valid-time and transaction-time axes, corrections and as-of reads (C2) | `shared/spine/spine_envelope.py`, `shared/exploration/models.py` | Not yet applied to surface assignment |
+| Readiness | The tenant readiness chain contract (R) | `tenancy/tenant_readiness/` | No surface coverage or assignment-quality stage |
+| Cross-surface journeys | Episode handoffs are written | `journeys/measurement/episodes/provider.py` | Handoffs don't say which surfaces they cross |
+| Agents on surfaces | Agent verification and the WO-13 timeline and finding | `server_context.agent_verification`, `actions/agent_attribution/` | Timeline rows and finding observations don't carry the surface |
+
+Most of the parts exist: raw context, provider identity, reversible
+identity decisions, purpose-scoped consent, time axes and readiness. What is
+missing is the piece that ties them together: a tenant surface registry, one
+assignment step at ingestion, and that assignment carried through the
+projections.
+
+#### Design (seven parts plus two additions)
+
+1. **Tenant surface registry.** Store it in tenant configuration; it is not a
+   new store. Each entry has a stable `tenant_surface_id`, a display name, a
+   kind (`web`, `app`, `storefront`, `other`), an environment aligned to the
+   source realm (`live`/`test`), and identifiers: hosts, app bundle or
+   package IDs, provider source accounts such as a Shopify shop domain, and
+   SDK key IDs. Each identifier has effective dates. Validation rejects an
+   identifier claimed by two surfaces and an identifier claimed by another
+   tenant.
+2. **Observation context.** Every path (SDK, webhook, import, provider sync,
+   MCP) keeps its raw values as it does today. Ingestion adds
+   `context.tenant_surface` = `{id, status, rule, mapping_version}`.
+   `status` is one of `resolved`, `unresolved`, `conflicting` or `unknown`.
+   `rule` names the identifier that matched (`provider_source_account`,
+   `app_id`, `sdk_key`, `page_host`). Precedence is: provider source account,
+   then app ID, then SDK key, then page host. A request origin is never
+   used: it can be a proxy, the collector or a pixel sandbox.
+3. **Assignment provenance.** The source's facts are left unchanged. The
+   assignment is derived from them and cites the mapping version that
+   produced it. A mapping correction is a new assignment under C2
+   transaction time. "As reported" and "as corrected" are both answerable,
+   and nothing is rewritten.
+4. **Identity under policy.** The merge policy gains one input: the pair of
+   tenant surfaces. Deterministic evidence (a tenant-issued account ID, a
+   verified wallet proof) can link across surfaces only where the tenant
+   allows that pair. A shared device or fingerprint alone stays a candidate
+   for pending review and is never a person merge. The outcomes are the
+   existing linked / candidate (pending review) / deferred, plus
+   `restricted` when policy blocks the pair.
+5. **Projections.** Profile 360 groups activity by tenant surface. Episode
+   360 shows handoffs with the surfaces they cross. Relationship 360 cites
+   the surface of each supporting observation. Population 360 offers three
+   separate scopes: events on S, entities active on S, and entities active
+   on both S1 and S2. The WO-13 timeline rows and finding observations carry
+   `tenant_surface_id`. Risk 360 evidence cites it. The API, Access Kit and
+   exports use the same scope semantics and checks.
+6. **Rebuildable aggregates.** "Surfaces an entity was active on" is derived
+   from observations and identity edges, with freshness and lineage. It is
+   refreshed for the affected entities and time windows when a mapping
+   changes or a merge is restated, using the existing restatement queue. It
+   is never a second source of truth.
+7. **Readiness.** The readiness chain gains separate checks: surfaces
+   registered; events arriving per surface; share of observations
+   `resolved`; cross-surface linking allowed and supported by evidence.
+   Each blocker names its next action, for example "EU storefront events are
+   arriving but its shop domain is not mapped".
+8. **Addition: decision ledger with surfaces.** Extend `identity_decision`
+   with the surfaces involved, the policy result and policy version, and
+   the decision it supersedes. Don't build a separate ledger. For a
+   restricted pair, record the reason without collecting the blocked
+   evidence.
+9. **Addition: cross-surface policy check.** This is one function,
+   `cross_surface_allowed(tenant, s1, s2, operation)`. The operations are
+   `identity_link`, `journey`, `aggregate_metric`, `export` and
+   `model_use`. It reads explicit tenant settings plus the rights
+   authority, and runs at the operation (resolution, projection read,
+   export), not only at ingestion. The first release needs only `allowed`
+   or `blocked`.
+
+#### What the original approach did not consider
+
+* **Indirect joins.** If S1↔S2 and S2↔S3 are allowed, S1↔S3 is not implied
+  through a shared entity. Projection reads check the pair actually used.
+  Revoking a pair takes effect on reads at once and restates the affected
+  projections.
+* **Two observations of one outcome.** A web SDK purchase and a Shopify order
+  webhook are both valid observations of one order. They count as one
+  canonical outcome when they share an order reference. They are not a
+  duplicate event, and not two conversions. Check the commerce order join
+  before claiming this.
+* **Agents across surfaces (WO-13).** An agent acting on a surface for a
+  person is a surface fact. Verified agent traffic share per surface and
+  "agent bought on S2 under authority granted on S1" are new questions the
+  timeline and finding can answer once rows carry surfaces.
+* **Test and staging realms.** A `test` realm surface never links to a
+  `live` one.
+* **Agencies and multi-tenant operators.** One operator can manage several
+  tenants. Surfaces never cross tenants, and a registry identifier claimed
+  by another tenant is refused, not shared.
+* **Erasure and correction.** DSR planes erase surface-scoped aggregates,
+  and decision history follows retention rules.
+* **Entity kinds.** Account continuity (the same tenant account ID) is not
+  person continuity, and device continuity is weaker than both.
+
+#### First release (kept small)
+
+One design partner with two tenant surfaces. It ships:
+
+* the registry in tenant configuration, with validation;
+* deterministic assignment at ingestion (provider source account, app ID,
+  SDK key, page host) with `status` and `rule`;
+* the surface label on Profile 360, Episode 360 and timeline rows;
+* the "entities active on S" and "events on S" scopes in Population 360 and
+  the API;
+* `cross_surface_allowed` for `identity_link` only, with tenant opt-in;
+* the surface fields on `identity_decision`;
+* readiness checks for mapping coverage and the resolved share.
+
+Not in the first release: probabilistic cross-surface linking, automatic
+splits, a policy language, a separate ledger or control plane, and surface
+scopes on campaigns, exports and model use. Those wait until a tenant needs
+them. The rule: automate the deterministic work, show uncertainty, and
+require explicit configuration for policy.
+
+#### Before and after
+
+| Before | After |
+| --- | --- |
+| A page URL or shop domain is present, but nothing says which tenant surface it is | One `tenant_surface_id` per observation, with the identifier that matched and the mapping version |
+| An SDK key label is the only hint of which site an event came from | Keys, hosts, app IDs and source accounts all map to a registered surface |
+| A merge says *that* two identities joined | The decision also records which surfaces were involved, what policy allowed it, and what it supersedes |
+| Showing two storefronts together could look like permission to join them | Each cross-surface operation is checked for that surface pair |
+| The timeline and finding cannot say where an agent acted | Rows and observations carry the surface the agent acted on |
+| "Connected" means events arrived | Readiness reports mapping coverage, the resolved share, and whether linking is allowed |
+| Correcting a mapping means manual cleanup | It is a new assignment under transaction time, and affected projections are restated |
+
+Status: designed; not started. It follows the live staging chains.
 
 ## Decisions (2026-11-24)
 
