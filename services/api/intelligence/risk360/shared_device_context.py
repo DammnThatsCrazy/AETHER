@@ -110,7 +110,11 @@ async def infer_shared_device_context(tenant_id: str, device_id: str) -> dict[st
     from intelligence.risk360.contracts import EpistemicStatus, EvidenceRef, RiskSignal
     from intelligence.risk360.store import RiskSignalRepository
     from shared.relationship_spine.evidence import EvidenceGroup, Observation
-    from shared.relationship_spine.promotion import evaluate_promotion, project_assertion
+    from shared.relationship_spine.promotion import (
+        evaluate_promotion,
+        persisted_edge_evidence,
+        project_assertion,
+    )
 
     counts = {"pairs": 0, "promoted": 0, "below_floor": 0, "signals": 0}
     resolved: dict[str, Optional[str]] = {}
@@ -162,6 +166,22 @@ async def infer_shared_device_context(tenant_id: str, device_id: str) -> dict[st
                 datetime.fromisoformat(s["observed_at"].replace("Z", "+00:00")).astimezone(timezone.utc)
                 for s in sightings
             )
+            if status == "skipped_existing":
+                # The edge keeps the evidence it was first written with; the
+                # signals must cite that evidence, or Risk/Social360 can no
+                # longer bind them to the edge's relationship facts once the
+                # bounded sighting read moves past it. Unreadable: keep the
+                # signals already written.
+                persisted = await persisted_edge_evidence(result.assertion)
+                if persisted is None:
+                    continue
+                evidence_ids = sorted(set(persisted[0]))
+                try:
+                    edge_at = datetime.fromisoformat(str(persisted[1] or "").replace("Z", "+00:00"))
+                except ValueError:
+                    edge_at = None
+                if edge_at is not None and edge_at.utcoffset() is not None:
+                    latest = edge_at.astimezone(timezone.utc)
             for subject, other in ((source, target), (target, source)):
                 signal = RiskSignal(
                     signal_id=_signal_id(tenant_id, subject, other, device_id),

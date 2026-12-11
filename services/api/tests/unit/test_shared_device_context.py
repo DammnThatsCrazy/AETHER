@@ -141,3 +141,32 @@ def test_identity_evidence_surface_column_is_migrated() -> None:
     )
     text = migration.read_text()
     assert "ALTER TABLE silver_identity_evidence_facts ADD COLUMN IF NOT EXISTS surface TEXT" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persisted, expected_refs", [
+    ((["ev-old-1", "ev-old-2"], "2026-11-01T09:00:00+00:00"), {"ev-old-1", "ev-old-2"}),  # edge's own evidence
+    (None, None),                                                                      # unreadable: keep prior
+])
+async def test_an_existing_edge_keeps_its_signals_on_its_own_evidence(
+    wired, monkeypatch, persisted, expected_refs,
+) -> None:
+    """New sightings past the bounded read never rebind the signals away from the edge's facts."""
+    async def existing(assertion, **kwargs):
+        return "skipped_existing"
+
+    async def edge_evidence(assertion, **kwargs):
+        return persisted
+
+    monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", existing)
+    monkeypatch.setattr("shared.relationship_spine.promotion.persisted_edge_evidence", edge_evidence)
+    wired["rows"] = [_row("ev-new-1", "u-a", "web"), _row("ev-new-2", "u-b", "ios")]
+    counts = await sdc.infer_shared_device_context("t-1", "dev-1")
+    rows = list(wired["signals"].rows.values())
+    if expected_refs is None:
+        assert rows == [] and counts["signals"] == 0
+    else:
+        assert len(rows) == 2
+        for row in rows:
+            assert {ref["id"] for ref in row["evidence_refs"]} == expected_refs
+            assert row["observed_at"].startswith("2026-11-01T09:00:00")
