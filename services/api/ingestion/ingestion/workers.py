@@ -355,6 +355,10 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     ):
         if value:
             record[key] = str(value)
+    # WO-15: keep the ingestion surface stamp so projections need no Bronze read.
+    from tenancy.surfaces.projection import analytics_surface_fields
+
+    record.update(analytics_surface_fields(payload))
     return record
 
 

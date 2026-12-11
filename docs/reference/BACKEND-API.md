@@ -50,12 +50,12 @@ source_hashes:
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
   "services/api/governance/": "sha256:a4b720182e93c6374724b01523bbe528a22c1baebcae9fb3be1563320739a773"
   "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
-  "services/api/identity/": "sha256:26bd1722ca2e7b33b2aa3684304a4f0a29349a9b2d0c6517ec16dec46ea0ebc1"
-  "services/api/ingestion/": "sha256:348d7db541ad53c7301459806e9f9688e2863453a6be40c02b5527872bfaa9ee"
+  "services/api/identity/": "sha256:eec628b5b75b6286491eb8da9320de661d744304a18ecd59c739cf4c17de9592"
+  "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:1d66c55807dbb14584afd721ea49e236dd4f56000868bb8652eac21a30a3db75"
+  "services/api/tenancy/": "sha256:274c822a34b121e059368daa5050872b9f1d77eabc36682ffb4f87f0ac3d4d91"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4597,6 +4597,20 @@ The identity resolver reads the same stamp. Two identities on surfaces the
 tenant has not allowed for `identity_link` stay separate, and the decision
 records the `cross_surface_restricted` reason code and a `tenant_surface`
 evidence block. IDENTITY-RESOLUTION describes the rule.
+
+Projections read an event's effective assignment: its correction when one
+exists, otherwise its ingestion stamp. Analytics rows keep the stamp as
+`tenant_surface_id` and `tenant_surface_status`, so a projection never reads
+Bronze. With the feature on, Profile 360:
+
+- adds a `tenant_surface_activity` dimension to `state`, counting the window's
+  events per surface, with `unplaced_events`, `corrected_events` and
+  `sample_truncated`. It is `unknown` when no event is placed and `degraded`
+  when corrections cannot be read;
+- adds `tenantSurfaceId` and `tenantSurfaceStatus` to each `timeline`
+  observation.
+
+Profile 360 output does not change while the feature is off.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

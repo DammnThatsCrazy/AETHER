@@ -1636,6 +1636,40 @@ async def _with_canonical_activity(
     return result.model_copy(update={"sections": sections})
 
 
+async def _with_surface_activity(result: Any, request: ProjectionRequest, events: "EventRead") -> Any:
+    """WO-15: per-surface activity in ``state`` and the effective surface on each timeline observation.
+
+    Unchanged when ``FEATURE_TENANT_SURFACES`` is off or the event read was not scoped.
+    """
+    from tenancy.surfaces.projection import profile_surface_dimension
+
+    if not events.available or not events.scope_known:
+        return result
+    rows = [r for r in events.rows if isinstance(r, dict) and r.get("tenant_id") == request.tenantId]
+    dimension, effective = await profile_surface_dimension(request.tenantId, rows, truncated=bool(events.truncated))
+    if dimension is None:
+        return result
+    sections = []
+    for section in result.sections:
+        if section.id == "state" and isinstance(section.content, dict):
+            content = dict(section.content)
+            content["dimensions"] = [*(content.get("dimensions") or []), dimension]
+            section = section.model_copy(update={"content": content})
+        elif section.id == "timeline" and isinstance(section.content, dict) and effective:
+            content = dict(section.content)
+            items = []
+            for item in content.get("items") or []:
+                if isinstance(item, dict) and item.get("kind") == "observation" and item.get("id") in effective:
+                    assignment = effective[item["id"]] or {}
+                    item = {**item, "tenantSurfaceId": assignment.get("id"),
+                            "tenantSurfaceStatus": assignment.get("status")}
+                items.append(item)
+            content["items"] = items
+            section = section.model_copy(update={"content": content})
+        sections.append(section)
+    return result.model_copy(update={"sections": sections})
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -2080,6 +2114,8 @@ class Profile360Provider:
         )
         if "state" in requested_sections:
             result = await _with_canonical_activity(result, request, temporal, identity)
+        if "state" in requested_sections or "timeline" in requested_sections:
+            result = await _with_surface_activity(result, request, events)
         if needs_agent_delegations:
             agent_delegation_section, agent_delegation_claims = (
                 await self._agent_delegations(request, temporal, canonical_entity, context)
