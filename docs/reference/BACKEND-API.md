@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:b419521bef709f450fe5b0648c9fe1b5537bd7aa4331d40f91de4d9cbbdeaec4"
   "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
   "services/api/intelligence/": "sha256:7fe501c733b51106601dcc6fe65208eff8796d8c337ec7b4f34dd938872d442a"
-  "services/api/journeys/": "sha256:c44fadabebe360c238ce9e388dd66d694e4beb2f9a8ec7877afb739c0afb0c2d"
+  "services/api/journeys/": "sha256:96212d6290eb925d6104e9d42bef91f1de2a0c2aef26fce535e65121df32b3ec"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
@@ -1184,9 +1184,15 @@ and excluded from the revenue totals rather than counted 1:1.
 **Tenant Markov attribution:**
 
 `POST /v1/attribution/markov/train` trains the tenant's Markov removal-effect
-model from its own current journey versions (at most 50,000): each journey's
-`channel_sequence`, reduced to channels, is one path, converting when the
-version records a canonical conversion. It persists one record per tenant
+model from its own current journey versions (at most 50,000), each reduced to
+channels as one path. A version that records a canonical conversion is a
+converting path built from `conversion_channel_sequence`, the sequence ending
+at its first conversion (column added by
+`20261213_journey_conversion_channel_sequence`), so activity after a purchase
+never trains as part of the path to it; a converted version without that
+sequence (compiled earlier, or with unorderable times) is left out and counted
+as `unbounded_converting_journeys`. Other versions are non-converting paths
+over their full `channel_sequence`. It persists one record per tenant
 (`attribution_markov_models`) with a `state` of `trained`, `insufficient_data`
 (fewer than 1,000 converting journeys) or `source_truncated` (the read passed
 the bound), an exact `model_version` (`markov-` plus a hash of the training
@@ -2689,7 +2695,7 @@ the verified write-time purpose list; legacy unstamped purposes remain unknown.
 These provider
 changes add no HTTP routes and do not complete any surface.
 
-Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at`; an open request window is the campaign lifetime (start date to end date or now, UTC days; the registry's `start_at`/`end_at` are read as those days). Every totaled spend row must also lie inside that window; a row past it keeps spend partial (`campaign_spend_rows_extend_beyond_attested_window`). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. Attributed revenue requires each active credit's run completion to be no earlier than its conversion's last adjustment. The slot binds Campaign360's own `performance` section (state `available` only when the attributed outcome is measured and spend is complete, `degraded` when either is partial), so unrelated Economic360 aggregates no longer cap it; Economic360 claims carry only Economic360's own slot ids and are rejected if requested for Campaign360 `performance`.
+Spend imports can attest coverage. `POST /v1/spend/imports` takes an optional `coverage` list of `{campaign_id, covered_from, covered_through}` (timezone-aware, `covered_from` inclusive, `covered_through` exclusive): the importer declares the ledger holds that campaign's complete spend across every platform for the window. It is recorded in `spend_coverage_attestations` only when every record in the request landed (otherwise the response's `coverage.state` is `rejected_incomplete_import`). Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its own `attested_at` (the read pages through a campaign's attestations newest first, up to 5,000, so recently attested windows are never hidden behind older ones; a missing attestation can only leave spend incomplete); an open request window is the campaign lifetime (start date to end date or now, UTC days; the registry's `start_at`/`end_at` are read as those days). Every totaled spend row must also lie inside that window; a row past it keeps spend partial (`campaign_spend_rows_extend_beyond_attested_window`). With complete spend it reports `totalsByCurrency` and, when attributed gross revenue shares the one currency, a derived `roas` claim; ROI stays unknown. Attributed revenue requires each active credit's run completion to be no earlier than its conversion's last adjustment. The slot binds Campaign360's own `performance` section (state `available` only when the attributed outcome is measured and spend is complete, `degraded` when either is partial), so unrelated Economic360 aggregates no longer cap it; Economic360 claims carry only Economic360's own slot ids and are rejected if requested for Campaign360 `performance`.
 
 Campaign and canonical person subjects now receive tenant-side computed commerce value (`value/economic/commerce_value_producer.py`): when a commerce activity names an order, or a ledger order, payment or refund lands for it, the producer reads the exact order references admitted to that campaign or person (the same reader Economic360 uses) and persists `measurement.gross_value`, `measurement.refunds` and `measurement.net_value` through the idempotent computed-results writer. Each order counts once, at its effective revision (revisions that agree, else the latest source revision), and each refund once by its ledger adjustment ID. It writes only complete, all-USD reads, and no total when the ledger flags a conflict, an order's effective revision is ambiguous, one refund ID carries divergent amounts, or an adjustment is not a refund (the only kind the ledger records); then any earlier totals for the subject are superseded by unavailable results, so a past amount never reads as current; concurrent recomputes for one subject each claim a recompute ticket before reading, and a pass that sees a later pass started recomputes after writing, so totals from older evidence never supersede newer ones; a data-subject erasure deletes a person's computed results, active and superseded (component `subject_computed_results`); journey economics still come only from the operator gold backfill. Economic360 keeps the three as separate measures: gross is its `gross_value` metric, refunds and net their own metrics, and only net value counts toward the subject's value total, so none of them reads as campaign spend. Value360 `value_summary` and `evidence_trace` no longer carry a build gap.
 Risk360 assessments now also come from two producers: an SDK event whose device attestation failed, is emulated or carries a forged token is assessed on subject `event:<event_id>`; and when a deployment agent's own execution facts persist, the agent behavior pass (snapshot, drift, behavior-model RiskSignals) runs for that agent (gated by `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, on in staging); an agent whose behavior yields no signals gets no assessment. Signals360 `risk_flags` is available for a complete exact read of usable signal records.
@@ -3122,8 +3128,10 @@ evidence IDs match the exact graph edge's relationship-fact evidence; path
 completeness, freshness, actual influence, trust, and causal contagion remain
 unknown. Since 2026-12-10 the measurements have a producer: `POST
 /v1/social360/records` measures each promoted FOLLOWS edge on its own follow
-evidence, and an existing edge on the evidence refs persisted on that one live
-edge (skipped when the edge is ambiguous or unreadable), through the relationship-fidelity coordinator (30-day
+evidence; an existing edge is measured only when its one live edge carries a
+single evidence ref and an observation time, using that stored time (and this
+record's platform only when the stored ref is this record), and is skipped
+otherwise, since per-observation times are not stored on the edge, through the relationship-fidelity coordinator (30-day
 window; persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is not `off`, which
 staging sets to `shadow`), and a complete read whose every hop is measured is
 `available`, with completeness and freshness disclosed. Workflow360 `triggers` resolves allowlisted event metadata only for

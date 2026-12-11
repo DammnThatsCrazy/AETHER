@@ -1,10 +1,15 @@
 """Tenant Markov attribution training and its persisted model.
 
 The Markov removal-effect model (``algorithmic_attribution``) trains on the
-tenant's own current journey versions: each journey's recorded
-``channel_sequence`` (its ``channel:source`` labels reduced to channels, the
-vocabulary attributed touchpoints carry) is one path, converting when the version records a
-canonical conversion (``conversion_ids``) and non-converting otherwise. The
+tenant's own current journey versions, each one path of ``channel:source``
+labels reduced to channels (the vocabulary attributed touchpoints carry). A
+version that records a canonical conversion (``conversion_ids``) is a
+converting path built from ``conversion_channel_sequence``, the sequence that
+ends at the first conversion, so activity after a purchase never reads as part
+of the path to it; a converted version without that bounded sequence (compiled
+before it existed, or with unorderable times) is left out and counted as
+``unbounded_converting_journeys``. Other versions are non-converting paths
+over their full ``channel_sequence``. The
 model trains only on at least 1,000 converting journeys and a complete read;
 fewer journeys, or a read past the bound, persist an untrained state rather
 than a model.
@@ -52,8 +57,8 @@ def record_id(tenant_id: str) -> str:
     return f"markov:{tenant_id}"
 
 
-def _path(journey: dict[str, Any]) -> list[str]:
-    raw = journey.get("channel_sequence")
+def _path(journey: dict[str, Any], field: str = "channel_sequence") -> list[str]:
+    raw = journey.get(field)
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -99,13 +104,20 @@ async def train_tenant_markov(
     truncated = len(rows) > MAX_TRAINING_JOURNEYS
     converting: list[list[str]] = []
     null: list[list[str]] = []
+    unbounded = 0
     for row in rows[:MAX_TRAINING_JOURNEYS]:
         if not isinstance(row, dict) or row.get("tenant_id") != tenant_id:
             raise ValueError("journey read crossed the tenant scope")
-        path = _path(row)
-        if not path:
+        if _converted(row):
+            path = _path(row, "conversion_channel_sequence")
+            if not path:
+                unbounded += 1
+                continue
+            converting.append(path)
             continue
-        (converting if _converted(row) else null).append(path)
+        path = _path(row)
+        if path:
+            null.append(path)
     counts = Counter(
         ("c" if i < len(converting) else "n", tuple(path))
         for i, path in enumerate(converting + null)
@@ -121,6 +133,7 @@ async def train_tenant_markov(
         "model_version": version,
         "converting_journeys": len(converting),
         "null_journeys": len(null),
+        "unbounded_converting_journeys": unbounded,
         "minimum_converting_journeys": _MIN_CONVERTING_JOURNEYS,
         "trained_at": now,
         "removal_effects": {},

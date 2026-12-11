@@ -12,13 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:c5306b3715bb82a6875b799127b1b0035c50f230e6f543a335f6763fe28c08e0"
+  "CHANGELOG.md": "sha256:7a6b637f598363a7b16f388d3dc41c4de74e46f1d338a762abe699178f572c8a"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Codex review fixes on the WO-08 round (continued): Markov attribution trains converting paths only on the channels before each journey's first conversion (`conversion_channel_sequence`, added by `20261213_journey_conversion_channel_sequence`; older converted versions are left out and counted); Campaign360 spend coverage pages through every attestation newest first instead of reading only the oldest 200; an existing FOLLOWS edge is measured for fidelity only at its own stored observation time; the journey action-intent route accepts PostgreSQL UUID journey IDs; agent timeline joins require an exact platform and reference match; Economic360 reconciliation compares orders at their effective revision and never matches a ledger conflict.
 - Codex review fixes on the WO-08 round: shared-device sightings persist their surface (`20261212_silver_identity_evidence_surface`) and accept native PostgreSQL UUID/timestamp values, so the detector fires on PostgreSQL. Source reliability applies its window and observation-time order before the read cap. Journey stage versions are immutable, with a compare-and-set current pointer. Campaign360 spend rows outside the attested window keep spend partial. Same-second Stripe subscription events converge on lifecycle order. Replayed offer revisions backfill the commercial terms they never carried.
 - The Profile360 prediction writer now finds input events sent before the person resolved, through the SDK-user crosswalk. It is used only when the canonical lookup misses, an unavailable or truncated crosswalk never widens the lookup, and events stamped to another entity never count. A predicted `stage:<stage_id>` state must name a stage in the tenant's current journey stage definition, and that version is cited as evidence. `likely_next_states` still needs a promoted model artifact to produce rows.
 - Spend imports can attest campaign-wide coverage (`POST /v1/spend/imports` `coverage`, stored in the new `spend_coverage_attestations` table only when every record landed): the spend ledger's coverage watermark. Campaign360 `performance` reads spend as complete only inside merged attestations, each capped at its attestation time (an open window is the campaign lifetime), reports spend totals and derives ROAS when attributed gross revenue shares the one currency. The slot keeps its build gap: its primary Economic360 campaign binding still degrades.

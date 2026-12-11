@@ -121,3 +121,24 @@ async def test_the_repository_keeps_attestations_per_tenant(monkeypatch) -> None
     with pytest.raises(ValueError):
         await repo.attest("tenant-a", "camp-1", covered_from=end, covered_through=start,
                           source="spend_import", spend_record_count=1)
+
+
+@pytest.mark.asyncio
+async def test_coverage_reads_page_past_the_first_page(monkeypatch) -> None:
+    """Windows attested after the first page of attestations are still read."""
+    repo = SpendCoverageRepository()
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repo, "_ensure_pool", no_pool)
+    ids = set()
+    for day in range(1, 8):
+        start = parse_bound(f"2026-10-{day:02d}T00:00:00Z")
+        end = parse_bound(f"2026-10-{day + 1:02d}T00:00:00Z")
+        row = await repo.attest("tenant-page", "camp-page", covered_from=start, covered_through=end,
+                                source="spend_import", spend_record_count=1)
+        ids.add(row["id"])
+    rows = await repo.list_for_campaign("tenant-page", "camp-page", limit=3)
+    assert {r["id"] for r in rows} == ids
+    assert len(await repo.list_for_campaign("tenant-page", "camp-page", limit=3, max_rows=4)) == 4

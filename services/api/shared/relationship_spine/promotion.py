@@ -462,15 +462,17 @@ async def _already_projected(
     )
 
 
-async def persisted_evidence_refs(
+async def persisted_edge_evidence(
     assertion: RelationshipAssertion, *, graph_client: Optional[Any] = None,
-) -> Optional[list[str]]:
-    """Evidence refs on the live edge that already carries this assertion's key.
+) -> Optional[tuple[list[str], Optional[str]]]:
+    """Evidence refs and ``observed_at`` on the one live edge carrying this assertion's key.
 
     A re-promotion that returns ``skipped_existing`` leaves the edge with the
     evidence it was first written with; callers that measure the edge must
-    measure that evidence, not the new observation's. ``None`` when the edge
-    or its evidence cannot be read unambiguously.
+    measure that evidence, not the new observation's. ``observed_at`` is the
+    latest source observation time stamped on the edge (``None`` when absent).
+    The whole result is ``None`` when the edge or its evidence cannot be read
+    unambiguously.
     """
     graph_client = graph_client or get_graph_client()
     key = str(edge_from_assertion(assertion).properties.get("idempotency_key") or "")
@@ -487,11 +489,23 @@ async def persisted_evidence_refs(
     ]
     if len(matches) != 1:
         return None
-    refs = (matches[0].properties or {}).get("evidence_refs")
+    props = matches[0].properties or {}
+    refs = props.get("evidence_refs")
     if not isinstance(refs, (list, tuple)):
         return None
     clean = [str(ref) for ref in refs if str(ref or "").strip()]
-    return clean or None
+    if not clean:
+        return None
+    observed_at = str(props.get("observed_at") or "").strip() or None
+    return clean, observed_at
+
+
+async def persisted_evidence_refs(
+    assertion: RelationshipAssertion, *, graph_client: Optional[Any] = None,
+) -> Optional[list[str]]:
+    """Evidence refs on the live edge that already carries this assertion's key."""
+    found = await persisted_edge_evidence(assertion, graph_client=graph_client)
+    return found[0] if found is not None else None
 
 
 async def project_assertion(

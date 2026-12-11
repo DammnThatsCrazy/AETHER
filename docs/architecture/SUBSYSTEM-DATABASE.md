@@ -600,6 +600,11 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   column to `silver_identity_evidence_facts`, so the envelope surface the
   projector stamps is persisted. Shared-device inference needs two distinct
   surfaces; rows written before it carry no surface and are not evidence.
+- `20261213_journey_conversion_channel_sequence` adds the nullable JSONB
+  `conversion_channel_sequence` column to `journey_versions`: the channel
+  sequence up to the first conversion, which Markov training uses for
+  converting paths. Versions compiled before it carry none and are left out of
+  converting training paths.
 - Graph history (C2) adds two `BaseRepository` tables:
   `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
   `enforce` by a passing parity run, with `last_parity_failed`) and

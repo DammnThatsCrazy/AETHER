@@ -150,34 +150,41 @@ async def test_a_measurement_failure_never_fails_promotion(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("persisted, expected", [
-    (["social:x:connection:first"], [["social:x:connection:first"]]),  # the edge's own evidence
-    (None, []),                                                         # unreadable: nothing recorded
+    # the edge's own single evidence, at the edge's time, source not attributable
+    ((["social:x:connection:first"], "2026-11-02T08:00:00+00:00"),
+     [(["social:x:connection:first"], "2026-11-02T08:00:00+00:00", None)]),
+    # the edge's single evidence is this very record: its own time and platform
+    ((["social:x:connection:x:a-x:b"], "2026-11-26T09:00:00+00:00"),
+     [(["social:x:connection:x:a-x:b"], "2026-11-26T09:00:00Z", "x")]),
+    ((["first", "second"], "2026-11-02T08:00:00+00:00"), []),  # per-observation times unrecoverable
+    ((["social:x:connection:first"], None), []),                # no stored observation time
+    (None, []),                                                 # unreadable: nothing recorded
 ])
 async def test_a_refreshed_follow_is_measured_on_the_evidence_the_edge_keeps(
     monkeypatch, persisted, expected,
 ):
-    """A second observation of an existing edge must not bind fidelity to its own new evidence."""
-    measured: list[list[str]] = []
+    """A refresh of an existing edge never binds fidelity to its own evidence or its own time."""
+    measured: list[tuple] = []
 
     async def project(assertion, **kwargs):
         return "skipped_existing"
 
-    async def edge_refs(assertion, **kwargs):
+    async def edge_evidence(assertion, **kwargs):
         return persisted
 
     async def measure(tenant_id, source, target, evidence_ids, observed_at, platform):
-        measured.append(list(evidence_ids))
+        measured.append((list(evidence_ids), observed_at, platform))
         return True
 
     async def no_silver_binding(tenant_id, ref):
         return None
 
     monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", project)
-    monkeypatch.setattr("shared.relationship_spine.promotion.persisted_evidence_refs", edge_refs)
+    monkeypatch.setattr("shared.relationship_spine.promotion.persisted_edge_evidence", edge_evidence)
     monkeypatch.setattr(follows_promotion, "_measure_fidelity", measure)
     monkeypatch.setattr(follows_promotion, "_silver_binding", no_silver_binding)
     counts = await follows_promotion.promote_follows(
-        "t-1", [_follow("x:a", "x:b")], {"x:a": "person-a", "x:b": "person-b"})
+        "t-1", [_follow("x:a", "x:b")], {"x:a": "person-a", "x:b": "person-b"}, platform="x")
     assert counts["existing"] == 1
     assert measured == expected
     assert counts["measured"] == len(expected)
@@ -215,3 +222,7 @@ async def test_persisted_evidence_refs_reads_the_one_live_keyed_edge():
     assert await promotion.persisted_evidence_refs(
         assertion, graph_client=_Graph([edge(["a"]), edge(["b"])])) is None
     assert await promotion.persisted_evidence_refs(assertion, graph_client=_Graph([])) is None
+    timed = edge(["first"])
+    timed.properties["observed_at"] = "2026-11-26T09:00:00+00:00"
+    assert await promotion.persisted_edge_evidence(assertion, graph_client=_Graph([timed])) == (
+        ["first"], "2026-11-26T09:00:00+00:00")

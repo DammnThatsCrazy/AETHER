@@ -112,7 +112,7 @@ async def promote_follows(
     from shared.relationship_spine.evidence import EvidenceGroup, Observation
     from shared.relationship_spine.promotion import (
         evaluate_promotion,
-        persisted_evidence_refs,
+        persisted_edge_evidence,
         project_assertion,
     )
 
@@ -160,14 +160,22 @@ async def promote_follows(
         counts["projected" if status == "projected" else "existing" if status == "skipped_existing"
                else "disabled"] += 1
         evidence_ids: Optional[list[str]] = [str(ref) for ref in assertion.evidence_refs if str(ref)]
+        measured_at, measured_platform = observed_at, platform
         if status == "skipped_existing":
             # The edge keeps the evidence it was first written with; a
             # measurement bound to this refresh's observation would not be a
             # subset of the edge's relationship facts, so measure the edge's
-            # own evidence, or record nothing when it cannot be read.
-            evidence_ids = await persisted_evidence_refs(assertion)
+            # own evidence at its own time. The edge stores one observation
+            # time, so only a single-evidence edge can be measured faithfully;
+            # its source is known only when that evidence is this record.
+            evidence_ids = None
+            persisted = await persisted_edge_evidence(assertion)
+            if persisted is not None and len(persisted[0]) == 1 and persisted[1]:
+                evidence_ids = persisted[0]
+                if evidence_ids[0] != str(record["event_id"]):
+                    measured_at, measured_platform = persisted[1], None
         if status in {"projected", "skipped_existing"} and evidence_ids and await _measure_fidelity(
-            tenant_id, source, target, evidence_ids, observed_at, platform,
+            tenant_id, source, target, evidence_ids, measured_at, measured_platform,
         ):
             counts["measured"] += 1
     metrics.increment("social_follows_promoted_total", counts["projected"])

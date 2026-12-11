@@ -29,12 +29,15 @@ class _Journeys:
         return list(self.rows)
 
 
-def _journey(tenant, channels, converted):
-    return {
+def _journey(tenant, channels, converted, *, after=()):
+    row = {
         "tenant_id": tenant,
-        "channel_sequence": list(channels),
+        "channel_sequence": list(channels) + list(after),
         "conversion_ids": ["conv-x"] if converted else [],
     }
+    if converted:
+        row["conversion_channel_sequence"] = list(channels)
+    return row
 
 
 def _rows(tenant, converting=_MIN_CONVERTING_JOURNEYS, null=200):
@@ -143,3 +146,26 @@ async def test_a_registered_trained_chain_attributes_by_removal_effect():
     assert [round(c.weight, 4) for c in result.credits] == [0.75, 0.25]
     empty = await model.attribute([])
     assert empty.model_used == "markov" and empty.credits == []
+
+
+@pytest.mark.asyncio
+async def test_converting_paths_end_at_the_conversion():
+    """A post-purchase channel never trains as part of the path to the purchase."""
+    rows = [_journey("t-mk-b", ["paid_search"], True, after=["email"])
+            for _ in range(_MIN_CONVERTING_JOURNEYS)]
+    rows += [_journey("t-mk-b", ["social"], False) for _ in range(200)]
+    record = await train_tenant_markov("t-mk-b", journeys=_Journeys(rows), repository=MarkovModelRepository())
+    assert record["state"] == "trained"
+    assert "email" not in record["channels"]
+    assert record["unbounded_converting_journeys"] == 0
+
+
+@pytest.mark.asyncio
+async def test_converted_versions_without_a_bounded_sequence_are_left_out():
+    rows = _rows("t-mk-u")
+    legacy = {"tenant_id": "t-mk-u", "channel_sequence": ["paid_search", "email"],
+              "conversion_ids": ["conv-legacy"]}
+    rows += [dict(legacy) for _ in range(5)]
+    record = await train_tenant_markov("t-mk-u", journeys=_Journeys(rows), repository=MarkovModelRepository())
+    assert record["converting_journeys"] == _MIN_CONVERTING_JOURNEYS
+    assert record["unbounded_converting_journeys"] == 5
