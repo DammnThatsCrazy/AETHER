@@ -694,7 +694,7 @@ These services mount conditionally in `main.py` based on feature flags:
 ```
 FEATURE_FRAUD_NETWORKS=true    → mounts services/api/intelligence/fraud_networks router at /v1/fraud/networks
 FEATURE_FLOW_TRACE=true        → mounts services/api/value/flow_trace router at /v1/flow-trace
-FEATURE_RISK_OVERLAYS=true     → mounts services/api/graph/risk_overlay router at /v1/risk-overlay
+FEATURE_RISK_OVERLAYS=true     → mounts services/api/graph/risk_overlay router at /v1/risk-overlays (classified in config/route_registry.yaml; on in staging)
 AETHER_PATTERN_DISCOVERY_ENABLED=true → mounts services/api/intelligence/pattern_discovery routers at /v1/intelligence/patterns, /v1/kyber/patterns and the /v1/profile|agent|risk360/.../patterns sections
 PATTERN_DISCOVERY_SCHEDULER_ENABLED=true (default) → the pattern_discovery_sweep worker (materializer role) enqueues one pattern_discovery.run job per tenant every PATTERN_DISCOVERY_INTERVAL_MINUTES; inert while AETHER_PATTERN_DISCOVERY_ENABLED is off
 AETHER_PATTERN_NOTIFICATIONS_ENABLED=true (default) → a run that surfaces high or critical patterns raises one in-app notification per tenant per day (category pattern_discovery)

@@ -266,6 +266,9 @@ known_prefixes:
   - /v1/relationships
   - /v1/rewards
   - /v1/rights
+  # Risk overlay snapshots (fraud and flow overlays on the graph); each route
+  # checks fraud:read or fraud:evaluate and the caller's own tenant.
+  - /v1/risk-overlays
   - /v1/risk360
   - /v1/rwa
   - /v1/sdk

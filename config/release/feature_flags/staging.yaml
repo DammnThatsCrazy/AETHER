@@ -141,6 +141,7 @@ runtime:
       # stays off until the staging proof run passes.
       - AETHER_RISK360_ENABLED
       - AETHER_FRAUD360_ENABLED
+      - FEATURE_RISK_OVERLAYS
       - FEATURE_FRAUD_NETWORKS
       - AETHER_EXPLORATION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
@@ -258,6 +259,7 @@ runtime:
       # Lens planes switched on above (default-off in settings).
       - AETHER_RISK360_ENABLED
       - AETHER_FRAUD360_ENABLED
+      - FEATURE_RISK_OVERLAYS
       - FEATURE_FRAUD_NETWORKS
       - AETHER_EXPLORATION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
@@ -369,9 +371,6 @@ runtime:
       - DEBUG
       - ENABLE_EXTRACTION_DEFENSE
       - ENABLE_EXTRACTION_MESH
-      # Off: the /v1/risk-overlays routes have no route policy yet, so the API
-      # refuses to start with this on (ROUTE_POLICY_UNCLASSIFIED).
-      - FEATURE_RISK_OVERLAYS
       - FIRST_ADMIN_BOOTSTRAP_ENABLED
       - IG_AGENT_LAYER
       - IG_ONCHAIN_LAYER
