@@ -24,6 +24,13 @@ export type AccessOperationId =
   | 'attribution.task_chain'
   | 'attribution.findings'
   | 'attribution.finding'
+  | 'communications.observations'
+  | 'communications.observation'
+  | 'communications.message'
+  | 'communications.contacts'
+  | 'communications.run'
+  | 'communications.analysis'
+  | 'communications.interpretations'
   | 'usage.summary';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
@@ -172,6 +179,23 @@ export interface AccessClient {
     findings(input?: { principal_entity_id?: string }): Promise<AccessResult>;
     /** GET /v1/observability/agent/correlation/findings/{finding_id}: one finding with any reviewer conclusions. */
     finding(findingId: string): Promise<AccessResult>;
+  };
+  /** WO-15 agent ↔ agent communication metadata reads. None returns a message body. */
+  communications: {
+    /** GET /v1/agent-communications/observations: observed messages by run, sender, channel or transport. */
+    list(input?: { run_id?: string; sender?: string; channel?: string; transport?: string; limit?: number; offset?: number }): Promise<AccessResult>;
+    /** GET /v1/agent-communications/observations/{observation_id}: one message's metadata record. */
+    get(observationId: string): Promise<AccessResult>;
+    /** GET /v1/agent-communications/observations/{observation_id}/detail: the Communication 360 message view. */
+    message(observationId: string): Promise<AccessResult>;
+    /** GET /v1/agent-communications/agents/{agent_entity_id}/contacts: the Agent 360 communication view. */
+    contacts(agentEntityId: string, input?: { limit?: number }): Promise<AccessResult>;
+    /** GET /v1/agent-communications/runs/{run_id}: the Execution 360 communication view. */
+    run(runId: string, input?: { limit?: number }): Promise<AccessResult>;
+    /** GET /v1/agent-communications/analysis: the latest structural analysis. */
+    analysis(): Promise<AccessResult>;
+    /** GET /v1/agent-communications/interpretations: interpretations with review state. */
+    interpretations(input?: { method?: string; review_state?: string; limit?: number }): Promise<AccessResult>;
   };
   records: {
     /** GET /v1/profile/{entity_id}/record: the Entity (or Agent) Record. */

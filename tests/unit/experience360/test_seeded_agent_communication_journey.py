@@ -235,6 +235,15 @@ def test_erasure_removes_the_source_and_every_derivative(journey):
     assert erasure["others_intact"] == "available"
 
 
-def test_access_kit_cannot_write(journey):
-    kit = journey["access_kit"]
-    assert kit["write"] == 403 and kit["write_stored"] is False
+@pytest.mark.parametrize("surface", ["cli", "mcp_http"])
+def test_access_kit_reads_the_same_metadata_and_never_a_body_or_a_write(journey, surface):
+    kit = journey["access_kit"][surface]
+    # A model the customer brings reads the same evidence the app shows.
+    assert set(kit["status"].values()) == {200}, kit["status"]
+    assert kit["contacts_same"] and kit["run_same"] and kit["detail_same"]
+    assert set(journey["run"]["order"]) <= set(kit["list_ids"])
+    assert kit["bodies"] == []
+    # Bodies open only through the audited render route in the app; every write is refused.
+    assert kit["refused"] == {name: [403, True] for name in (
+        "payload", "render", "translate", "ingest", "analysis_run", "retention")}
+    assert kit["write_stored"] is False

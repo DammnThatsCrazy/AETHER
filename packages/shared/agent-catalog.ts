@@ -60,6 +60,13 @@ export const AGENT_CATALOG = {
         "account_context",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
+        "agent_communication_analysis",
+        "agent_communication_contacts",
+        "agent_communication_get",
+        "agent_communication_interpretations",
+        "agent_communication_message",
+        "agent_communication_run",
+        "agent_communications_list",
         "agents_behavior",
         "agents_decision",
         "attribution_finding_get",
@@ -94,6 +101,13 @@ export const AGENT_CATALOG = {
         "account_context",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
+        "agent_communication_analysis",
+        "agent_communication_contacts",
+        "agent_communication_get",
+        "agent_communication_interpretations",
+        "agent_communication_message",
+        "agent_communication_run",
+        "agent_communications_list",
         "agents_behavior",
         "agents_decision",
         "attribution_finding_get",
@@ -129,6 +143,13 @@ export const AGENT_CATALOG = {
         "account_context",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
+        "agent_communication_analysis",
+        "agent_communication_contacts",
+        "agent_communication_get",
+        "agent_communication_interpretations",
+        "agent_communication_message",
+        "agent_communication_run",
+        "agent_communications_list",
         "attribution_finding_get",
         "attribution_findings_list",
         "attribution_task_chain",
@@ -190,6 +211,13 @@ export const AGENT_CATALOG = {
               "attribution.task_chain",
               "attribution.findings",
               "attribution.finding",
+              "communications.observations",
+              "communications.observation",
+              "communications.message",
+              "communications.contacts",
+              "communications.run",
+              "communications.analysis",
+              "communications.interpretations",
               "usage.summary"
             ]
           },
@@ -274,6 +302,211 @@ export const AGENT_CATALOG = {
       "input_schema": {
         "type": "object",
         "properties": {}
+      }
+    },
+    {
+      "name": "agent_communication_analysis",
+      "title": "Read the latest communication analysis",
+      "description": "The latest structural analysis for this tenant: run trees, declared and inferred swarms, payload clusters and dark channels. An inferred swarm or cluster is a labelled interpretation with a confidence, never a verdict. Running a new analysis is not offered here.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communication_contacts",
+      "title": "Read an agent's communication contacts",
+      "description": "The Agent 360 view for one canonical Agent: peers, messages per peer, channels, decode states, languages, tool calls, contact assessments (rostered, off roster, unknown authority) and swarms. Observed metadata only: what was seen, never what a message meant, who authorized it, or who wrote it.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "agent_entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "agent_entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communication_get",
+      "title": "Read one agent communication observation",
+      "description": "One observed message's stored metadata record, never the body. Observed metadata only: what was seen, never what a message meant, who authorized it, or who wrote it.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "observation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communication_interpretations",
+      "title": "List communication interpretations",
+      "description": "Interpretations of agent communication (method, statement, confidence, evidence refs, review state), optionally by method or review state. Reviewing an interpretation is not offered here.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "translation_model",
+              "behavioural_correlation",
+              "structural_cluster",
+              "model_family_fingerprint",
+              "swarm_inference",
+              "covert_text_heuristic"
+            ]
+          },
+          "review_state": {
+            "type": "string",
+            "enum": [
+              "correct",
+              "wrong",
+              "partly",
+              "unreviewed"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communication_message",
+      "title": "Read an agent message detail",
+      "description": "The Communication 360 view of one message: resolved sender and recipients, layers, the structural fingerprint and any interpretations with their method and confidence. The body and translation are not included. Observed metadata only: what was seen, never what a message meant, who authorized it, or who wrote it.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "observation_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communication_run",
+      "title": "Read a run's agent communication",
+      "description": "The Execution 360 view of one run: its messages and tool calls in event-time order with evidence refs. Observed metadata only: what was seen, never what a message meant, who authorized it, or who wrote it.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_communications_list",
+      "title": "List agent communication observations",
+      "description": "Agent ↔ agent messages for this tenant, filtered by run, sender, channel or transport: sender, recipients, channel, payload kind, decode state and language, never the body. Observed metadata only: what was seen, never what a message meant, who authorized it, or who wrote it.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "direct_message",
+              "tool_call",
+              "shared_resource",
+              "queue",
+              "inbound_surface",
+              "discovery"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "mcp",
+              "a2a",
+              "http",
+              "provider",
+              "otel_genai"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "additionalProperties": false
       }
     },
     {
@@ -1272,6 +1505,90 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether attribution finding",
       "mcp": "attribution_finding_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.observations",
+      "description": "List observed agent ↔ agent messages (WO-15) by run, sender, channel or transport: metadata, decode state and language, never the body. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/observations",
+      "owner": "agent_communication",
+      "cli": "aether communications list",
+      "mcp": "agent_communications_list",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.observation",
+      "description": "Read one observed agent message's metadata record, never the body. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/observations/{observation_id}",
+      "owner": "agent_communication",
+      "cli": "aether communications get",
+      "mcp": "agent_communication_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.message",
+      "description": "Read the Communication 360 detail of one agent message: resolved ends, layers, structural fingerprint and interpretations, without the body or translation. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/observations/{observation_id}/detail",
+      "owner": "agent_communication",
+      "cli": "aether communications message",
+      "mcp": "agent_communication_message",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.contacts",
+      "description": "Read the Agent 360 communication view for one canonical Agent: peers, channels, decode states, tool calls, contact assessments and swarms. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/agents/{agent_entity_id}/contacts",
+      "owner": "agent_communication",
+      "cli": "aether communications contacts",
+      "mcp": "agent_communication_contacts",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.run",
+      "description": "Read the Execution 360 communication view for one run: messages and tool calls in event-time order. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/runs/{run_id}",
+      "owner": "agent_communication",
+      "cli": "aether communications run",
+      "mcp": "agent_communication_run",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.analysis",
+      "description": "Read the latest structural communication analysis: run trees, swarms, payload clusters and dark channels, as labelled interpretations. Running an analysis is not offered here.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/analysis",
+      "owner": "agent_communication",
+      "cli": "aether communications analysis",
+      "mcp": "agent_communication_analysis",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "communications.interpretations",
+      "description": "List agent communication interpretations with method, confidence, evidence refs and review state. Reviewing is not offered here.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/agent-communications/interpretations",
+      "owner": "agent_communication",
+      "cli": "aether communications interpretations",
+      "mcp": "agent_communication_interpretations",
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },

@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:27da419e39cf5423cd3c51142f57e8834ca6f8febc5353138e09be0fc1b83ced"
+  "packages/shared/": "sha256:72b36507b5e7028efa3926d5c80947bb70c3a64286fcff0724cfd09af9896eec"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:32f0e52f24429ac58371347112c6c4e69bd7abfc7bce540b2b643d1cdb6b0453"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -111,7 +111,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:6505deea2b7b27364ab5ce1575ba7cce2cfc95e91424ea2748db664905d7d27f"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
-  "services/api/middleware/middleware.py": "sha256:0b15e9afd4be93d37db19c8ce1663eac36a9aed9699e0cc34423fc6e7b02a5d3"
+  "services/api/middleware/middleware.py": "sha256:64dc3cd910aa45b8cf26907edf3c95ba032971474107752744f1c2a9763d137c"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
@@ -224,6 +224,11 @@ brings gets exactly four named reads (`attribution.timeline`,
 existing agent correlation `GET` routes. The kit offers no write to that graph,
 so CLI- or MCP-marked calls to open or review a finding, register a task or
 report an observation are refused (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+For WO-15 agent communication it gets seven metadata reads
+(`communications.observations`, `.observation`, `.message`, `.contacts`,
+`.run`, `.analysis`, `.interpretations`). No body, translation, ingest,
+analysis run, review or retention is offered, and those calls are refused the
+same way.
 Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,
 `0` disables) beneath the tenant burst limit; a capped call returns 429 and is

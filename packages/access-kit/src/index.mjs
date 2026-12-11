@@ -80,6 +80,15 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
       findings: (input = {}) => invoke('attribution.findings', input),
       finding: (findingId) => invoke('attribution.finding', { finding_id: findingId }),
     }),
+    communications: Object.freeze({
+      list: (input = {}) => invoke('communications.observations', input),
+      get: (observationId) => invoke('communications.observation', { observation_id: observationId }),
+      message: (observationId) => invoke('communications.message', { observation_id: observationId }),
+      contacts: (agentEntityId, input = {}) => invoke('communications.contacts', { agent_entity_id: agentEntityId, ...input }),
+      run: (runId, input = {}) => invoke('communications.run', { run_id: runId, ...input }),
+      analysis: () => invoke('communications.analysis', {}),
+      interpretations: (input = {}) => invoke('communications.interpretations', input),
+    }),
     records: Object.freeze({
       entity: (entityId, input = {}) => invoke('records.entity.get', { ...input, entity_id: entityId }),
       relationship: (sourceEntityId, targetEntityId) => invoke('records.relationship.get', {

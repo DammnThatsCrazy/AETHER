@@ -152,8 +152,9 @@ def _journey() -> dict:
 
     with TestClient(main.app, base_url="https://testserver") as client:
 
-        def raw(method: str, path: str, body: dict | None = None, headers: dict | None = None):
-            response = client.request(method, path, json=body, headers=headers)
+        def raw(method: str, path: str, body: dict | None = None, headers: dict | None = None,
+                params: dict | None = None):
+            response = client.request(method, path, json=body, headers=headers, params=params)
             steps.append({"step": f"{method} {path}", "status": response.status_code})
             return response
 
@@ -440,20 +441,51 @@ def _journey() -> dict:
             "communications360:japanese": frame("communications360", "message", "ac-japanese"),
         }
 
-        # ── Access Kit: reads the same rows, never writes ─────────────────
-        kit = {"x-aether-access-surface": "cli", "x-aether-access-client": "cli"}
-        kit_contacts = raw("GET", f"{PREFIX}/agents/{ROOT}/contacts", headers=kit)
-        kit_detail = raw("GET", f"{PREFIX}/observations/ac-japanese/detail", headers=kit)
-        kit_write = raw("POST", f"{PREFIX}/observations", {"reports": [
-            report("ac-kit-write", 200, ref(ROOT), [ref(s[0])], "direct_message", payload_text="x")]}, headers=kit)
-        out["access_kit"] = {
-            "contacts": kit_contacts.status_code,
-            "contacts_same": (_a2a_view({"agentToAgent": kit_contacts.json()}) or {}).get("evidenceIds")
-            == out["contacts"][ROOT]["evidenceIds"] if kit_contacts.status_code == 200 else False,
-            "detail": kit_detail.status_code, "write": kit_write.status_code,
-            "write_stored": "ac-kit-write" in json.dumps(_IN_MEMORY_STORES.get(
-                "agent_communication_observations", {})),
-        }
+        # ── Access Kit: reads the same metadata, never a body, never a write ─
+        out["access_kit"] = {}
+        for surface in ("cli", "mcp_http"):
+            kit = {"x-aether-access-surface": surface, "x-aether-access-client": surface}
+            k_contacts = raw("GET", f"{PREFIX}/agents/{ROOT}/contacts", headers=kit)
+            k_run = raw("GET", f"{PREFIX}/runs/{ROOT_RUN}", headers=kit)
+            k_detail = raw("GET", f"{PREFIX}/observations/ac-japanese/detail", headers=kit)
+            k_list = raw("GET", f"{PREFIX}/observations", headers=kit, params={"run_id": ROOT_RUN, "limit": 500})
+            k_get = raw("GET", f"{PREFIX}/observations/ac-japanese", headers=kit)
+            k_analysis = raw("GET", f"{PREFIX}/analysis", headers=kit)
+            k_interps = raw("GET", f"{PREFIX}/interpretations", headers=kit)
+            refused = {
+                "payload": raw("GET", f"{PREFIX}/observations/ac-japanese/payload", headers=kit),
+                "render": raw("GET", f"{PREFIX}/observations/ac-japanese/render", headers=kit),
+                "translate": raw("POST", f"{PREFIX}/observations/ac-japanese/translate",
+                                 {"target_language": "en"}, headers=kit),
+                "ingest": raw("POST", f"{PREFIX}/observations", {"reports": [
+                    report(f"ac-kit-write-{surface}", 200, ref(ROOT), [ref(s[0])], "direct_message",
+                           payload_text="x")]}, headers=kit),
+                "analysis_run": raw("POST", f"{PREFIX}/analysis", headers=kit),
+                "retention": raw("POST", f"{PREFIX}/retention/apply", headers=kit),
+            }
+            run_body = k_run.json() if k_run.status_code == 200 else {}
+            detail_body = k_detail.json() if k_detail.status_code == 200 else {}
+            out["access_kit"][surface] = {
+                "status": {name: r.status_code for name, r in (
+                    ("contacts", k_contacts), ("run", k_run), ("detail", k_detail), ("list", k_list),
+                    ("get", k_get), ("analysis", k_analysis), ("interpretations", k_interps))},
+                "contacts_same": k_contacts.status_code == 200 and (
+                    _a2a_view({"agentToAgent": k_contacts.json()}) or {}).get("evidenceIds")
+                == out["contacts"][ROOT]["evidenceIds"],
+                "run_same": sorted(st["evidenceRef"]["id"] for st in run_body.get("steps") or [])
+                == out["run"]["evidenceIds"],
+                "detail_same": detail_body.get("evidenceRef") == call(
+                    "GET", f"{PREFIX}/observations/ac-japanese/detail").get("evidenceRef"),
+                "list_ids": sorted(o.get("observation_id") for o in (
+                    k_list.json().get("observations") if k_list.status_code == 200 else [])),
+                "bodies": [name for name, r in (("detail", k_detail), ("get", k_get), ("list", k_list))
+                           if r.status_code == 200 and any(
+                               key in json.dumps(r.json()) for key in ('"payload_text"', '"text":', '"body":'))],
+                "refused": {name: (r.status_code, "ACCESS_KIT_CAPABILITY_UNAVAILABLE" in r.text)
+                            for name, r in refused.items()},
+                "write_stored": f"ac-kit-write-{surface}" in json.dumps(_IN_MEMORY_STORES.get(
+                    "agent_communication_observations", {})),
+            }
 
         # ── Tenant isolation ──────────────────────────────────────────────
         from dependencies.providers import get_registry

@@ -15,6 +15,9 @@ stateless MCP HTTP service for bounded customer operations:
 - Investigate the human → delegation → agent → action graph read-only: a
   person's (or one agent's) attribution timeline, one task's correlation chain,
   and suspicious-activity findings, through the agent correlation routes.
+- Read agent ↔ agent communication metadata (WO-15): observed messages, one
+  message's detail, an agent's contacts, a run's sequence, the latest structural
+  analysis and its interpretations. Never a message body.
 - Read a minimal tenant account context through the existing `/v1/me` route.
 - Read the non-billable Access Kit interaction count through the existing
   billing usage authority.
@@ -319,6 +322,36 @@ A finding shows evidence and open competing hypotheses labelled `unusual` or
 `unexplained`, never a verdict. Nothing here writes: opening or reviewing a
 finding, registering a task, reporting an observation and the agents' own
 correlation MCP endpoint are not offered, and the API refuses a CLI- or
+MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+
+## Agent communication reads
+
+A model you bring can read what your agents said to each other as metadata:
+who talked to whom, over which channel and transport, how each payload decoded,
+the language, a run's message order and the structural analysis. Each read is an
+existing `GET` under `/v1/agent-communications`, and the server checks
+`agent_behavior` on every call:
+
+```sh
+aether communications list --run run-123 --channel tool_call --json
+aether communications get obs-1 --json        # one stored metadata record
+aether communications message obs-1 --json    # the Communication 360 detail
+aether communications contacts agent-root --json
+aether communications run run-123 --json      # messages and tool calls in order
+aether communications analysis --json         # trees, swarms, clusters, dark channels
+aether communications interpretations --review-state unreviewed --json
+```
+
+MCP hosts get `agent_communications_list`, `agent_communication_get`,
+`agent_communication_message`, `agent_communication_contacts`,
+`agent_communication_run`, `agent_communication_analysis` and
+`agent_communication_interpretations` (delegated OAuth included). The Node
+client has `access.communications.{list,get,message,contacts,run,analysis,interpretations}`.
+Everything is observed metadata: it never says what a message meant, who
+authorized it or who wrote it, and an inferred swarm or cluster is a labelled
+interpretation with a confidence. No body is returned. The payload, render and
+translate routes are not offered, and neither are ingest, running an analysis,
+reviewing an interpretation or applying retention. The API refuses a CLI- or
 MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 
 ## Agent behavior reads
