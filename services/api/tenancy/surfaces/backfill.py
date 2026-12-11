@@ -174,8 +174,44 @@ async def correct_page(
             await corrections.update(key, row)
         else:
             await corrections.insert(key, row)
+        await sync_analytics_row(tenant_id, event_id, assigned)
         counts["corrected"] += 1
+    if counts["corrected"]:
+        await _invalidate_analytics_cache(tenant_id)
     return counts
+
+
+async def sync_analytics_row(tenant_id: str, event_id: str, assigned: dict[str, Any]) -> bool:
+    """Point the event's analytics row at its corrected surface (a derived read model).
+
+    Bronze and the correction history are untouched; the row only mirrors the
+    effective assignment so scope filters (``tenant_surface_id``) need no join.
+    Returns False when the event has no analytics row.
+    """
+    from repositories.repos import _EventStore, analytics_event_record_id
+
+    store = _EventStore()
+    record_id = analytics_event_record_id(tenant_id, event_id)
+    row = await store.find_by_id(record_id)
+    if row is None or row.get("tenant_id") != tenant_id:
+        return False
+    updated = {**row, "tenant_surface_status": assigned.get("status"), "tenant_surface_source": "correction"}
+    if assigned.get("id"):
+        updated["tenant_surface_id"] = assigned["id"]
+    else:
+        updated.pop("tenant_surface_id", None)
+    await store.update(record_id, updated)
+    return True
+
+
+async def _invalidate_analytics_cache(tenant_id: str) -> None:
+    try:
+        from dependencies.providers import get_cache
+        from repositories.repos import AnalyticsRepository
+
+        await AnalyticsRepository(get_cache())._invalidate_after_write(tenant_id)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 - staleness is bounded by the cache TTL
+        logger.warning("tenant surface backfill could not invalidate analytics cache tenant=%s", tenant_id)
 
 
 def _add(total: dict[str, int], part: dict[str, int]) -> dict[str, int]:

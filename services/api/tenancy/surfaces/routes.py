@@ -222,3 +222,43 @@ async def backfill_progress(request: Request) -> APIResponse:
     tenant = request.state.tenant
     tenant.require_permission("read")
     return APIResponse(data=await backfill_status(tenant.tenant_id, store_factory=_store))
+
+
+@router.get("/{tenant_surface_id}/events")
+async def surface_events(request: Request, tenant_surface_id: str, start: Optional[str] = None,
+                         end: Optional[str] = None, limit: int = 1000) -> APIResponse:
+    """Population scope "events on S": events whose effective assignment is this surface.
+
+    Merged surfaces count with their target. ``count`` is exact up to ``limit``
+    (max 10000); beyond it ``truncated`` is true.
+    """
+    from dependencies.providers import get_cache
+    from repositories.repos import AnalyticsRepository
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    limit = max(1, min(int(limit), 10_000))
+    registry = await _store().load(tenant.tenant_id)
+    surface = registry.get(tenant_surface_id)
+    if surface is None:
+        raise NotFoundError(f"unknown tenant surface {tenant_surface_id}")
+    ids = [s.tenant_surface_id for s in registry.surfaces
+           if s.tenant_surface_id == tenant_surface_id or s.merged_into == tenant_surface_id]
+    repo = AnalyticsRepository(get_cache())
+    rows: list[dict] = []
+    truncated = False
+    for sid in ids:
+        query: dict = {"tenant_surface_id": sid}
+        if start:
+            query["start_date"] = start
+        if end:
+            query["end_date"] = end
+        found = await repo.query_events(tenant.tenant_id, query, limit=limit + 1)
+        rows.extend(r for r in found if r.get("tenant_surface_status") in ("resolved", "proposed"))
+        truncated |= len(found) > limit
+    truncated |= len(rows) > limit
+    return APIResponse(data={"tenant_surface_id": tenant_surface_id, "includes_merged": [i for i in ids if i != tenant_surface_id],
+                             "count": min(len(rows), limit), "truncated": truncated,
+                             "window": {"start": start, "end": end},
+                             "basis": "effective assignment (correction, else ingestion stamp)"})
+

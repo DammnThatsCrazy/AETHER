@@ -55,7 +55,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:3228c4702f648324c339782c9988cf98d1422d37077283fb1ee2bd4859a6d45f"
+  "services/api/tenancy/": "sha256:a33912bd6d9c9a6c6f6ff49ec2e57cfdcee1184b02dc0c76bcf6e7c07f628921"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4528,6 +4528,7 @@ or policy result cites exactly the configuration that produced it. Contract:
 | PUT | `/v1/tenant-surfaces/policy/pairs` | `admin`. Body `{surfaces: [s1, s2], operations}`. Operations are `identity_link`, `journey`, `aggregate_metric`, `export` and `model_use`. An empty list removes the pair. |
 | GET | `/v1/tenant-surfaces/policy/check?s1=&s2=&operation=` | `read`. `allowed` or `blocked`, with `policy_version`. |
 | POST | `/v1/tenant-surfaces/assign` | `read`. A dry run. Body `{identifiers: {type: value}, environment?, at?}`. Returns the `context.tenant_surface` an observation would get: `id`, `status` (`resolved`, `proposed`, `unresolved`, `conflicting` or `unknown`), the matched `rule` and `mapping_version`, plus any conflicting `candidates`. Precedence: provider source account, then app ID, then SDK key, then page host. A request origin is never used. |
+| GET | `/v1/tenant-surfaces/{id}/events` | `read`. Population scope "events on S": the count of events whose effective assignment is this surface (`resolved` or `proposed`), optionally within `start`/`end`. Surfaces merged into it are counted with it and listed in `includes_merged`. `count` is exact up to `limit` (default 1000, max 10000); above it `truncated` is true. An unknown surface is 404. |
 
 **Assignment at SDK ingestion.** With the flag on, `/v1/batch` (and its
 aliases) and `/v2/batch` add `context.tenant_surface` (`id`, `status`, `rule`,
@@ -4592,6 +4593,10 @@ and up to 20 earlier values in `history`. Each history entry carries its
 An event's effective assignment is its correction when one exists, otherwise
 its ingestion stamp. An unstamped event the registry still cannot place gets
 no row.
+The job also points the event's analytics row at the corrected surface
+(`tenant_surface_source: correction`) and refreshes the tenant's analytics
+query cache, so scope filters need no join. Bronze and the correction history
+are never changed.
 
 The identity resolver reads the same stamp. Two identities on surfaces the
 tenant has not allowed for `identity_link` stay separate, and the decision
