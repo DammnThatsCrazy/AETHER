@@ -2965,12 +2965,48 @@ def _web3_payment_legs(
     return legs
 
 
+_LEDGER_CONFLICT_STATES = frozenset({"conflict", "amount_conflict"})
+
+
+def _effective_order_amounts(
+    order_facts: list[dict[str, Any]], meta: dict[str, dict[str, Any]]
+) -> Optional[set[tuple[Optional[Decimal], str]]]:
+    """``{(amount, currency)}`` at each provider order's effective revision.
+
+    ``None`` when a provider order's effective revision cannot be determined;
+    more than one entry when the reference names several provider orders.
+    """
+    from value.economic.commerce_value_producer import _effective_order
+
+    by_provider_order: dict[str, list[dict[str, Any]]] = {}
+    for index, fact in enumerate(order_facts):
+        extra = meta.get(fact["factId"]) or {}
+        key = str(extra.get("providerOrderId") or "").strip() or f"ref:{fact['commerceOrderRef']}"
+        by_provider_order.setdefault(key, []).append(
+            {**fact, "sourceRevisionAt": extra.get("sourceRevisionAt")}
+        )
+    amounts: set[tuple[Optional[Decimal], str]] = set()
+    for revisions in by_provider_order.values():
+        effective = _effective_order(revisions)
+        if effective is None:
+            return None
+        amounts.add((_to_decimal(effective["amount"]), str(effective["currency"]).upper()))
+    return amounts
+
+
 def _reconcile_conversions_to_ledger(
     subject: ProjectionSubject,
     conversion_inventory: Optional[dict[str, Any]],
     commerce_facts: list[dict[str, Any]],
+    ledger_meta: Optional[dict[str, dict[str, Any]]] = None,
 ) -> tuple[dict[str, Any], list[ClaimEnvelope]]:
     """Match purchase conversions to ledger facts by exact order and payment id.
+
+    A reference the ledger marks conflicted (for example one reference mapped
+    to several provider orders) never reconciles, even when amounts agree. An
+    order with several revisions is compared at its effective revision (the
+    commerce value producer's rule), so a superseded snapshot is not a
+    competing current amount.
 
     A purchase conversion row carries the commerce order reference
     (``orderId``) and the provider payment record id (``paymentId``). A row is
@@ -3014,10 +3050,15 @@ def _reconcile_conversions_to_ledger(
             continue
         seen_orders.add(order_id)
         facts = by_order.get(order_id, [])
-        orders = {
-            (_to_decimal(fact["amount"]), fact["currency"].upper())
-            for fact in facts if fact["kind"] == "order"
-        }
+        meta = ledger_meta or {}
+        conflicted = any(
+            (meta.get(fact["factId"]) or {}).get("conflictReason")
+            or str(fact.get("reconciliationState") or "").lower() in _LEDGER_CONFLICT_STATES
+            for fact in facts
+        )
+        orders = _effective_order_amounts(
+            [fact for fact in facts if fact["kind"] == "order"], meta
+        )
         payments = [
             fact for fact in facts
             if fact["kind"] == "payment" and fact["sourceRecordId"] == payment_id
@@ -3030,7 +3071,11 @@ def _reconcile_conversions_to_ledger(
         ]
         refunds = [fact for fact in facts if fact["kind"] == "refund"]
         ledger_refund = sum((abs(_to_decimal(f["amount"]) or Decimal("0")) for f in refunds), Decimal("0"))
-        if not orders:
+        if conflicted:
+            state = "ledger_conflict"
+        elif orders is None:
+            state = "ledger_order_amount_ambiguous"
+        elif not orders:
             state = "ledger_order_missing"
         elif len(orders) != 1:
             state = "ledger_order_amount_ambiguous"
@@ -3135,6 +3180,9 @@ def _value_reconciliation_observations(
     }.get(subject.kind)
 
     commerce_facts: list[dict[str, Any]] = []
+    # Ledger fields reconciliation needs but the rendered fact does not carry:
+    # the conflict reason and, for orders, the revision identity and time.
+    ledger_meta: dict[str, dict[str, Any]] = {}
     claims: list[ClaimEnvelope] = []
     if (
         isinstance(operation_evidence, dict)
@@ -3260,6 +3308,12 @@ def _value_reconciliation_observations(
                     "evidenceRefs": [ref.model_dump(mode="json") for ref in refs],
                 }
                 commerce_facts.append(fact_observation)
+                ledger_meta[fact_id] = {
+                    "conflictReason": fact.get("conflictReason"),
+                    "providerOrderId": fact.get("providerOrderId"),
+                    "revisionId": fact.get("revisionId"),
+                    "sourceRevisionAt": fact.get("sourceRevisionAt"),
+                }
                 seen_fact_ids.add(fact_id)
                 claims.append(
                     ClaimEnvelope(
@@ -3450,7 +3504,7 @@ def _value_reconciliation_observations(
         else "unknown"
     )
     order_matches, order_claims = _reconcile_conversions_to_ledger(
-        subject, conversion_inventory, commerce_facts,
+        subject, conversion_inventory, commerce_facts, ledger_meta,
     )
     claims.extend(order_claims)
     # The same completeness rule the commerce value producer applies: an

@@ -75,8 +75,10 @@ class GovernedTimelineReads:
         rows = await repo.list_rows(tenant_id, principal_entity_id, {}, None, limit + 1)
         return list(rows[:limit]), len(rows) > limit
 
-    async def source_refs_for_agent(self, tenant_id: str, agent_entity_id: str) -> Optional[set[str]]:
-        """Refs bound by an active tenant-admin binding row (the exact crosswalk)."""
+    async def source_refs_for_agent(
+        self, tenant_id: str, agent_entity_id: str
+    ) -> Optional[set[tuple[str, str]]]:
+        """``(namespace, ref)`` pairs bound by an active tenant-admin binding row."""
         try:
             rows = await self._binding_repo().find_many(
                 filters={"tenant_id": tenant_id, "canonical_agent_entity_id": agent_entity_id,
@@ -88,12 +90,14 @@ class GovernedTimelineReads:
         if len(rows or []) > BINDING_SCAN_LIMIT:
             return None
         return {
-            str(row["source_agent_ref"]) for row in rows or []
+            (str(row["source_namespace"]).strip().lower(), str(row["source_agent_ref"]))
+            for row in rows or []
             if isinstance(row, dict) and row.get("tenant_id") == tenant_id
             and row.get("canonical_agent_entity_id") == agent_entity_id
             and row.get("status") == "active"
             and row.get("binding_authority") == "tenant_admin_explicit"
             and isinstance(row.get("source_agent_ref"), str) and row["source_agent_ref"].strip()
+            and isinstance(row.get("source_namespace"), str) and row["source_namespace"].strip()
         }
 
     async def tasks_for_agent_refs(

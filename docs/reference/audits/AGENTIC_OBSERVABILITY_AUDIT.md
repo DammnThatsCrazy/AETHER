@@ -62,7 +62,7 @@ source_hashes:
   "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:779e50d72da7c2239724b30933e5c616f7f8399669aa093c44a99f70cb8a9865"
+  "services/api/value/economic/economic360_provider.py": "sha256:7fc964f1a13ebefe1e1d71e8b328f0a61067f553c1b2c8ac72d31fdf0c1a1b64"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"
@@ -473,8 +473,10 @@ All three are partial slot paths and do not complete their product surfaces.
 Value360 `reconciliation` later drops its build gap (WO-08): each canonical
 purchase conversion now carries its commerce order reference and provider
 payment ID and is matched to the commerce ledger by those exact IDs with equal
-amount, refund and currency. Aggregate computed rows are still not matched, an
-order with a second completed payment is never reconciled, and no reconciled
+amount, refund and currency, reading each order at its effective revision.
+Aggregate computed rows are still not matched, an order with a second
+completed payment, an ambiguous revision or a ledger conflict is never
+reconciled, and no reconciled
 cross-currency totals are calculated. Journey360 `stages` likewise drops its
 build gap by reading the tenant's declared stage taxonomy rather than
 inferring stages.

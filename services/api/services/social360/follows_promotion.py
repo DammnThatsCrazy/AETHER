@@ -110,7 +110,11 @@ async def promote_follows(
     """
     from ingestion.silver.projectors.social_connection_projector import _canonical_ref
     from shared.relationship_spine.evidence import EvidenceGroup, Observation
-    from shared.relationship_spine.promotion import evaluate_promotion, project_assertion
+    from shared.relationship_spine.promotion import (
+        evaluate_promotion,
+        persisted_evidence_refs,
+        project_assertion,
+    )
 
     counts = {"projected": 0, "existing": 0, "unbound": 0, "not_promoted": 0, "disabled": 0,
               "measured": 0}
@@ -155,9 +159,15 @@ async def promote_follows(
             continue
         counts["projected" if status == "projected" else "existing" if status == "skipped_existing"
                else "disabled"] += 1
-        if status in {"projected", "skipped_existing"} and await _measure_fidelity(
-            tenant_id, source, target, [str(ref) for ref in assertion.evidence_refs if str(ref)],
-            observed_at, platform,
+        evidence_ids: Optional[list[str]] = [str(ref) for ref in assertion.evidence_refs if str(ref)]
+        if status == "skipped_existing":
+            # The edge keeps the evidence it was first written with; a
+            # measurement bound to this refresh's observation would not be a
+            # subset of the edge's relationship facts, so measure the edge's
+            # own evidence, or record nothing when it cannot be read.
+            evidence_ids = await persisted_evidence_refs(assertion)
+        if status in {"projected", "skipped_existing"} and evidence_ids and await _measure_fidelity(
+            tenant_id, source, target, evidence_ids, observed_at, platform,
         ):
             counts["measured"] += 1
     metrics.increment("social_follows_promoted_total", counts["projected"])

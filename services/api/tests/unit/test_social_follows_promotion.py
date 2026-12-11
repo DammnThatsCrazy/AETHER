@@ -146,3 +146,72 @@ async def test_a_measurement_failure_never_fails_promotion(monkeypatch):
     assert await follows_promotion._measure_fidelity(
         "t-fid", "ent-a", "ent-b", [], "2026-12-01T10:00:00+00:00", None,
     ) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persisted, expected", [
+    (["social:x:connection:first"], [["social:x:connection:first"]]),  # the edge's own evidence
+    (None, []),                                                         # unreadable: nothing recorded
+])
+async def test_a_refreshed_follow_is_measured_on_the_evidence_the_edge_keeps(
+    monkeypatch, persisted, expected,
+):
+    """A second observation of an existing edge must not bind fidelity to its own new evidence."""
+    measured: list[list[str]] = []
+
+    async def project(assertion, **kwargs):
+        return "skipped_existing"
+
+    async def edge_refs(assertion, **kwargs):
+        return persisted
+
+    async def measure(tenant_id, source, target, evidence_ids, observed_at, platform):
+        measured.append(list(evidence_ids))
+        return True
+
+    async def no_silver_binding(tenant_id, ref):
+        return None
+
+    monkeypatch.setattr("shared.relationship_spine.promotion.project_assertion", project)
+    monkeypatch.setattr("shared.relationship_spine.promotion.persisted_evidence_refs", edge_refs)
+    monkeypatch.setattr(follows_promotion, "_measure_fidelity", measure)
+    monkeypatch.setattr(follows_promotion, "_silver_binding", no_silver_binding)
+    counts = await follows_promotion.promote_follows(
+        "t-1", [_follow("x:a", "x:b")], {"x:a": "person-a", "x:b": "person-b"})
+    assert counts["existing"] == 1
+    assert measured == expected
+    assert counts["measured"] == len(expected)
+
+
+@pytest.mark.asyncio
+async def test_persisted_evidence_refs_reads_the_one_live_keyed_edge():
+    from types import SimpleNamespace
+
+    from shared.relationship_spine import promotion
+    from shared.relationship_spine.evidence import EvidenceGroup, Observation
+
+    obs = Observation(observation_id="e1", predicate="FOLLOWS", source_entity_id="a", target_entity_id="b",
+                      source_key="e1", observed_at="2026-11-26T09:00:00Z",
+                      proof_level="provider_observed", evidence_basis="imported_source")
+    result = promotion.evaluate_promotion(
+        EvidenceGroup(predicate="FOLLOWS", source_entity_id="a", target_entity_id="b", supporting=[obs]),
+        tenant_id="t-1")
+    assertion = result.assertion
+    key = promotion.edge_from_assertion(assertion).properties["idempotency_key"]
+
+    class _Graph:
+        def __init__(self, edges):
+            self.edges = edges
+
+        async def get_edges(self, source, edge_type=None):
+            return self.edges
+
+    def edge(refs, *, revoked=False, tenant="t-1"):
+        return SimpleNamespace(to_vertex_id="b", properties={
+            "tenant_id": tenant, "idempotency_key": key, "evidence_refs": refs, "revoked": revoked})
+
+    graph = _Graph([edge(["first"]), edge(["revoked"], revoked=True), edge(["other"], tenant="t-2")])
+    assert await promotion.persisted_evidence_refs(assertion, graph_client=graph) == ["first"]
+    assert await promotion.persisted_evidence_refs(
+        assertion, graph_client=_Graph([edge(["a"]), edge(["b"])])) is None
+    assert await promotion.persisted_evidence_refs(assertion, graph_client=_Graph([])) is None

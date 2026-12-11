@@ -35,8 +35,9 @@ class FakeReads:
         self.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"},
                        {"agent_entity_id": "agent-grok", "attribution_class": "direct"},
                        {"agent_entity_id": "agent-unbound", "attribution_class": "direct"}]
-        self.refs: dict[str, Optional[set[str]]] = {
-            "agent-claude": {"claude-src-1"}, "agent-grok": {"grok-src-1"}, "agent-unbound": set()}
+        self.refs: dict[str, Optional[set[tuple[str, str]]]] = {
+            "agent-claude": {("claude", "claude-src-1")}, "agent-grok": {("grok", "grok-src-1")},
+            "agent-unbound": set()}
         self.tasks = [
             {"task_ref": "t-claude", "agent_ref": "claude-src-1", "agent_platform": "claude",
              "issued_at": "2026-12-01T10:00:00+00:00", "declared_principal_ref": PERSON},
@@ -247,14 +248,17 @@ def _link_row(account: str, method: str, *, subject: str = PERSON, proof: Option
 def test_adapter_binds_only_active_tenant_admin_refs() -> None:
     bindings = _Repo([
         {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
-         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-1"},
+         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-1",
+         "source_namespace": "Anthropic"},
+        {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
+         "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-4"},
         {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "active",
          "binding_authority": "reviewer_continuity", "source_agent_ref": "src-2"},
         {"tenant_id": T, "canonical_agent_entity_id": "a1", "status": "revoked",
          "binding_authority": "tenant_admin_explicit", "source_agent_ref": "src-3"},
     ])
     reads = GovernedTimelineReads(bindings=bindings)
-    assert asyncio.run(reads.source_refs_for_agent(T, "a1")) == {"src-1"}
+    assert asyncio.run(reads.source_refs_for_agent(T, "a1")) == {("anthropic", "src-1")}
     assert asyncio.run(GovernedTimelineReads(bindings=_Repo([], fail=True)).source_refs_for_agent(T, "a1")) is None
 
 
@@ -282,3 +286,19 @@ def test_adapter_unavailable_chain_is_none() -> None:
             raise RuntimeError("down")
 
     assert asyncio.run(GovernedTimelineReads(correlation=_Boom()).chain_for_task(T, "t1")) is None
+
+
+def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
+    """Claude's agent-1 and Grok's agent-1 are different agents."""
+    reads = FakeReads()
+    reads.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"}]
+    reads.refs = {"agent-claude": {("claude", "agent-1")}}
+    reads.tasks = [
+        {"task_ref": "t-claude", "agent_ref": "agent-1", "agent_platform": "claude",
+         "issued_at": "2026-12-01T10:00:00+00:00"},
+        {"task_ref": "t-grok", "agent_ref": "agent-1", "agent_platform": "grok",
+         "issued_at": "2026-12-01T11:00:00+00:00"},
+    ]
+    result = _run(reads, principal_entity_id=PERSON)
+    task_rows = {r["row_id"] for r in result["rows"] if r["kind"] == "task"}
+    assert task_rows == {"task:t-claude"}

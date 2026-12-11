@@ -11,9 +11,11 @@ and returns proven links, candidates and gaps side by side. The rules are the
 WO-13 design decisions (2026-12-10):
 
 * **Exact agent bindings only.** A task joins a canonical agent only when its
-  source agent reference resolves through the tenant's deployment registry and
-  an explicit tenant-admin binding (or is the canonical agent id itself). An
-  agent with no such binding is a gap, never a guess.
+  ``(agent_platform, agent_ref)`` matches an explicit tenant-admin binding's
+  ``(source_namespace, source_agent_ref)`` exactly (or its ``agent_ref`` is the
+  canonical agent id itself). Two platforms may reuse one source-local ref for
+  different agents, so a bare ref never joins. An agent with no such binding is
+  a gap, never a guess.
 * **Wallet control needs a signed proof.** A wallet is "controlled" by the
   person only when an active wallet-signature link binds it to that person.
   Otherwise it is "used in this task" and key control is never implied.
@@ -54,8 +56,10 @@ class TimelineReads(Protocol):
     ) -> tuple[list[dict[str, Any]], bool]:
         """Lineage rows (``agent_entity_id``, ``attribution_class``) and truncation."""
 
-    async def source_refs_for_agent(self, tenant_id: str, agent_entity_id: str) -> Optional[set[str]]:
-        """Source agent refs exactly bound to the canonical agent; None if unreadable."""
+    async def source_refs_for_agent(
+        self, tenant_id: str, agent_entity_id: str
+    ) -> Optional[set[tuple[str, str]]]:
+        """``(source_namespace, source_agent_ref)`` pairs bound to the agent; None if unreadable."""
 
     async def tasks_for_agent_refs(
         self, tenant_id: str, agent_refs: set[str], limit: int
@@ -141,15 +145,19 @@ async def build_agent_timeline(
         canonical = agent.get("agent_entity_id")
         if not isinstance(canonical, str) or not canonical:
             continue
-        refs = await reads.source_refs_for_agent(tenant_id, canonical)
-        if refs is None:
+        bound = await reads.source_refs_for_agent(tenant_id, canonical)
+        if bound is None:
             timeline.gaps.append({"kind": "agent_binding_unreadable", "agent_entity_id": canonical})
             continue
-        refs = {r for r in refs if isinstance(r, str) and r.strip()} | {canonical}
+        pairs = {
+            (ns.strip().lower(), ref) for ns, ref in bound
+            if isinstance(ns, str) and ns.strip() and isinstance(ref, str) and ref.strip()
+        }
+        refs = {ref for _, ref in pairs} | {canonical}
         tasks, truncated = await reads.tasks_for_agent_refs(tenant_id, refs, max_tasks)
         timeline.truncated |= truncated
-        tasks = [t for t in tasks if t.get("agent_ref") in refs]
-        if not tasks and refs == {canonical}:
+        tasks = [t for t in tasks if _task_bound(t, canonical, pairs)]
+        if not tasks and not pairs:
             timeline.gaps.append({"kind": "agent_unbound", "agent_entity_id": canonical,
                                   "reason": UNBOUND_AGENT_GAP})
             continue
@@ -159,6 +167,15 @@ async def build_agent_timeline(
 
     timeline.rows.sort(key=lambda r: (str(r.get("occurred_at") or ""), r["agent_entity_id"], r["row_id"]))
     return timeline
+
+
+def _task_bound(task: dict[str, Any], canonical: str, pairs: set[tuple[str, str]]) -> bool:
+    """A task joins only by the canonical id or an exact (namespace, ref) binding."""
+    ref = task.get("agent_ref")
+    if ref == canonical:
+        return True
+    platform = task.get("agent_platform")
+    return isinstance(platform, str) and (platform.strip().lower(), ref) in pairs
 
 
 def _append_task_rows(

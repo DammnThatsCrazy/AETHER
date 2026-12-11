@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:f159bb0b89a4503e29fd10bfd716c0675b4f832b12c5d0f75b2bdb0de59d5907"
+  "services/api/actions/": "sha256:ffe85469d992dbd4fb6abf7fb49b42599fb912c6f4a6211f89d6147cf86e6e67"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
@@ -56,7 +56,7 @@ source_hashes:
   "services/api/journeys/": "sha256:c3670e6a886be30726ca6219d602f1016db538f625d57fdd944795c8f0fef3dd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
-  "services/api/value/": "sha256:6dce7f6dd48e764ee68d124495bedbd8e9b38f352f49281a3adb722cbd1df50b"
+  "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -3121,8 +3121,9 @@ persisted per-hop RelationshipFidelity measurements only when all vector
 evidence IDs match the exact graph edge's relationship-fact evidence; path
 completeness, freshness, actual influence, trust, and causal contagion remain
 unknown. Since 2026-12-10 the measurements have a producer: `POST
-/v1/social360/records` measures each promoted (or existing) FOLLOWS edge on its
-own follow evidence through the relationship-fidelity coordinator (30-day
+/v1/social360/records` measures each promoted FOLLOWS edge on its own follow
+evidence, and an existing edge on the evidence refs persisted on that one live
+edge (skipped when the edge is ambiguous or unreadable), through the relationship-fidelity coordinator (30-day
 window; persisted when `AETHER_RELATIONSHIP_FIDELITY_MODE` is not `off`, which
 staging sets to `shadow`), and a complete read whose every hop is measured is
 `available`, with completeness and freshness disclosed. Workflow360 `triggers` resolves allowlisted event metadata only for
@@ -4840,7 +4841,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 Chain observations include their provider-reported `actor_refs` (for example `wallet:<address>`), which name who the provider says acted and never imply key control.
 
-The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read through `GovernedTimelineReads`) builds one evidence-graded timeline for a person across all their agents, or the same rows filtered to one agent. Lineage gives the person's agents. A registered task joins an agent only when its source agent reference is the canonical agent ID or is bound by an active tenant-admin binding, so an agent with no such binding is listed as a gap. Each row carries a `link` state:
+The shared WO-13 agent timeline (`actions/agent_attribution/timeline.py`, read through `GovernedTimelineReads`) builds one evidence-graded timeline for a person across all their agents, or the same rows filtered to one agent. Lineage gives the person's agents. A registered task joins an agent only when its source agent reference is the canonical agent ID, or when the task's `(agent_platform, agent_ref)` pair exactly matches the `(source_namespace, source_agent_ref)` of an active tenant-admin binding (namespaces compared case-insensitively, so a reference reused in another namespace never joins); an agent with no such binding and no tasks is listed as a gap. Each row carries a `link` state:
 
 - `proven`: an independent record joined by an exact reference, correlation token or signed request.
 - `reported_corroborated` or `reported_unverified`: an agent-runtime record, depending on whether an independent record links to it by proof.
