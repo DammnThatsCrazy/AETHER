@@ -25,6 +25,7 @@ from typing import Any
 from .contracts import (
     VISIBLE_STATUSES,
     KIND_AGENT_INTERACTION, KIND_AGENT_SPAWN, KIND_AGENT_TOOL_SIGNATURE, KIND_BEHAVIORAL_COHORT,
+    KIND_AGENT_FANOUT, KIND_AGENT_NEW_PEER, KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_RESOURCE_CHAIN,
     KIND_CROSS_DOMAIN, KIND_LOCKSTEP, KIND_NOVEL_MOTIF, KIND_OUTLIER, KIND_SEGMENT_SHIFT,
     KIND_SEQUENCE, KIND_SHARED_ATTRIBUTE, KIND_TEMPORAL_BURST, KIND_TRAFFIC_ANOMALY,
     REVIEWED_STATUSES, STATUS_PROMOTED,
@@ -130,6 +131,8 @@ def agent_section(entity_key: str, patterns: list[dict[str, Any]]) -> dict[str, 
         "shared_infrastructure_agents": _co_implicated(entity_key, live, kinds={KIND_SHARED_ATTRIBUTE}, prefix="agent:"),
         "cross_principal_behavior": _of(live, KIND_AGENT_TOOL_SIGNATURE, KIND_BEHAVIORAL_COHORT, KIND_LOCKSTEP),
         "agent_interactions": _of(live, KIND_AGENT_INTERACTION),
+        "communication_patterns": _of(live, KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT,
+                                      KIND_AGENT_RESOURCE_CHAIN),
         "principals": _co_implicated(entity_key, live, kinds={KIND_AGENT_TOOL_SIGNATURE, KIND_AGENT_INTERACTION},
                                      prefix="user:"),
     }

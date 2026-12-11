@@ -72,6 +72,7 @@ def run_discovery(
     extraction: Optional[ExtractionResult] = None,
     ml_window_scores: Optional[dict[str, float]] = None,
     prior_patterns: Optional[list[dict[str, Any]]] = None,
+    communications: Optional[list[dict[str, Any]]] = None,
 ) -> EngineResult:
     """Run every selected detector over the evidence.
 
@@ -95,6 +96,7 @@ def run_discovery(
         tenant_id=tenant_id, extraction=extraction, baseline=baseline, config=cfg,
         external_edges=list(edges or []), known_motif_signatures=known_motif_signatures(),
         ml_window_scores=dict(ml_window_scores or {}),
+        communications=list(communications or []),
     )
     suppressed = suppressed_families(feedback)
 
@@ -186,6 +188,8 @@ def run_discovery(
         "attribute_degree": contributions.get("attribute_degree", {}),
         "segment_rates": frame.segment_rates(),
         "hour_of_week": frame.hour_of_week_rates(),
+        # None when the communications detector did not read anything: keep what was learned.
+        "agent_peer_pairs": contributions.get("agent_peer_pairs"),
     }
     by_status: dict[str, int] = {}
     for r in records:

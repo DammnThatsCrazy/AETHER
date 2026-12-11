@@ -1459,6 +1459,8 @@ class TenantSurfaceCommunicationConfig:
     agent_communications_max_payload_bytes: int = _env_int("AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES", 262144)
     # Model id (from the model registry) used for literal translation; empty means translation is off.
     agent_communications_translation_model: str = _env("AGENT_COMMUNICATIONS_TRANSLATION_MODEL", "")
+    # How long captured bodies are kept: metadata_only, bodies_7d, bodies_30d (default) or bodies_90d.
+    agent_communications_retention_preset: str = _env("AGENT_COMMUNICATIONS_RETENTION_PRESET", "bodies_30d")
 
 
 # ---------------------------------------------------------------------------

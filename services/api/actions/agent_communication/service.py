@@ -8,14 +8,20 @@ from __future__ import annotations
 import base64
 import dataclasses
 import logging
+import uuid
+from datetime import datetime
 from typing import Any, Iterable, Optional
 
+from actions.agent_communication.analysis import analyse, covert_text_signals, review_calibration
 from actions.agent_communication.capture import Captured, Rejected
 from actions.agent_communication.graph import CommunicationGraphProjector
 from actions.agent_communication.renderer import detect_language, render
 from actions.agent_communication.resolution import resolve_observation
+from actions.agent_communication.retention import DEFAULT_PRESET, body_cutoff, expired, stores_bodies
 from actions.agent_communication.translation import TranslationUnavailable, Translator
 from actions.agent_communication.store import (
+    AgentCommunicationAnalysisRepository,
+    AgentCommunicationInterpretationRepository,
     AgentCommunicationObservationRepository,
     AgentCommunicationPayloadRepository,
     observation_row,
@@ -26,6 +32,8 @@ from shared.logger.logger import metrics
 logger = logging.getLogger("aether.agent_communication")
 
 DEFAULT_MAX_PAYLOAD_BYTES = 256 * 1024
+#: Observations one structural analysis reads (newest first).
+ANALYSIS_WINDOW = 5_000
 
 
 class PayloadUnavailable(LookupError):
@@ -39,6 +47,9 @@ class AgentCommunicationService:
         crosswalk_repo: Any = None, max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
         audit: Any = None, graph: Optional[CommunicationGraphProjector] = None,
         translator: Optional[Translator] = None,
+        interpretations: Optional[AgentCommunicationInterpretationRepository] = None,
+        analyses: Optional[AgentCommunicationAnalysisRepository] = None,
+        retention_preset: str = DEFAULT_PRESET,
     ) -> None:
         self.observations = observations or AgentCommunicationObservationRepository()
         self.payloads = payloads or AgentCommunicationPayloadRepository()
@@ -47,6 +58,10 @@ class AgentCommunicationService:
         self._audit = audit
         self.graph = graph or CommunicationGraphProjector()
         self.translator = translator or Translator(model_id="")
+        self.interpretations = interpretations or AgentCommunicationInterpretationRepository()
+        self.analyses = analyses or AgentCommunicationAnalysisRepository()
+        stores_bodies(retention_preset)  # validates the preset name
+        self.retention_preset = retention_preset
 
     async def ingest(self, tenant_id: str, captured: Iterable[Captured],
                      rejected: Iterable[Rejected] = (), *, source: str) -> dict[str, Any]:
@@ -68,10 +83,15 @@ class AgentCommunicationService:
                                           opaque_reason="outside_capture_coverage", language=None,
                                           language_confidence=None)
                 payload = None
+            covert = None
             if payload is not None and obs.payload_kind == "natural_language" and obs.decode_state == "decoded":
-                guess = detect_language(payload.decode("utf-8", errors="replace"))
+                text = payload.decode("utf-8", errors="replace")
+                guess = detect_language(text)
                 if guess.language is not None:
                     obs = dataclasses.replace(obs, language=guess.language, language_confidence=guess.confidence)
+                covert = covert_text_signals(text)
+            if payload is not None and not stores_bodies(self.retention_preset):
+                payload = None  # metadata_only: signals were taken above; the body is not kept
             surface = None
             if item.observed_identifiers:
                 surface = assign_observed(registry, item.observed_identifiers, at=obs.occurred_at,
@@ -81,7 +101,7 @@ class AgentCommunicationService:
             resolution = await resolve_observation(obs, repo=self.crosswalk_repo, cache=cache)
             row = observation_row(obs, fingerprint=item.fingerprint, resolution=resolution,
                                   tenant_surface=surface, payload_stored=payload is not None,
-                                  resource_operation=item.resource_operation)
+                                  resource_operation=item.resource_operation, covert_signals=covert)
             if not await self.observations.save(row):
                 duplicate.append(obs.observation_id)
                 continue
@@ -184,7 +204,8 @@ class AgentCommunicationService:
             if hit is not None:
                 cached = {k: hit.get(k) for k in ("target_language", "method", "model_version", "uncertain",
                                                   "layer", "text", "translated_at")}
-        return render(row, body, translation=cached, interpretations=row.get("interpretations") or [])
+        interpretations = await self.interpretations.for_observation(tenant_id, observation_id)
+        return render(row, body, translation=cached, interpretations=interpretations)
 
     async def translate(self, tenant_id: str, observation_id: str, *, actor_id: str,
                         target_language: str) -> dict[str, Any]:
@@ -199,6 +220,81 @@ class AgentCommunicationService:
         return await self.translator.translate(
             row, decoded["text"], target_language=target_language, source_language=decoded.get("language"),
             source_confidence=float(decoded.get("language_confidence") or 0.0))
+
+
+    # ── Structural analysis, review and retention (3.5 / 3.7b) ──────────────
+
+    async def analyse(self, tenant_id: str, *, window: int = ANALYSIS_WINDOW) -> dict[str, Any]:
+        """Analyse the newest ``window`` observations; store interpretations and the snapshot."""
+        rows = await self.observations.list_for_tenant(tenant_id, limit=window)
+        reviewed = [r for r in await self.interpretations.list_for_tenant(tenant_id) if r.get("reviews")]
+        result = analyse(rows, calibration=review_calibration(reviewed))
+        run_id = "acrun_" + uuid.uuid4().hex[:20]
+        saved = await self.interpretations.save_all(tenant_id, result.interpretations, run_id=run_id)
+        snapshot = {
+            "analysis_run_id": run_id, "observation_ids_read": len(rows), "window": window,
+            "truncated": len(rows) >= window, "swarms": result.swarms, "dark_channels": result.dark_channels,
+            "language_mix": result.language_mix, "contacts": result.contacts, "stats": result.stats,
+            "interpretation_ids": [i["interpretation_id"] for i in result.interpretations],
+            # Every observation the snapshot cites, so erasing one removes the snapshot.
+            "cited_observation_ids": sorted(
+                {ref for i in result.interpretations for ref in i["evidence_refs"]}
+                | {ref for d in result.dark_channels for ref in d["observation_ids"]}
+                | {ref for m in result.language_mix for ref in m["observation_ids"]}
+                | {c["initiating_observation_id"] for c in result.contacts}),
+        }
+        await self.analyses.replace(tenant_id, snapshot)
+        off_roster = [c for c in result.contacts if c["off_roster"]]
+        if off_roster:
+            metrics.increment("agent_communication_off_roster_contacts_total",
+                              labels={"tenant_id": tenant_id}, value=len(off_roster))
+        return {**snapshot, "interpretations_saved": saved}
+
+    async def latest_analysis(self, tenant_id: str) -> Optional[dict[str, Any]]:
+        return await self.analyses.latest(tenant_id)
+
+    async def list_interpretations(self, tenant_id: str, *, method: Optional[str] = None,
+                                   review_state: Optional[str] = None, limit: int = 100) -> list[dict[str, Any]]:
+        rows = await self.interpretations.list_for_tenant(tenant_id)
+        rows = [r for r in rows if (method is None or r.get("method") == method)
+                and (review_state is None or r.get("review_state") == review_state)]
+        rows.sort(key=lambda r: (-float(r.get("confidence") or 0), r.get("interpretation_id", "")))
+        return rows[:limit]
+
+    async def review_interpretation(self, tenant_id: str, interpretation_id: str, *, verdict: str,
+                                    reviewer: str, note: Optional[str] = None) -> dict[str, Any]:
+        row = await self.interpretations.review(tenant_id, interpretation_id, verdict=verdict,
+                                                reviewer=reviewer, note=note)
+        metrics.increment("agent_communication_interpretation_reviews_total",
+                          labels={"tenant_id": tenant_id, "method": row.get("method", ""), "verdict": verdict})
+        return row
+
+    async def apply_retention(self, tenant_id: str, *, now: Optional[datetime] = None,
+                              batch: int = 500, max_rows: int = 50_000) -> dict[str, Any]:
+        """Delete bodies (and their cached translations) older than the preset allows."""
+        cutoff = body_cutoff(self.retention_preset, now)
+        deleted = translations = scanned = 0
+        offset = 0
+        while scanned < max_rows:
+            rows = await self.observations.list_for_tenant(tenant_id, limit=batch, offset=offset)
+            if not rows:
+                break
+            scanned += len(rows)
+            offset += len(rows)
+            for row in rows:
+                if not expired(row, cutoff):
+                    continue
+                if await self.payloads.delete_body(tenant_id, row["observation_id"]):
+                    deleted += 1
+                if row.get("payload_digest"):
+                    translations += await self.translator.cache.delete_for_tenant_where(
+                        tenant_id, "payload_digest", [row["payload_digest"]])
+                await self.observations.update(
+                    self.observations.row_id(tenant_id, row["observation_id"]),
+                    {"payload_stored": False, "payload_retention": "expired_by_preset"})
+        return {"preset": self.retention_preset, "cutoff": cutoff.isoformat(), "scanned": scanned,
+                "bodies_deleted": deleted, "translations_deleted": translations,
+                "complete": scanned < max_rows}
 
 
 __all__ = ["AgentCommunicationService", "DEFAULT_MAX_PAYLOAD_BYTES", "PayloadUnavailable"]

@@ -13,7 +13,10 @@ meaning:
   wallets, authority-boundary crossings, unresolved agents, fan-out signals);
 * the shared WO-13 timeline (proven actions, reported-but-unverified rows,
   records near in time but not linked);
-* the Risk360 signals recorded for each agent in the timeline.
+* the Risk360 signals recorded for each agent in the timeline;
+* the latest WO-15 agent communication analysis (when that intake is on):
+  dark channels (every message between two agents undecodable) and contacts
+  outside the run's declared tree, for the agents above.
 
 Every observation cites its evidence. When nothing unusual or unexplained is
 observed, the result is ``nothing_observed``: it is returned, never stored, and
@@ -68,8 +71,17 @@ _HYPOTHESES: dict[str, tuple[tuple[str, str], ...]] = {
         ("coincidental_timing", "An unrelated transaction happened close in time."),
         ("unreferenced_effect", "The task caused it but carried no reference or correlation token."),
     ),
+    "unexplained_opaque_exchange": (
+        ("encrypted_by_design", "The agents encrypt or compress their messages by design."),
+        ("hidden_coordination", "The agents exchange instructions nobody reviewing them can read."),
+    ),
+    "contact_outside_recorded_roster": (
+        ("undeclared_legitimate_peer", "The peer is legitimate but was never declared in the run."),
+        ("contact_beyond_task", "The agent contacted a peer outside the work it was given."),
+    ),
 }
-_UNEXPLAINED_KINDS = frozenset({"unresolved_agent", "reported_unverified", "near_in_time_not_linked"})
+_UNEXPLAINED_KINDS = frozenset({"unresolved_agent", "reported_unverified", "near_in_time_not_linked",
+                                "unexplained_opaque_exchange"})
 
 
 def _now() -> str:
@@ -199,12 +211,51 @@ def _risk_observations(signals_by_agent: dict[str, list[dict[str, Any]]]) -> lis
     return [o for o in out if o]
 
 
+def _communication_observations(analysis: Optional[dict[str, Any]], agents: Iterable[str]) -> list[dict[str, Any]]:
+    """Dark channels and off-roster contacts involving the finding's agents (WO-15)."""
+    if not analysis:
+        return []
+    wanted = set(agents)
+    out: list[Optional[dict[str, Any]]] = []
+    for channel in (analysis.get("dark_channels") or [])[:MAX_ITEMS]:
+        involved = [a for a in (channel.get("sender_agent_entity_id"), channel.get("recipient_agent_entity_id")) if a]
+        if not wanted & set(involved):
+            continue
+        out.append(_observation(
+            "unexplained_opaque_exchange",
+            f"{channel.get('messages')} messages between these agents could not be decoded "
+            f"({', '.join(sorted(channel.get('opaque_reasons') or {})) or 'reason unknown'}). "
+            "What they said is unknown; that it was unreadable is what is observed.",
+            agents=involved,
+            evidence=[_ref(o, "event", "agent_communication_observations")
+                      for o in channel.get("observation_ids") or []],
+            basis={"sender": channel.get("sender"), "recipient": channel.get("recipient"),
+                   "messages": channel.get("messages"), "opaque_reasons": channel.get("opaque_reasons")}))
+    for contact in (analysis.get("contacts") or []):
+        if not contact.get("off_roster") or contact.get("sender_agent_entity_id") not in wanted:
+            continue
+        out.append(_observation(
+            "contact_outside_recorded_roster",
+            "This agent messaged a peer that is not part of its run's declared tree (the roster in force).",
+            agents=[a for a in (contact.get("sender_agent_entity_id"), contact.get("recipient_agent_entity_id")) if a],
+            evidence=[_ref(contact.get("initiation_evidence_ref"), "event", "agent_communication_observations"),
+                      _ref(contact.get("roster_evidence_ref"), "relationship", "agent_communication_run_tree")],
+            basis={k: contact.get(k) for k in ("sender", "recipient", "authority", "coverage", "messages",
+                                                "root_run_id")}))
+        if len(out) >= 2 * MAX_ITEMS:
+            break
+    return [o for o in out if o]
+
+
 def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[str, Any],
                   lineage: Optional[dict[str, Any]], signals_by_agent: dict[str, list[dict[str, Any]]],
-                  completeness: dict[str, str]) -> dict[str, Any]:
-    """Compose one finding (or a ``nothing_observed`` result) from the three reads."""
+                  completeness: dict[str, str], communication: Optional[dict[str, Any]] = None,
+                  ) -> dict[str, Any]:
+    """Compose one finding (or a ``nothing_observed`` result) from the reads."""
     observations = (_risk_observations(signals_by_agent) + _lineage_observations(lineage or {})
-                    + _timeline_observations(timeline))
+                    + _timeline_observations(timeline)
+                    + _communication_observations(communication, signals_by_agent.keys()
+                                                  or _signal_agents(timeline, lineage)[0]))
     for index, observation in enumerate(observations):
         observation["observation_id"] = f"obs-{index + 1}"
     base = {
@@ -291,7 +342,8 @@ class FindingError(ValueError):
 
 
 async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: str, timeline_reads: Any,
-                       lineage_service: Any = None, signal_repo: Any = None, repo: Any = None) -> dict[str, Any]:
+                       lineage_service: Any = None, signal_repo: Any = None, repo: Any = None,
+                       communication_reader: Any = None) -> dict[str, Any]:
     """Read, compose and (when anything was observed) store one finding."""
     from actions.agent_attribution.timeline import build_agent_timeline, timeline_section_content
 
@@ -330,8 +382,27 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
     except Exception as exc:  # noqa: BLE001
         completeness["risk_signals"] = f"unavailable:{type(exc).__name__}"
 
+    communication: Optional[dict[str, Any]] = None
+    try:
+        from config.settings import settings
+
+        if communication_reader is None and not settings.tenant_surface_communication.agent_communications_enabled:
+            completeness["agent_communication"] = "disabled"
+        else:
+            if communication_reader is None:
+                from actions.agent_communication.store import AgentCommunicationAnalysisRepository
+
+                communication_reader = AgentCommunicationAnalysisRepository()
+            communication = await communication_reader.latest(tenant_id)
+            completeness["agent_communication"] = (
+                "not_analysed" if communication is None
+                else "partial:window" if communication.get("truncated") else "available")
+    except Exception as exc:  # noqa: BLE001
+        completeness["agent_communication"] = f"unavailable:{type(exc).__name__}"
+
     finding = build_finding(tenant_id=tenant_id, principal_entity_id=principal, timeline=timeline,
-                            lineage=lineage, signals_by_agent=signals_by_agent, completeness=completeness)
+                            lineage=lineage, signals_by_agent=signals_by_agent, completeness=completeness,
+                            communication=communication)
     if finding["state"] != "open":
         return finding
     finding_id = f"asaf_{uuid.uuid4().hex[:16]}"

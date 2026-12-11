@@ -9419,6 +9419,42 @@ policies:
     requires_consent_invalidation: true
     requires_permission_hash: false
 
+  # WO-15 labelled interpretations from structural analysis plus review verdicts; erased with any observation they cite.
+  - resource_type: agent_communication_interpretations
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: true
+    requires_permission_hash: false
+
+  # WO-15 latest structural analysis per tenant (swarms, dark channels, contacts); erased with any observation it cites.
+  - resource_type: agent_communication_analyses
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: true
+    requires_permission_hash: false
+
   # Tenant configuration (which provider account the tenant observes), not subject data.
   - resource_type: agent_correlation_account_bindings
     authoritative_store: postgres

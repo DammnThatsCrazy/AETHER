@@ -7,8 +7,13 @@ Two tenant-owned tables, kept apart so metadata and bodies have separate access:
   Readable with ``agent_behavior``. First write wins per observation id.
 * ``agent_communication_payloads`` — the captured body, one row per
   observation, readable only through the audited ``agent_payload`` open.
+* ``agent_communication_interpretations`` — labelled interpretations from
+  structural analysis (3.5), each citing the observations it rests on, with
+  the review verdicts people gave it (3.7b).
+* ``agent_communication_analyses`` — the latest structural analysis per
+  tenant: swarms, dark channels, language mix and contact assessments.
 
-Both are erased by the ``agent_communication_records`` DSR component.
+All are erased by the ``agent_communication_records`` DSR component.
 """
 from __future__ import annotations
 
@@ -17,11 +22,12 @@ import hashlib
 import json
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from repositories.repos import BaseRepository
 from shared.agent_communication.contracts import (
     CONTRACT_VERSION,
+    REVIEW_VERDICTS,
     CommunicationObservation,
     StructuralFingerprint,
 )
@@ -35,7 +41,7 @@ def _digest(*parts: str) -> str:
 def observation_row(
     obs: CommunicationObservation, *, fingerprint: Optional[StructuralFingerprint],
     resolution: dict[str, Any], tenant_surface: Optional[dict[str, Any]], payload_stored: bool,
-    resource_operation: Optional[str] = None,
+    resource_operation: Optional[str] = None, covert_signals: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     row = asdict(obs)
     row["occurred_at"] = obs.occurred_at.astimezone(timezone.utc).isoformat()
@@ -46,6 +52,7 @@ def observation_row(
     row["declaration_claim_state"] = obs.declaration_claim_state
     row["payload_stored"] = payload_stored
     row["resource_operation"] = resource_operation
+    row["covert_signals"] = covert_signals or None
     row["contract_version"] = CONTRACT_VERSION
     row["captured_at"] = datetime.now(timezone.utc).isoformat()
     return row
@@ -103,6 +110,97 @@ class AgentCommunicationPayloadRepository(BaseRepository):
         return base64.b64decode(row["body"])
 
 
+    async def delete_body(self, tenant_id: str, observation_id: str) -> bool:
+        row = await self.find_by_id(self.row_id(tenant_id, observation_id))
+        if not row or row.get("tenant_id") != tenant_id:
+            return False
+        return await self.delete(self.row_id(tenant_id, observation_id))
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class ReviewError(ValueError):
+    pass
+
+
+class AgentCommunicationInterpretationRepository(BaseRepository):
+    """Interpretations from structural analysis and the verdicts people gave them.
+
+    A re-analysis refreshes the statement, confidence and evidence but never
+    drops a review: verdicts are the input to the next run's calibration."""
+
+    def __init__(self) -> None:
+        super().__init__("agent_communication_interpretations")
+
+    @staticmethod
+    def row_id(tenant_id: str, interpretation_id: str) -> str:
+        return "acr_" + _digest(tenant_id, interpretation_id)
+
+    async def get(self, tenant_id: str, interpretation_id: str) -> Optional[dict[str, Any]]:
+        row = await self.find_by_id(self.row_id(tenant_id, interpretation_id))
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+    async def save_all(self, tenant_id: str, items: Iterable[dict[str, Any]], *, run_id: str) -> int:
+        saved = 0
+        for item in items:
+            row = {**item, "tenant_id": tenant_id, "analysis_run_id": run_id, "updated_at": _now()}
+            rid = self.row_id(tenant_id, item["interpretation_id"])
+            if not await self.insert_if_absent(rid, {**row, "reviews": [], "review_state": "unreviewed",
+                                                     "created_at": row["updated_at"]}, tenant_id):
+                await self.update(rid, row)
+            saved += 1
+        return saved
+
+    async def for_observation(self, tenant_id: str, observation_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=2_000)
+        return [r for r in rows if r.get("tenant_id") == tenant_id
+                and observation_id in (r.get("evidence_refs") or [])][:limit]
+
+    async def list_for_tenant(self, tenant_id: str, *, limit: int = 2_000) -> list[dict[str, Any]]:
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
+        return [r for r in rows if r.get("tenant_id") == tenant_id]
+
+    async def review(self, tenant_id: str, interpretation_id: str, *, verdict: str, reviewer: str,
+                     note: Optional[str] = None) -> dict[str, Any]:
+        if verdict not in REVIEW_VERDICTS:
+            raise ReviewError(f"verdict must be one of {list(REVIEW_VERDICTS)}")
+        row = await self.get(tenant_id, interpretation_id)
+        if row is None:
+            raise LookupError(interpretation_id)
+        review = {"verdict": verdict, "reviewer": reviewer, "reviewed_at": _now()}
+        if note:
+            review["note"] = note[:2_000]
+        reviews = [*(row.get("reviews") or []), review][-50:]
+        return await self.update(self.row_id(tenant_id, interpretation_id),
+                                 {"reviews": reviews, "review_state": verdict})
+
+
+class AgentCommunicationAnalysisRepository(BaseRepository):
+    """The latest structural analysis per tenant (one row, replaced each run)."""
+
+    def __init__(self) -> None:
+        super().__init__("agent_communication_analyses")
+
+    @staticmethod
+    def row_id(tenant_id: str) -> str:
+        return "aca_" + _digest(tenant_id)
+
+    async def latest(self, tenant_id: str) -> Optional[dict[str, Any]]:
+        row = await self.find_by_id(self.row_id(tenant_id))
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+    async def replace(self, tenant_id: str, row: dict[str, Any]) -> dict[str, Any]:
+        rid = self.row_id(tenant_id)
+        data = {**row, "tenant_id": tenant_id, "updated_at": _now()}
+        if not await self.insert_if_absent(rid, data, tenant_id):
+            await self.update(rid, data)
+        return data
+
+
 __all__ = [
-    "AgentCommunicationObservationRepository", "AgentCommunicationPayloadRepository", "observation_row",
+    "AgentCommunicationAnalysisRepository", "AgentCommunicationInterpretationRepository",
+    "AgentCommunicationObservationRepository", "AgentCommunicationPayloadRepository", "ReviewError",
+    "observation_row",
 ]

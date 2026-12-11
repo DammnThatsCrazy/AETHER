@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:7da3a05f5810d75d73ba770b3c773b54bf9ec0e9cdd8a5d8d2a1de33d0ad9c04"
+  "services/api/intelligence/pattern_discovery/": "sha256:47012110e3308f4a75e989963bc0d48d55e36f755dc1cb8179bf024378643089"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -132,6 +132,10 @@ normal flow.
 | `agent_spawn_anomaly` | Sub-agent fan-out extreme against the agent population, or spawn bursts | Robust z on child counts; children per 2-minute window |
 | `agent_tool_signature` | One tool-call sequence run by agents of different principals | Identical per-session tool sets across ≥2 principals |
 | `agent_interaction_cluster` | Agents transacting with, targeting or messaging each other across principals | Connected components of agent-to-agent links |
+| `agent_opaque_exchange` | Undecodable messages to an agent followed by that agent calling the same tool, across several sender → recipient pairs (WO-15) | Same fingerprint shape → same tool within 5 minutes, at least 3 times over at least 2 pairs; cap 0.6 |
+| `agent_new_peer_contact` | A sender messaging agents it was never seen messaging (WO-15) | Sender → recipient pairs against the learned `agent_peer_pairs` baseline; silent until a baseline exists and for senders new as a whole; cap 0.55 |
+| `agent_message_fanout` | One sender reaching many distinct agents at once (WO-15) | At least 8 distinct recipients inside 60 seconds; cap 0.6 |
+| `agent_shared_resource_chain` | One agent writes a shared resource and another reads it soon after, repeatedly (WO-15) | Write → read by a different agent within 30 minutes, at least 3 hand-offs; cap 0.65 |
 | `novel_motif` | Typed triangles and directed 3–4 cycles not in `relationship-motif-registry.json`, over extraction edges **and the tenant's canonical graph** | Closure rate relative to the graph average |
 | `schema_drift` | New event groups, new, dropped or retyped fields, new identifier fields | Field presence against the baseline profile |
 | `traffic_anomaly` | Hourly windows the ML `anomaly_detection` model flags | Model score > 0.5 on contract-shaped window features; requests carry `X-Service-Token` from `ML_SERVICE_TOKEN` for standalone serving |
@@ -148,6 +152,16 @@ unique visitors and revenue. Inputs the evidence cannot supply are sent as zero
 and listed in `unobserved_features` on the pattern. Scoring goes through the
 existing ML serving client (`/v1/predict/batch`) with a 10-second timeout and
 never fails a run. Flag: `PATTERN_DISCOVERY_ML_ENABLED`.
+
+**Agent communication.** The four `agent_*` communication kinds read stored
+agent communication observations (`detectors/communications.py`; metadata
+only, never a body), not the event store. The service reads the newest
+`max_events` rows when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes them
+inline as `communications`. Agents are `agent:<canonical id>` when the
+crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is
+disabled or fails, these kinds are unmeasured: their patterns are not aged on
+that run's absence, and the learned `agent_peer_pairs` baseline is kept as is.
+Agent 360 lists them under `communication_patterns`.
 
 ## Scoring and analyst feedback
 

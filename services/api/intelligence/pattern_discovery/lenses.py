@@ -50,6 +50,10 @@ _KIND_HEADINGS = {
     "agent_spawn_anomaly": "Agent spawning",
     "agent_tool_signature": "Shared agent playbooks",
     "agent_interaction_cluster": "Agent-to-agent activity",
+    "agent_opaque_exchange": "Opaque agent messages",
+    "agent_new_peer_contact": "New agent contacts",
+    "agent_message_fanout": "Agent message fan-out",
+    "agent_shared_resource_chain": "Shared-resource hand-offs",
     "traffic_anomaly": "Traffic anomalies",
     "cross_domain": "Linked signals",
 }

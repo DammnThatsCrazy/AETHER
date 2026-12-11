@@ -15,6 +15,15 @@
   interpretation as three separate layers. ``agent_payload``.
 * ``POST .../{observation_id}/translate`` — a literal translation through the
   model runtime, cached per digest and language. ``agent_payload``.
+* ``POST /v1/agent-communications/analysis`` — run structural analysis over the
+  newest stored observations (metadata and ingest-time signals only; no body
+  is opened). ``GET`` returns the latest snapshot. ``agent_behavior``.
+* ``GET  /v1/agent-communications/interpretations`` and
+  ``POST .../interpretations/{interpretation_id}/review`` — labelled
+  interpretations and the review verdicts (``correct``, ``wrong``,
+  ``partly``) that calibrate the next run. ``agent_behavior``.
+* ``POST /v1/agent-communications/retention/apply`` — delete bodies and cached
+  translations older than the deployment's retention preset. ``admin``.
 
 Every body access, allowed or not, is written to the security audit ledger
 before anything is returned.
@@ -40,10 +49,13 @@ from actions.agent_communication.service import AgentCommunicationService, Paylo
 from actions.agent_communication.translation import TranslationUnavailable, Translator
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
+from actions.agent_communication.store import ReviewError
 from shared.agent_communication.contracts import (
     CHANNELS,
+    INTERPRETATION_METHODS,
     METADATA_PERMISSION,
     PAYLOAD_PERMISSION,
+    REVIEW_VERDICTS,
     TRANSPORTS,
 )
 
@@ -56,7 +68,8 @@ def get_service() -> AgentCommunicationService:
     config = settings.tenant_surface_communication
     return AgentCommunicationService(
         max_payload_bytes=max(1, config.agent_communications_max_payload_bytes),
-        translator=Translator(model_id=config.agent_communications_translation_model))
+        translator=Translator(model_id=config.agent_communications_translation_model),
+        retention_preset=config.agent_communications_retention_preset)
 
 
 class ReportsRequest(BaseModel):
@@ -196,3 +209,60 @@ async def translate_observation(request: Request, observation_id: str, body: Tra
         status = 429 if exc.code == "model_token_budget_exceeded" else (
             403 if exc.code == "model_not_entitled" else 409 if exc.code == "nothing_decoded" else 503)
         raise HTTPException(status_code=status, detail={"code": exc.code}) from exc
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdict: str = Field(pattern="^(" + "|".join(REVIEW_VERDICTS) + ")$")
+    note: Optional[str] = Field(default=None, max_length=2_000)
+
+
+@router.post(f"{PREFIX}/analysis")
+async def run_analysis(request: Request) -> dict[str, Any]:
+    require_permission(request, METADATA_PERMISSION)
+    return await get_service().analyse(active_tenant_id(request))
+
+
+@router.get(f"{PREFIX}/analysis")
+async def latest_analysis(request: Request) -> dict[str, Any]:
+    require_permission(request, METADATA_PERMISSION)
+    row = await get_service().latest_analysis(active_tenant_id(request))
+    if row is None:
+        raise HTTPException(status_code=404, detail="no analysis yet")
+    return row
+
+
+@router.get(f"{PREFIX}/interpretations")
+async def list_interpretations(
+    request: Request,
+    method: Optional[str] = Query(default=None),
+    review_state: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    require_permission(request, METADATA_PERMISSION)
+    if method is not None and method not in INTERPRETATION_METHODS:
+        raise HTTPException(status_code=422, detail=f"method must be one of {list(INTERPRETATION_METHODS)}")
+    if review_state is not None and review_state not in (*REVIEW_VERDICTS, "unreviewed"):
+        raise HTTPException(status_code=422, detail="unknown review_state")
+    rows = await get_service().list_interpretations(active_tenant_id(request), method=method,
+                                                    review_state=review_state, limit=limit)
+    return {"interpretations": rows, "count": len(rows)}
+
+
+@router.post(PREFIX + "/interpretations/{interpretation_id}/review")
+async def review_interpretation(request: Request, interpretation_id: str, body: ReviewRequest) -> dict[str, Any]:
+    require_permission(request, METADATA_PERMISSION)
+    try:
+        return await get_service().review_interpretation(
+            active_tenant_id(request), interpretation_id, verdict=body.verdict, reviewer=_actor(request),
+            note=body.note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="interpretation not found") from exc
+    except ReviewError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post(f"{PREFIX}/retention/apply")
+async def apply_retention(request: Request) -> dict[str, Any]:
+    require_permission(request, "admin")
+    return await get_service().apply_retention(active_tenant_id(request))

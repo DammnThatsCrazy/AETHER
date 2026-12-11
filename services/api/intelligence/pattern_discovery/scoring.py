@@ -27,6 +27,7 @@ from .contracts import (
     CONFIDENCE_CAPS, KIND_BEHAVIORAL_COHORT, KIND_CROSS_DOMAIN, KIND_LOCKSTEP, KIND_NOVEL_MOTIF,
     KIND_OUTLIER, KIND_SCHEMA_DRIFT, KIND_SEQUENCE, KIND_SHARED_ATTRIBUTE, KIND_TEMPORAL_BURST,
     KIND_SEGMENT_SHIFT, KIND_AGENT_SPAWN, KIND_AGENT_TOOL_SIGNATURE, KIND_AGENT_INTERACTION,
+    KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT, KIND_AGENT_RESOURCE_CHAIN,
     KIND_TRAFFIC_ANOMALY,
     SURFACE_CONFIDENCE, SURFACE_NOVELTY, NOISE_VERDICTS, STATUS_CANDIDATE,
     STATUS_SURFACED, USEFUL_VERDICTS, RawPattern, content_hash,
@@ -62,6 +63,12 @@ def family_key(raw: RawPattern) -> str:
         shape = sorted(s.get("tools", []))[:4]
     elif raw.kind == KIND_AGENT_INTERACTION:
         shape = s.get("relations", [])
+    elif raw.kind == KIND_AGENT_OPAQUE_EXCHANGE:
+        shape = [s.get("shape"), s.get("tool")]
+    elif raw.kind in (KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT):
+        shape = ["sender"]
+    elif raw.kind == KIND_AGENT_RESOURCE_CHAIN:
+        shape = ["write_read"]
     elif raw.kind == KIND_TRAFFIC_ANOMALY:
         shape = [s.get("model")]
     else:

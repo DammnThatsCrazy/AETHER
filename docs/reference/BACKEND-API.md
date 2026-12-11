@@ -44,15 +44,15 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:46590ce2e5567638a15969b8a066dda9b75f690b4037252719959b1113515377"
+  "services/api/actions/": "sha256:854327ea55ee82c804a8a3f24184e67e8012ecbf12c9e9a46bbd219cbc4ac518"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
-  "services/api/governance/": "sha256:3086bc0b5e535a4f6b28736953362bfaa88b09429b830c65ea012f8a25fbcdfe"
+  "services/api/governance/": "sha256:111adf16f5518b060082f4209080ace893ea97a090a735fa53f6cbfdd03dead8"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
-  "services/api/intelligence/": "sha256:e7dfd0343f35833f830c68be607963d61f12d5c3486d26475e7aefca96f4d831"
+  "services/api/intelligence/": "sha256:ca3475f7263b86cf83f16287c57d87cdeffa4505695085fec5a6597e97832bf0"
   "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:6d75f48182572d92dfbf8ffd68cc04c31684245d5adb201866d96635219cc63a"
@@ -4707,13 +4707,54 @@ Metadata and bodies are stored apart:
 
 * `agent_communication_observations` holds the metadata. The first write wins
   per observation id; a repeat is reported as `duplicate`.
-* `agent_communication_payloads` holds the bodies.
+* `agent_communication_payloads` holds the bodies. How long they are kept is
+  the deployment's `AGENT_COMMUNICATIONS_RETENTION_PRESET`: `metadata_only`
+  (bodies are never stored), `bodies_7d`, `bodies_30d` (default) or
+  `bodies_90d`.
+* `agent_communication_interpretations` holds labelled interpretations from
+  structural analysis, with the review verdicts people gave them.
+* `agent_communication_analyses` holds the latest structural analysis per
+  tenant.
 
-Both are erased by the `agent_communication_records` DSR component.
+All are erased by the `agent_communication_records` DSR component.
 
 Visible natural-language text gets a detected `language` and
 `language_confidence` at ingest (script, then a weighted stopword profile).
-Too little evidence leaves both unset rather than defaulting.
+Too little evidence leaves both unset rather than defaulting. The same text is
+checked for covert-text signals while the body is in hand (invisible and
+Unicode tag characters, mixed-script words, high-entropy tokens); the counts
+are kept on the row as `covert_signals`, even under `metadata_only`.
+
+Structural analysis (`POST .../analysis`) reads the newest 5,000 stored
+observations and never opens a body. It produces:
+
+* **payload clusters**: byte-identical payloads (same fingerprint recurrence
+  hash) sent by two or more senders or in two or more runs, opaque ones
+  included;
+* **dark channels**: sender → recipient pairs with three or more messages,
+  none decodable (observed, not interpreted);
+* **swarms**: `declared_tree` from the run tree (`run_id` / `parent_run_id`
+  and delegations), and `inferred` across run trees from payload clusters,
+  lockstep timing (within 1 s, three or more times) or a shared resource. An
+  inferred swarm always names its signals and is a `swarm_inference`
+  interpretation, confidence at most 0.6;
+* **covert-text** interpretations from the ingest-time signals, confidence at
+  most 0.6;
+* **language-mix** alerts: runs with more than one detected language;
+* **contact assessments**: activity, authority and coverage kept apart for
+  each sender → recipient pair. The roster in force is the run's declared
+  tree. A message inside a run to an agent outside that tree is
+  `off_roster`, authority `denied`, cited with `roster_evidence_ref`
+  (`declared_tree:<root run>`) and `initiation_evidence_ref`. Without a run,
+  authority is `unknown`. Off-roster contacts increment
+  `agent_communication_off_roster_contacts_total` (alert
+  `AgentCommunicationOffRosterContact`, severity `info`); nothing is blocked.
+
+Every interpretation is labelled `layer: interpretation`, names its method and
+cites the observations it rests on. A reviewer gives a verdict (`correct`,
+`wrong` or `partly`). The next analysis scales that method's confidence by
+(correct + ½·partly + 1) / (reviews + 1), keeping the uncalibrated value in
+`detail`. A re-analysis never drops a review.
 
 Each stored observation also projects durable graph relationships. Messages
 between two resolved canonical Agents give `MESSAGED`, or `DELEGATED_TO` when
@@ -4732,6 +4773,11 @@ get none (see
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
 | GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. `interpretation` holds labelled interpretations. |
+| POST | `/v1/agent-communications/analysis` | `agent_behavior`. Runs structural analysis over the newest 5,000 observations, stores the interpretations and replaces the tenant's snapshot. Returns `analysis_run_id`, `swarms`, `dark_channels`, `language_mix`, `contacts`, `stats`, `interpretation_ids`, `cited_observation_ids`, `truncated` and `interpretations_saved`. |
+| GET | `/v1/agent-communications/analysis` | `agent_behavior`. The latest snapshot; 404 before the first run. |
+| GET | `/v1/agent-communications/interpretations?method=&review_state=&limit=` | `agent_behavior`. Interpretations by confidence. `method` is one of the contract's interpretation methods; `review_state` is `unreviewed`, `correct`, `wrong` or `partly`. |
+| POST | `/v1/agent-communications/interpretations/{interpretation_id}/review` | `agent_behavior`. Body `{verdict, note?}` with `verdict` `correct`, `wrong` or `partly`. Appends a review (reviewer, time, note) and sets `review_state`. 404 for another tenant's or an unknown id; 422 for another verdict. |
+| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted` and `complete`. |
 | POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
@@ -5040,7 +5086,7 @@ Handoff rows hold both anonymous IDs: they are retained 90 days (`journey_handof
 
 ### Pattern discovery (flag `AETHER_PATTERN_DISCOVERY_ENABLED`)
 
-Discovers patterns nobody defined in advance from raw and semi-structured evidence. Patterns that clear the confidence and novelty bar are `surfaced` to users automatically (no human step); every pattern stays `inferred`, with capped confidence and competing explanations, and stays reviewable through curation (hide / unhide / pin / unpin / rename) and optional verdicts. Only a deliberate promotion writes risk signals or graph edges. Kinds: `sequence`, `shared_attribute_cluster`, `behavioral_cohort`, `temporal_burst`, `lockstep`, `behavioral_outlier`, `novel_motif`, `schema_drift`, `segment_shift`, `agent_spawn_anomaly`, `agent_tool_signature`, `agent_interaction_cluster`, `traffic_anomaly`, `cross_domain`. See `docs/architecture/PATTERN-DISCOVERY.md`.
+Discovers patterns nobody defined in advance from raw and semi-structured evidence. Patterns that clear the confidence and novelty bar are `surfaced` to users automatically (no human step); every pattern stays `inferred`, with capped confidence and competing explanations, and stays reviewable through curation (hide / unhide / pin / unpin / rename) and optional verdicts. Only a deliberate promotion writes risk signals or graph edges. Kinds: `sequence`, `shared_attribute_cluster`, `behavioral_cohort`, `temporal_burst`, `lockstep`, `behavioral_outlier`, `novel_motif`, `schema_drift`, `segment_shift`, `agent_spawn_anomaly`, `agent_tool_signature`, `agent_interaction_cluster`, `agent_opaque_exchange`, `agent_new_peer_contact`, `agent_message_fanout`, `agent_shared_resource_chain`, `traffic_anomaly`, `cross_domain`. See `docs/architecture/PATTERN-DISCOVERY.md`.
 
 - `GET /v1/intelligence/patterns` — `read`. Filters `status`, `feed=true` (the visible statuses: surfaced, unresolved, confirmed_valid, confirmed_malicious, promoted; `queue=true` is a deprecated alias), `kind`, `min_confidence`, `limit`, `offset`; pinned first, then priority, severity, confidence.
 - `GET /v1/intelligence/patterns/whats-new` — `read`. `scope` (`feed`, `<surface>:<entity key>`, `lens:<lens>:<subject>`), optional `since`. New (surfaced after the caller last looked), changed (new evidence version) and retired patterns with digests; defaults to a 7-day lookback when the caller has never marked the scope seen. Entity scopes are consent-gated.

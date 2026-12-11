@@ -20,7 +20,7 @@ from shared.logger.logger import get_logger, metrics
 
 from .baselines import PatternBaselineRepository
 from .contracts import (
-    KIND_NOVEL_MOTIF, KIND_TRAFFIC_ANOMALY, PATTERN_KINDS, VISIBLE_STATUSES, STATUS_DEPRECATED,
+    COMMUNICATION_KINDS, KIND_NOVEL_MOTIF, KIND_TRAFFIC_ANOMALY, PATTERN_KINDS, VISIBLE_STATUSES, STATUS_DEPRECATED,
     STATUS_PROMOTED,
 )
 from .detectors import DETECTORS
@@ -92,8 +92,10 @@ class PatternDiscoveryService:
                  graph_client: Optional[Any] = None,
                  ml_client: Optional[Any] = None,
                  viewer_state: Optional[Any] = None,
-                 notifier: Optional[Any] = None) -> None:
+                 notifier: Optional[Any] = None,
+                 communication_reader: Optional[Any] = None) -> None:
         self.registry = registry or PatternRegistryRepository()
+        self._communication_reader = communication_reader
         self.baselines = baselines or PatternBaselineRepository()
         self.feedback = feedback or PatternFeedbackRepository()
         self.runs = runs or PatternDiscoveryRunRepository()
@@ -125,11 +127,29 @@ class PatternDiscoveryService:
         return rows[:max_events], {"store": "ok", "rows": min(len(rows), max_events), "truncated": truncated,
                                    "window_hours": window_hours, "since": since, "limit": max_events}
 
+    async def _read_communications(self, tenant_id: str, limit: int) -> tuple[list[dict], dict[str, Any]]:
+        """Stored agent communication metadata (WO-15), when that intake is on."""
+        from config.settings import settings
+
+        if not settings.tenant_surface_communication.agent_communications_enabled:
+            return [], {"store": "disabled"}
+        try:
+            from actions.agent_communication.store import AgentCommunicationObservationRepository
+
+            reader = self._communication_reader or AgentCommunicationObservationRepository()
+            rows = await reader.list_for_tenant(tenant_id, limit=limit)
+        except Exception as exc:  # noqa: BLE001 - an unavailable store is reported, not hidden
+            logger.warning("pattern_discovery.communication_read_failed",
+                           extra={"tenant_id": tenant_id, "error_type": type(exc).__name__})
+            return [], {"store": "unavailable", "error_type": type(exc).__name__}
+        return rows, {"store": "ok", "rows": len(rows), "truncated": len(rows) >= limit}
+
     # ── Discovery run ────────────────────────────────────────────────────────
     async def run(self, tenant_id: str, *, window_hours: Optional[int] = None,
                   max_events: Optional[int] = None, kinds: Optional[list[str]] = None,
                   events: Optional[list[dict]] = None, edges: Optional[list[dict]] = None,
-                  include_store: bool = True, requested_by: Optional[str] = None) -> dict[str, Any]:
+                  include_store: bool = True, requested_by: Optional[str] = None,
+                  communications: Optional[list[dict]] = None) -> dict[str, Any]:
         cfg = _config()
         window_hours = window_hours or cfg.window_hours
         max_events = max_events or cfg.max_events
@@ -161,11 +181,18 @@ class PatternDiscoveryService:
         else:
             coverage["ml"] = {"status": "disabled"}
 
+        comm_rows = [r for r in (communications or []) if r.get("tenant_id") == tenant_id]
+        if communications is None and include_store and (not kinds or set(kinds) & COMMUNICATION_KINDS):
+            comm_rows, coverage["communications"] = await self._read_communications(tenant_id, max_events)
+        else:
+            coverage["communications"] = {"store": "inline" if communications is not None else "skipped",
+                                          "rows": len(comm_rows)}
+
         prior = [r for r in await self.registry.scan(tenant_id, limit=2_000)
                  if r.get("status") not in (STATUS_DEPRECATED, "duplicate", "benign")]
         result = run_discovery(tenant_id, rows, baseline=baseline, feedback=feedback, edges=graph_edges,
                                kinds=kinds, run_id=run_id, extraction=extraction,
-                               ml_window_scores=ml_scores, prior_patterns=prior)
+                               ml_window_scores=ml_scores, prior_patterns=prior, communications=comm_rows)
 
         saved: list[dict[str, Any]] = []
         merged = 0
@@ -195,6 +222,10 @@ class PatternDiscoveryService:
             unmeasured.add(KIND_TRAFFIC_ANOMALY)
         if (coverage.get("graph") or {}).get("graph") == "unavailable":
             unmeasured.add(KIND_NOVEL_MOTIF)
+        # Communication kinds are measured only when their observations were read
+        # (or supplied inline); a disabled or failed read leaves their patterns as they are.
+        if (coverage.get("communications") or {}).get("store") not in ("ok", "inline"):
+            unmeasured |= COMMUNICATION_KINDS
         # A cycle search cut short by its budget did not visit every component,
         # so a motif missing from this run may simply not have been searched.
         if ((result.stats.get("detectors") or {}).get("motifs") or {}).get("cycles_truncated"):
