@@ -153,6 +153,38 @@ async def get_observation(request: Request, observation_id: str) -> dict[str, An
     return row
 
 
+@router.get(PREFIX + "/observations/{observation_id}/detail")
+async def observation_detail(request: Request, observation_id: str) -> dict[str, Any]:
+    """The Communication 360 message view: metadata, layers and interpretations, never the body."""
+    from actions.agent_communication.projection import message_view
+
+    require_permission(request, METADATA_PERMISSION)
+    view = await message_view(active_tenant_id(request), observation_id)
+    if view.get("state") == "missing":
+        raise HTTPException(status_code=404, detail="observation not found")
+    return view
+
+
+@router.get(PREFIX + "/agents/{agent_entity_id}/contacts")
+async def agent_contacts(request: Request, agent_entity_id: str,
+                         limit: int = Query(default=200, ge=1, le=500)) -> dict[str, Any]:
+    """The Agent 360 view: peers, channels, decode states and swarms for one canonical Agent."""
+    from actions.agent_communication.projection import agent_view
+
+    require_permission(request, METADATA_PERMISSION)
+    return await agent_view(active_tenant_id(request), agent_entity_id, limit=limit)
+
+
+@router.get(PREFIX + "/runs/{run_id}")
+async def run_sequence(request: Request, run_id: str,
+                       limit: int = Query(default=200, ge=1, le=500)) -> dict[str, Any]:
+    """The Execution 360 view: the run's messages and tool calls in event-time order."""
+    from actions.agent_communication.projection import run_view
+
+    require_permission(request, METADATA_PERMISSION)
+    return await run_view(active_tenant_id(request), run_id, limit=limit)
+
+
 async def _payload_gate(request: Request, observation_id: str, action: str) -> tuple[str, str]:
     """``(tenant_id, actor_id)`` when the caller holds ``agent_payload``; a refusal is audited, then 403."""
     tenant_id = active_tenant_id(request)

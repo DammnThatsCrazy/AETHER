@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:c9e0bed9cde63509ae51bf6ee929785871803e521837dc87a75a96092d767be3"
+  "apps/aether-web/": "sha256:4bb796d449838f6af4ed16154bb70f3e9f1462bd64fa8813a4edf42b82e52fb2"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -77,6 +77,15 @@ is withheld when the evidence source is unavailable.
 The Agent 360 behavior panel reads the backend-owned behavior read model and
 renders its per-section `available` / `partial` / `unavailable` state; it does
 not derive rates, preferences or decisions in the client.
+
+The Agent 360 agent communication panel (`features/agent-communication/`)
+reads `/v1/agent-communications/agents/{id}/contacts`, `/runs/{id}` and
+`/observations/{id}/detail`, and shows the server's state word (`disabled`,
+`unknown`, `missing`, `degraded`, `available`). Unresolved peers and off-roster
+contacts are badged as the server reported them. The client computes no peer
+counts or swarm membership. Message bodies are never fetched on load. The
+original and a translation open only on an explicit click through the audited
+render route, and a translation is labelled as an interpretation.
 
 Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and

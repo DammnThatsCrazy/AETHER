@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:2bc6b5f61614a258238f53b917a50a154686ad859be99c28e3d1ff16b64a2017"
+  "services/api/actions/": "sha256:04821cce4b870b5bb7067445391aadfb1eceaaf2f3cab5ceb3705e644aadb63f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
@@ -4787,6 +4787,13 @@ off the view is `disabled` and nothing is read, and a failed read is
   translation languages and the labelled interpretations with their review
   state. `layers.decoded_content` points at the render route.
 
+In aether-web, Agent 360 has an "Agent communication" panel with peers and a
+swarm graph (declared trees solid, inferred swarms dashed), and the run evidence
+panel lists the run's agent messages. Message detail shows metadata first.
+"Show original" and "Show translation" are explicit actions that call the
+audited render route. "Translate" spends model budget. A refusal (no
+`agent_payload`, no stored body, budget exhausted) is explained, not hidden.
+
 Relationship 360 shows the five communication edges as registered predicates
 `AGENT_MESSAGED`, `AGENT_DELEGATED_TO`, `AGENT_WROTE_RESOURCE`,
 `AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL` (family `AGENTIC`, layer A2A).
@@ -4800,6 +4807,9 @@ Relationship 360 shows the five communication edges as registered predicates
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
 | GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. `interpretation` holds labelled interpretations. |
+| GET | `/v1/agent-communications/agents/{agent_entity_id}/contacts?limit=` | `agent_behavior`. The Agent 360 view for one canonical Agent: peers, channels, decode states, languages, tool calls, contact assessments and swarms (the same object as `interactions.agentToAgent`). `disabled`, `unknown`, `missing`, `degraded` or `available`; never a body. |
+| GET | `/v1/agent-communications/runs/{run_id}?limit=` | `agent_behavior`. The Execution 360 view: the run's messages and tool calls by exact `run_id`, in event-time order. |
+| GET | `/v1/agent-communications/observations/{observation_id}/detail` | `agent_behavior`. The Communication 360 message view: source evidence metadata, resolution, `bodyStored`, cached translation languages and labelled interpretations. 404 for an unknown or another tenant's id. Never the body. |
 | POST | `/v1/agent-communications/analysis` | `agent_behavior`. Runs structural analysis over the newest 5,000 observations, stores the interpretations and replaces the tenant's snapshot. Returns `analysis_run_id`, `swarms`, `dark_channels`, `language_mix`, `contacts`, `stats`, `interpretation_ids`, `cited_observation_ids`, `truncated` and `interpretations_saved`. |
 | GET | `/v1/agent-communications/analysis` | `agent_behavior`. The latest snapshot; 404 before the first run. |
 | GET | `/v1/agent-communications/interpretations?method=&review_state=&limit=` | `agent_behavior`. Interpretations by confidence. `method` is one of the contract's interpretation methods; `review_state` is `unreviewed`, `correct`, `wrong` or `partly`. |

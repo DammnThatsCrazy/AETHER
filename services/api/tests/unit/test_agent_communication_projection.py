@@ -256,3 +256,35 @@ def test_historical_window_is_not_answered_from_the_current_read(enabled):
     run(_seed([_row("m1", "planner", ["coder"])]))
     view = run(projection.agent_view(TENANT, "agent:planner", historical=True))
     assert view["state"] == "unknown" and "historical" in view["reason"]
+
+
+def test_projection_routes_need_agent_behavior_and_stay_tenant_scoped(enabled, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from actions.agent_communication import routes
+    from shared.auth.auth import Role, TenantContext
+
+    run(_seed([_row("m1", "planner", ["coder"], run_id="r1"), _row("x", "planner", ["coder"], tenant=OTHER)]))
+
+    def client(permissions):
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def tenant(request, call_next):
+            request.state.tenant = TenantContext(tenant_id=TENANT, user_id="u-1", role=Role.EDITOR,
+                                                 permissions=list(permissions))
+            return await call_next(request)
+
+        app.include_router(routes.router)
+        return TestClient(app)
+
+    base = "/v1/agent-communications"
+    denied = client(("read",))
+    assert denied.get(f"{base}/agents/agent:planner/contacts").status_code == 403
+    ok = client(("read", "agent_behavior"))
+    contacts = ok.get(f"{base}/agents/agent:planner/contacts").json()
+    assert contacts["state"] == "available" and contacts["counts"]["sent"] == 1
+    assert [s["observationId"] for s in ok.get(f"{base}/runs/r1").json()["steps"]] == ["m1"]
+    assert ok.get(f"{base}/observations/m1/detail").json()["bodyStored"] is True
+    assert ok.get(f"{base}/observations/x/detail").status_code == 404
