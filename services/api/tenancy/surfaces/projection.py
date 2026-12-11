@@ -107,3 +107,83 @@ async def profile_surface_dimension(
         return ({"id": "tenant_surface_activity", "authority": "tenant_surface_assignments",
                  "state": "degraded", "reason": f"corrections_unavailable:{type(exc).__name__}"}, {})
     return surface_activity_dimension(effective, truncated=truncated), effective
+
+
+async def analytics_rows_for_events(tenant_id: str, event_ids: list[str]) -> list[dict[str, Any]]:
+    """The tenant's analytics rows for exact event ids (one bulk read)."""
+    import json
+
+    from repositories.repos import _EventStore, analytics_event_record_id
+
+    store = _EventStore()
+    ids = [analytics_event_record_id(tenant_id, e) for e in dict.fromkeys(event_ids)]
+    if not ids:
+        return []
+    pool = await store._ensure_pool()  # noqa: SLF001 - bulk id read, as the repositories do
+    if pool is None:
+        rows = [dict(store._store[i]) for i in ids if i in store._store]  # noqa: SLF001
+    else:
+        await store._ensure_table()  # noqa: SLF001
+        fetched = await pool.fetch(f"SELECT data FROM {store.table_name} WHERE id = ANY($1::text[])", ids)
+        rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in fetched]
+    return [r for r in rows if r.get("tenant_id") == tenant_id]
+
+
+def surface_transitions(ordered: list[tuple[str, Optional[dict[str, Any]]]], registry: Any) -> dict[str, Any]:
+    """Surfaces an ordered event stream visits, and each change with its ``journey`` pair result."""
+    from tenancy.surfaces.identity_gate import current_surface_id, pair_allowed
+
+    visited: list[str] = []
+    transitions: list[dict[str, Any]] = []
+    previous: Optional[str] = None
+    for event_id, assignment in ordered:
+        if not assignment or assignment.get("status") not in PLACED or not assignment.get("id"):
+            continue
+        sid = current_surface_id(registry, str(assignment["id"])) or str(assignment["id"])
+        if sid not in visited:
+            visited.append(sid)
+        if previous is not None and sid != previous:
+            allowed = pair_allowed(registry, previous, sid, "journey")
+            transitions.append({"from": previous, "to": sid, "atEventId": event_id,
+                                "journey": "allowed" if allowed else "blocked"})
+        previous = sid
+    return {"tenantSurfaces": visited, "surfaceTransitions": transitions,
+            "crossSurfaceRestricted": any(t["journey"] == "blocked" for t in transitions)}
+
+
+async def with_episode_surfaces(result: Any, tenant_id: str) -> Any:
+    """Episode 360: each timeline episode names the surfaces it crosses (unchanged when off)."""
+    from tenancy.surfaces.assignment import registry_for_ingestion
+
+    registry = await registry_for_ingestion(tenant_id)
+    if registry is None:
+        return result
+    timeline_section = next((s for s in result.sections if s.id == "timeline"), None)
+    content = timeline_section.content if timeline_section is not None else None
+    items = content.get("timeline") if isinstance(content, dict) else None
+    if not isinstance(items, list) or not items:
+        return result
+    per_item: list[list[str]] = []
+    for item in items:
+        refs = item.get("evidenceRefs") if isinstance(item, dict) else None
+        ordered = sorted((r for r in refs or [] if isinstance(r, dict) and r.get("type") == "event" and r.get("id")),
+                         key=lambda r: str(r.get("observedAt") or ""))
+        per_item.append([str(r["id"]) for r in ordered])
+    try:
+        rows = await analytics_rows_for_events(tenant_id, [e for ids in per_item for e in ids])
+        effective = await effective_surfaces(tenant_id, rows)
+    except Exception:  # noqa: BLE001 - the episode read stands; the surface view is marked unknown
+        metrics.increment("tenant_surface_projection_read_failed_total")
+        effective = None
+    new_items = []
+    for item, ids in zip(items, per_item):
+        if effective is None:
+            extra = {"tenantSurfaces": None, "surfaceTransitions": None, "crossSurfaceRestricted": None,
+                     "tenantSurfaceReason": "assignments_unavailable"}
+        else:
+            extra = surface_transitions([(e, effective.get(e)) for e in ids], registry)
+        new_items.append({**item, **extra} if isinstance(item, dict) else item)
+    new_content = {**content, "timeline": new_items, "tenantSurfacePolicyVersion": registry.policy.policy_version}
+    sections = [s.model_copy(update={"content": new_content}) if s is timeline_section else s
+                for s in result.sections]
+    return result.model_copy(update={"sections": sections})

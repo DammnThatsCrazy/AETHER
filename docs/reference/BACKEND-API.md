@@ -53,9 +53,9 @@ source_hashes:
   "services/api/identity/": "sha256:516c16166d9e3941c22f52bb3c0eb9f52f10d28af0ffd57af31214c2bcf636f4"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
-  "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
+  "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:c7af47473ec1cf1652285ca90cdfbda8a131c29e2d2b157696dc680456343f11"
+  "services/api/tenancy/": "sha256:77a294413d5ace999ff1a7ea4e443707a06da4b833a6b90fd0427c0d8cd6a3af"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4610,7 +4610,17 @@ Bronze. With the feature on, Profile 360:
 - adds `tenantSurfaceId` and `tenantSurfaceStatus` to each `timeline`
   observation.
 
-Profile 360 output does not change while the feature is off.
+Episode 360 adds, to each `timeline` episode, the ordered `tenantSurfaces` its
+events were on and its `surfaceTransitions` (`from`, `to`, `atEventId`,
+`journey`). A transition between a pair the tenant has not allowed for
+`journey` is `blocked`, and the episode is marked `crossSurfaceRestricted`;
+consumers must not present it as one journey. The episode keeps its recorded
+observations. Events with no placed surface are skipped, merged surfaces
+count as their target, and the section carries `tenantSurfacePolicyVersion`.
+When assignments cannot be read, these fields are null with
+`tenantSurfaceReason`.
+
+Profile 360 and Episode 360 output does not change while the feature is off.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

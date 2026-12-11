@@ -2395,6 +2395,19 @@ class Episode360Provider:
         context: ProjectionContext,
     ) -> ProjectionResult:
         """Run one tenant-scoped episode360 projection."""
+        result = await self._project_episodes(request, context)
+        if request.subject.kind == "journey":
+            return result
+        # WO-15: the surfaces each episode crosses, with the journey pair check.
+        from tenancy.surfaces.projection import with_episode_surfaces
+
+        return await with_episode_surfaces(result, request.tenantId)
+
+    async def _project_episodes(
+        self,
+        request: ProjectionRequest,
+        context: ProjectionContext,
+    ) -> ProjectionResult:
         if request.subject.kind == "journey":
             return await self._project_journey(request, context)
         read = await self._load_episodes(request)

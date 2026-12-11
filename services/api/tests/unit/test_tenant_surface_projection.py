@@ -118,3 +118,73 @@ async def test_profile_is_unchanged_when_the_feature_is_off(monkeypatch):
     events = EventRead(rows=[_row("e1", "ts_us")], available=True, scope_known=True)
     original = _result()
     assert await _with_surface_activity(original, _Request(), events) == original
+
+
+# ── Episode 360 (2f) ────────────────────────────────────────────────────────
+
+from datetime import datetime, timezone  # noqa: E402
+
+from repositories.repos import AnalyticsRepository  # noqa: E402
+from tenancy.surfaces.registry import SurfaceRegistry  # noqa: E402
+
+T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+US, EU, APP = "ts_us_example_com", "ts_eu_example_com", "ts_app_example_com"
+
+
+def _surface_registry() -> SurfaceRegistry:
+    registry = SurfaceRegistry(TENANT)
+    for site in ("us.example.com", "eu.example.com", "app.example.com"):
+        registry, sid = registry.propose("sdk_key", site, kind="web_storefront", environment="live",
+                                         observed_at=T0)
+        registry = registry.confirm(sid)
+    return registry
+
+
+def test_transitions_check_journey_per_pair_and_skip_unplaced_events():
+    registry = _surface_registry().allow_pair(US, APP, ["journey"])
+    placed = {"status": "resolved", "source": "ingestion"}
+    out = projection.surface_transitions([
+        ("e1", {**placed, "id": US}), ("e2", None), ("e3", {**placed, "id": APP}),
+        ("e4", {**placed, "id": EU}), ("e5", {**placed, "id": EU}),
+    ], registry)
+    assert out["tenantSurfaces"] == [US, APP, EU]
+    assert out["surfaceTransitions"] == [
+        {"from": US, "to": APP, "atEventId": "e3", "journey": "allowed"},
+        {"from": APP, "to": EU, "atEventId": "e4", "journey": "blocked"},
+    ]
+    assert out["crossSurfaceRestricted"] is True
+
+
+@pytest.mark.asyncio
+async def test_episode_timeline_names_the_surfaces_it_crosses(monkeypatch):
+    from repositories.repos import analytics_event_record_id
+
+    registry = _surface_registry()
+
+    async def load(_tenant):
+        return registry
+
+    monkeypatch.setattr(assignment, "registry_for_ingestion", load)
+    events = AnalyticsRepository(None)._events
+    for event_id, surface in (("e1", US), ("e2", EU)):
+        await events.insert(analytics_event_record_id(TENANT, event_id), _row(event_id, surface))
+    refs = [{"id": "e2", "type": "event", "observedAt": "2026-12-01T00:02:00Z"},
+            {"id": "e1", "type": "event", "observedAt": "2026-12-01T00:01:00Z"}]
+    result = _Result([_Section("timeline", {"timeline": [{"episodeId": "ep1", "evidenceRefs": refs}]})])
+
+    out = await projection.with_episode_surfaces(result, TENANT)
+    item = out.sections[0].content["timeline"][0]
+    assert item["tenantSurfaces"] == [US, EU]
+    assert item["surfaceTransitions"][0]["journey"] == "blocked"
+    assert item["crossSurfaceRestricted"] is True
+    assert out.sections[0].content["tenantSurfacePolicyVersion"] == registry.policy.policy_version
+
+
+@pytest.mark.asyncio
+async def test_episode_timeline_is_unchanged_when_off(monkeypatch):
+    async def off(_tenant):
+        return None
+
+    monkeypatch.setattr(assignment, "registry_for_ingestion", off)
+    result = _Result([_Section("timeline", {"timeline": [{"episodeId": "ep1", "evidenceRefs": []}]})])
+    assert await projection.with_episode_surfaces(result, TENANT) == result
