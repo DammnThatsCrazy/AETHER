@@ -10,8 +10,14 @@
   metadata, fingerprint, crosswalk resolution and tenant surface; never the
   body. ``agent_behavior``.
 * ``GET  /v1/agent-communications/observations/{observation_id}/payload`` — the
-  captured body. ``agent_payload``; every attempt, allowed or not, is written
-  to the security audit ledger before anything is returned.
+  captured body. ``agent_payload``.
+* ``GET  .../{observation_id}/render`` — source evidence, decoded content and
+  interpretation as three separate layers. ``agent_payload``.
+* ``POST .../{observation_id}/translate`` — a literal translation through the
+  model runtime, cached per digest and language. ``agent_payload``.
+
+Every body access, allowed or not, is written to the security audit ledger
+before anything is returned.
 
 Always the caller's own tenant.
 """
@@ -31,6 +37,7 @@ from actions.agent_communication.capture import (
     from_reports,
 )
 from actions.agent_communication.service import AgentCommunicationService, PayloadUnavailable
+from actions.agent_communication.translation import TranslationUnavailable, Translator
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
 from shared.agent_communication.contracts import (
@@ -46,8 +53,10 @@ router = APIRouter()
 
 @lru_cache(maxsize=1)
 def get_service() -> AgentCommunicationService:
+    config = settings.tenant_surface_communication
     return AgentCommunicationService(
-        max_payload_bytes=max(1, settings.tenant_surface_communication.agent_communications_max_payload_bytes))
+        max_payload_bytes=max(1, config.agent_communications_max_payload_bytes),
+        translator=Translator(model_id=config.agent_communications_translation_model))
 
 
 class ReportsRequest(BaseModel):
@@ -131,18 +140,59 @@ async def get_observation(request: Request, observation_id: str) -> dict[str, An
     return row
 
 
-@router.get(PREFIX + "/observations/{observation_id}/payload")
-async def open_payload(request: Request, observation_id: str) -> dict[str, Any]:
+async def _payload_gate(request: Request, observation_id: str, action: str) -> tuple[str, str]:
+    """``(tenant_id, actor_id)`` when the caller holds ``agent_payload``; a refusal is audited, then 403."""
     tenant_id = active_tenant_id(request)
-    service = get_service()
     tenant = request.state.tenant
+    actor = _actor(request)
     allowed = tenant.has_permission(PAYLOAD_PERMISSION) if hasattr(tenant, "has_permission") else False
     if not allowed:
-        await service.record_payload_access(tenant_id=tenant_id, actor_id=_actor(request),
-                                            observation_id=observation_id, outcome="blocked",
-                                            reason="missing_permission")
+        await get_service().record_payload_access(tenant_id=tenant_id, actor_id=actor,
+                                                  observation_id=observation_id, outcome="blocked",
+                                                  reason="missing_permission", action=action)
         raise HTTPException(status_code=403, detail=f"Permission denied: {PAYLOAD_PERMISSION}")
+    return tenant_id, actor
+
+
+_LANGUAGE = r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+
+
+class TranslateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target_language: str = Field(pattern=_LANGUAGE, max_length=35)
+
+
+@router.get(PREFIX + "/observations/{observation_id}/payload")
+async def open_payload(request: Request, observation_id: str) -> dict[str, Any]:
+    tenant_id, actor = await _payload_gate(request, observation_id, "open")
     try:
-        return await service.open_payload(tenant_id, observation_id, actor_id=_actor(request))
+        return await get_service().open_payload(tenant_id, observation_id, actor_id=actor)
     except PayloadUnavailable as exc:
         raise HTTPException(status_code=404, detail="payload not available") from exc
+
+
+@router.get(PREFIX + "/observations/{observation_id}/render")
+async def render_observation(
+    request: Request, observation_id: str,
+    target_language: Optional[str] = Query(default=None, pattern=_LANGUAGE, max_length=35),
+) -> dict[str, Any]:
+    tenant_id, actor = await _payload_gate(request, observation_id, "render")
+    try:
+        return await get_service().render(tenant_id, observation_id, actor_id=actor,
+                                          target_language=target_language)
+    except PayloadUnavailable as exc:
+        raise HTTPException(status_code=404, detail="payload not available") from exc
+
+
+@router.post(PREFIX + "/observations/{observation_id}/translate")
+async def translate_observation(request: Request, observation_id: str, body: TranslateRequest) -> dict[str, Any]:
+    tenant_id, actor = await _payload_gate(request, observation_id, "translate")
+    try:
+        return await get_service().translate(tenant_id, observation_id, actor_id=actor,
+                                             target_language=body.target_language)
+    except PayloadUnavailable as exc:
+        raise HTTPException(status_code=404, detail="payload not available") from exc
+    except TranslationUnavailable as exc:
+        status = 429 if exc.code == "model_token_budget_exceeded" else (
+            403 if exc.code == "model_not_entitled" else 409 if exc.code == "nothing_decoded" else 503)
+        raise HTTPException(status_code=status, detail={"code": exc.code}) from exc

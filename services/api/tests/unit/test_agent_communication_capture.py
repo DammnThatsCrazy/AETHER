@@ -4,12 +4,14 @@ from __future__ import annotations
 import base64
 import hashlib
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from actions.agent_communication import capture, routes
+from actions.agent_communication.graph import CommunicationGraphProjector, build_mutations
 from actions.agent_communication.capture import CaptureError, classify, from_a2a, from_otel_spans, from_report
 from actions.agent_communication.resolution import resolve_observation
 from actions.agent_communication.service import AgentCommunicationService, PayloadUnavailable
@@ -107,7 +109,9 @@ def test_classify_without_payload_keeps_a_declared_kind():
     ({"recipients": []}, "recipients is a non-empty list"),
     ({"payload_json": {"a": 1}}, "at most one of"),
     ({"occurred_at": "2026-12-01T10:00:00"}, "must carry a timezone"),
-    ({"channel": "shared_resource"}, "resource_ref is required"),
+    ({"channel": "shared_resource", "resource_operation": "write"}, "resource_ref is required"),
+    ({"channel": "shared_resource"}, "names resource_operation"),
+    ({"resource_operation": "read"}, "only for shared_resource"),
     ({"declared_model": "m-1"}, "names its declared_source"),
 ])
 def test_bad_reports_are_rejected_with_a_reason(override, message):
@@ -118,7 +122,7 @@ def test_bad_reports_are_rejected_with_a_reason(override, message):
 def test_shared_resource_write_carries_its_revision_and_group_scope():
     item = from_report(TENANT, _report(
         channel="shared_resource", transport="provider", recipients=["agent-b", "agent-c"],
-        resource_ref="notion:page/123", resource_revision="r7"))
+        resource_ref="notion:page/123", resource_revision="r7", resource_operation="write"))
     assert item.observation.recipient_scope == "group"
     assert (item.observation.resource_ref, item.observation.resource_revision) == ("notion:page/123", "r7")
 
@@ -197,9 +201,19 @@ async def test_resolution_uses_only_exact_bindings_and_never_guesses():
 
 # ── Ingest, storage, surfaces and the audited payload open ───────────────────
 
-def _service(audit=None, **kw):
-    return AgentCommunicationService(crosswalk_repo=FakeBindings({"planner-runtime": "agent:planner"}),
-                                     audit=audit or RecordingAudit(), **kw)
+class RecordingGraph:
+    def __init__(self) -> None:
+        self.batches: list[list] = []
+
+    async def __call__(self, mutations, *, tenant_id, trace_id):
+        self.batches.append(mutations)
+        return SimpleNamespace(graph_projection_status="persisted")
+
+
+def _service(audit=None, bindings=None, graph=None, **kw):
+    return AgentCommunicationService(
+        crosswalk_repo=FakeBindings(bindings or {"planner-runtime": "agent:planner"}),
+        audit=audit or RecordingAudit(), graph=CommunicationGraphProjector(graph or RecordingGraph()), **kw)
 
 
 async def test_ingest_stores_metadata_and_body_apart_first_write_wins():
@@ -327,3 +341,76 @@ def test_routes_mount_only_behind_the_flag():
 
     assert TenantSurfaceCommunicationConfig().agent_communications_enabled is False
     assert capture.MAX_REPORTS_PER_BATCH == 500
+
+
+# ── 3.3 graph relationships ─────────────────────────────────────────────────
+
+BOTH = {"planner-runtime": "agent:planner", "writer-runtime": "agent:writer"}
+
+
+async def test_resolved_agents_get_one_durable_messaged_edge():
+    graph = RecordingGraph()
+    service = _service(bindings=BOTH, graph=graph)
+    out = await service.ingest(TENANT, [from_report(TENANT, _report()),
+                                        from_report(TENANT, _report(observation_id="m-2"))], source="report")
+    assert out["graph"]["m-1"] == {"edges": 1, "skipped_recipients": 0, "status": "persisted"}
+    edges = [m for batch in graph.batches for m in batch]
+    assert {(e.edge_type, e.from_vertex_id, e.to_vertex_id) for e in edges} == {
+        ("MESSAGED", "agent:planner", "agent:writer")}
+    # Both messages converge on one idempotency key: one edge in the graph, not one per message.
+    assert len({e.properties["idempotency_key"] for e in edges}) == 1
+    assert edges[0].properties["source_event_id"] == "m-1"
+
+
+async def test_unresolved_ends_never_get_edges():
+    service = _service(bindings={"planner-runtime": "agent:planner"})
+    out = await service.ingest(TENANT, [from_report(TENANT, _report())], source="report")
+    assert out["graph"]["m-1"]["status"] == "not_applicable"
+    assert out["graph"]["m-1"]["skipped_recipients"] == 1
+    service = _service(bindings={"writer-runtime": "agent:writer"})
+    out = await service.ingest(TENANT, [from_report(TENANT, _report(observation_id="m-3"))], source="report")
+    assert out["graph"]["m-3"]["status"] == "skipped_unresolved_sender"
+
+
+async def test_delegation_tool_and_shared_resource_edges():
+    service = _service(bindings=BOTH)
+    reports = [
+        from_report(TENANT, _report(observation_id="d-1", delegation_id="span-1")),
+        from_report(TENANT, _report(observation_id="t-1", channel="tool_call", recipients=["tool:web_search"])),
+        from_report(TENANT, _report(observation_id="r-1", channel="shared_resource", transport="provider",
+                                    resource_ref="notion:page/1", resource_revision="r3",
+                                    resource_operation="write")),
+    ]
+    await service.ingest(TENANT, reports, source="report")
+    types = {}
+    for oid in ("d-1", "t-1", "r-1"):
+        mutations, _summary = build_mutations(await service.get(TENANT, oid))
+        types[oid] = [getattr(m, "edge_type", None) or m.vertex_type for m in mutations]
+    assert types["d-1"] == ["DELEGATED_TO"]
+    assert types["t-1"] == ["AgentToolObserved", "AGENT_USED_TOOL_OBS"]
+    assert types["r-1"] == ["SharedResource", "WROTE_RESOURCE"]
+
+
+async def test_a_graph_failure_keeps_the_observation():
+    async def broken(*_a, **_kw):
+        raise RuntimeError("graph down")
+
+    service = _service(bindings=BOTH, graph=broken)
+    out = await service.ingest(TENANT, [from_report(TENANT, _report())], source="report")
+    assert out["stored"] == ["m-1"] and out["graph"]["m-1"]["status"] == "failed"
+
+
+def test_render_and_translate_routes_are_payload_gated(monkeypatch):
+    client, audit = _client(monkeypatch)
+    client.post("/v1/agent-communications/observations", json={"reports": [_report()]})
+    assert client.get("/v1/agent-communications/observations/m-1/render").status_code == 403
+    assert (audit.entries[-1]["action"], audit.entries[-1]["outcome"]) == ("render", "blocked")
+    client, audit = _client(monkeypatch, permissions=("read", "write", "agent_payload"))
+    client.post("/v1/agent-communications/observations", json={"reports": [_report()]})
+    view = client.get("/v1/agent-communications/observations/m-1/render").json()
+    assert set(view) == {"source_evidence", "decoded_content", "interpretation"}
+    assert view["decoded_content"]["text"].startswith("Draft")
+    missing = client.post("/v1/agent-communications/observations/m-1/translate", json={"target_language": "fr"})
+    assert missing.status_code == 503 and missing.json()["detail"]["code"] == "translation_not_configured"
+    bad = client.post("/v1/agent-communications/observations/m-1/translate", json={"target_language": "French!"})
+    assert bad.status_code == 422

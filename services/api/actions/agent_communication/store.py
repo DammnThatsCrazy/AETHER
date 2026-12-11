@@ -35,6 +35,7 @@ def _digest(*parts: str) -> str:
 def observation_row(
     obs: CommunicationObservation, *, fingerprint: Optional[StructuralFingerprint],
     resolution: dict[str, Any], tenant_surface: Optional[dict[str, Any]], payload_stored: bool,
+    resource_operation: Optional[str] = None,
 ) -> dict[str, Any]:
     row = asdict(obs)
     row["occurred_at"] = obs.occurred_at.astimezone(timezone.utc).isoformat()
@@ -44,6 +45,7 @@ def observation_row(
     row["tenant_surface"] = tenant_surface
     row["declaration_claim_state"] = obs.declaration_claim_state
     row["payload_stored"] = payload_stored
+    row["resource_operation"] = resource_operation
     row["contract_version"] = CONTRACT_VERSION
     row["captured_at"] = datetime.now(timezone.utc).isoformat()
     return row

@@ -1457,6 +1457,8 @@ class TenantSurfaceCommunicationConfig:
     # Agent-to-agent communication capture, resolution and governed payloads.
     agent_communications_enabled: bool = _env_bool("FEATURE_AGENT_COMMUNICATIONS", False)
     agent_communications_max_payload_bytes: int = _env_int("AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES", 262144)
+    # Model id (from the model registry) used for literal translation; empty means translation is off.
+    agent_communications_translation_model: str = _env("AGENT_COMMUNICATIONS_TRANSLATION_MODEL", "")
 
 
 # ---------------------------------------------------------------------------

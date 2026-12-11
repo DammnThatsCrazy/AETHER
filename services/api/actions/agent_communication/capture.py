@@ -55,6 +55,8 @@ class Captured:
     fingerprint: Optional[StructuralFingerprint] = None
     observed_identifiers: dict[str, str] = field(default_factory=dict)
     environment: Optional[str] = None
+    #: For a shared_resource observation: did the sender ``write`` or ``read`` the resource.
+    resource_operation: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -170,7 +172,8 @@ def _observed(report: dict[str, Any]) -> dict[str, str]:
 
 def _build(tenant_id: str, *, payload: Optional[bytes], declared_kind: Optional[str] = None,
            encrypted: bool = False, observed: Optional[dict[str, str]] = None,
-           environment: Optional[str] = None, **fields: Any) -> Captured:
+           environment: Optional[str] = None, resource_operation: Optional[str] = None,
+           **fields: Any) -> Captured:
     kind, state, reason, fingerprint = classify(payload, declared_kind=declared_kind, encrypted=encrypted)
     digest = hashlib.sha256(payload).hexdigest() if payload is not None else None
     try:
@@ -180,7 +183,8 @@ def _build(tenant_id: str, *, payload: Optional[bytes], declared_kind: Optional[
     except CommunicationContractError as exc:
         raise CaptureError(str(exc)) from exc
     return Captured(observation=observation, payload=payload, fingerprint=fingerprint,
-                    observed_identifiers=observed or {}, environment=environment)
+                    observed_identifiers=observed or {}, environment=environment,
+                    resource_operation=resource_operation)
 
 
 # ── Canonical report (MCP, Access Kit, A2A tap, shared resource) ─────────────
@@ -189,7 +193,8 @@ _REPORT_KEYS = frozenset({
     "observation_id", "occurred_at", "sender", "recipients", "recipient_scope", "channel", "transport",
     "run_id", "parent_run_id", "delegation_id", "task_id", "payload_text", "payload_json",
     "payload_base64", "payload_kind", "encrypted", "declared_runtime", "declared_model",
-    "declared_source", "resource_ref", "resource_revision", "surface_identifiers", "environment",
+    "declared_source", "resource_ref", "resource_revision", "resource_operation", "surface_identifiers",
+    "environment",
 })
 
 
@@ -218,6 +223,12 @@ def from_report(tenant_id: str, report: dict[str, Any]) -> Captured:
     environment = report.get("environment")
     if environment is not None and environment not in ("live", "test"):
         raise CaptureError("environment must be live or test")
+    operation = report.get("resource_operation")
+    if channel == "shared_resource":
+        if operation not in ("write", "read"):
+            raise CaptureError("a shared_resource report names resource_operation write or read")
+    elif operation is not None:
+        raise CaptureError("resource_operation is only for shared_resource reports")
     return _build(
         tenant_id,
         payload=_payload_bytes(report),
@@ -225,6 +236,7 @@ def from_report(tenant_id: str, report: dict[str, Any]) -> Captured:
         encrypted=report.get("encrypted") is True,
         observed=_observed(report),
         environment=environment,
+        resource_operation=operation,
         observation_id=_ref(report.get("observation_id"), "observation_id"),
         occurred_at=_when(report.get("occurred_at")),
         sender=_ref(report.get("sender"), "sender"),

@@ -44,11 +44,11 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:63503fb8a5df8d6920a1b7c610cdeb64c4957c177e41d6520a4f74dd6b444d2c"
+  "services/api/actions/": "sha256:46590ce2e5567638a15969b8a066dda9b75f690b4037252719959b1113515377"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
-  "services/api/governance/": "sha256:b213524c6140e80a3910e05c9d4dbf366e7f166569b963d383afd5524d4f4f57"
+  "services/api/governance/": "sha256:3086bc0b5e535a4f6b28736953362bfaa88b09429b830c65ea012f8a25fbcdfe"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
@@ -4711,14 +4711,28 @@ Metadata and bodies are stored apart:
 
 Both are erased by the `agent_communication_records` DSR component.
 
+Visible natural-language text gets a detected `language` and
+`language_confidence` at ingest (script, then a weighted stopword profile).
+Too little evidence leaves both unset rather than defaulting.
+
+Each stored observation also projects durable graph relationships. Messages
+between two resolved canonical Agents give `MESSAGED`, or `DELEGATED_TO` when
+the message carries a delegation id. Tool calls give `AGENT_USED_TOOL_OBS`.
+Shared-resource writes and reads give `WROTE_RESOURCE` / `READ_RESOURCE`. Each
+relationship is one edge per pair, never one per message, and unresolved ends
+get none (see
+[INTELLIGENCE-GRAPH](../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)).
+
 | Method | Path | Permission and behaviour |
 |---|---|---|
-| POST | `/v1/agent-communications/observations` | `write`. Body `{reports: [...]}` (1–500). Each report has `observation_id`, `occurred_at` (with a timezone), `sender`, `recipients`, `channel` and `transport`. Optional: `recipient_scope` (default `direct` for one recipient, `group` for more); `run_id`, `parent_run_id`, `delegation_id`, `task_id`; one of `payload_text`, `payload_json` or `payload_base64`; `payload_kind`, `encrypted`; `declared_runtime` / `declared_model` with `declared_source`; `resource_ref` and `resource_revision` (required for `shared_resource`); `surface_identifiers`, `environment`. Unknown fields reject the report. Covers MCP and Access Kit reports, an A2A gateway tap and shared-resource reads and writes. Returns `stored`, `duplicate` and `rejected` (`{index, reason}`). |
+| POST | `/v1/agent-communications/observations` | `write`. Body `{reports: [...]}` (1–500). Each report has `observation_id`, `occurred_at` (with a timezone), `sender`, `recipients`, `channel` and `transport`. Optional: `recipient_scope` (default `direct` for one recipient, `group` for more); `run_id`, `parent_run_id`, `delegation_id`, `task_id`; one of `payload_text`, `payload_json` or `payload_base64`; `payload_kind`, `encrypted`; `declared_runtime` / `declared_model` with `declared_source`; `resource_ref`, `resource_revision` and `resource_operation` (`write` or `read`; all three required for `shared_resource`); `surface_identifiers`, `environment`. Unknown fields reject the report. Covers MCP and Access Kit reports, an A2A gateway tap and shared-resource reads and writes. Returns `stored`, `duplicate`, `rejected` (`{index, reason}`) and `graph` (per stored observation: `status`, `edges`, `skipped_recipients`). |
 | POST | `/v1/agent-communications/otel` | `write`. OpenTelemetry GenAI spans, as an OTLP/JSON `resourceSpans` body or `{spans: [...]}`. An `invoke_agent` span is a direct message to `gen_ai.agent.id`. An `execute_tool` span is a tool call to `tool:<gen_ai.tool.name>`. The sender is the nearest ancestor span in the same batch that names an agent; a span without one is rejected, not guessed. `run_id` is the trace id. Content is taken only from `gen_ai.input.messages` or `gen_ai.tool.call.arguments` when present. The runtime and model are `runtime_self_report` (`reported_unverified`). Other operations are ignored. |
 | POST | `/v1/agent-communications/a2a` | `write`. Body `{envelope, sender, recipient, occurred_at}` with one A2A JSON-RPC `message/send` or `message/stream`. The id is `a2a:<messageId>`, `contextId` becomes `run_id` and `taskId` becomes `task_id`. Text parts are the body. |
 | GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first, caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
+| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. `interpretation` holds labelled interpretations. |
+| POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

@@ -289,6 +289,7 @@ class VertexType:
     # ── Agent Lifecycle — Task / Tool / Outcome vertices (additive) ──────
     TASK = "Task"                            # A unit of work assigned to an agent
     TOOL = "Tool"                            # An external tool or capability called by an agent
+    SHARED_RESOURCE = "SharedResource"       # WO-15: a document, board or store agents write and read
     OUTCOME = "Outcome"                      # Terminal result of a task/execution
     POLICY = "Policy"                        # A governance or budget policy evaluated
     CAPABILITY = "Capability"                # A granted capability scoped to an agent
@@ -474,6 +475,11 @@ class EdgeType:
     REFERENCES_DELEGATION_RECORD = "REFERENCES_DELEGATION_RECORD"  # ActionRecord → canonical Delegation, correlation only
     CORRELATED_WITH_ECONOMIC_RECORD = "CORRELATED_WITH_ECONOMIC_RECORD"  # ActionRecord → PaymentIntent|SettlementEvent
     CORRELATED_ACROSS_SOURCES = "CORRELATED_ACROSS_SOURCES"  # ActionRecord → ActionRecord, proven cross-role join (evidence-classed)
+    # WO-15 agent communication (durable, one edge per pair; messages stay in
+    # agent_communication_observations, never one edge per message).
+    MESSAGED = "MESSAGED"                  # Agent → Agent (observed direct or group message)
+    WROTE_RESOURCE = "WROTE_RESOURCE"      # Agent → SharedResource (observed write, with revision)
+    READ_RESOURCE = "READ_RESOURCE"        # Agent → SharedResource (observed read, with revision)
 
     # Decision & Outcome Intelligence OODA loop
     HAS_RECOMMENDATION = "HAS_RECOMMENDATION"

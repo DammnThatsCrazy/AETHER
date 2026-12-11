@@ -214,10 +214,12 @@ AGENT_CORRELATION_SPECS: tuple[TableSpec, ...] = (
 
 # Agent communication: observations name the subject as sender, recipient or
 # resolved canonical Agent anywhere in the stored row; each observation's
-# captured body goes with it.
+# captured body goes with it, and so does every cached translation any of
+# them used (decoded content inherits the body's erasure).
 AGENT_COMMUNICATION_SPECS: tuple[TableSpec, ...] = (
     TableSpec("agent_communication_observations", ("observation_id",), nested=True,
-              children=((TableSpec("agent_communication_payloads", ("observation_id",)), "observation_id"),)),
+              children=((TableSpec("agent_communication_payloads", ("observation_id",)), "observation_id"),
+                        (TableSpec("agent_communication_translations", ("translation_id",)), "observation_ids"))),
 )
 
 # Intelligence findings about the subject.

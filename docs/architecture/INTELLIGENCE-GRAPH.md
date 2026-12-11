@@ -59,7 +59,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/graph/": "sha256:343cce5e66542b3ba3325a133009cc732d972ef981d3dcc32e664f2169285387"
+  "services/api/shared/graph/": "sha256:e0f5ba1702b49e9cf03c968fa38c3331315d379af4d3408b87bb2500c90760ef"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -973,6 +973,26 @@ Candidates (timing, provider-reported actor, or infrastructure matches) and
 conflicting tokens stay in the verdict store and the chain view; they never
 become graph edges. See the
 [agent source roles blueprint](blueprints/universal-connector-runtime/agent-source-roles.md).
+
+### Agent communication edges (WO-15)
+
+Agent communication (`services/api/actions/agent_communication/`, behind
+`FEATURE_AGENT_COMMUNICATIONS`) never graphs messages one by one. They stay in
+`agent_communication_observations`. Each relationship gets one durable `A2A`
+edge per (sender, target, edge type). The edge is keyed by an idempotency key
+over that triple. Its `source_event_id` is the first observation that
+supported it, and its `resolution_method` is `source_reported`. The edges are:
+
+* `MESSAGED` (Agent → Agent) for direct and group messages;
+* `DELEGATED_TO` (Agent → Agent) when the message carries a delegation id;
+* `AGENT_USED_TOOL_OBS` for tool calls, to the same per-tenant tool vertex the
+  Silver projector writes;
+* `WROTE_RESOURCE` / `READ_RESOURCE` (Agent → `SharedResource`) for observed
+  shared-resource writes and reads.
+
+Both ends must be canonical Agents resolved through an exact two-way
+deployment binding. An unresolved sender or recipient gets no vertex and no
+edge. Writes go through the mutation gateway.
 
 Spawn and delegation facts from agents without a validated deployment also
 project bounded `SPAWNED_SUBAGENT` / `DELEGATED_TO` edges per (parent, child)

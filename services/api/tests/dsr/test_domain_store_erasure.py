@@ -208,10 +208,16 @@ async def test_agent_communication_observations_and_their_bodies():
         "tenant_id": t, "observation_id": "m3", "sender": "runtime-c", "recipients": ["runtime-d"]})
     for key, oid in (("acp1", "m1"), ("acp2", "m2"), ("acp3", "m3")):
         await put("agent_communication_payloads", key, {"tenant_id": t, "observation_id": oid, "body": "aGk="})
+    await put("agent_communication_translations", "tr1", {"tenant_id": t, "translation_id": "tr1",
+                                                          "observation_ids": ["m3", "m1"], "text": "x"})
+    await put("agent_communication_translations", "tr2", {"tenant_id": t, "translation_id": "tr2",
+                                                          "observation_ids": ["m3"], "text": "y"})
     await put("agent_communication_observations", "acm-o", {
         "tenant_id": w.other_tenant, "observation_id": "m1", "sender": w.agent, "recipients": ["x"]})
 
     await planes.erase_agent_communication_plane(w.subject())
     assert [r["observation_id"] for r in rows("agent_communication_observations", t)] == ["m3"]
     assert [r["observation_id"] for r in rows("agent_communication_payloads", t)] == ["m3"]
+    # A cached translation any erased observation used goes too.
+    assert [r["translation_id"] for r in rows("agent_communication_translations", t)] == ["tr2"]
     assert len(rows("agent_communication_observations", w.other_tenant)) == 1
