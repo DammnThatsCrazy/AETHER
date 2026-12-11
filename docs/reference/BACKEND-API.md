@@ -51,11 +51,11 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
   "services/api/identity/": "sha256:c4afc9588204f581a8a6d629d826061e2d41999cd1636f5b265dfb7f2a84b3d3"
-  "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
+  "services/api/ingestion/": "sha256:c53e92681d76ab0ebf57042b8cb2629afbb10909380404db1a69660ec880f76a"
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:7e506ddef5d3620ca3463eab3330b5dee61c61fe24bd5162e161927e9a875ebd"
+  "services/api/tenancy/": "sha256:e9fd636d416908c41b6825cfe9dd45029eab1d736743df1867a7845773ba155b"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -4528,6 +4528,22 @@ or policy result cites exactly the configuration that produced it. Contract:
 | PUT | `/v1/tenant-surfaces/policy/pairs` | `admin`. Body `{surfaces: [s1, s2], operations}`. Operations are `identity_link`, `journey`, `aggregate_metric`, `export` and `model_use`. An empty list removes the pair. |
 | GET | `/v1/tenant-surfaces/policy/check?s1=&s2=&operation=` | `read`. `allowed` or `blocked`, with `policy_version`. |
 | POST | `/v1/tenant-surfaces/assign` | `read`. A dry run. Body `{identifiers: {type: value}, environment?, at?}`. Returns the `context.tenant_surface` an observation would get: `id`, `status` (`resolved`, `proposed`, `unresolved`, `conflicting` or `unknown`), the matched `rule` and `mapping_version`, plus any conflicting `candidates`. Precedence: provider source account, then app ID, then SDK key, then page host. A request origin is never used. |
+
+**Assignment at SDK ingestion.** With the flag on, `/v1/batch` (and its
+aliases) and `/v2/batch` add `context.tenant_surface` (`id`, `status`, `rule`,
+`mapping_version`) to every accepted event. The field reaches Bronze and the
+validated-event topic. Raw values stay as they are. The identifiers read are:
+
+- `sdk_key`: the site bound to the publishable key (`X-Aether-Site`). A secret
+  key has no site, so it contributes nothing.
+- `page_host`: the host of `context.page.url`.
+
+Each ingestion process caches the registry per tenant for 60 seconds. A save
+through these routes clears that process's cache entry; other processes pick
+up the change within the TTL. When the registry cannot be read, nothing is
+stamped and `tenant_surface_registry_unreadable_total` is incremented, so an
+event stays unassigned rather than being assigned wrongly. With the flag off,
+events carry no `tenant_surface` and the registry is never read.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

@@ -28,6 +28,7 @@ from shared.tenant_surfaces.contracts import (
     assign_tenant_surface,
     cross_surface_allowed,
 )
+from tenancy.surfaces.assignment import invalidate_registry
 from tenancy.surfaces.registry import SurfaceRegistry, TenantSurfaceStore
 
 logger = get_logger("aether.service.tenant_surfaces")
@@ -106,6 +107,7 @@ async def _change(request: Request, mutate) -> APIResponse:
         if isinstance(after, tuple):
             after = after[0]
         saved = await store.save(before, after)
+        invalidate_registry(tenant.tenant_id)
     except LookupError as exc:
         raise NotFoundError(str(exc)) from exc
     except TenantSurfaceError as exc:

@@ -1,0 +1,139 @@
+"""WO-15 tenant surface assignment at ingestion.
+
+When ``FEATURE_TENANT_SURFACES`` is on, ingestion adds
+``context.tenant_surface = {id, status, rule, mapping_version}`` to each
+accepted observation. The raw values stay as they are; the assignment is derived
+from them and cites the mapping version that produced it.
+
+Identifiers read from an SDK event:
+
+* ``sdk_key``: the site the publishable key is bound to (``X-Aether-Site``,
+  which the route policy has already matched to the key). A secret tenant-wide
+  key has no site and contributes nothing.
+* ``page_host``: the host of ``context.page.url`` (client-reported, so it has
+  the lowest precedence).
+
+A request origin is never used. When the registry cannot be read, nothing is
+stamped (the observation stays unassigned, never wrongly assigned), and the
+miss is counted.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
+
+from shared.logger.logger import get_logger, metrics
+from shared.tenant_surfaces.contracts import TenantSurfaceError, assign_tenant_surface
+from tenancy.surfaces.registry import SurfaceRegistry, TenantSurfaceStore
+
+logger = get_logger("aether.tenant_surfaces.assignment")
+
+CACHE_TTL_SECONDS = 60.0
+
+
+def surfaces_enabled() -> bool:
+    from config.settings import settings
+
+    return bool(settings.tenant_surface_communication.tenant_surfaces_enabled)
+
+
+def _page_host(context: dict[str, Any]) -> Optional[str]:
+    page = context.get("page")
+    if not isinstance(page, dict):
+        return None
+    url = page.get("url")
+    if isinstance(url, str) and url.strip():
+        try:
+            host = urlsplit(url.strip()).hostname
+        except ValueError:
+            return None
+        return host or None
+    return None
+
+
+def observed_identifiers(normalized: dict[str, Any], *, declared_site: Optional[str]) -> dict[str, str]:
+    """Identifier values an SDK observation carries, keyed by identifier type."""
+    context = normalized.get("context") if isinstance(normalized.get("context"), dict) else {}
+    observed: dict[str, str] = {}
+    if isinstance(declared_site, str) and declared_site.strip():
+        observed["sdk_key"] = declared_site.strip()
+    host = _page_host(context)
+    if host:
+        observed["page_host"] = host
+    return observed
+
+
+def stamp_tenant_surface(
+    normalized: dict[str, Any],
+    registry: Optional[SurfaceRegistry],
+    *,
+    at: datetime,
+    declared_site: Optional[str],
+    environment: Optional[str] = None,
+) -> Optional[dict[str, Optional[str]]]:
+    """Add ``context.tenant_surface`` to one accepted observation; returns it (or None when not stamped)."""
+    if registry is None:
+        return None
+    try:
+        assignment = assign_tenant_surface(
+            registry.surfaces, observed_identifiers(normalized, declared_site=declared_site),
+            at=at, mapping_version=registry.mapping_version, environment=environment)
+    except TenantSurfaceError:
+        metrics.increment("tenant_surface_assignment_failed_total", labels={"tenant_id": registry.tenant_id})
+        return None
+    context = dict(normalized.get("context") or {})
+    context["tenant_surface"] = assignment.as_context()
+    normalized["context"] = context
+    metrics.increment("tenant_surface_assignment_total",
+                      labels={"tenant_id": registry.tenant_id, "status": assignment.status})
+    return context["tenant_surface"]
+
+
+@dataclass
+class RegistryCache:
+    """Per-process, per-tenant registry cache for the ingestion hot path."""
+
+    store_factory: Callable[[], Any] = TenantSurfaceStore
+    ttl_seconds: float = CACHE_TTL_SECONDS
+    clock: Callable[[], float] = time.monotonic
+    _entries: dict[str, tuple[float, SurfaceRegistry]] = field(default_factory=dict)
+
+    async def get(self, tenant_id: str) -> Optional[SurfaceRegistry]:
+        cached = self._entries.get(tenant_id)
+        now = self.clock()
+        if cached and now - cached[0] < self.ttl_seconds:
+            return cached[1]
+        try:
+            registry = await self.store_factory().load(tenant_id)
+        except Exception as exc:  # noqa: BLE001 - an unreadable registry leaves events unassigned
+            metrics.increment("tenant_surface_registry_unreadable_total", labels={"tenant_id": tenant_id})
+            logger.warning("tenant surface registry unreadable tenant=%s error=%s", tenant_id, type(exc).__name__)
+            return None
+        self._entries[tenant_id] = (now, registry)
+        return registry
+
+    def invalidate(self, tenant_id: str) -> None:
+        self._entries.pop(tenant_id, None)
+
+
+_CACHE = RegistryCache()
+
+
+async def registry_for_ingestion(tenant_id: str) -> Optional[SurfaceRegistry]:
+    """The tenant's registry for one batch, or None when the feature is off or the registry is unreadable."""
+    if not surfaces_enabled():
+        return None
+    return await _CACHE.get(tenant_id)
+
+
+def invalidate_registry(tenant_id: str) -> None:
+    _CACHE.invalidate(tenant_id)
+
+
+__all__ = [
+    "CACHE_TTL_SECONDS", "RegistryCache", "invalidate_registry", "observed_identifiers",
+    "registry_for_ingestion", "stamp_tenant_surface", "surfaces_enabled",
+]
