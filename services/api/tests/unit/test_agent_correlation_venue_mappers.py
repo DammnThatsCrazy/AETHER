@@ -62,11 +62,22 @@ def test_polymarket_trade_is_named_by_transaction_in_its_proxy_wallet() -> None:
     (obs,) = map_record("polymarket", "trade", CTX, trade)
     wallet = trade["proxy_wallet"].lower()
     assert obs.source_role == "system_of_record"
-    assert obs.observation_id.startswith(f"polymarket:trade:{trade['transaction_hash']}:")
+    assert obs.observation_id.startswith(f"polymarket:trade:{wallet}:{trade['transaction_hash']}:")
     assert obs.actor_refs == (f"wallet:{wallet}",)
     (ref,) = obs.object_refs
     assert (ref.object_type, ref.object_id, ref.source_account_key) == (
         "transaction", trade["transaction_hash"].lower(), wallet)
+
+
+def test_identical_polymarket_fills_for_two_proxy_wallets_stay_distinct() -> None:
+    """One batched settlement can carry the same fill for several proxy wallets;
+    each wallet's fill keeps its own observation."""
+    trade = PM["trades"]["data"][0]
+    other = {**trade, "proxy_wallet": "0x" + "9" * 40}
+    ctx = MapperContext(tenant_id=CTX.tenant_id)
+    (a,) = map_record("polymarket", "trade", ctx, trade)
+    (b,) = map_record("polymarket", "trade", ctx, other)
+    assert a.observation_id != b.observation_id
 
 
 @pytest.mark.parametrize("provider, kind, record", [

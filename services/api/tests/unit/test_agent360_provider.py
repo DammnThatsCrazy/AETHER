@@ -3586,3 +3586,37 @@ async def test_a_canonical_agent_reads_the_capability_profile_of_its_bound_runti
     asked.clear()
     direct = await source.capability_access_profile("t", "agent-c", "agent-c")
     assert asked == ["agent-c"] and direct.rows[0]["profile"]["subject"]["id"] == "agent-c"
+
+
+async def test_a_runtime_ref_also_bound_to_another_canonical_agent_is_ambiguous():
+    """A canonical Agent's one bound runtime ref must be forward-owned: when the
+    same ref is also bound to another canonical Agent (another namespace binding),
+    the binding reads as ambiguous, and a capped forward scan fails closed."""
+    from actions.agent import agent360_provider as A
+
+    def row(canonical, ref):
+        return {"tenant_id": "t", "canonical_agent_entity_id": canonical, "status": "active",
+                "binding_authority": "tenant_admin_explicit", "source_agent_ref": ref}
+
+    class Bindings:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def find_many(self, filters=None, limit=100):
+            return [r for r in self.rows if all(r.get(k) == v for k, v in (filters or {}).items())][:limit]
+
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings([row("agent-c", "rt-1")])
+    assert await source.bound_runtime_refs("t", "agent-c") == {"rt-1"}
+
+    source._identity_bindings = Bindings([row("agent-c", "rt-1"), row("agent-d", "rt-1")])
+    for canonical in ("agent-c", "agent-d"):
+        bound = await source.bound_runtime_refs("t", canonical)
+        assert bound is not None and len(bound) > 1
+    profile = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert profile.rows == [] and profile.scope_known is False
+
+    capped = [row("agent-c", "rt-1")] * (A._FORWARD_BINDING_SCAN + 1)
+    source._identity_bindings = Bindings(capped)
+    bound = await source.bound_runtime_refs("t", "agent-c")
+    assert bound is not None and len(bound) > 1

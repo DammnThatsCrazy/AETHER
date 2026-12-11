@@ -258,6 +258,11 @@ class Agent360Source(Protocol):
         ...
 
 
+# Forward-ownership scan for a canonical Agent's one bound runtime ref.
+_FORWARD_BINDING_SCAN = 5
+_FORWARD_SCAN_CAPPED = "binding_scan_capped"
+
+
 class RepositoryAgent360Source:
     """Default adapter over the existing agent and observation repositories.
 
@@ -685,13 +690,39 @@ class RepositoryAgent360Source:
             )
         except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not empty
             return None
-        return {
+        refs = {
             str(row["source_agent_ref"]) for row in rows or []
             if isinstance(row, dict) and row.get("tenant_id") == tenant_id
             and row.get("canonical_agent_entity_id") == canonical_agent_entity_id
             and row.get("binding_authority") == "tenant_admin_explicit"
             and isinstance(row.get("source_agent_ref"), str) and row["source_agent_ref"].strip()
         }
+        if len(refs) != 1:
+            return refs
+        # Forward ownership: the one runtime ref must not also be bound to another
+        # canonical Agent (for example through a different namespace binding). A
+        # conflict, or a forward scan that reached its cap, reads as ambiguous to
+        # every caller: the conflicting canonical ids (or a cap marker) join the set.
+        ref = next(iter(refs))
+        try:
+            forward = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "source_agent_ref": ref, "status": "active"},
+                limit=_FORWARD_BINDING_SCAN + 1,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable forward check is unknown, not owned
+            return None
+        if len(forward or []) > _FORWARD_BINDING_SCAN:
+            return {ref, _FORWARD_SCAN_CAPPED}
+        others = {
+            str(row["canonical_agent_entity_id"]) for row in forward or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("source_agent_ref") == ref
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and isinstance(row.get("canonical_agent_entity_id"), str)
+            and row["canonical_agent_entity_id"].strip()
+            and row["canonical_agent_entity_id"] != canonical_agent_entity_id
+        }
+        return refs | others
 
     async def risk_signals(self, tenant_id: str, agent_id: str, limit: int) -> list[dict[str, Any]]:
         return await self._risks.find_many(

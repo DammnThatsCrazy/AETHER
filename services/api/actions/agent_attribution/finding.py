@@ -245,6 +245,33 @@ def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[st
     }
 
 
+def _signal_agents(timeline: dict[str, Any], lineage: Optional[dict[str, Any]]) -> tuple[list[str], bool]:
+    """The bounded agent set whose Risk360 signals the finding reads.
+
+    Timeline agents come first, then lineage agents (authority crossings, revoked,
+    unresolved and active agents, then cluster samples), so an agent known only to
+    the lineage engine is still read. The second value is True when the set was
+    cut at ``MAX_AGENTS``; the finding then lists ``risk_signals`` as partial.
+    """
+    ordered: list[str] = []
+
+    def add(agent: Any) -> None:
+        if isinstance(agent, str) and agent.strip() and agent not in ordered:
+            ordered.append(agent)
+
+    for row in sorted((r for r in timeline.get("rows") or [] if isinstance(r, dict)),
+                      key=lambda r: str(r.get("agent_entity_id") or "")):
+        add(row.get("agent_entity_id"))
+    lineage = lineage or {}
+    for key in ("authority_boundary_crossings", "revoked_agents", "unresolved_agents", "active_agents"):
+        for item in _items(lineage.get(key)):
+            add(item.get("agent_entity_id"))
+    for cluster in _items(lineage.get("clusters")):
+        for agent in cluster.get("sample_agent_ids") or []:
+            add(agent)
+    return ordered[:MAX_AGENTS], len(ordered) > MAX_AGENTS
+
+
 _REVIEW_ATTEMPTS = 5
 _ERASE_PAGE = 1_000
 
@@ -282,8 +309,7 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
     except Exception as exc:  # noqa: BLE001 - an unreadable lineage is a listed gap, not empty
         completeness["lineage"] = f"unavailable:{type(exc).__name__}"
 
-    agents = sorted({row["agent_entity_id"] for row in timeline.get("rows") or []
-                     if isinstance(row, dict) and isinstance(row.get("agent_entity_id"), str)})[:MAX_AGENTS]
+    agents, agents_truncated = _signal_agents(timeline, lineage)
     signals_by_agent: dict[str, list[dict[str, Any]]] = {}
     try:
         if signal_repo is None:
@@ -295,7 +321,7 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
             signals_by_agent[agent] = [
                 r for r in rows or [] if isinstance(r, dict) and r.get("tenant_id") == tenant_id
                 and r.get("subject_kind") == "agent" and r.get("subject_id") == agent]
-        completeness["risk_signals"] = "available"
+        completeness["risk_signals"] = "partial:agent_cap" if agents_truncated else "available"
     except Exception as exc:  # noqa: BLE001
         completeness["risk_signals"] = f"unavailable:{type(exc).__name__}"
 

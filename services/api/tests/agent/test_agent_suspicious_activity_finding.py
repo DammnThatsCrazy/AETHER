@@ -344,3 +344,21 @@ def test_review_needs_admin_and_a_named_person(monkeypatch):
     assert client.post(f"{base}/findings/{fid}/review", json={"conclusion": "dismissed"}).status_code == 403
     client, base = _route_client(monkeypatch, _RouteTenant(user_id="user-1", perms=("read",)))
     assert client.post(f"{base}/findings", json={"principal_entity_id": PERSON}).status_code == 403
+
+
+async def test_lineage_only_agents_have_their_risk_signals_read(monkeypatch):
+    """An agent the lineage engine knows (an authority crossing) but that has no
+    correlation task still contributes its Risk360 signals."""
+    lineage_signal = {**_SIGNAL, "signal_id": "sig-x", "subject_id": "agent-x"}
+    finding = await _open(monkeypatch, rows=[], signals=[lineage_signal])
+    risk = [o for o in finding["observations"] if o["kind"] == "risk_signal"]
+    assert risk and risk[0]["agents"] == ["agent-x"]
+    assert finding["source_completeness"]["risk_signals"] == "available"
+
+
+async def test_a_capped_signal_agent_set_is_disclosed(monkeypatch):
+    many = {"active_agents": {"items": [{"agent_entity_id": f"agent-{i:03d}"}
+                                        for i in range(F.MAX_AGENTS + 5)]}}
+    monkeypatch.setattr(F, "MAX_ITEMS", F.MAX_AGENTS + 10)
+    finding = await _open(monkeypatch, lineage=_Lineage(many), signals=[_SIGNAL])
+    assert finding["source_completeness"]["risk_signals"] == "partial:agent_cap"

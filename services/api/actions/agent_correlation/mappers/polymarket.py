@@ -22,7 +22,8 @@ from actions.agent_correlation.mappers._common import (
 from shared.integration_contracts.correlation import CorrelationObservation
 
 FAMILY = "polymarket"
-# One transaction can carry several token fills; the adapter's fill identity.
+# One transaction can carry several token fills, and one batched settlement can
+# carry identical fills for several proxy wallets; the fill identity names both.
 _FILL_KEYS = ("transaction_hash", "token_id", "side", "size", "price")
 
 
@@ -36,7 +37,7 @@ def map_trade(ctx: MapperContext, record: Mapping[str, Any]) -> list[Correlation
     if binding is None:  # pragma: no cover - the wallet is always named
         raise MappingError("a polymarket wallet is required")
 
-    fill_id = ":".join(str(record.get(key) or "") for key in _FILL_KEYS)
+    fill_id = ":".join([wallet, *(str(record.get(key) or "") for key in _FILL_KEYS)])
     return [CorrelationObservation(
         tenant_id=ctx.tenant_id,
         observation_id=f"polymarket:trade:{fill_id}",

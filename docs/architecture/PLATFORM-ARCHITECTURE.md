@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:e42f43f416eb136ffe0175c5b9a120d8975bc609e129546ccc3815fd58a39186"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:b28693c90f32186a609d48530244895d45d09437fa3ab998a713aa3c9150a19b"
+  "services/api/actions/agent/agent360_provider.py": "sha256:17b09350dfb07c0f2d8feffd0f188bab219fa7f67461ddfd942d1303215fd2c2"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -910,7 +910,8 @@ route parity: `not_applicable` when the external agent registry is off,
 the same tenant, subject and projection, and `degraded` when the behavior source
 is unavailable or capped. Agent refs stay source-reported. A canonical Agent
 subject reads behavior under the one runtime ref its tenant admin bound to it
-(several bound refs are `unknown`, never a pick), and each served section cites
+(several bound refs, or a ref that is also bound to another canonical Agent,
+are `unknown`, never a pick), and each served section cites
 its Silver fact IDs as evidence. The behavior risk pass applies the same
 binding to assess that canonical Agent, so Risk 360 and Agent 360
 `risk_summary` read it (`intelligence/risk360/agent_crosswalk.py`). The

@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:f21b9ab6e012e3fff3fa42169763f6c95c35b7a233d3a105a7b67ceaca2327b7"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:26f664c62295187dade0fb5662e54bca13b194be2f662480535185d35fd0ca14"
+  "services/api/actions/agent/": "sha256:647e2fb3d1551e29688677d65d8443dda1b6841f0349a1807afd66fc1030a168"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -238,7 +238,9 @@ events by the same rule as the `source_reported_run_failure` claim, so the
 failure inventory never contradicts the claim it supports.
 Agent360 reads a canonical Agent's observed capability installations under the
 runtime reference its single active tenant-admin deployment binding maps to it;
-several active bindings leave the capability profile unknown.
+several active bindings, or a runtime reference that is also bound to another
+canonical Agent (a forward scan past its cap counts as such), leave the
+capability profile and behavior unknown.
 Execution360 derives server-recorded lifecycle elapsed time from valid,
 timezone-aware start and end timestamps and carries the lifecycle evidence
 into `latency_cost`. A new bounded join also admits canonical AI invocation
