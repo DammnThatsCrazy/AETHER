@@ -694,6 +694,32 @@ class IdentityResolutionService:
                     IdentitySignalType.WALLET_SIGNATURE_VERIFIED
                 )
 
+        # ── 5b. Tenant surface gate (WO-15) ──────────────────────────────
+        # Identities on surfaces the tenant has not allowed to link stay apart:
+        # a dropped candidate is neither merged nor given this event's aliases.
+        # Inactive (no change) when the feature is off, the event has no
+        # assigned surface, or a candidate has no recorded surface yet.
+        from tenancy.surfaces.identity_gate import RESTRICTED_REASON_CODE, gate_candidates
+
+        surface_gate = await gate_candidates(tenant_id, event, existing_entity_ids)
+        if surface_gate.restricted:
+            existing_entity_ids = list(surface_gate.kept)
+            survivors = {
+                eid: await self._repo.resolve_surviving_canonical_entity_id(tenant_id, eid)
+                for eid in list(found_via)
+            }
+            kept_types: set[IdentitySignalType] = set()
+            for eid, types in found_via.items():
+                if survivors.get(eid, eid) in existing_entity_ids:
+                    kept_types.update(types)
+            matching_types = [t for t in matching_types if t in kept_types]
+            found_via = {
+                eid: types for eid, types in found_via.items()
+                if survivors.get(eid, eid) in existing_entity_ids
+            }
+            if source_entity_id and source_entity_id not in existing_entity_ids:
+                source_entity_id = None
+
         # ── 6. Check for conflicting strong aliases ───────────────────────
         has_conflict = len(existing_entity_ids) > 1 and _has_strong_signal(matching_types)
         verified_present = any(
@@ -794,6 +820,8 @@ class IdentityResolutionService:
             authenticated_binding=authenticated_binding,
         )
         policy_result = self._policy_evaluators[policy_version](policy_ctx)
+        if surface_gate.restricted:
+            policy_result.reason_codes = list(policy_result.reason_codes) + [RESTRICTED_REASON_CODE]
 
         # A consented deterministic app user ID on a first-seen profile is an
         # anchor, not a match. Materialize that profile as CREATE and retain
@@ -1099,6 +1127,10 @@ class IdentityResolutionService:
             await self._repo.set_observations_canonical_entity(
                 tenant_id, event_id, canonical_entity_id
             )
+        if canonical_entity_id and surface_gate.active:
+            from tenancy.surfaces.identity_gate import record_entity_surface
+
+            await record_entity_surface(tenant_id, canonical_entity_id, event)
 
         # ── 8c. Register identified canonical entities ────────────────────
         # Identity360 joins an identity only when the entity registry and the
@@ -1318,6 +1350,7 @@ class IdentityResolutionService:
                 consent_snapshot=consent_snapshot,
                 policy_decision_id=audit_id,
                 policy_version=policy_version,
+                tenant_surface=surface_gate.ledger(),
             )
         except Exception as exc:  # noqa: BLE001 - evidence must never break resolution
             logger.warning("decision evidence recording failed: %s", exc)
@@ -1470,6 +1503,7 @@ class IdentityResolutionService:
         consent_snapshot: Optional[dict],
         policy_decision_id: Optional[str],
         policy_version: str,
+        tenant_surface: Optional[dict] = None,
     ) -> None:
         """Record an IdentityDecisionEvidence row for this resolution (§3.3).
 
@@ -1501,6 +1535,7 @@ class IdentityResolutionService:
             confidence_score=policy_result.confidence,
             confidence_tier=policy_result.confidence_tier,
             merge_policy_version=policy_version,
+            tenant_surface=tenant_surface,
         )
 
     # ── Verified-ownership merge helpers ──────────────────────────────────

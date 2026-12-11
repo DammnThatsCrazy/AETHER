@@ -1,0 +1,204 @@
+"""WO-15 identity policy input: keep identities on unlinked surfaces apart.
+
+Before the resolver scores a merge or links aliases, it asks this gate which
+candidate entities the event may join. An entity may be joined only when
+``identity_link`` is allowed between the event's tenant surface and **every**
+surface the entity already spans, and between those surfaces and the surfaces
+of the candidates already kept. Pairs are never implied through a third
+surface, so the check is pairwise over the whole joined set.
+
+A dropped candidate is not merged and does not receive this event's aliases:
+the event resolves as if that entity did not exist (a new entity, or one of
+the kept candidates), and the decision records the outcome ``restricted`` with
+the ledger fields from the tenant surface contract.
+
+The gate is inactive, and the resolver behaves exactly as before, when:
+
+* ``FEATURE_TENANT_SURFACES`` is off or the registry cannot be read;
+* the event carries no assigned surface (``context.tenant_surface.id``);
+* a candidate entity has no recorded surface yet (history from before the
+  feature). Such a candidate is kept; the surface index fills in as events
+  resolve to it.
+
+The per-entity surface index (``identity_entity_surfaces``) is written after
+each resolution. It holds only tenant surface ids for a canonical entity.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from repositories.repos import BaseRepository
+from shared.logger.logger import get_logger, metrics
+from shared.tenant_surfaces.contracts import TenantSurfaceError, cross_surface_allowed
+from tenancy.surfaces.assignment import registry_for_ingestion
+from tenancy.surfaces.registry import SurfaceRegistry
+
+logger = get_logger("aether.tenant_surfaces.identity_gate")
+
+RESTRICTED_REASON_CODE = "cross_surface_restricted"
+MAX_SURFACES_PER_ENTITY = 50
+
+
+class EntitySurfaceRepository(BaseRepository):
+    """The tenant surfaces each canonical entity spans."""
+
+    def __init__(self) -> None:
+        super().__init__("identity_entity_surfaces")
+
+    @staticmethod
+    def key(tenant_id: str, entity_id: str) -> str:
+        return f"{tenant_id}:{entity_id}"
+
+    async def surfaces_for(self, tenant_id: str, entity_ids: list[str]) -> dict[str, list[str]]:
+        ids = [self.key(tenant_id, e) for e in entity_ids]
+        if not ids:
+            return {}
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = {i: self._store[i] for i in ids if i in self._store}
+        else:
+            await self._ensure_table()
+            fetched = await pool.fetch(f"SELECT id, data FROM {self.table_name} WHERE id = ANY($1::text[])", ids)
+            rows = {r["id"]: (json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]))
+                    for r in fetched}
+        out: dict[str, list[str]] = {}
+        for entity_id in entity_ids:
+            row = rows.get(self.key(tenant_id, entity_id))
+            if row and row.get("tenant_id") == tenant_id:
+                out[entity_id] = list(row.get("tenant_surface_ids") or [])
+        return out
+
+    async def add(self, tenant_id: str, entity_id: str, tenant_surface_id: str) -> None:
+        key = self.key(tenant_id, entity_id)
+        row = await self.find_by_id(key)
+        if row is None:
+            await self.insert(key, {"tenant_id": tenant_id, "canonical_entity_id": entity_id,
+                                    "tenant_surface_ids": [tenant_surface_id]})
+            return
+        current = list(row.get("tenant_surface_ids") or [])
+        if tenant_surface_id in current or len(current) >= MAX_SURFACES_PER_ENTITY:
+            return
+        await self.update(key, {**row, "tenant_surface_ids": [*current, tenant_surface_id]})
+
+
+def event_surface_id(event: dict[str, Any]) -> Optional[str]:
+    context = event.get("context") if isinstance(event.get("context"), dict) else {}
+    stamp = context.get("tenant_surface")
+    if isinstance(stamp, dict) and isinstance(stamp.get("id"), str) and stamp["id"]:
+        return stamp["id"]
+    return None
+
+
+@dataclass
+class SurfaceGateResult:
+    """Which candidates the event may join, and the ledger fields for the decision."""
+
+    active: bool
+    kept: list[str]
+    dropped: list[str] = field(default_factory=list)
+    event_surface_id: Optional[str] = None
+    policy_version: Optional[str] = None
+    blocked_pairs: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def restricted(self) -> bool:
+        return bool(self.dropped)
+
+    def ledger(self, *, supersedes_decision_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+        """``tenant_surface_ids``, ``policy_result``, ``policy_version``, ``supersedes_decision_id``,
+        ``restricted_reason`` (contract ``decisionLedgerFields``), or None when the gate was inactive."""
+        if not self.active:
+            return None
+        surfaces = sorted({self.event_surface_id, *(s for pair in self.blocked_pairs for s in pair)} - {None})
+        return {
+            "tenant_surface_ids": surfaces,
+            "policy_result": "blocked" if self.restricted else "allowed",
+            "policy_version": self.policy_version,
+            "supersedes_decision_id": supersedes_decision_id,
+            "restricted_reason": (
+                "identity_link not allowed between "
+                + "; ".join(f"{a} and {b}" for a, b in self.blocked_pairs)
+            ) if self.restricted else None,
+            "outcome": "restricted" if self.restricted else None,
+            "dropped_entity_ids": list(self.dropped),
+        }
+
+
+def _current(registry: SurfaceRegistry, tenant_surface_id: str):
+    """The surface now standing for an id: a merged surface resolves to the one it was merged into."""
+    surface, seen = registry.get(tenant_surface_id), set()
+    while surface is not None and surface.state == "merged" and surface.merged_into and \
+            surface.tenant_surface_id not in seen:
+        seen.add(surface.tenant_surface_id)
+        surface = registry.get(surface.merged_into)
+    return surface
+
+
+def _allowed(registry: SurfaceRegistry, a: str, b: str) -> bool:
+    s1, s2 = _current(registry, a), _current(registry, b)
+    if s1 is None or s2 is None:
+        return False  # an id the registry no longer knows is never assumed linkable
+    try:
+        return cross_surface_allowed(registry.policy, s1, s2, "identity_link") == "allowed"
+    except TenantSurfaceError:
+        return False
+
+
+def apply_gate(registry: SurfaceRegistry, event_surface: str, candidates: list[str],
+               entity_surfaces: dict[str, list[str]]) -> SurfaceGateResult:
+    """Keep candidates in order while every surface pair in the joined set allows ``identity_link``."""
+    joined = {event_surface}
+    result = SurfaceGateResult(active=True, kept=[], event_surface_id=event_surface,
+                               policy_version=registry.policy.policy_version)
+    for entity_id in candidates:
+        surfaces = entity_surfaces.get(entity_id)
+        if not surfaces:
+            result.kept.append(entity_id)
+            continue
+        blocked = sorted({tuple(sorted((a, b))) for a in joined for b in surfaces
+                          if a != b and not _allowed(registry, a, b)})
+        if blocked:
+            result.dropped.append(entity_id)
+            result.blocked_pairs.extend(p for p in blocked if p not in result.blocked_pairs)
+            continue
+        result.kept.append(entity_id)
+        joined.update(surfaces)
+    return result
+
+
+async def gate_candidates(tenant_id: str, event: dict[str, Any], candidates: list[str], *,
+                          entity_surfaces: Optional[EntitySurfaceRepository] = None,
+                          registry: Optional[SurfaceRegistry] = None) -> SurfaceGateResult:
+    """The surface gate for one resolution; inactive (keeps everything) when it cannot apply."""
+    surface = event_surface_id(event)
+    if surface is None:
+        return SurfaceGateResult(active=False, kept=list(candidates))
+    if registry is None:
+        registry = await registry_for_ingestion(tenant_id)
+    if registry is None:
+        return SurfaceGateResult(active=False, kept=list(candidates))
+    if not candidates:
+        return SurfaceGateResult(active=True, kept=[], event_surface_id=surface,
+                                 policy_version=registry.policy.policy_version)
+    repo = entity_surfaces or EntitySurfaceRepository()
+    result = apply_gate(registry, surface, list(candidates), await repo.surfaces_for(tenant_id, list(candidates)))
+    if result.restricted:
+        metrics.increment("identity_cross_surface_restricted_total", labels={"tenant_id": tenant_id})
+    return result
+
+
+async def record_entity_surface(tenant_id: str, entity_id: str, event: dict[str, Any], *,
+                                entity_surfaces: Optional[EntitySurfaceRepository] = None) -> None:
+    """Add the event's surface to the entity's index (no-op without an assigned surface)."""
+    surface = event_surface_id(event)
+    if surface is None or not entity_id:
+        return
+    await (entity_surfaces or EntitySurfaceRepository()).add(tenant_id, entity_id, surface)
+
+
+__all__ = [
+    "EntitySurfaceRepository", "RESTRICTED_REASON_CODE", "SurfaceGateResult", "apply_gate",
+    "event_surface_id", "gate_candidates", "record_entity_surface",
+]

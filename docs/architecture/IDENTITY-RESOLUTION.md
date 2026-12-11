@@ -40,7 +40,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:b22e0b14ff495c69747e972a782df4c311712d616e43a8bfe7272b9b3aa71f78"
+  "services/api/identity/identity/": "sha256:22294036c75134e0aa58462ce2994a06ae7edaf3970e2453a59ab95619f2dc9e"
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
@@ -287,9 +287,36 @@ binding.
 When `FEATURE_TENANT_SURFACES` is on, the same path also stamps
 `context.tenant_surface` (WO-15; see BACKEND-API "Tenant surfaces"). That
 stamp records only where an event happened. It does not change the identity
-namespace or resolution. Under the WO-15 rule, linking identities across two
-surfaces needs the tenant to allow that pair for `identity_link`. The resolver
-does not check that pair policy yet; that input lands later in WO-15.
+namespace. Under the WO-15 rule, linking identities across two surfaces needs
+the tenant to allow that pair for `identity_link`.
+
+The resolver checks that rule (WO-15 step 2e) after it finds candidate
+entities and before it checks for conflicting strong aliases:
+
+- It is active only when the feature is on, the tenant's registry is readable
+  and the event carries a `context.tenant_surface.id`. Otherwise resolution is
+  unchanged.
+- Each candidate's surfaces come from `identity_entity_surfaces`, keyed by
+  tenant and canonical entity. The resolver writes it after each decision.
+  At most 50 surfaces are kept per entity.
+- A candidate is kept only when every pair in the joined set is allowed:
+  the event's surface, the candidate's surfaces and those of the other kept
+  candidates. Merged surfaces are followed to their target. A link through a
+  third surface is never implied. A candidate with no recorded surface is
+  kept.
+- Dropped candidates leave the match. Matching types, the surviving canonical
+  entity and the source entity are recomputed from the kept ones, so the event
+  can start a new entity. The decision gains the reason code
+  `cross_surface_restricted`, and `identity_cross_surface_restricted_total`
+  is incremented.
+- The decision evidence row gains a `tenant_surface` block when the gate is
+  active: `tenant_surface_ids`, `policy_result` (`allowed` or `blocked`),
+  `policy_version`, `supersedes_decision_id`, `restricted_reason`, `outcome`
+  and `dropped_entity_ids`. Rows without the gate keep their earlier shape.
+
+An allowed pair only lets the resolver see the candidate. The existing rules,
+including the strong-alias veto, still decide the outcome. The index is
+erased with the entity's other identity rows by the DSR identity plane.
 
 Identity confidence is server-derived or unknown. A cluster with no score is
 unknown (`None`), not 1.0. When no cluster is scored, the profile's

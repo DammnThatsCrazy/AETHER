@@ -9,10 +9,10 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:8ba03fc58e992eb855f6708a1a54dcbce94d4c15d1dbe7785587460fa416ddc7"
+  "config/storage_policies.yaml": "sha256:9fe9b1bcac11b6ba70c441560f6f7dfde40e8c793dc0056172d56023bca4c109"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:dca5e1a76dc44abe532e93e2ac07b187501e65ceb0656db440c033fdb5c548d8"
-  "services/api/governance/consent/erasure_planes.py": "sha256:6ee029e93aa339cd6f883d585960bee9a6edd7205e3733948adbd86b9d6b2c65"
+  "services/api/governance/consent/erasure_planes.py": "sha256:4f704752bfc69cbe5276679002d66edd85e7cef14b8b0cbdc607cec8d264fdaa"
   "services/api/governance/dsr_propagation/models.py": "sha256:5e78f6101a549e69099bc4539b01cf0f9b2cbb6b5f902faec134c8478b24dc64"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
@@ -87,7 +87,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | Component | Store(s) | Action | Evidence |
 |---|---|---|---|
 | `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + the subject's `user_id` alias keys + unlinked `anonymous_id` aliases; a shared device's alias owned by another person stays) | rows deleted |
-| `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`; `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
+| `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`, `identity_entity_surfaces` (WO-15); `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
 | `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
 | `feature_rows` | lake Gold `gold_*` per-entity rows (semantic Gold excluded); ML feature cache | hard delete; cache drop | rows deleted; `artifacts_impacted` = cache keys |
