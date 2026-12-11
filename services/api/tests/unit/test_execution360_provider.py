@@ -5216,3 +5216,43 @@ def test_two_agents_reporting_the_same_run_id_are_separate_runs() -> None:
     assert states == ["execution360:run-state:agent-a:source-run-1",
                       "execution360:run-state:agent-b:source-run-1"]
     assert not [c for c in claims if c.kind == "source_reported_run_span"]
+
+
+async def test_execution_subject_carries_the_runs_agent_messages_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WO-15 3.8: interactions.agentToAgent lists the run's messages by exact run id."""
+    from actions.agent_communication import projection
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+    from repositories import repos
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    repos.reset_in_memory_stores()
+    request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"))
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+
+    off = await Execution360Provider(source).project(request, await _context(request))
+    interactions = next(section for section in off.sections if section.id == "interactions")
+    assert "agentToAgent" not in interactions.content  # flag off: nothing read, nothing attached
+
+    monkeypatch.setattr(projection, "_enabled", lambda: True)
+    store = AgentCommunicationObservationRepository()
+    for oid, tenant in (("m1", TENANT), ("m2", "tenant-other")):
+        await store.save({"tenant_id": tenant, "observation_id": oid, "occurred_at": "2026-12-01T10:00:00+00:00",
+                          "sender": "planner", "recipients": ["tool:search"], "channel": "tool_call",
+                          "run_id": "exec-1", "decode_state": "decoded"})
+    try:
+        on = await Execution360Provider(source).project(request, await _context(request))
+    finally:
+        repos.reset_in_memory_stores()
+    interactions = next(section for section in on.sections if section.id == "interactions")
+    sequence = interactions.content["agentToAgent"]
+    assert sequence["state"] == "available" and [s["observationId"] for s in sequence["steps"]] == ["m1"]
+    assert sequence["steps"][0]["tool"] == "search"

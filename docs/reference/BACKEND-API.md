@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:854327ea55ee82c804a8a3f24184e67e8012ecbf12c9e9a46bbd219cbc4ac518"
+  "services/api/actions/": "sha256:2bc6b5f61614a258238f53b917a50a154686ad859be99c28e3d1ff16b64a2017"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
   "services/api/intelligence/": "sha256:ca3475f7263b86cf83f16287c57d87cdeffa4505695085fec5a6597e97832bf0"
-  "services/api/journeys/": "sha256:c64a17d0980362941d5e8708f9d4389d83616a6ff1d8707687b1f843d3dbc005"
+  "services/api/journeys/": "sha256:ab752eebbb8c60e6baa8fdb70baab96c277e9c5ebb0b1b99d73c9ae10c893831"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:6d75f48182572d92dfbf8ffd68cc04c31684245d5adb201866d96635219cc63a"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
@@ -4763,6 +4763,33 @@ Shared-resource writes and reads give `WROTE_RESOURCE` / `READ_RESOURCE`. Each
 relationship is one edge per pair, never one per message, and unresolved ends
 get none (see
 [INTELLIGENCE-GRAPH](../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)).
+
+In the 360 frames, agent communication is added to the `interactions`
+section under `agentToAgent`. It is metadata only; bodies and translations
+open only through the audited render route. With `FEATURE_AGENT_COMMUNICATIONS`
+off the view is `disabled` and nothing is read, and a failed read is
+`unavailable`, never empty.
+
+* **Agent 360** and **Communication 360** (agent subject): the Agent's peer
+  contacts, with messages sent and received per peer, channels, decode states,
+  first and last contact, up to five evidence refs and the contact assessment
+  from the latest analysis. Also the agent's channels, languages, tool calls and
+  the swarms it belongs to. Rows join only through the crosswalk's canonical
+  Agent id, which is stored on each row as `sender_agent_entity_id` and
+  `recipient_agent_entity_ids`. An unresolved runtime ref never joins.
+  Received messages are found within the newest 2,000 observations, and
+  `truncated` says when that bound was reached. A historical `timeRange` is
+  `unknown`, because only the current read is projected.
+* **Execution 360** (`execution` or `workflow_run` subject): the run's
+  messages and tool calls by exact `run_id`, in event-time order.
+* **Communication 360** (`message` subject, the observation id): source
+  evidence metadata, the resolution, whether a body is stored, the cached
+  translation languages and the labelled interpretations with their review
+  state. `layers.decoded_content` points at the render route.
+
+Relationship 360 shows the five communication edges as registered predicates
+`AGENT_MESSAGED`, `AGENT_DELEGATED_TO`, `AGENT_WROTE_RESOURCE`,
+`AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL` (family `AGENTIC`, layer A2A).
 
 | Method | Path | Permission and behaviour |
 |---|---|---|

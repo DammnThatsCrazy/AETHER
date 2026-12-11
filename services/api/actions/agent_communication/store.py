@@ -48,6 +48,13 @@ def observation_row(
     row["recipients"] = list(obs.recipients)
     row["fingerprint"] = asdict(fingerprint) if fingerprint is not None else None
     row["resolution"] = resolution
+    # Canonical Agents denormalized from the resolution so 360 reads can filter exactly.
+    sender = resolution.get("sender") or {}
+    row["sender_agent_entity_id"] = (sender.get("canonical_agent_entity_id")
+                                     if sender.get("status") == "resolved" else None)
+    row["recipient_agent_entity_ids"] = sorted({
+        r["canonical_agent_entity_id"] for r in resolution.get("recipients") or []
+        if r.get("status") == "resolved" and r.get("canonical_agent_entity_id")})
     row["tenant_surface"] = tenant_surface
     row["declaration_claim_state"] = obs.declaration_claim_state
     row["payload_stored"] = payload_stored

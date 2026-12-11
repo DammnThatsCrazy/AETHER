@@ -1,0 +1,279 @@
+"""Agent ↔ agent communication in the 360 frames (WO-15 3.8 projections).
+
+One bounded, tenant-scoped read module that three providers attach to the
+``interactions`` section they already build, under the key ``agentToAgent``:
+
+* **Agent 360** and **Communication 360** (agent subject): the agent's peer
+  contacts — who it messaged and who messaged it, per channel and decode
+  state — plus the swarms and contact assessments from the latest structural
+  analysis. Rows join only through the canonical Agent id the crosswalk
+  resolved; an unresolved runtime ref never joins.
+* **Execution 360** (execution or workflow-run subject): the run's sequence of
+  messages and tool calls, in time order, as observed.
+* **Communication 360** (message subject, the observation id): the message
+  detail — source evidence metadata, whether a body and cached translations
+  exist, and labelled interpretations. The original and translated text are
+  never in a projection; they open through the audited ``agent_payload``
+  render route.
+
+Everything is metadata only. When ``FEATURE_AGENT_COMMUNICATIONS`` is off the
+view says ``disabled`` and reads nothing; a failed read says ``unavailable``,
+never empty.
+"""
+from __future__ import annotations
+
+import logging
+from collections import Counter, defaultdict
+from typing import Any, Optional
+
+logger = logging.getLogger("aether.agent_communication.projection")
+
+MAX_ROWS = 500
+#: Newest observations scanned to find messages *received* by an agent.
+RECEIVED_SCAN = 2_000
+MAX_EVIDENCE = 5
+CONTENT_POLICY = "metadata_only; bodies and translations open through the audited agent_payload render route"
+RENDER_ROUTE = "/v1/agent-communications/observations/{observation_id}/render"
+
+
+def _enabled() -> bool:
+    from config.settings import settings
+
+    return bool(settings.tenant_surface_communication.agent_communications_enabled)
+
+
+def _disabled() -> dict[str, Any]:
+    return {"state": "disabled", "reason": "FEATURE_AGENT_COMMUNICATIONS is off; nothing was read",
+            "contentPolicy": CONTENT_POLICY}
+
+
+def _unavailable(exc: Exception) -> dict[str, Any]:
+    logger.warning("agent_communication_projection_read_failed: %s", type(exc).__name__)
+    return {"state": "unavailable", "reason": f"read_failed:{type(exc).__name__}", "contentPolicy": CONTENT_POLICY}
+
+
+def _evidence(row: dict[str, Any]) -> dict[str, Any]:
+    return {"id": row["observation_id"], "type": "event", "source": "agent_communication_observations",
+            "observedAt": row.get("occurred_at")}
+
+
+def _repos(observations: Any, analyses: Any) -> tuple[Any, Any]:
+    from actions.agent_communication.store import (
+        AgentCommunicationAnalysisRepository,
+        AgentCommunicationObservationRepository,
+    )
+
+    return (observations or AgentCommunicationObservationRepository(),
+            analyses or AgentCommunicationAnalysisRepository())
+
+
+def _peer_of(row: dict[str, Any], agent_id: str, *, sent: bool) -> list[tuple[str, Optional[str]]]:
+    """``[(peer display ref, peer canonical id or None)]`` for one row."""
+    res = row.get("resolution") or {}
+    if sent:
+        out = []
+        for r in res.get("recipients") or []:
+            if r.get("status") == "not_agent":
+                continue
+            canonical = r.get("canonical_agent_entity_id") if r.get("status") == "resolved" else None
+            out.append((canonical or r.get("ref"), canonical))
+        return out
+    sender = res.get("sender") or {}
+    canonical = sender.get("canonical_agent_entity_id") if sender.get("status") == "resolved" else None
+    return [(canonical or row.get("sender"), canonical)]
+
+
+async def agent_view(tenant_id: str, agent_entity_id: Optional[str], *, limit: int = 200,
+                     historical: bool = False, observations: Any = None, analyses: Any = None) -> dict[str, Any]:
+    """Peer contacts, channels and decode states for one canonical Agent."""
+    if not _enabled():
+        return _disabled()
+    if historical:
+        return {"state": "unknown", "reason": "agent communication projects the current bounded read only; "
+                "a historical time range was requested, so it was not read", "contentPolicy": CONTENT_POLICY}
+    if not agent_entity_id:
+        return {"state": "unknown", "reason": "agent identity unresolved; agent communication was not read",
+                "contentPolicy": CONTENT_POLICY}
+    limit = min(max(limit, 1), MAX_ROWS)
+    observations, analyses = _repos(observations, analyses)
+    try:
+        sent_rows = await observations.find_many(
+            filters={"tenant_id": tenant_id, "sender_agent_entity_id": agent_entity_id}, limit=limit + 1,
+            sort_by="occurred_at", sort_order="desc")
+        scanned = await observations.find_many(filters={"tenant_id": tenant_id}, limit=RECEIVED_SCAN,
+                                               sort_by="occurred_at", sort_order="desc")
+        analysis = await analyses.latest(tenant_id)
+    except Exception as exc:  # noqa: BLE001 - a failed read is reported, never empty
+        return _unavailable(exc)
+    sent = [r for r in sent_rows if r.get("tenant_id") == tenant_id
+            and r.get("sender_agent_entity_id") == agent_entity_id][:limit]
+    received = [r for r in scanned if r.get("tenant_id") == tenant_id
+                and agent_entity_id in (r.get("recipient_agent_entity_ids") or [])][:limit]
+    truncated = len(sent_rows) > limit or len(scanned) >= RECEIVED_SCAN or len(received) >= limit
+
+    peers: dict[str, dict[str, Any]] = {}
+    channels: Counter = Counter()
+    decode: Counter = Counter()
+    languages: Counter = Counter()
+    tools: Counter = Counter()
+    for rows, is_sent in ((sent, True), (received, False)):
+        for row in rows:
+            channels[row.get("channel") or "unknown"] += 1
+            decode[row.get("decode_state") or "unknown"] += 1
+            if row.get("language"):
+                languages[row["language"]] += 1
+            if is_sent and row.get("channel") == "tool_call":
+                for rec in row.get("recipients") or []:
+                    if str(rec).startswith("tool:"):
+                        tools[rec[5:]] += 1
+            for peer, canonical in _peer_of(row, agent_entity_id, sent=is_sent):
+                if not peer or peer == agent_entity_id:
+                    continue
+                entry = peers.setdefault(peer, {
+                    "peer": peer, "peerAgentEntityId": canonical, "peerResolved": canonical is not None,
+                    "sent": 0, "received": 0, "channels": Counter(), "decodeStates": Counter(),
+                    "firstAt": None, "lastAt": None, "evidenceRefs": []})
+                entry["sent" if is_sent else "received"] += 1
+                entry["channels"][row.get("channel") or "unknown"] += 1
+                entry["decodeStates"][row.get("decode_state") or "unknown"] += 1
+                at = row.get("occurred_at")
+                if at and (entry["firstAt"] is None or at < entry["firstAt"]):
+                    entry["firstAt"] = at
+                if at and (entry["lastAt"] is None or at > entry["lastAt"]):
+                    entry["lastAt"] = at
+                if len(entry["evidenceRefs"]) < MAX_EVIDENCE:
+                    entry["evidenceRefs"].append(_evidence(row))
+
+    contacts = {(c.get("sender_agent_entity_id"), c.get("recipient_agent_entity_id") or c.get("recipient")): c
+                for c in (analysis or {}).get("contacts") or []}
+    peer_list = []
+    for entry in sorted(peers.values(), key=lambda e: (-(e["sent"] + e["received"]), e["peer"])):
+        assessment = contacts.get((agent_entity_id, entry["peer"]))
+        peer_list.append({
+            **entry, "channels": dict(sorted(entry["channels"].items())),
+            "decodeStates": dict(sorted(entry["decodeStates"].items())),
+            "contactAssessment": None if assessment is None else {
+                k: assessment.get(k) for k in ("authority", "coverage", "off_roster", "roster_evidence_ref",
+                                               "initiation_evidence_ref", "root_run_id")},
+        })
+    # Swarm members are runtime refs: match them against this Agent's own refs.
+    own_refs = {r.get("sender") for r in sent} | {
+        e.get("ref") for r in received for e in (r.get("resolution") or {}).get("recipients") or []
+        if e.get("canonical_agent_entity_id") == agent_entity_id}
+    swarms = [{k: s.get(k) for k in ("swarm_id", "basis", "members", "signals", "root_run_id")}
+              for s in (analysis or {}).get("swarms") or [] if own_refs & set(s.get("members") or [])]
+    rows = sent + received
+    state = "missing" if not rows else "degraded" if truncated else "available"
+    return {
+        "state": state,
+        "agentEntityId": agent_entity_id,
+        "binding": "exact_crosswalk_canonical_agent",
+        "counts": {"sent": len(sent), "received": len(received), "peers": len(peer_list)},
+        "peers": peer_list[:limit],
+        "channels": dict(sorted(channels.items())),
+        "decodeStates": dict(sorted(decode.items())),
+        "languages": dict(sorted(languages.items())),
+        "toolCalls": dict(sorted(tools.items())),
+        "swarms": swarms,
+        "analysisRunId": (analysis or {}).get("analysis_run_id"),
+        "truncated": truncated,
+        "contentPolicy": CONTENT_POLICY,
+        "reason": (
+            "no agent communication joins this canonical Agent" if not rows
+            else "bounded read: newest messages sent, and messages received within the newest "
+                 f"{RECEIVED_SCAN} observations" if truncated
+            else "messages joined through the exact crosswalk canonical Agent id"),
+    }
+
+
+async def run_view(tenant_id: str, run_id: Optional[str], *, limit: int = 200,
+                   observations: Any = None) -> dict[str, Any]:
+    """The run's messages and tool calls in time order (Execution 360)."""
+    if not _enabled():
+        return _disabled()
+    if not run_id:
+        return {"state": "unknown", "reason": "no run id", "contentPolicy": CONTENT_POLICY}
+    limit = min(max(limit, 1), MAX_ROWS)
+    observations, _ = _repos(observations, None)
+    try:
+        rows = await observations.find_many(filters={"tenant_id": tenant_id, "run_id": run_id}, limit=limit + 1,
+                                            sort_by="occurred_at", sort_order="asc")
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(exc)
+    rows = [r for r in rows if r.get("tenant_id") == tenant_id and r.get("run_id") == run_id]
+    truncated = len(rows) > limit
+    rows = sorted(rows, key=lambda r: (str(r.get("occurred_at")), r["observation_id"]))[:limit]
+    steps = [{
+        "observationId": r["observation_id"], "occurredAt": r.get("occurred_at"), "channel": r.get("channel"),
+        "transport": r.get("transport"), "sender": r.get("sender"),
+        "senderAgentEntityId": r.get("sender_agent_entity_id"), "recipients": list(r.get("recipients") or []),
+        "tool": next((x[5:] for x in r.get("recipients") or [] if str(x).startswith("tool:")), None),
+        "delegationId": r.get("delegation_id"), "taskId": r.get("task_id"),
+        "payloadKind": r.get("payload_kind"), "decodeState": r.get("decode_state"),
+        "opaqueReason": r.get("opaque_reason"), "language": r.get("language"),
+        "resourceRef": r.get("resource_ref"), "resourceOperation": r.get("resource_operation"),
+        "evidenceRef": _evidence(r),
+    } for r in rows]
+    return {
+        "state": "missing" if not steps else "degraded" if truncated else "available",
+        "runId": run_id, "count": len(steps), "steps": steps, "truncated": truncated,
+        "contentPolicy": CONTENT_POLICY,
+        "reason": ("no agent communication carries this run id" if not steps
+                   else "observations carrying this exact run id, in event-time order"),
+    }
+
+
+async def message_view(tenant_id: str, observation_id: str, *, observations: Any = None,
+                       interpretations: Any = None, translations: Any = None) -> dict[str, Any]:
+    """One message's detail without its body (Communication 360, message subject)."""
+    if not _enabled():
+        return _disabled()
+    from actions.agent_communication.store import AgentCommunicationInterpretationRepository
+    from actions.agent_communication.translation import TranslationCacheRepository
+
+    observations, _ = _repos(observations, None)
+    try:
+        row = await observations.find_by_id(observations.row_id(tenant_id, observation_id))
+        if not row or row.get("tenant_id") != tenant_id:
+            return {"state": "missing", "reason": "no agent communication observation with this id",
+                    "contentPolicy": CONTENT_POLICY}
+        interps = await (interpretations or AgentCommunicationInterpretationRepository()).for_observation(
+            tenant_id, observation_id)
+        cache = translations or TranslationCacheRepository()
+        cached = await cache.find_many(filters={"tenant_id": tenant_id, "payload_digest": row.get("payload_digest")},
+                                       limit=50) if row.get("payload_digest") else []
+    except Exception as exc:  # noqa: BLE001
+        return _unavailable(exc)
+    return {
+        "state": "available",
+        "observationId": observation_id,
+        "sourceEvidence": {k: row.get(k) for k in (
+            "occurred_at", "sender", "recipients", "channel", "transport", "recipient_scope", "run_id",
+            "parent_run_id", "delegation_id", "task_id", "payload_kind", "decode_state", "opaque_reason",
+            "payload_digest", "fingerprint", "declared_runtime", "declared_model", "declared_source",
+            "declaration_claim_state", "language", "language_confidence", "resource_ref", "resource_operation",
+            "tenant_surface_id")},
+        "resolution": row.get("resolution"),
+        "bodyStored": bool(row.get("payload_stored")),
+        "bodyRetention": row.get("payload_retention"),
+        "translationsCached": sorted({t.get("target_language") for t in cached if t.get("tenant_id") == tenant_id
+                                      and t.get("target_language")}),
+        "interpretations": [{k: i.get(k) for k in ("interpretation_id", "method", "method_version", "statement",
+                                                   "confidence", "evidence_refs", "evidence_count", "layer",
+                                                   "review_state")} for i in interps],
+        "layers": {"source_evidence": "sourceEvidence", "decoded_content": RENDER_ROUTE.format(
+            observation_id=observation_id), "interpretation": "interpretations"},
+        "evidenceRef": _evidence(row),
+        "contentPolicy": CONTENT_POLICY,
+    }
+
+
+def attach(sections: list[Any], view: dict[str, Any], *, section_id: str = "interactions") -> None:
+    """Add ``view`` under ``agentToAgent`` to the named section's content (additive only)."""
+    for section in sections:
+        if getattr(section, "id", None) == section_id and isinstance(section.content, dict):
+            section.content["agentToAgent"] = view
+            return
+
+
+__all__ = ["agent_view", "attach", "message_view", "run_view"]

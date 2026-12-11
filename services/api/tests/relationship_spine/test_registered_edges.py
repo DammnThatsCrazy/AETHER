@@ -30,10 +30,19 @@ def _edge_values() -> set[str]:
     return {v for k, v in vars(EdgeType).items() if not k.startswith("_") and isinstance(v, str)}
 
 
-def test_all_twenty_predicates_registered():
-    """M6 registers the full catalog: 20/20 REGISTERED, none PENDING."""
+WO15_A2A_PREDICATES = {
+    "AGENT_MESSAGED": "MESSAGED",
+    "AGENT_DELEGATED_TO": "DELEGATED_TO",
+    "AGENT_WROTE_RESOURCE": "WROTE_RESOURCE",
+    "AGENT_READ_RESOURCE": "READ_RESOURCE",
+    "AGENT_CALLED_TOOL": "AGENT_USED_TOOL_OBS",
+}
+
+
+def test_all_predicates_registered():
+    """M6 registered 20 predicates and WO-15 adds 5 A2A ones: 25/25 REGISTERED, none PENDING."""
     preds = _registry()["predicates"]
-    assert len(preds) == 20
+    assert len(preds) == 25
     states = {p["predicate"]: p["graphRegistrationState"] for p in preds}
     assert all(s == "REGISTERED" for s in states.values()), states
     assert all(p.get("graphEdgeType") for p in preds)
@@ -75,3 +84,14 @@ def test_name_collisions_disambiguated():
     # The social edges are distinct members (never reusing the H2A names).
     assert "SOCIAL_INTERACTS_WITH" in values
     assert "SOCIAL_SUBSCRIBES_TO" in values
+
+
+def test_wo15_a2a_predicates_map_to_a2a_edges():
+    """Agent communication edges are registered A2A predicates with agent sources."""
+    by_name = {p["predicate"]: p for p in _registry()["predicates"]}
+    for predicate, edge in WO15_A2A_PREDICATES.items():
+        entry = by_name[predicate]
+        assert entry["graphEdgeType"] == edge
+        assert entry["allowedSourceKinds"] == ["AGENT"]
+        assert entry["family"] == "AGENTIC"
+        assert _EDGE_LAYER_MAP[edge] == RelationshipLayer.A2A

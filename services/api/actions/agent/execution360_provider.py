@@ -3793,6 +3793,13 @@ class Execution360Provider:
             latency_cost,
             source_provenance,
         )
+        # WO-15: the run's agent messages and tool calls, by exact run id.
+        if request.subject.kind in ("execution", "workflow_run"):
+            from actions.agent_communication.projection import attach, run_view
+
+            sequence = await run_view(tenant_id, request.subject.id)
+            if sequence.get("state") not in ("missing", "disabled"):
+                attach(sections, sequence)
 
         return ProjectionResult(
             projectionId=self.projection_id,

@@ -2590,6 +2590,20 @@ class Communication360Provider:
             claims = [claim.model_copy(update={
                 "domainSlotIds": sorted(set(claim.domainSlotIds or []) & requested_domains),
             }) for claim in claims]
+        # WO-15: agent ↔ agent communication, additive under interactions.agentToAgent.
+        if request.subject.kind == "agent":
+            from actions.agent_communication.projection import agent_view, attach
+
+            attach(sections, await agent_view(
+                request.tenantId,
+                scope.participant_entity_id if scope.identity_resolution_state == "resolved" else None,
+                historical=request.timeRange is not None))
+        elif request.subject.kind == "message":
+            from actions.agent_communication.projection import attach, message_view
+
+            detail = await message_view(request.tenantId, request.subject.id)
+            if detail.get("state") != "missing":
+                attach(sections, detail)
         if (
             request.subject.kind in {"agent", "entity"}
             and scope.identity_resolution_state != "resolved"

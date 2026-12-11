@@ -994,6 +994,15 @@ Both ends must be canonical Agents resolved through an exact two-way
 deployment binding. An unresolved sender or recipient gets no vertex and no
 edge. Writes go through the mutation gateway.
 
+Each of these edge types is a registered relationship predicate in
+`relationship-predicate-registry.json` (family `AGENTIC`, source kind
+`AGENT`, `EVENT_INSTANT`, existence only): `AGENT_MESSAGED`,
+`AGENT_DELEGATED_TO` (non-reciprocal), `AGENT_WROTE_RESOURCE`,
+`AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL`. Relationship 360 therefore
+labels them as registered, not as `unmapped_graph_edge_type`. An edge records
+that contact happened. It never asserts authority; that is the contact
+assessment's job.
+
 Spawn and delegation facts from agents without a validated deployment also
 project bounded `SPAWNED_SUBAGENT` / `DELEGATED_TO` edges per (parent, child)
 through the mutation gateway. The edge source is the reporting agent; a payload
