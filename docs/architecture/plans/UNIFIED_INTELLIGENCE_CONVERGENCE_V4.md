@@ -77,8 +77,9 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk, the suspicious-activity finding and the narrowed bring-your-own-model query built; the anonymous-ID wallet proof gap closed, Agent 360 `risk_summary` no longer capped by an unknown capability profile; live staging chains deferred; tenant surface context and identity across surfaces designed (see below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | closed 2026-12-11 without the live staging chains, which run in the staging pass after WO-15. Built: the shared timeline in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope; the seeded certified chains and the timeline's own 360 section; the behaviour-fact crosswalk; the suspicious-activity finding; the narrowed bring-your-own-model query. Fixed: the anonymous-ID wallet proof gap; Agent 360 `risk_summary` no longer capped by an unknown capability profile |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
+| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | open — decisions recorded 2026-12-11; contracts first, then build. Staging and promotion run after it, together with the WO-13 live chains |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
 
@@ -276,10 +277,49 @@ Next, in order:
    journey asserts both through the real app: a CLI-marked timeline read
    returns the person's rows, and CLI-marked finding open and review are
    refused.
-6. **Remaining:** the three chains live on staging at the credential step
-   (deferred for now). After that, the tenant surface extension below.
+6. **Closed 2026-12-11.** The three live staging chains move to the staging
+   pass that follows WO-15. Nothing else is open in WO-13.
 
-### WO-13 extension: tenant surface context and identity across surfaces (added 2026-12-11)
+## WO-15 — Tenant surfaces and agent communication (added 2026-12-11)
+
+WO-15 carries two designs that started as WO-13 extensions. It ships as one
+release: two flags (`FEATURE_TENANT_SURFACES`, `FEATURE_AGENT_COMMUNICATIONS`),
+one tenant activation and one release gate. Staging and promotion run after
+WO-15 is built, together with the WO-13 live chains.
+
+### WO-15 decisions (2026-12-11)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Name | **Tenant surface**, field `tenant_surface_id`; never a bare `surface_id` |
+| 2 | Surface kinds | Web and storefront, mobile app, API and MCP server, offline or import |
+| 3 | Registration | Aether auto-proposes surfaces from identifiers it already observes (page hosts, provider shops, app IDs, SDK keys); the tenant confirms, renames or merges them in one click. Unconfirmed traffic is assigned `proposed`, never dropped |
+| 4 | Backfill | On confirmation, earlier observations within retention are re-assigned as a correction under transaction time, by a resumable per-tenant job. "As reported" stays answerable |
+| 5 | Linking identities across surfaces | Off until the tenant allows a specific surface pair |
+| 6 | Policy-checked operations | `identity_link`, `journey`, `aggregate_metric`, `export`, `model_use`, each checked separately per pair |
+| 7 | Payload bodies | Digest plus a protected pointer by default. Raw bodies are kept only where the tenant opts in, per channel per surface |
+| 8 | Retention | The tenant's retention authority by default, with 30-day, 90-day and custom presets. Translations and caches expire and are erased with their source |
+| 9 | Translator | The existing model runtime with the tenant's configured model; no new vendor |
+| 10 | Translation reuse | Tiered: pre-translate into the tenant's configured languages where bodies are kept and the tenant opts in; otherwise translate on demand. Results are cached once per (payload digest, target language) for every authorized viewer, and finding-linked messages are translated first |
+| 11 | Decoders (exact parses) | MCP / JSON-RPC and A2A task messages, OTel GenAI spans, and encodings (base64, hex, URL, gzip/deflate, JWT header and claims, never trusted). Plain-language explanations of math and code are not in WO-15 |
+| 12 | Capture paths | OpenTelemetry GenAI traces, Aether MCP and Access Kit reports, an A2A protocol tap at a tenant gateway, and shared-resource audit logs (read/write with revision) |
+| 13 | Opaque payloads | Structural fingerprint (shape, length, entropy, recurrence hash) and clusters of identical payloads across runs are observations. A behavioural meaning proposed from correlated next actions ("preceded a refund in 38 of 40 swarms") is a labelled interpretation with its evidence count |
+| 14 | Swarms | Declared from the run and delegation tree (observed). Agents linked by shared infrastructure, timing and payload clusters without a recorded tree form an inferred swarm, a labelled interpretation a reviewer can confirm |
+| 15 | Dark channels | When an agent uses a value or reference it had no observed way to receive, record "information arrived through an unobserved channel" as a coverage gap and a finding observation, never as proof of covert contact |
+| 16 | Model identity | Signed or trusted runtime metadata is the fact. Behavioural fingerprinting may add a labelled "resembles model family X" interpretation with confidence |
+| 17 | Covert text patterns | Text that is structurally unusual for its language and context (acrostics, odd repetition, entropy) is flagged as an "unusual" observation, never as a hidden meaning |
+| 18 | Language and encoding mix | A per-surface section on which languages and payload kinds agents use, with an ops alert when a new one appears |
+| 19 | Off-roster contact | A finding observation plus an ops alert. Aether never blocks (observation-only) |
+| 20 | Deployment revisions | A runtime's self-report is `reported_unverified` until a signed pipeline or registry record confirms it (as WO-13 decision 3) |
+| 21 | Payload access | A new `agent_payload` permission granted by an admin opens bodies, translations and interpretations. Metadata stays under `agent_behavior`. Every open is audited |
+| 22 | Review loop | Reviewer verdicts on interpretations (correct, wrong, partly) are stored and used to measure and calibrate confidence per method; they never rewrite the source |
+| 23 | Scale | Tiers by plan, per run: 100 agents / 10k messages, 1k / 100k, 10k / 1M. The top tier uses partitioned storage and paged reads. Past the cap a read is `truncated` with counts |
+| 24 | Model-call cost | A monthly per-tenant budget, metered like propagation runs. Near the cap only finding-linked and on-demand work runs, and the lens says why work is paused |
+| 25 | UI | Backend and product UI ship together: lens views, message detail with an original/translation toggle, and a swarm graph in the Aether web app |
+| 26 | Acceptance before staging | One seeded journey plus Access Kit reads in CI (see the release plan below) |
+| 27 | Build order | Contracts first. Tenant surfaces are then built first as the foundation, while the communication workstreams run in parallel against the locked contracts and pick up surface assignment once it lands |
+
+### Tenant surface context and identity across surfaces
 
 **Thesis.** A tenant often runs several places where activity happens: a US
 storefront, an EU storefront, a mobile app, a docs site. Aether has to answer
@@ -414,25 +454,25 @@ projections.
 * **Entity kinds.** Account continuity (the same tenant account ID) is not
   person continuity, and device continuity is weaker than both.
 
-#### First release (kept small)
+#### Scope in WO-15
 
-One design partner with two tenant surfaces. It ships:
+Decisions 1–6 set the scope. WO-15 ships:
 
-* the registry in tenant configuration, with validation;
-* deterministic assignment at ingestion (provider source account, app ID,
-  SDK key, page host) with `status` and `rule`;
-* the surface label on Profile 360, Episode 360 and timeline rows;
-* the "entities active on S" and "events on S" scopes in Population 360 and
-  the API;
-* `cross_surface_allowed` for `identity_link` only, with tenant opt-in;
+* the auto-proposing registry;
+* assignment at ingestion for every surface kind, with the backfill;
+* the policy check for all five operations;
 * the surface fields on `identity_decision`;
-* readiness checks for mapping coverage and the resolved share.
+* the surface label across Profile 360, Episode 360, Relationship 360, the
+  timeline and the finding;
+* the three Population 360 scopes;
+* readiness checks.
 
-Not in the first release: probabilistic cross-surface linking, automatic
-splits, a policy language, a separate ledger or control plane, and surface
-scopes on campaigns, exports and model use. Those wait until a tenant needs
-them. The rule: automate the deterministic work, show uncertainty, and
-require explicit configuration for policy.
+Still out of scope:
+
+* probabilistic linking across surfaces;
+* automatic splits;
+* a general policy language;
+* a separate ledger or control plane.
 
 #### Before and after
 
@@ -446,7 +486,251 @@ require explicit configuration for policy.
 | "Connected" means events arrived | Readiness reports mapping coverage, the resolved share, and whether linking is allowed |
 | Correcting a mapping means manual cleanup | It is a new assignment under transaction time, and affected projections are restated |
 
-Status: designed; not started. It follows the live staging chains.
+Status: decisions recorded (above); not started.
+
+### Agent communication, opaque payloads and translation
+
+**Thesis.** WO-13 maps a human's relationships with their agents. The next
+question is what those agents said, to whom, and in what form. That covers a
+root agent and its 10–15 sub-agents, agents that look up and contact other
+agents without being asked, external agents that reach a tenant's surface in
+Mandarin or Japanese, and payloads people cannot read: shorthand, math, code,
+riddles, vectors, encrypted blobs. Research on emergent agent shorthand
+(2017 onwards) studied agents trained to coordinate on controlled tasks. It
+does not show that a deployed agent's opaque message is a secret language,
+or that a model can be identified from its messages. Aether stays
+observation-only (ADR-012). It records what a runtime, provider or tenant
+integration exposes. It never claims to see reasoning the runtime did not
+emit, and never presents a translation or interpretation as an observed
+fact.
+
+#### What Aether already has (inventory 2026-12-11)
+
+| Need | Exists | Where | Gap |
+| --- | --- | --- | --- |
+| Agent ↔ human messages | Communication 360 is implemented: `message_inventory`, `participants`, `agent_authorship` (available in the seeded comms journey) and `risk_flags`. Agent 360 has a `communications` slot fed by `communication_facts` | `packages/shared/contracts/intelligence-projection-registry.json`, `tests/unit/experience360/test_seeded_comms_journey.py` | Messages are human-addressed (email, chat). There is no agent ↔ agent message |
+| Agent mailboxes | Inbox, message, attachment and extraction observations | `actions/agent_comm_observability/` | Addresses only. No payload type, encoding, language or decode state, and not linked to runs |
+| Tool calls | Agent events, tools and MCP observations; correlation tool calls through the MCP endpoint; Execution 360 `tool_calls` and `inputs_outputs` slots | `actions/agentic_observability/schemas.py`, `actions/agent_correlation/` | Arguments are kept as observed. No "explain this structured payload" rendering |
+| Delegation and sub-agents | Lineage with deployment-scoped sub-agent IDs and action trails; delegation engine and authority boundary; Agent 360 `delegation_chain`, `spawned_agents`, `authority_envelope` | `actions/agent_lineage/`, `actions/delegation/`, `identity/records/service.py` | Delegation is recorded; peer contact outside delegation is not |
+| Agent-to-agent graph layer | The A2A relationship layer and vertices (agent, execution run, task, protocol, outcome) | `shared/graph/relationship_layers.py` | No evidenced "messaged" or "accessed shared resource" relationship |
+| Runtime and model identity | Agent verification (declared agent vs. published IP ranges, Web Bot Auth); declared runtime metadata; deployment `template_version` | `ingestion/ingestion/batch.py`, `actions/agent/deployments.py` | No observed deployment revision history (prompt, model or config change) |
+| Unknown patterns | Governed Pattern Discovery (off by default), erased with the DSR planes | `intelligence/pattern_discovery/`, `AETHER_PATTERN_DISCOVERY_ENABLED` | No communication-sequence pattern kinds |
+| Findings | The WO-13 suspicious-activity finding: "unusual"/"unexplained" observations with competing hypotheses and a `verdict` that is always null | `actions/agent_attribution/finding.py` | No observations about opaque exchanges or peer contact |
+| Language | None | — | No language detection or translation anywhere |
+
+Conclusion: no new subsystem is needed. Agent ↔ agent communication becomes
+one more kind of communication fact. It flows into the slots that already
+exist (Agent 360 `communications`, `spawned_agents`, `delegation_chain`;
+Execution 360 `tool_calls`, `inputs_outputs`; Communication 360
+`message_inventory`, `participants`), the A2A graph layer, Pattern Discovery
+and the WO-13 finding. Translation is one renderer on the evidence view.
+
+#### Design
+
+1. **One communication observation, extended.** Add agent ↔ agent fields to
+   the existing communication fact. It is not a new store.
+   * `sender` and `recipients`: agent refs, with group and broadcast;
+   * the exact `run_id`, `parent_run_id`, `delegation_id` and `task_id`;
+   * `channel`: `direct_message`, `tool_call`, `shared_resource`, `queue`,
+     `inbound_surface` or `discovery`;
+   * `transport` (MCP, A2A protocol, HTTP, provider);
+   * `payload_kind`: `natural_language`, `structured`, `code`, `math`,
+     `token_sequence`, `vector`, `binary` or `encrypted`;
+   * `payload_ref` and digest (a protected pointer by default);
+   * declared runtime and model, with its source;
+   * `decode_state`: `decoded`, `partially_decoded`, `opaque` or
+     `not_captured`, plus `opaque_reason`;
+   * `language` (detected, with confidence) when the payload is visible
+     text;
+   * `tenant_surface_id` (see the tenant surface extension).
+
+   Shared files, queues and memory stores count as channels. A write and a
+   later read of the same resource revision are two observations joined by
+   that revision. Without them, coordination that never travels as a direct
+   message would be missed.
+2. **Three layers, never merged.**
+   * **Source evidence:** the original payload or its protected reference.
+   * **Decoded content:** an exact parse from a known, versioned protocol.
+   * **Interpretation:** a derived, readable summary with its method,
+     confidence and evidence links.
+
+   The UI labels each layer. Literal translation is decoded content. The
+   proposed meaning of a riddle, a poem or shorthand is an interpretation.
+3. **"Opaque" is a reason, not a dead end.** `opaque_reason` is one of
+   `payload_not_supplied`, `transport_not_instrumented`, `encrypted`,
+   `unknown_encoding`, `vector_without_decoder`, `decoder_failed`,
+   `conflicting_decodes` or `outside_capture_coverage`. The lens shows the
+   transfer, endpoints, timing and what happened next, even when the content
+   stays unreadable.
+4. **Translation and explanation.** This is one renderer on the governed
+   evidence view, reused wherever the same evidence ID opens: Communication
+   360, Agent 360 and Execution 360.
+   * It detects the language of visible text and translates into the
+     viewer's language. Translation is on demand, or automatic as a viewer
+     preference. It runs asynchronously and can fail without losing the
+     observation.
+   * The original is kept. A translation stores the source reference,
+     target language, method and model version, and inherits the source's
+     access, retention and erasure.
+   * Math, code and tool arguments keep their exact values, with an
+     explanation when the schema is known.
+   * Short or mixed-language passages are flagged as uncertain.
+   * Message language, visitor location and model identity are three
+     independent facts. Japanese text does not establish Tokyo.
+5. **Activity, authority and coverage stay independent.** Every contact
+   shows three things:
+   * activity: contact observed;
+   * authority: delegation `confirmed`, `denied` or `unknown`, from a
+     separate grant or assignment record;
+   * coverage: for example, recipient runtime outside coverage.
+
+   A missing grant or missing prompt trace never becomes "acted without
+   permission" or "unprompted". **Agent-initiated contact outside the
+   roster** is claimed only when both the initiating lookup or outbound
+   contact and the roster or policy in force at that time are evidenced.
+6. **Model attribution.** Signed or trusted runtime metadata is the primary
+   evidence. Behavioural or stylistic fingerprinting may suggest a model
+   family, but only as an uncertain interpretation. Never "this person used
+   model X".
+7. **Deployment revisions.** Model, prompt, code and configuration changes
+   reported by the deployment pipeline or runtime are observations with a
+   before/after, a source and an actor. "The agent changed itself" needs
+   evidence that ties the agent's own action to that revision.
+8. **Projections.**
+   * Agent 360 `communications` lists peer contacts, channels and decode
+     states.
+   * `spawned_agents` and `delegation_chain` show the swarm tree with the
+     work as assigned, so it can be compared with contact as observed.
+   * Execution 360 shows the per-run sequence of messages and tool calls.
+   * Communication 360 shows the message detail: original, translation,
+     decoded form and interpretation.
+   * Relationship 360 and the A2A graph get evidenced, time-bounded
+     `delegated_to`, `messaged`, `wrote_resource` / `read_resource` and
+     `called_tool` relationships.
+   * Profile 360 shows a person's agents only through an evidenced link
+     (existing WO-13 rule).
+   * Filters: run, agent, recipient, channel, time, declared runtime, decode
+     state and language.
+9. **Patterns and findings.** Add Pattern Discovery kinds for recurring
+   sequences: the same opaque payload before similar tool calls, a new peer
+   contact, fan-out bursts, and shared-resource write→read chains. The WO-13
+   finding gains "unexplained opaque exchange" and "contact outside recorded
+   roster" observations with competing hypotheses. Nothing becomes canonical
+   graph truth or a verdict automatically.
+
+#### What this does not cover, and must say so
+
+* Reasoning the runtime never emits (hidden activations, private chain of
+  thought) is out of reach. The lens says "not emitted by runtime".
+* An external agent's upstream conversation (what the Guangzhou visitor told
+  DeepSeek or Qwen) is outside a merchant's integration. The lens shows the
+  request the surface received and names the coverage gap.
+* A vector can be decoded only with an authorized decoder and its grounding
+  data. Aether never generates prose "translations" of arbitrary vectors.
+
+#### Shipping it as one release
+
+It ships as one capability for agent activity and communications: one tenant
+activation, one release gate and one staging acceptance scenario. Separate
+PRs for review are integrated on the development branch.
+
+1. **Contract first.**
+   * Define the communication observation fields, the `decode_state` and
+     `opaque_reason` vocabularies, the channel kinds and the three-layer
+     rendering contract.
+   * Set the slot evidence rules: what makes Agent 360 `communications`
+     `available`, `degraded` or `unknown`.
+   * Lock the joins across lenses, by evidence ID, under the WO-08 slot
+     acceptance approach.
+2. **Workstreams against that contract.**
+   * **Ingestion adapters:** OTel GenAI traces, the MCP endpoint and Access
+     Kit, an A2A protocol tap, the tenant server for inbound surface
+     requests, shared-resource audit (write/read with revision), and the
+     deployment pipeline. All are
+     idempotent, accept late and out-of-order arrivals, and join by exact
+     reference.
+   * **Resolution:** the existing deployment crosswalk; unresolved external
+     actors stay unresolved.
+   * **Projections and graph** on the existing slots and the A2A layer.
+   * **Renderer:** language detection, translation, protocol decoders and
+     interpretation, on the existing model runtime.
+   * **Pattern Discovery kinds and finding observations.**
+   * **Governance:** access, retention and erasure for originals,
+     translations, caches and derived findings; payloads behind evidence
+     access; and coverage, lag and decoder-failure telemetry in readiness.
+3. **One seeded acceptance journey, then staging.**
+   * A merchant with a root agent and 12 sub-agents covering a delegated
+     task, a Japanese peer message, a shared-file write→read, an off-roster
+     contact, a Mandarin external submission, a vector exchange followed by
+     a tool call, and a deployment revision.
+   * It must also cover duplicate and late reports, a missing grant, an
+     unresolved recipient, an unknown encoding, a translation failure,
+     tenant isolation, and erasure of the source and its derivatives.
+   * The same evidence must open consistently from Agent 360, Execution 360,
+     Communication 360 and the graph.
+4. **Promotion.**
+   * Schema and readers ship before producers are enabled.
+   * There is one activation behind the readiness chain, a design partner
+     first, and each source's coverage is visible.
+   * Rollback pauses capture and enrichment without making accepted
+     evidence unreadable.
+
+Acceptance means an operator, from any supported lens, can answer who
+acted, whom they contacted, under what recorded authority, what was
+readable, and where visibility ended. Partial telemetry never renders as a
+complete account.
+
+Status: decisions recorded (WO-15 decisions 7–25); not started.
+
+### WO-15 release plan
+
+1. **Contracts.**
+   * The tenant surface registry and assignment envelope.
+   * The communication observation and its vocabularies (`channel`,
+     `payload_kind`, `decode_state`, `opaque_reason`).
+   * The three-layer rendering contract and the structural fingerprint
+     schema.
+   * The cross-surface policy operations.
+   * Slot evidence rules for the affected Agent 360, Execution 360,
+     Communication 360, Profile 360, Episode 360 and Population 360 slots.
+   * Regenerated registry and SDK contracts.
+2. **Tenant surfaces (foundation).** The registry and proposals, assignment
+   at ingestion, the backfill job, the policy check, the decision-ledger
+   fields, projections and readiness.
+3. **Communication workstreams, in parallel.**
+   * Capture: OTel GenAI ingest, MCP and Access Kit reports, the A2A tap
+     and shared-resource audit.
+   * Resolution through the deployment crosswalk.
+   * A2A graph relationships.
+   * The renderer: detection, translation, decoders and interpretation.
+   * Structural analysis: fingerprints, clusters, swarm inference, dark
+     channels and covert-text heuristics.
+   * Pattern Discovery kinds; finding observations and ops alerts.
+   * The `agent_payload` permission, retention and erasure planes, the
+     budget meter and the review loop.
+   * UI.
+4. **Acceptance in CI.** One seeded merchant:
+   * three surfaces (web storefront, app, MCP server);
+   * a root agent with 12 sub-agents, plus an inferred swarm without a
+     tree;
+   * every channel;
+   * Japanese and Mandarin messages, a vector exchange followed by a tool
+     call, and a recurring opaque cluster;
+   * a dark-channel case, an off-roster contact and a reported-unverified
+     revision;
+   * a blocked surface pair, a missing grant, an unresolved recipient, an
+     unknown encoding and a translation failure;
+   * the budget cap, tenant isolation, and erasure of the source and every
+     derivative.
+
+   All of it is checked through the 360 frames, the graph and Access Kit
+   reads.
+5. **Staging, then promotion.**
+   * The staging pass, together with the WO-13 live chains.
+   * Schema and readers ship before producers are enabled.
+   * One activation behind the readiness chain, a design partner first.
+   * Rollback pauses capture and enrichment without making accepted
+     evidence unreadable.
 
 ## Decisions (2026-11-24)
 
