@@ -70,7 +70,7 @@ async def test_drift_needs_two_windows_then_detects_separation():
 
 
 @pytest.mark.asyncio
-async def test_snapshot_routes_store_and_report_drift():
+async def test_snapshot_routes_store_and_report_drift(monkeypatch):
     import dataclasses
     from types import SimpleNamespace
 
@@ -78,8 +78,9 @@ async def test_snapshot_routes_store_and_report_drift():
     from ingestion.silver import writer as silver_writer
     from shared.common.common import BadRequestError
 
-    routes.settings.external_agent_telemetry = dataclasses.replace(
-        routes.settings.external_agent_telemetry, enabled=True, registry_enabled=True)
+    # monkeypatch restores the shared settings, so later tests keep the default registry state.
+    monkeypatch.setattr(routes.settings, "external_agent_telemetry", dataclasses.replace(
+        routes.settings.external_agent_telemetry, enabled=True, registry_enabled=True))
     silver_writer.reset_local_tables()
 
     def req(tenant=T):
@@ -145,8 +146,9 @@ async def test_snapshot_route_reads_the_window_and_skips_a_truncated_one(monkeyp
     import actions.agent.behavior_read_model as read_model
     import actions.agent.deployment_routes as routes
 
-    routes.settings.external_agent_telemetry = dataclasses.replace(
-        routes.settings.external_agent_telemetry, enabled=True, registry_enabled=True)
+    # monkeypatch restores the shared settings, so later tests keep the default registry state.
+    monkeypatch.setattr(routes.settings, "external_agent_telemetry", dataclasses.replace(
+        routes.settings.external_agent_telemetry, enabled=True, registry_enabled=True))
     t = SimpleNamespace(tenant_id=T, user_id="u", site_ids=[], require_permission=lambda _: None)
     req = SimpleNamespace(state=SimpleNamespace(tenant=t))
     calls = []
