@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0.0",
+  "contractVersion": "1.0.0",
+  "workOrder": "WO-15",
+  "description": "Tenant surface contract: the registry entry a tenant confirms, the assignment envelope ingestion adds as context.tenant_surface, the identity outcomes under cross-surface policy, and the policy-checked operations. A tenant surface says where an observation happened; it never decides who. Seeing two surfaces together never permits joining them. The field is always tenant_surface_id, never a bare surface_id (surface_id already names UI surfaces and 360 frames).",
+  "featureFlag": "FEATURE_TENANT_SURFACES",
+  "bindings": {
+    "python": {
+      "path": "services/api/shared/tenant_surfaces/contracts.py",
+      "test": "services/api/tests/unit/test_wo15_contracts.py"
+    }
+  },
+  "surface": {
+    "idField": "tenant_surface_id",
+    "idPattern": "^ts_[a-z0-9][a-z0-9_]{1,62}$",
+    "kinds": ["web_storefront", "mobile_app", "api_mcp_server", "offline_import"],
+    "environments": ["live", "test"],
+    "registrationStates": ["proposed", "confirmed", "merged", "retired"],
+    "identifierTypes": ["provider_source_account", "app_id", "sdk_key", "page_host"],
+    "identifierRules": [
+      "Each identifier carries effective_from and an optional effective_to (ISO-8601 UTC).",
+      "An identifier claimed by two surfaces of one tenant over overlapping effective dates is rejected.",
+      "An identifier claimed by another tenant is rejected.",
+      "A test-environment surface never links to a live one."
+    ]
+  },
+  "assignment": {
+    "contextField": "context.tenant_surface",
+    "fields": ["id", "status", "rule", "mapping_version"],
+    "statuses": ["resolved", "proposed", "unresolved", "conflicting", "unknown"],
+    "rulePrecedence": ["provider_source_account", "app_id", "sdk_key", "page_host"],
+    "neverUsed": ["request_origin"],
+    "rules": [
+      "resolved and proposed carry an id and the rule that matched; unresolved, conflicting and unknown carry no id.",
+      "proposed is traffic matched to an auto-proposed, unconfirmed surface; it is never dropped.",
+      "The assignment is derived and cites mapping_version; the source facts are never rewritten. A mapping correction is a new assignment under transaction time."
+    ]
+  },
+  "identityOutcomes": ["linked", "candidate", "deferred", "restricted"],
+  "policy": {
+    "function": "cross_surface_allowed(tenant, s1, s2, operation)",
+    "operations": ["identity_link", "journey", "aggregate_metric", "export", "model_use"],
+    "results": ["allowed", "blocked"],
+    "defaultResult": "blocked",
+    "rules": [
+      "Each operation is checked separately per unordered surface pair.",
+      "A pair is never implied through a third surface (no transitive joins).",
+      "A surface paired with itself is allowed.",
+      "Surfaces in different environments are always blocked.",
+      "Revoking a pair applies to reads at once."
+    ]
+  },
+  "decisionLedgerFields": ["tenant_surface_ids", "policy_result", "policy_version", "supersedes_decision_id", "restricted_reason"]
+}

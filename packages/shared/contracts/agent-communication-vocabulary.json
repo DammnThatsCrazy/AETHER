@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "1.0.0",
+  "contractVersion": "1.0.0",
+  "workOrder": "WO-15",
+  "description": "Agent communication contract: the agent-to-agent fields added to the existing communication observation, its vocabularies, the three rendering layers (never merged), the structural fingerprint of a payload, and the activity / authority / coverage triple shown for every contact. Aether observes; it never blocks or dispatches. Opaque is a reason, not a dead end. Interpretations are always labelled with method, confidence and evidence.",
+  "featureFlag": "FEATURE_AGENT_COMMUNICATIONS",
+  "permission": {"payload": "agent_payload", "metadata": "agent_behavior"},
+  "bindings": {
+    "python": {
+      "path": "services/api/shared/agent_communication/contracts.py",
+      "test": "services/api/tests/unit/test_wo15_contracts.py"
+    }
+  },
+  "observation": {
+    "fields": [
+      "tenant_id", "observation_id", "occurred_at", "sender", "recipients", "recipient_scope",
+      "run_id", "parent_run_id", "delegation_id", "task_id", "channel", "transport",
+      "payload_kind", "payload_ref", "payload_digest", "declared_runtime", "declared_model",
+      "declared_source", "decode_state", "opaque_reason", "language", "language_confidence",
+      "resource_ref", "resource_revision", "tenant_surface_id"
+    ],
+    "recipientScopes": ["direct", "group", "broadcast"],
+    "channels": ["direct_message", "tool_call", "shared_resource", "queue", "inbound_surface", "discovery"],
+    "transports": ["mcp", "a2a", "http", "provider", "otel_genai"],
+    "payloadKinds": ["natural_language", "structured", "code", "math", "token_sequence", "vector", "binary", "encrypted"],
+    "decodeStates": ["decoded", "partially_decoded", "opaque", "not_captured"],
+    "opaqueReasons": [
+      "payload_not_supplied", "transport_not_instrumented", "encrypted", "unknown_encoding",
+      "vector_without_decoder", "decoder_failed", "conflicting_decodes", "outside_capture_coverage"
+    ],
+    "declaredSources": ["signed_runtime_metadata", "trusted_registry", "runtime_self_report"],
+    "rules": [
+      "opaque and not_captured require an opaque_reason; decoded and partially_decoded forbid one.",
+      "payload_digest is a sha256 hex digest; payload_ref is a protected pointer. Raw bodies are kept only where the tenant opts in per channel per surface.",
+      "A shared_resource observation carries resource_ref and resource_revision; a write and a later read of the same revision are two observations joined by that revision.",
+      "language and language_confidence are set only when the payload is visible natural-language text; confidence is in [0, 1].",
+      "A runtime_self_report declaration is reported_unverified until signed metadata or a registry record confirms it.",
+      "Message language, visitor location and model identity are independent facts."
+    ]
+  },
+  "rendering": {
+    "layers": ["source_evidence", "decoded_content", "interpretation"],
+    "decoders": ["mcp_jsonrpc", "a2a_task", "otel_genai_span", "base64", "hex", "url", "gzip", "deflate", "jwt_unverified"],
+    "interpretationMethods": ["translation_model", "behavioural_correlation", "structural_cluster", "model_family_fingerprint", "swarm_inference", "covert_text_heuristic"],
+    "rules": [
+      "Layers are never merged. Literal translation is decoded content; a proposed meaning is an interpretation.",
+      "An interpretation carries method, method_version, confidence in [0, 1], evidence_refs (at least one) and evidence_count.",
+      "A translation keeps the source reference, target language, method and model version, and inherits the source's access, retention and erasure.",
+      "A JWT is decoded for header and claims only and is never trusted."
+    ]
+  },
+  "fingerprint": {
+    "fields": ["shape", "length_bytes", "entropy_bits_per_byte", "recurrence_hash", "fingerprint_version"],
+    "shapes": ["text", "json_object", "json_array", "numeric_array", "base64_like", "hex_like", "binary", "empty"],
+    "rules": [
+      "entropy_bits_per_byte is in [0, 8].",
+      "recurrence_hash is identical for identical payload bytes and is the clustering key across runs."
+    ]
+  },
+  "contact": {
+    "activity": ["contact_observed"],
+    "authority": ["confirmed", "denied", "unknown"],
+    "coverage": ["covered", "recipient_outside_coverage", "sender_outside_coverage", "not_emitted_by_runtime"],
+    "rules": [
+      "A missing grant or prompt trace is authority unknown, never acted without permission.",
+      "Contact outside the roster is claimed only when the initiating contact and the roster in force at that time are both evidenced."
+    ]
+  },
+  "swarm": {
+    "bases": ["declared_tree", "inferred"],
+    "inferenceSignals": ["shared_infrastructure", "timing", "payload_cluster"],
+    "rules": ["An inferred swarm is a labelled interpretation a reviewer can confirm."]
+  },
+  "reviewVerdicts": ["correct", "wrong", "partly"],
+  "scaleTiers": [
+    {"tier": "standard", "maxAgentsPerRun": 100, "maxMessagesPerRun": 10000},
+    {"tier": "growth", "maxAgentsPerRun": 1000, "maxMessagesPerRun": 100000},
+    {"tier": "enterprise", "maxAgentsPerRun": 10000, "maxMessagesPerRun": 1000000}
+  ]
+}
