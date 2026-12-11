@@ -152,6 +152,12 @@ async def _ingest_one(monkeypatch, surface_registry):
     monkeypatch.setattr(batch, "_emit_sequence_integrity_meters", lambda *args: None)
     monkeypatch.setattr(batch, "meter_family_usage", meter)
     monkeypatch.setattr(batch, "registry_for_ingestion", registry_for)
+    proposals = []
+
+    async def propose(tenant_id, registry, **kwargs):
+        proposals.append((tenant_id, registry, kwargs["declared_site"]))
+
+    monkeypatch.setattr(batch, "propose_from_ingestion", propose)
     monkeypatch.setattr("ingestion.sdk_distribution.install_verifier.schedule_install_projection",
                         lambda *args, **kwargs: None)
     event = batch.BaseEvent(id="evt-surface-1", type="track", timestamp="2026-12-01T10:00:00+00:00",
@@ -163,6 +169,7 @@ async def _ingest_one(monkeypatch, surface_registry):
     assert response.accepted == 1
     published = producer.batches[0][0].payload
     assert bronze_rows[0] is published
+    assert proposals == [("t1", surface_registry, "shop.example.com")]
     return published
 
 
@@ -179,3 +186,65 @@ async def test_v1_batch_stamps_the_published_and_bronze_payload(monkeypatch):
 async def test_v1_batch_without_a_registry_adds_nothing(monkeypatch):
     published = await _ingest_one(monkeypatch, None)
     assert "tenant_surface" not in published["context"]
+
+
+class _SavingStore:
+    def __init__(self, registry, fail=False):
+        self.registry, self.fail, self.saves = registry, fail, []
+
+    async def load(self, tenant_id):
+        return self.registry
+
+    async def save(self, before, after):
+        if self.fail:
+            raise assignment.TenantSurfaceError("claimed by another tenant")
+        self.saves.append(after)
+        self.registry = after
+        return after
+
+
+@pytest.fixture(autouse=False)
+def fresh_proposals(monkeypatch):
+    monkeypatch.setattr(assignment, "_PROPOSED", set())
+
+
+def test_an_unheld_site_key_is_proposed_once_with_a_kind_from_the_platform(fresh_proposals):
+    registry = _registry()
+    store = _SavingStore(registry)
+    sid = asyncio.run(assignment.propose_from_ingestion(
+        "t1", registry, declared_site="app.example.com", credential_platform="ios", at=T0,
+        store_factory=lambda: store))
+    assert sid == "ts_app_example_com"
+    proposed = store.registry.require(sid)
+    assert (proposed.state, proposed.kind, proposed.environment) == ("proposed", "mobile_app", "live")
+    again = asyncio.run(assignment.propose_from_ingestion(
+        "t1", registry, declared_site=" app.example.com ", credential_platform="ios", at=T0,
+        store_factory=lambda: store))
+    assert again is None and len(store.saves) == 1
+    assert assignment.proposal_kind("web") == "web_storefront"
+
+
+def test_held_retired_or_missing_keys_are_never_proposed(fresh_proposals):
+    registry = _registry()
+    retired = registry.retire("ts_shop_example_com")
+    store = _SavingStore(retired)
+    for site in ("shop.example.com", None, "  "):
+        assert asyncio.run(assignment.propose_from_ingestion(
+            "t1", retired, declared_site=site, credential_platform=None, at=T0,
+            store_factory=lambda: store)) is None
+    assert asyncio.run(assignment.propose_from_ingestion(
+        "t1", None, declared_site="new.example.com", credential_platform=None, at=T0,
+        store_factory=lambda: store)) is None
+    assert store.saves == []
+
+
+def test_a_failed_proposal_never_raises_and_a_later_batch_retries(fresh_proposals):
+    registry = _registry()
+    store = _SavingStore(registry, fail=True)
+    assert asyncio.run(assignment.propose_from_ingestion(
+        "t1", registry, declared_site="new.example.com", credential_platform=None, at=T0,
+        store_factory=lambda: store)) is None
+    store.fail = False
+    assert asyncio.run(assignment.propose_from_ingestion(
+        "t1", registry, declared_site="new.example.com", credential_platform=None, at=T0,
+        store_factory=lambda: store)) == "ts_new_example_com"

@@ -51,11 +51,11 @@ source_hashes:
   "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
   "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
   "services/api/identity/": "sha256:c4afc9588204f581a8a6d629d826061e2d41999cd1636f5b265dfb7f2a84b3d3"
-  "services/api/ingestion/": "sha256:c53e92681d76ab0ebf57042b8cb2629afbb10909380404db1a69660ec880f76a"
+  "services/api/ingestion/": "sha256:348d7db541ad53c7301459806e9f9688e2863453a6be40c02b5527872bfaa9ee"
   "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
   "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:e9fd636d416908c41b6825cfe9dd45029eab1d736743df1867a7845773ba155b"
+  "services/api/tenancy/": "sha256:89e6c2a0c87dd6258521155cd7a01105b97144669be3e01ba4c62b01faf231b4"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
 ---
@@ -4544,6 +4544,22 @@ up the change within the TTL. When the registry cannot be read, nothing is
 stamped and `tenant_surface_registry_unreadable_total` is incremented, so an
 event stays unassigned rather than being assigned wrongly. With the flag off,
 events carry no `tenant_surface` and the registry is never read.
+
+**Auto-proposal.** When a batch arrives on a bound site key that no surface has
+ever held, ingestion proposes a surface for it: state `proposed`, environment
+`live`, and kind `mobile_app` for an iOS, Android, React Native or Flutter key,
+otherwise `web_storefront`. The tenant then only confirms, renames or merges it.
+
+- A page host is client-reported, so it never creates a surface.
+- A retired or merged surface keeps its identifiers, so a retired key is not
+  proposed again.
+- Each process tries a key once.
+- A failed proposal (for example, the key is claimed by another tenant)
+  never fails ingestion. It is counted in
+  `tenant_surface_proposal_failed_total`, and a later batch tries again.
+
+Events in the batch that triggered the proposal stay `unresolved`. The backfill
+job corrects them.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

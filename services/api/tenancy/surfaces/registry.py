@@ -132,6 +132,12 @@ class SurfaceRegistry:
                 return surface.tenant_surface_id
         return None
 
+    def ever_held(self, identifier_type: str, value: str) -> bool:
+        """Whether any surface, in any state and at any date, has held this identifier."""
+        normalized = normalize_identifier(identifier_type, value)
+        return any(i.identifier_type == identifier_type and i.value == normalized
+                   for s in self.surfaces for i in s.identifiers)
+
     def errors(self, foreign_claims: Iterable[tuple[str, str]] = ()) -> list[str]:
         return validate_registry(self.tenant_id, self.surfaces, foreign_claims=foreign_claims)
 

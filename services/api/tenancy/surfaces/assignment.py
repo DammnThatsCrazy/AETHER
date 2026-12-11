@@ -16,6 +16,12 @@ Identifiers read from an SDK event:
 A request origin is never used. When the registry cannot be read, nothing is
 stamped (the observation stays unassigned, never wrongly assigned), and the
 miss is counted.
+
+Auto-proposal: a bound site key that no surface has ever held is proposed once
+(state ``proposed``) so a tenant only has to confirm it. Only the server-bound
+site key is proposed; a client-reported page host never creates a surface. A
+retired or merged surface keeps its identifiers, so a retired key is not
+proposed again.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 from shared.logger.logger import get_logger, metrics
-from shared.tenant_surfaces.contracts import TenantSurfaceError, assign_tenant_surface
+from shared.tenant_surfaces.contracts import TenantSurfaceError, assign_tenant_surface, normalize_identifier
 from tenancy.surfaces.registry import SurfaceRegistry, TenantSurfaceStore
 
 logger = get_logger("aether.tenant_surfaces.assignment")
@@ -133,7 +139,62 @@ def invalidate_registry(tenant_id: str) -> None:
     _CACHE.invalidate(tenant_id)
 
 
+_MOBILE_PLATFORMS = frozenset({"ios", "android", "react_native", "react-native", "flutter"})
+_PROPOSED: set[tuple[str, str]] = set()
+MAX_PROPOSAL_MEMORY = 10_000
+
+
+def proposal_kind(credential_platform: Optional[str]) -> str:
+    return "mobile_app" if (credential_platform or "").lower() in _MOBILE_PLATFORMS else "web_storefront"
+
+
+async def propose_from_ingestion(
+    tenant_id: str,
+    registry: Optional[SurfaceRegistry],
+    *,
+    declared_site: Optional[str],
+    credential_platform: Optional[str],
+    at: datetime,
+    store_factory: Callable[[], Any] = TenantSurfaceStore,
+) -> Optional[str]:
+    """Propose a surface for a bound site key no surface has held; returns the new id, else None.
+
+    Runs at most once per (tenant, key) per process and never raises: a failed
+    proposal is counted and retried by a later batch in another process.
+    """
+    site = (declared_site or "").strip()
+    if registry is None or not site:
+        return None
+    try:
+        if registry.ever_held("sdk_key", site):
+            return None
+        memo = (tenant_id, normalize_identifier("sdk_key", site))
+    except TenantSurfaceError:
+        return None
+    if memo in _PROPOSED:
+        return None
+    if len(_PROPOSED) >= MAX_PROPOSAL_MEMORY:
+        _PROPOSED.clear()
+    _PROPOSED.add(memo)
+    store = store_factory()
+    try:
+        current = await store.load(tenant_id)
+        if current.ever_held("sdk_key", site):
+            return None
+        after, sid = current.propose("sdk_key", site, kind=proposal_kind(credential_platform),
+                                     environment="live", observed_at=at)
+        await store.save(current, after)
+    except Exception as exc:  # noqa: BLE001 - ingestion never fails on a proposal
+        _PROPOSED.discard(memo)
+        metrics.increment("tenant_surface_proposal_failed_total", labels={"tenant_id": tenant_id})
+        logger.info("tenant surface proposal skipped tenant=%s error=%s", tenant_id, type(exc).__name__)
+        return None
+    invalidate_registry(tenant_id)
+    metrics.increment("tenant_surface_proposed_total", labels={"tenant_id": tenant_id, "source": "ingestion"})
+    return sid
+
+
 __all__ = [
-    "CACHE_TTL_SECONDS", "RegistryCache", "invalidate_registry", "observed_identifiers",
-    "registry_for_ingestion", "stamp_tenant_surface", "surfaces_enabled",
+    "CACHE_TTL_SECONDS", "RegistryCache", "invalidate_registry", "observed_identifiers", "propose_from_ingestion",
+    "proposal_kind", "registry_for_ingestion", "stamp_tenant_surface", "surfaces_enabled",
 ]

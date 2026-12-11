@@ -40,7 +40,11 @@ from shared.common.common import (
 )
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
-from tenancy.surfaces.assignment import registry_for_ingestion, stamp_tenant_surface
+from tenancy.surfaces.assignment import (
+    propose_from_ingestion,
+    registry_for_ingestion,
+    stamp_tenant_surface,
+)
 from dependencies.providers import get_producer, get_registry
 
 from ingestion.ingestion.generated_registry import (
@@ -687,6 +691,9 @@ async def ingest_events(
         from ingestion.sdk_distribution.install_verifier import schedule_install_projection
 
         schedule_install_projection(tenant_id, accepted_raw, declared_site)
+        # WO-15: a bound site key no surface has held becomes a proposal.
+        await propose_from_ingestion(tenant_id, surface_registry, declared_site=declared_site,
+                                     credential_platform=credential_platform, at=received_dt)
 
     # ── Atomic idempotency claim AFTER Bronze write, BEFORE bus publish ───
     # Build a lookup from event_id → index in results so we can update in-place.
@@ -1032,6 +1039,10 @@ async def _ingest_batch_v2(
 
             schedule_install_projection(
                 tenant.tenant_id, accepted_payloads, declared_site
+            )
+            await propose_from_ingestion(
+                str(tenant.tenant_id), surface_registry, declared_site=declared_site,
+                credential_platform=getattr(tenant, "credential_platform", None), at=received_dt,
             )
 
     n_accepted = sum(1 for r in results if r.status == "accepted")
