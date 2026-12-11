@@ -187,3 +187,41 @@ async def with_episode_surfaces(result: Any, tenant_id: str) -> Any:
     sections = [s.model_copy(update={"content": new_content}) if s is timeline_section else s
                 for s in result.sections]
     return result.model_copy(update={"sections": sections})
+
+
+async def cite_item_surfaces(sections: list[Any], tenant_id: str, *, section_id: str, list_key: str,
+                             event_key: str) -> list[Any]:
+    """Add the effective surface to each item of one section that names a source event.
+
+    Used where a projection cites observations by event id (Relationship 360's
+    ledger timeline). Items without an event id get ``tenantSurfaceId: null``.
+    Unchanged when the feature is off.
+    """
+    from tenancy.surfaces.assignment import surfaces_enabled
+
+    if not surfaces_enabled():
+        return sections
+    target = next((s for s in sections if s.id == section_id), None)
+    content = target.content if target is not None else None
+    items = content.get(list_key) if isinstance(content, dict) else None
+    if not isinstance(items, list) or not items:
+        return sections
+    ids = [str(i[event_key]) for i in items if isinstance(i, dict) and i.get(event_key)]
+    try:
+        effective = await effective_surfaces(tenant_id, await analytics_rows_for_events(tenant_id, ids))
+    except Exception:  # noqa: BLE001 - the read stands; the citation is marked unavailable
+        metrics.increment("tenant_surface_projection_read_failed_total")
+        effective = None
+    new_items = []
+    for item in items:
+        if not isinstance(item, dict):
+            new_items.append(item)
+            continue
+        if effective is None:
+            new_items.append({**item, "tenantSurfaceId": None, "tenantSurfaceReason": "assignments_unavailable"})
+            continue
+        assignment = effective.get(str(item.get(event_key))) if item.get(event_key) else None
+        new_items.append({**item, "tenantSurfaceId": (assignment or {}).get("id"),
+                          "tenantSurfaceStatus": (assignment or {}).get("status")})
+    new_content = {**content, list_key: new_items}
+    return [s.model_copy(update={"content": new_content}) if s is target else s for s in sections]

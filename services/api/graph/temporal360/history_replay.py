@@ -294,6 +294,8 @@ class SubjectEvent:
     to_vertex_id: Optional[str] = None
     changed: Optional[dict[str, dict[str, Any]]] = None
     reason: Optional[str] = None
+    #: The observation that caused the mutation, when the ledger row names one.
+    source_event_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -593,6 +595,7 @@ class GraphHistoryReplay:
                 aggregate_id=str(row.get("aggregate_id") or ""),
                 mutation_id=str(row.get("mutation_id") or ""),
                 valid_from=row.get("valid_from"),
+                source_event_id=(str(row["source_event_id"]) if row.get("source_event_id") else None),
             )
 
             if kind == "node" and payload.get("vertex_id") == subject_id:

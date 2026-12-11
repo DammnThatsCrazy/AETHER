@@ -188,3 +188,30 @@ async def test_episode_timeline_is_unchanged_when_off(monkeypatch):
     monkeypatch.setattr(assignment, "registry_for_ingestion", off)
     result = _Result([_Section("timeline", {"timeline": [{"episodeId": "ep1", "evidenceRefs": []}]})])
     assert await projection.with_episode_surfaces(result, TENANT) == result
+
+
+# ── Relationship 360 (2f) ───────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_relationship_timeline_cites_each_source_event_surface():
+    from repositories.repos import analytics_event_record_id
+
+    events = AnalyticsRepository(None)._events
+    await events.insert(analytics_event_record_id(TENANT, "e1"), _row("e1", US))
+    items = [{"mutationId": "m1", "sourceEventId": "e1"}, {"mutationId": "m2", "sourceEventId": None}]
+    sections = [_Section("timeline", {"events": items}), _Section("state", {})]
+    out = await projection.cite_item_surfaces(sections, TENANT, section_id="timeline",
+                                              list_key="events", event_key="sourceEventId")
+    cited = out[0].content["events"]
+    assert cited[0]["tenantSurfaceId"] == US and cited[0]["tenantSurfaceStatus"] == "resolved"
+    assert cited[1]["tenantSurfaceId"] is None
+    assert out[1] is sections[1]
+
+
+@pytest.mark.asyncio
+async def test_relationship_citations_are_unchanged_when_off(monkeypatch):
+    monkeypatch.setattr(assignment, "surfaces_enabled", lambda: False)
+    sections = [_Section("timeline", {"events": [{"sourceEventId": "e1"}]})]
+    assert await projection.cite_item_surfaces(sections, TENANT, section_id="timeline", list_key="events",
+                                               event_key="sourceEventId") is sections
