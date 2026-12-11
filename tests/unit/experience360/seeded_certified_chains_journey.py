@@ -301,6 +301,19 @@ def _journey() -> dict:
             frames[f"{surface}:{subject}"] = _slots(frame)
         out["profile_id"] = profile_id
         out["frames"] = frames
+
+        # Decision 7: a suspicious-activity finding for the person shows evidence
+        # and competing hypotheses, never a verdict; only a named reviewer with
+        # evidence records a conclusion, and it never edits the observations.
+        finding = call("POST", f"{PREFIX}/findings", {"principal_entity_id": PERSON})
+        out["finding"] = finding
+        if finding.get("finding_id"):
+            fid = finding["finding_id"]
+            unevidenced = client.post(f"{PREFIX}/findings/{fid}/review", json={"conclusion": "malicious"})
+            out["finding_review_without_evidence"] = unevidenced.status_code
+            out["finding_reviewed"] = call("POST", f"{PREFIX}/findings/{fid}/review", {
+                "conclusion": "needs_more_evidence", "note": "seeded review"})
+            out["finding_listed"] = call("GET", f"{PREFIX}/findings?principal_entity_id={PERSON}")
     out["steps"] = steps
     return out
 

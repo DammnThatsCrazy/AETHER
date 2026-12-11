@@ -37,7 +37,7 @@ source_hashes:
   "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
-  "services/api/actions/agent_correlation/routes.py": "sha256:4a28cb799c565b72d5ff9173e3f360c5d07959b94d37119d7b13339b7959c746"
+  "services/api/actions/agent_correlation/routes.py": "sha256:b39a1fff02f7bea98246dfea994e6e2a5c55fddb72d4fa0b77003a8fee2ab699"
   "services/api/actions/agent_correlation/service.py": "sha256:5c23fa1f216554248651e0381a262d92401ccac3179465a75e08a2381727fa7c"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
@@ -274,6 +274,8 @@ tenant-scoped through the authenticated tenant context and observation-only.
 | `PUT /account-bindings/{family}` | Declare the tenant's account for a provider family (scopes agent-side object IDs) |
 | `GET /tasks/{task_ref}/chain`, `GET /observations/{id}/chain` | The evidence-graded chain: observations in time order, proven links, unproven links, and gaps |
 | `GET /timeline` | The WO-13 person (or agent) timeline built over these chains: proven links, candidates and gaps side by side |
+| `POST /findings`, `GET /findings`, `GET /findings/{finding_id}` | WO-13 suspicious-activity findings for a person: evidence and open competing hypotheses labelled `unusual` or `unexplained`, never a verdict |
+| `POST /findings/{finding_id}/review` | A named admin reviewer records a conclusion; `malicious` and `benign` need evidence, and observations never change |
 | `GET /catalog` | Mapped providers, kinds, and roles; whether token issuance is available |
 | `POST /mcp` | MCP endpoint (JSON-RPC 2.0, streamable HTTP with JSON responses) |
 

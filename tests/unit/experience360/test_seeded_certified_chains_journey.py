@@ -181,3 +181,34 @@ def test_an_agent_without_risk_signals_asserts_no_findings(journey):
     slot = _slot(journey, f"agent360:{SHOPPER}", "risk_summary")
     assert "risk360.evidence" not in slot["sections"]
     assert "risk_assessment" not in slot["claimKinds"]
+
+
+def test_the_finding_shows_evidence_and_hypotheses_without_a_verdict(journey):
+    finding = journey["finding"]
+    assert finding["state"] == "open" and finding["verdict"] is None
+    assert finding["source_completeness"] == {"lineage": "available", "risk_signals": "available",
+                                              "timeline": "available"}
+    labels = {(o["kind"], o["label"]) for o in finding["observations"]}
+    # Claude's crosswalked low tool success is unusual; records near in time but
+    # not linked are unexplained. Neither is called malicious.
+    assert ("risk_signal", "unusual") in labels
+    assert ("near_in_time_not_linked", "unexplained") in labels
+    assert {label for _, label in labels} <= {"unusual", "unexplained"}
+    for observation in finding["observations"]:
+        assert observation["evidence_refs"]
+        if observation["kind"] == "risk_signal":
+            assert observation["agents"] == [CLAUDE]
+    ids = {o["observation_id"] for o in finding["observations"]}
+    assert finding["competing_hypotheses"]
+    assert all(h["state"] == "open" and set(h["supporting_observations"]) <= ids
+               for h in finding["competing_hypotheses"])
+    assert {a["agent_entity_id"] for a in finding["actions"]} == {CLAUDE, SHOPPER}
+
+
+def test_only_an_evidenced_named_review_concludes_and_observations_never_change(journey):
+    assert journey["finding_review_without_evidence"] == 422
+    reviewed = journey["finding_reviewed"]
+    assert reviewed["review"]["conclusion"] == "needs_more_evidence"
+    assert reviewed["review"]["reviewer"] and reviewed["review"]["observations_changed"] is False
+    assert reviewed["observations"] == journey["finding"]["observations"] and reviewed["verdict"] is None
+    assert [f["finding_id"] for f in journey["finding_listed"]["items"]] == [journey["finding"]["finding_id"]]

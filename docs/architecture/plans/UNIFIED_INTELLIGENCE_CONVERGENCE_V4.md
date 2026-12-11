@@ -77,7 +77,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-10 | Kyber lineage investigations, historical parity, source-to-projection diagnosis, correction progress, fleet observability | Kyber | P1 | done — Graph History page (fleet and tenant parity, gateway mode, checkpoints, queue a run); lineage fleet status per tenant; lineage investigation workflow (frozen read, hypotheses per cluster, reviewer conclusions that never change the projection; confirming needs evidence); correction progress and automated labels; source-to-projection diagnosis through the governed coverage and source reads (WO-09) |
 | WO-11 | Hosted staging setup, W3 real-tenant certification, cross-tenant denial, host compatibility, npm distribution | Access Kit | P1 | partial — conformance in CI; hosted enablement and npm release are release decisions |
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
-| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section and the behaviour-fact crosswalk built; the suspicious-activity finding next (see build status below) |
+| WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | in progress — design decisions recorded 2026-12-10; shared timeline built and served in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers, the verified wallet scope, the seeded certified chains and the timeline's own 360 section, the behaviour-fact crosswalk and the suspicious-activity finding built; the narrowed bring-your-own-model query next (see build status below) |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
@@ -233,10 +233,23 @@ Next, in order:
    `risk_summary`, and the shopping agent shows no risk content.
    `risk_summary` stays `degraded` while the capability profile's scope is
    unknown (a separate gap).
-4. **Suspicious-activity finding** (decision 7): lineage, shared
-   infrastructure, actions, evidence and competing hypotheses as "unusual" or
-   "unexplained", built from the timeline and the risk fan-out. Only a
-   reviewer can record a conclusion.
+4. **Suspicious-activity finding** (decision 7): built.
+   `actions/agent_attribution/finding.py` composes the lineage investigation
+   read, the shared timeline and each timeline agent's Risk360 signals into
+   observations labelled only "unusual" (agent risk signals, authority
+   crossings, a revoked agent still active, shared-infrastructure clusters,
+   fan-out indicators) or "unexplained" (unresolved agents, reported but
+   unverified rows, near-in-time rows), each citing its evidence, with at
+   least two open competing hypotheses per kind. `verdict` is always null and
+   failed reads are named in `source_completeness`. Nothing observed is
+   returned, never stored, and is not a clearance. Served at
+   `/v1/observability/agent/correlation/findings`; a review needs `admin` and
+   a named person, `malicious` and `benign` need evidence, and a review never
+   edits the observations. Stored in `agent_suspicious_activity_findings`,
+   erased with the lineage DSR plane. The seeded chains journey asserts it:
+   Claude's crosswalked low tool success is "unusual", the near-in-time
+   records are "unexplained", an unevidenced `malicious` review is refused
+   and a recorded review leaves the observations unchanged.
 5. **Bring-your-own-model query, narrowed** (decision 4): restrict it to
    read-only investigation of this graph through the same governed reads, with
    no writes and no new data access.

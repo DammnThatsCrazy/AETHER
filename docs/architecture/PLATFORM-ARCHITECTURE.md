@@ -920,6 +920,12 @@ Profile 360 shows it for the person across their agents, bound to the
 agent, bound to `actor_attribution`. Each section cites only proven rows as
 evidence and routes one observed claim to its slot
 (`actions/agent_attribution`).
+A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
+composes the lineage investigation read, that timeline and each agent's Risk360
+signals into observations labelled only `unusual` or `unexplained`, each with
+its evidence and open competing hypotheses, and never a verdict. Only an
+authenticated admin reviewer records a conclusion; `malicious` and `benign`
+need evidence and never edit the observations.
 
 Signals360 `quality` now separately reads a current tenant/site installation
 record for an accepted SDK observation carrying the authenticated server-stamped
