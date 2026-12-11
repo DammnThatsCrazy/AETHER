@@ -50,11 +50,12 @@ async def verified_wallet_proof(evidence_repo: Any, tenant_id: str, link: Any) -
 
     The one rule every reader of wallet control applies: an active
     ``wallet_proof`` link of this tenant whose ``wallet_ownership_verified``
-    evidence is still active, hashes to the link's address and namespace, and
+    evidence is still active and unexpired, hashes to the link's address and namespace, and
     is bound to the link's subject. Any unreadable part verifies nothing.
     """
     from identity.identity.hashing import decrypt_wallet_subject_binding, hash_wallet
     from identity.identity.models import VerificationEvidenceStatus, VerificationEvidenceType
+    from shared.common.common import parse_iso, utc_now
 
     try:
         method = str(getattr(link.method, "value", link.method))
@@ -74,6 +75,11 @@ async def verified_wallet_proof(evidence_repo: Any, tenant_id: str, link: Any) -
             or row.get("status") != VerificationEvidenceStatus.ACTIVE.value
             or row.get("identifier_hash") != hash_wallet(link.account_ref, namespace)
         ):
+            return False
+        expires_at = row.get("expires_at")
+        # A stored ``active`` status can outlive its expiry; a malformed
+        # expiry raises and fails closed below.
+        if expires_at and utc_now() >= parse_iso(str(expires_at)):
             return False
         ciphertext = str(row.get("subject_hint_ciphertext") or "")
         bound = decrypt_wallet_subject_binding(ciphertext, tenant_id) if ciphertext else ""

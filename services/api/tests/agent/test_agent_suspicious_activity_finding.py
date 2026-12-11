@@ -27,9 +27,21 @@ class _Repo:
     async def delete(self, key):
         return self.rows.pop(key, None) is not None
 
-    async def find_many(self, filters=None, limit=100):
-        return [r for r in self.rows.values()
-                if not filters or all(r.get(k) == v for k, v in filters.items())][:limit]
+    async def replace_if_matches(self, key, row, tenant_id, expected):
+        current = self.rows.get(key)
+        if current is None or current.get("tenant_id") != tenant_id:
+            return False
+        if any(current.get(k) != v for k, v in expected.items()):
+            return False
+        self.rows[key] = dict(row)
+        return True
+
+    async def find_many(self, filters=None, limit=100, offset=0, sort_by=None, sort_order="desc"):
+        rows = [r for r in self.rows.values()
+                if not filters or all(r.get(k) == v for k, v in filters.items())]
+        if sort_by:
+            rows.sort(key=lambda r: str(r.get(sort_by)), reverse=sort_order == "desc")
+        return rows[offset:offset + limit]
 
 
 class _Lineage:
@@ -181,6 +193,41 @@ async def test_malicious_needs_evidence_and_never_edits_observations(monkeypatch
     again = await F.review_finding(TENANT, finding["finding_id"], conclusion="needs_more_evidence",
                                    reviewer="user-2", repo=repo)
     assert again["state"] == "open" and len(again["reviews"]) == 2
+
+
+async def test_concurrent_reviews_both_persist(monkeypatch):
+    """A reviewer who read a stale finding retries instead of overwriting another's conclusion."""
+    repo = _Repo()
+    finding = await _open(monkeypatch, repo=repo)
+    fid = finding["finding_id"]
+    stale = dict(repo.rows[fid])
+    real_get = F.get_finding
+    reads = {"n": 0}
+
+    async def first_read_is_stale(tenant_id, finding_id, *, repo=None):
+        reads["n"] += 1
+        if reads["n"] == 1:
+            # Another reviewer concludes between this read and the write.
+            current = repo.rows[fid]
+            repo.rows[fid] = {**current, "reviews": [{"reviewer": "user-2", "conclusion": "dismissed"}],
+                              "review_revision": 1}
+            return dict(stale)
+        return await real_get(tenant_id, finding_id, repo=repo)
+
+    monkeypatch.setattr(F, "get_finding", first_read_is_stale)
+    saved = await F.review_finding(TENANT, fid, conclusion="needs_more_evidence", reviewer="user-1", repo=repo)
+    reviewers = [r["reviewer"] for r in repo.rows[fid]["reviews"]]
+    assert reviewers == ["user-2", "user-1"] and saved["review_revision"] == 2
+
+
+async def test_erasure_reads_every_page(monkeypatch):
+    repo = _Repo()
+    monkeypatch.setattr(F, "_ERASE_PAGE", 2)
+    for i in range(5):
+        repo.rows[f"asaf_{i}"] = {"id": f"asaf_{i}", "tenant_id": TENANT,
+                                  "principal_entity_id": PERSON if i % 2 == 0 else "other"}
+    assert await F.erase_findings(TENANT, [PERSON], repo=repo) == 3
+    assert sorted(repo.rows) == ["asaf_1", "asaf_3"]
 
 
 async def test_findings_are_tenant_scoped(monkeypatch):

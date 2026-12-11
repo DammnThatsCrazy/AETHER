@@ -59,7 +59,8 @@ async def canonical_agent_for_runtime_ref(
     """The canonical Agent exactly bound to this runtime reference, or ``None``.
 
     ``None`` covers no binding, a reference bound to several canonical Agents,
-    and a canonical Agent bound to several runtime references. Read errors
+    a canonical Agent bound to several runtime references, and a binding scan
+    that reached its cap (more rows than ``_SCAN``), which could hide either. Read errors
     propagate: the caller decides how to report them.
     """
     if not tenant_id or not agent_ref:
@@ -70,23 +71,30 @@ async def canonical_agent_for_runtime_ref(
         )
 
         repo = AgentDeploymentIdentityBindingRepository()
+    forward_rows = await repo.find_many(
+        filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"},
+        limit=_SCAN + 1,
+    )
+    if len(forward_rows or []) > _SCAN:
+        # An incomplete scan could hide a binding to another canonical Agent.
+        return None
     forward = [
-        row for row in _active(await repo.find_many(
-            filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"},
-            limit=_SCAN,
-        ), tenant_id)
+        row for row in _active(forward_rows, tenant_id)
         if row["source_agent_ref"] == agent_ref
     ]
     canonicals = {row["canonical_agent_entity_id"] for row in forward}
     if len(canonicals) != 1:
         return None
     canonical = next(iter(canonicals))
+    back_rows = await repo.find_many(
+        filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical,
+                 "status": "active"},
+        limit=_SCAN + 1,
+    )
+    if len(back_rows or []) > _SCAN:
+        return None
     back = [
-        row for row in _active(await repo.find_many(
-            filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical,
-                     "status": "active"},
-            limit=_SCAN,
-        ), tenant_id)
+        row for row in _active(back_rows, tenant_id)
         if row["canonical_agent_entity_id"] == canonical
     ]
     if {row["source_agent_ref"] for row in back} != {agent_ref}:

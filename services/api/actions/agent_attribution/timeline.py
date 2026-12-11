@@ -264,20 +264,24 @@ def _append_task_rows(
             "wallets": _wallet_usage(node.get("actor_refs") or [], wallets),
         })
 
-    listed: set[str] = set()
+    # One row per outside record, from its strongest link: an object-reference
+    # candidate outranks a time-only match to another record of the chain.
+    strongest: dict[str, tuple[dict[str, Any], str, bool]] = {}
     for link in chain.get("unproven_links") or []:
         # A rejected verdict decided the two records are not related (for
         # example, they carry different tasks' tokens): it is no candidate.
         if link.get("status") == "rejected":
             continue
         inside, outside = (link["from"], link["to"]) if link["from"] in nodes else (link["to"], link["from"])
-        # A record already proven in this chain is shown once, as proven, and
-        # an unlinked record near several of the chain's records is listed once.
-        if outside in proven_ids or outside in listed:
+        # A record already proven in this chain is shown once, as proven.
+        if outside in proven_ids:
             continue
-        listed.add(outside)
-        node = nodes.get(outside) or {}
         near = link.get("key_kind") == "time_window" or link.get("evidence_class") == "TEMPORALLY_CORRELATED"
+        held = strongest.get(outside)
+        if held is None or (held[2] and not near):
+            strongest[outside] = (link, inside, near)
+    for outside, (link, inside, near) in strongest.items():
+        node = nodes.get(outside) or {}
         timeline.rows.append({
             **base,
             "row_id": f"verdict:{link['verdict_id']}",

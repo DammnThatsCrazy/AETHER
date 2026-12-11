@@ -245,6 +245,10 @@ def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[st
     }
 
 
+_REVIEW_ATTEMPTS = 5
+_ERASE_PAGE = 1_000
+
+
 class SuspiciousActivityFindingRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("agent_suspicious_activity_findings")
@@ -301,7 +305,7 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
         return finding
     finding_id = f"asaf_{uuid.uuid4().hex[:16]}"
     finding.update({"id": finding_id, "finding_id": finding_id, "opened_by": opened_by,
-                    "opened_at": _now(), "stored": True})
+                    "opened_at": _now(), "stored": True, "review_revision": 0})
     await (repo or SuspiciousActivityFindingRepository()).insert(finding_id, finding)
     return finding
 
@@ -343,11 +347,24 @@ async def review_finding(tenant_id: str, finding_id: str, *, conclusion: str, re
         "claim_state": "reviewer_asserted" if conclusion in EVIDENCED_CONCLUSIONS else "reviewed",
         "observations_changed": False,
     }
-    finding["reviews"] = [*(finding.get("reviews") or []), review][-MAX_ITEMS:]
-    finding["review"] = review
-    finding["state"] = "open" if conclusion == "needs_more_evidence" else "concluded"
-    await repo.update(finding_id, finding)
-    return finding
+    # Append under compare-and-set on ``review_revision``: two reviewers who
+    # read the same finding cannot both write, so no conclusion is lost.
+    for _ in range(_REVIEW_ATTEMPTS):
+        revision = int(finding.get("review_revision") or 0)
+        updated = {
+            **finding,
+            "reviews": [*(finding.get("reviews") or []), review][-MAX_ITEMS:],
+            "review": review,
+            "state": "open" if conclusion == "needs_more_evidence" else "concluded",
+            "review_revision": revision + 1,
+        }
+        if await repo.replace_if_matches(finding_id, updated, tenant_id,
+                                         {"review_revision": revision}):
+            return updated
+        finding = await get_finding(tenant_id, finding_id, repo=repo)
+        if finding is None:
+            raise LookupError("finding not found")
+    raise FindingError("the finding changed while saving the conclusion; retry")
 
 
 async def erase_findings(tenant_id: str, refs: Any, *, repo: Any = None) -> int:
@@ -356,15 +373,26 @@ async def erase_findings(tenant_id: str, refs: Any, *, repo: Any = None) -> int:
     if not wanted:
         return 0
     repo = repo or SuspiciousActivityFindingRepository()
+    # Read every page first, then delete, so deletions never shift the pages.
+    doomed: list[str] = []
+    offset = 0
+    while True:
+        page = await repo.find_many(filters={"tenant_id": tenant_id}, limit=_ERASE_PAGE,
+                                    offset=offset, sort_by="id", sort_order="asc")
+        for finding in page:
+            if finding.get("tenant_id") != tenant_id:
+                continue
+            named = {finding.get("principal_entity_id")} | {
+                agent for o in finding.get("observations") or [] for agent in o.get("agents") or []} | {
+                row.get("agent_entity_id") for row in finding.get("actions") or [] if isinstance(row, dict)}
+            if named & wanted:
+                doomed.append(finding["id"])
+        if len(page) < _ERASE_PAGE:
+            break
+        offset += _ERASE_PAGE
     deleted = 0
-    for finding in await repo.find_many(filters={"tenant_id": tenant_id}, limit=10_000):
-        if finding.get("tenant_id") != tenant_id:
-            continue
-        named = {finding.get("principal_entity_id")} | {
-            agent for o in finding.get("observations") or [] for agent in o.get("agents") or []} | {
-            row.get("agent_entity_id") for row in finding.get("actions") or [] if isinstance(row, dict)}
-        if named & wanted:
-            await repo.delete(finding["id"])
+    for finding_id in doomed:
+        if await repo.delete(finding_id):
             deleted += 1
     return deleted
 

@@ -104,6 +104,24 @@ async def test_a_runtime_ref_bound_to_two_canonical_agents_stays_a_source_ref():
 
 
 @pytest.mark.asyncio
+async def test_a_binding_scan_past_its_cap_fails_closed():
+    """Five bindings to one Agent must not hide a sixth to another Agent."""
+    for i in range(5):
+        await _bind(namespace=f"ns-{i}")
+    assert await canonical_agent_for_runtime_ref(T, RUNTIME) is not None
+    await _bind(canonical="agent-other", namespace="ns-5")
+    assert await canonical_agent_for_runtime_ref(T, RUNTIME) is None
+
+
+@pytest.mark.asyncio
+async def test_a_reverse_scan_past_its_cap_fails_closed():
+    await _bind()
+    for i in range(5):
+        await _bind(ref=f"claude-src-{i}", namespace=f"ns-{i}")
+    assert await canonical_agent_for_runtime_ref(T, RUNTIME) is None
+
+
+@pytest.mark.asyncio
 async def test_a_binding_in_another_tenant_never_resolves():
     await _bind()
     assert await canonical_agent_for_runtime_ref("tenant-other", RUNTIME) is None

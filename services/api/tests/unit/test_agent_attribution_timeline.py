@@ -229,6 +229,18 @@ def test_an_unlinked_record_near_several_chain_records_is_listed_once() -> None:
     assert [r["row_id"] for r in nearby] == ["verdict:v4"]
 
 
+def test_an_object_reference_candidate_outranks_an_earlier_time_only_match() -> None:
+    reads = FakeReads()
+    # hl:fill:2 is near in time to hl:fill:1 (v4, listed first) and also
+    # matches a declared object reference from claude:report:1.
+    reads.chains["t-claude"]["unproven_links"].append(
+        _link("v11", "claude:report:1", "hl:fill:2", "candidate", "TENANT_DECLARED",
+              "declared_object_ref"))
+    result = _run(reads, principal_entity_id=PERSON)
+    rows = [r for r in result["rows"] if r.get("observation_id") == "hl:fill:2"]
+    assert [(r["row_id"], r["kind"]) for r in rows] == [("verdict:v11", "candidate_record")]
+
+
 def test_subject_is_required() -> None:
     with pytest.raises(ValueError):
         asyncio.run(build_agent_timeline(T, FakeReads()))
@@ -384,6 +396,8 @@ def test_adapter_wallet_proof_from_another_namespace_is_not_control() -> None:
 @pytest.mark.parametrize("row", [
     _proof_row("0xAAA", status="revoked"),       # proof revoked, link row still active
     _proof_row("0xAAA", status="expired"),
+    {**_proof_row("0xAAA"), "expires_at": "2000-01-01T00:00:00+00:00"},  # stored active, but expired
+    {**_proof_row("0xAAA"), "expires_at": "not-a-date"},                 # malformed expiry fails closed
     _proof_row("0xFFF"),                         # proof is for another address
     _proof_row("0xAAA", bound="someone-else"),   # proof bound to another subject
     {"tenant_id": T, "evidence_type": "email_verified", "status": "active"},

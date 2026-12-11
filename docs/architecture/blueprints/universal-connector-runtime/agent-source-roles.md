@@ -28,7 +28,7 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "scripts/certify_agent_correlation.py": "sha256:9d0bd1ef8e4e9100182487db07425f4acdb041bb55376b807d9f6dc4e3dcc5af"
-  "services/api/actions/agent_correlation/bindings.py": "sha256:6727b38a5ba4cfac0ef83605a87b45e57dd1f3d07cb9111e9eaba236edfa49f4"
+  "services/api/actions/agent_correlation/bindings.py": "sha256:0f096382374681626761a80e8bc75f086468f8aba0105545936e1542a00cfc4b"
   "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:17f25d536f73928ac18b8d1dfe6e3b7ca76f51e844c09eaf6d597caa5bd0df58"
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
@@ -306,7 +306,8 @@ with no binding for the venue the hash is dropped. Venue fills cannot carry
 an Aether correlation token (a Hyperliquid `cloid` is 16 bytes), so a proven
 venue link needs a verified wallet scope. A wallet is verified (live realm)
 when an active `wallet_proof` venue account link cites
-`wallet_ownership_verified` evidence that is still active, belongs to the
+`wallet_ownership_verified` evidence that is still active and unexpired (a
+past or malformed `expires_at` fails), belongs to the
 tenant, hashes to the link's address and namespace, and is bound to the link's
 subject; the binding's verification ref is `venue_account_link:<link_id>`, and
 the evidence is re-checked on every read. A match on a verified wallet is
