@@ -509,7 +509,7 @@ async def record_action_intent(journey_id: str, request: Request, body: ActionIn
     version_id = str(current.get("journey_version_id") or "")
     steps = await _step_repo.list_by_version(tenant.tenant_id, version_id, limit=201)
     version_steps = {str(step.get("step_id")) for step in steps or []
-                     if step.get("journey_id") == journey_id}
+                     if str(step.get("journey_id") or "") == str(journey_id)}
     cited = list(dict.fromkeys(body.step_ids))
     if not version_id or len(steps or []) > 200 or not set(cited) <= version_steps:
         raise BadRequestError("every cited step must belong to the journey's current version")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -91,6 +92,29 @@ async def test_records_intent_with_server_derived_version_step_evidence_and_acto
     ]
     assert record.evidence_refs[1].source == related_authorities._JOURNEY_STEP_SOURCE
     assert response["data"]["record_id"] == record.record_id
+
+
+@pytest.mark.asyncio
+async def test_postgres_uuid_journey_ids_still_match_the_route_id(monkeypatch):
+    journey_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+
+    class _UuidJourneys:
+        async def get_current(self, tenant_id: str, journey_id: str):
+            return {"journey_id": journey_uuid, "journey_version_id": VERSION,
+                    "is_current": True, "tenant_id": TENANT}
+
+    class _UuidSteps:
+        async def list_by_version(self, tenant_id: str, version_id: str, *, limit: int):
+            return [{"step_id": "step-1", "journey_id": journey_uuid, "tenant_id": TENANT}]
+
+    monkeypatch.setattr(routes, "_journey_repo", _UuidJourneys())
+    monkeypatch.setattr(routes, "_step_repo", _UuidSteps())
+    _Writer.recorded = []
+    _Writer.error = None
+    monkeypatch.setattr(related_authorities, "EpisodeJourneyAuthorityWriter", _Writer)
+
+    await routes.record_action_intent(str(journey_uuid), _request(_Tenant()), _body())
+    assert len(_Writer.recorded) == 1
 
 
 @pytest.mark.asyncio
