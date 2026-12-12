@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:30c0ae360503997750c404e5b798be8c839efb1f2f2064b29976b5ea6d991db9"
+  "services/api/intelligence/pattern_discovery/": "sha256:420e9c0d9bf472dd6fcb85c8a1523bbcf4d9afa8f364b535fc01270709832420"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -185,7 +185,10 @@ detail, graph, entity context, lenses, overlay, stats, "what's new" and the
 three 360 sections. The same holds for `cross_domain` composites with a
 communication member, whether from this run or an earlier one: the composite
 repeats its members' titles, entities and references, so it is stored with
-`communication_derived` and hidden the same way. Its review, curate, promote
+`communication_derived` and hidden the same way. A pattern that a
+communication-derived duplicate was merged into inherits the flag while that
+duplicate's members show through it, across re-detection, and drops it again
+when the duplicate is withdrawn. Its review, curate, promote
 and deprecate calls on one answer `404`. The daily pattern notification goes
 to the ordinary inbox, which needs only `read`, so it counts
 communication-derived patterns without naming them. A run it starts neither reads communication observations nor

@@ -46,7 +46,7 @@ from .contracts import (
     COMMUNICATION_KINDS, DETECTOR_VERSION, MAX_AFFECTED_ENTITIES, PROMOTABLE_STATUSES, REVIEWED_STATUSES,
     STALE_AFTER_RUNS, STATUS_CANDIDATE, STATUS_DEPRECATED, STATUS_DUPLICATE, STATUS_HIDDEN,
     STATUS_SURFACED, STATUS_PROMOTED, SYSTEM_STATUSES, VERDICT_STATUS, RawPattern, content_hash,
-    entity_ref, pattern_id, size_bucket,
+    entity_ref, is_communication_derived, pattern_id, size_bucket,
 )
 
 _VERDICT_TARGETS = frozenset(VERDICT_STATUS.values())
@@ -188,6 +188,7 @@ def merge_redetection(existing: dict[str, Any], fresh: dict[str, Any]) -> dict[s
         record["base_entity_keys"] = list(record.get("affected_entity_keys") or [])
         record["base_entity_count"] = int(record.get("affected_entity_count") or 0)
         record["base_occurrence_count"] = int(record.get("occurrence_count") or 0)
+        record["base_communication_derived"] = bool(record.get("communication_derived"))
         _apply_duplicates(record)
     record["surfaced_at"] = existing.get("surfaced_at")
     record["changed_at"] = now if changed else existing.get("changed_at") or existing.get("created_at")
@@ -378,6 +379,11 @@ def _apply_duplicates(record: dict[str, Any]) -> dict[str, Any]:
     record["affected_entities_truncated"] = len(keys) > MAX_AFFECTED_ENTITIES
     record["entity_kinds"] = sorted({k.split(":", 1)[0] for k in record["affected_entity_keys"]})
     record["occurrence_count"] = base_occ + sum(int(d.get("occurrence_count") or 0) for d in dups)
+    # A merged duplicate's members now show through this record, so its
+    # communication protection does too (WO-15).
+    base_protected = bool(record.get("base_communication_derived", record.get("communication_derived")))
+    record["base_communication_derived"] = base_protected
+    record["communication_derived"] = base_protected or any(is_communication_derived(d) for d in dups)
     return record
 
 
@@ -405,7 +411,10 @@ def remove_duplicate(target: dict[str, Any], duplicate_id: str) -> dict[str, Any
         updated["affected_entities_truncated"] = len(base_keys) > MAX_AFFECTED_ENTITIES
         updated["entity_kinds"] = sorted({k.split(":", 1)[0] for k in updated["affected_entity_keys"]})
         updated["occurrence_count"] = base_occ
-        for key in ("base_entity_keys", "base_entity_count", "base_occurrence_count"):
+        if "base_communication_derived" in updated:
+            updated["communication_derived"] = bool(updated["base_communication_derived"])
+        for key in ("base_entity_keys", "base_entity_count", "base_occurrence_count",
+                    "base_communication_derived"):
             updated.pop(key, None)
     updated["review_history"] = [*updated.get("review_history", []), {
         "decision": "duplicate_withdrawn", "duplicate_pattern_id": duplicate_id, "at": utc_now().isoformat(),
@@ -438,7 +447,9 @@ def merge_duplicate(target: dict[str, Any], duplicate: dict[str, Any]) -> dict[s
         updated["base_entity_keys"] = list(updated.get("affected_entity_keys") or [])
         updated["base_entity_count"] = int(updated.get("affected_entity_count") or 0)
         updated["base_occurrence_count"] = int(updated.get("occurrence_count") or 0)
+        updated["base_communication_derived"] = bool(updated.get("communication_derived"))
     seen[dup_id] = {"pattern_id": dup_id, "kind": duplicate.get("kind"),
+                    "communication_derived": is_communication_derived(duplicate),
                     "evidence_fingerprint": duplicate.get("evidence_fingerprint"),
                     "entity_keys": entity_keys,
                     "occurrence_count": occurrence_count,
@@ -490,8 +501,6 @@ def communication_visible() -> bool:
 def _visible(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if _COMMUNICATION_VISIBLE.get():
         return rows
-    from .contracts import is_communication_derived
-
     return [r for r in rows if not is_communication_derived(r)]
 
 

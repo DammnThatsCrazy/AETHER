@@ -439,6 +439,43 @@ async def test_an_abandoned_pending_claim_is_taken_over():
     assert await claims.claim("other-tenant", "k1") is False
 
 
+@pytest.mark.parametrize("backend", ["memory", "postgres"])
+async def test_two_workers_that_read_one_stale_claim_cannot_both_take_it_over(backend):
+    import os
+    import uuid
+
+    from actions.agent_communication import graph as comm_graph
+
+    claims = comm_graph.CommunicationEdgeClaimRepository()
+    pool = None
+    if backend == "postgres":
+        url = os.getenv("AGENT_COMMUNICATION_TEST_DATABASE_URL")
+        if not url:
+            pytest.skip("AGENT_COMMUNICATION_TEST_DATABASE_URL not set")
+        asyncpg = pytest.importorskip("asyncpg")
+        pool = await asyncpg.create_pool(url, min_size=1, max_size=2)
+        claims._pool = pool
+    key = f"stale-{uuid.uuid4().hex}"
+    try:
+        assert await claims.claim(TENANT, key) is True  # a worker that then dies
+        stale = (datetime.now(timezone.utc) - timedelta(seconds=comm_graph.CLAIM_STALE_SECONDS + 5)).isoformat()
+        await claims.update(claims.row_id(key), {"tenant_id": TENANT, "claimed_at": stale})
+        snapshot = await claims.find_by_id(claims.row_id(key))
+        real = claims.find_by_id
+
+        async def same_stale_snapshot(record_id):
+            return dict(snapshot)  # both workers read the claim before either takes it over
+
+        claims.find_by_id = same_stale_snapshot
+        results = [await claims.claim(TENANT, key), await claims.claim(TENANT, key)]
+        claims.find_by_id = real
+        assert sorted(results) == [False, True]
+    finally:
+        if pool is not None:
+            await pool.execute("DELETE FROM agent_communication_graph_edges WHERE id = $1", claims.row_id(key))
+            await pool.close()
+
+
 async def test_unresolved_ends_never_get_edges():
     service = _service(bindings={"planner-runtime": "agent:planner"})
     out = await service.ingest(TENANT, [from_report(TENANT, _report())], source="report")

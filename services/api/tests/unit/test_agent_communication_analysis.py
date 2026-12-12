@@ -852,6 +852,32 @@ async def test_pattern_notifications_never_name_communication_derived_patterns(m
     assert "checkout → refund" in body and "2 agent communication patterns" in body
 
 
+def test_merging_a_communication_duplicate_protects_the_target_until_it_is_withdrawn():
+    from intelligence.pattern_discovery import registry as reg
+
+    target = {"pattern_id": "p-seq", "kind": "sequence", "communication_derived": False,
+              "affected_entity_keys": ["user:u1"], "affected_entity_count": 1, "occurrence_count": 2,
+              "evidence_fingerprint": "f1", "status": "surfaced"}
+    dup = {"pattern_id": "p-fan", "kind": KIND_AGENT_FANOUT, "communication_derived": True,
+           "affected_entity_keys": ["agent_ref:secret-agent"], "occurrence_count": 3, "evidence_fingerprint": "f2"}
+    merged = reg.merge_duplicate(target, dup)
+    assert "agent_ref:secret-agent" in merged["affected_entity_keys"]
+    assert merged["communication_derived"] is True
+    reg.set_communication_visibility(False)
+    try:
+        assert reg._visible([merged]) == []
+    finally:
+        reg.set_communication_visibility(True)
+    # Re-detection rebuilds the record from the ordinary detection and re-folds the duplicate.
+    fresh = {**target, "evidence_fingerprint": "f1", "run_ids": ["r2"], "last_run_id": "r2",
+             "created_at": "2026-12-01T00:00:00+00:00", "review_history": []}
+    redetected = reg.merge_redetection(merged, fresh)
+    assert redetected["communication_derived"] is True
+    withdrawn = reg.remove_duplicate(merged, "p-fan")
+    assert withdrawn["communication_derived"] is False
+    assert "agent_ref:secret-agent" not in withdrawn["affected_entity_keys"]
+
+
 async def test_a_run_never_writes_back_a_pair_removed_while_it_ran(monkeypatch):
     from intelligence.pattern_discovery.erasure import _erase_peer_pairs, subject_keys
 

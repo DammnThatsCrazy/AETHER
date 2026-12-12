@@ -75,8 +75,11 @@ class CommunicationEdgeClaimRepository(BaseRepository):
             claimed = now
         if (now - claimed).total_seconds() < CLAIM_STALE_SECONDS:
             return False
-        await self.update(row_id, {"claimed_at": now.isoformat()})
-        return True
+        # Take over only the exact stale claim read above: of two workers that
+        # both saw it, one conditional replace wins and the other persists nothing.
+        return await self.replace_if_matches(
+            row_id, {"tenant_id": tenant_id, "state": "pending", "claimed_at": now.isoformat()}, tenant_id,
+            {"state": "pending", "claimed_at": existing.get("claimed_at")})
 
     async def settle(self, idempotency_keys: list[str], *, projected: bool) -> None:
         for key in idempotency_keys:

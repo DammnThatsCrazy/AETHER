@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:55b3a3877191b023e8f465e22b1b70f5a7405eefc42f0210f0aff03f1ee35ee4"
+  "services/api/actions/": "sha256:390cda1972236e5887bb81b3049ebd20d632d2481be1f81dfeb6d42bff6dedd2"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:3cb12048dcf043becf1c0d12254434b3ca36d2d35927acaeb39f4e339acddd87"
+  "services/api/intelligence/": "sha256:0864f9ea6fec329cd2966202a4eae08b15d79b88881da114bb235da96c0edad3"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:897475fb9fdc528fad116c66024ee644ca057eb44828d265fa03eaeb3ce26454"
@@ -4805,7 +4805,9 @@ get none. That holds whatever the mutation gateway's rollout mode: before
 writing, the projector claims each edge's idempotency key in
 `agent_communication_graph_edges` (atomic insert-if-absent). Only the winning
 claim writes the edge, and a failed write releases it for the next message. A
-pending claim older than five minutes is treated as abandoned. The ingest
+pending claim older than five minutes is treated as abandoned; taking it over
+is a conditional update on the exact stale claim read, so of two workers that
+saw it only one persists the edge. The ingest
 summary reports `edges_existing` and `already_projected` (see
 [INTELLIGENCE-GRAPH](../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)).
 
