@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:16f579e9a023cf61595f375f0779856474ca1d0df254c643dcbac1e8a089c4d2"
+  "services/api/actions/": "sha256:c54c9dec45aa8eac912e52e7a6fc527d68a096420bf87fb957f8f8bae389a5e4"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
@@ -55,7 +55,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:2186e4d86b9874160d9788d1ac77cc2e0c89e7158fc15a335f0f09e8c0395521"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:ee65ca8e133d557475c827cf44ce6bd5ab16fc3630925f56520f89c334130102"
+  "services/api/tenancy/": "sha256:d349be0637617442d9bc388476b69221c7ae990bcc57a4e0e2571647009b7f4a"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4515,7 +4515,10 @@ create-only before it writes the registry, so two tenants racing for one
 identifier cannot both win; the loser gets `400` and nothing of its save is
 kept. The first save of a tenant's registry is create-only too. When the
 registry write then loses its compare-and-set, the claims that save reserved
-are released. Claims the new registry no longer holds are dropped last.
+are released, except any the stored registry of the same tenant now holds (a
+concurrent save that won adopted it); the winning save also re-asserts its
+claims after it writes. Claims the new registry no longer holds are dropped
+last.
 
 `mapping_version` and `policy_version` are content hashes, so an assignment
 or policy result cites exactly the configuration that produced it. Contract:
@@ -4750,7 +4753,10 @@ observations and never opens a body. It produces:
   and delegations), and `inferred` across run trees from payload clusters,
   lockstep timing (within 1 s, three or more times; each message is compared
   with at most 64 neighbours and a pair keeps at most 25 sample refs) or a
-  shared resource. An
+  shared resource. A payload cluster pairs at most 32 of its senders with each
+  other and links every further sender to one of them, so membership stays
+  complete while the pair count stays linear; a cluster's refs and lineage are
+  held once. An
   inferred swarm always names its signals and is a `swarm_inference`
   interpretation, confidence at most 0.6;
 * **covert-text** interpretations from the ingest-time signals, confidence at
@@ -4768,7 +4774,8 @@ observations and never opens a body. It produces:
 Every interpretation is labelled `layer: interpretation`, names its method and
 cites the observations it rests on. `evidence_refs` is a display sample of at
 most 25; `lineage_refs` lists every observation the interpretation depends on.
-The analysis record's `cited_observation_ids` is the union of all lineage, and
+A declared swarm's `lineage_refs` are every observation in its run tree. The
+analysis record's `cited_observation_ids` is the union of all lineage, and
 erasing an observation removes every interpretation whose lineage holds it. A reviewer gives a verdict (`correct`,
 `wrong` or `partly`). The next analysis scales that method's confidence by
 (correct + ½·partly + 1) / (reviews + 1), keeping the uncalibrated value in
@@ -5207,7 +5214,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `GET /account-bindings` lists each family's effective binding and what backs it (`binding_source`: `verified_connection`, `wallet_proof` for a Hyperliquid or Polymarket wallet-signature proof, or `tenant_declared`).
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
 - `GET /timeline?principal_entity_id=…` or `?agent_entity_id=…` returns the WO-13 agent timeline described below (read permission; `422` without a subject).
-- `POST /findings` (write permission) opens a WO-13 suspicious-activity finding for `principal_entity_id`; `GET /findings?principal_entity_id=…` and `GET /findings/{finding_id}` read them (read permission; `404` for another tenant's finding).
+- `POST /findings` (write permission) opens a WO-13 suspicious-activity finding for `principal_entity_id`; `GET /findings?principal_entity_id=…` and `GET /findings/{finding_id}` read them (read permission; `404` for another tenant's finding). Agent communication observations (`unexplained_opaque_exchange`, `contact_outside_recorded_roster`) need `agent_behavior`, as the communication routes do: without it the communication analysis is not read when a finding is opened, and every finding route (review included) returns findings with those observations and the hypotheses they alone support removed, `source_completeness.agent_communication: not_authorized` and `communication_redacted: true`.
 - `POST /findings/{finding_id}/review` records a reviewer's conclusion (`malicious`, `benign`, `needs_more_evidence` or `dismissed`). It needs `admin` and an authenticated user (`403` for an API key); `malicious` and `benign` need at least one evidence reference (`422` otherwise).
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.
 - `POST /mcp` is an MCP endpoint (JSON-RPC 2.0) with the `aether_register_task`, `aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain` tools.

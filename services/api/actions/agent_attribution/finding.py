@@ -247,6 +247,39 @@ def _communication_observations(analysis: Optional[dict[str, Any]], agents: Iter
     return [o for o in out if o]
 
 
+COMMUNICATION_OBSERVATION_KINDS = frozenset({"unexplained_opaque_exchange", "contact_outside_recorded_roster"})
+
+
+def redact_communication(finding: dict[str, Any]) -> dict[str, Any]:
+    """The finding as a caller without ``agent_behavior`` may see it.
+
+    Observations drawn from agent communication metadata (and the hypotheses
+    they alone support) are removed, and the gap is named in
+    ``source_completeness``; everything else is returned unchanged.
+    """
+    observations = finding.get("observations")
+    if not isinstance(observations, list):
+        return finding
+    hidden = {o.get("observation_id") for o in observations
+              if isinstance(o, dict) and o.get("kind") in COMMUNICATION_OBSERVATION_KINDS}
+    out = dict(finding)
+    completeness = dict(out.get("source_completeness") or {})
+    if "agent_communication" in completeness and completeness["agent_communication"] != "disabled":
+        completeness["agent_communication"] = "not_authorized"
+    out["source_completeness"] = completeness
+    if not hidden:
+        return out
+    out["observations"] = [o for o in observations if o.get("observation_id") not in hidden]
+    hypotheses = []
+    for hypothesis in out.get("competing_hypotheses") or []:
+        supporting = [i for i in hypothesis.get("supporting_observations") or [] if i not in hidden]
+        if supporting:
+            hypotheses.append({**hypothesis, "supporting_observations": supporting})
+    out["competing_hypotheses"] = hypotheses
+    out["communication_redacted"] = True
+    return out
+
+
 def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[str, Any],
                   lineage: Optional[dict[str, Any]], signals_by_agent: dict[str, list[dict[str, Any]]],
                   completeness: dict[str, str], communication: Optional[dict[str, Any]] = None,
@@ -343,8 +376,13 @@ class FindingError(ValueError):
 
 async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: str, timeline_reads: Any,
                        lineage_service: Any = None, signal_repo: Any = None, repo: Any = None,
-                       communication_reader: Any = None) -> dict[str, Any]:
-    """Read, compose and (when anything was observed) store one finding."""
+                       communication_reader: Any = None, communication_allowed: bool = True) -> dict[str, Any]:
+    """Read, compose and (when anything was observed) store one finding.
+
+    ``communication_allowed`` is the caller's server-derived right to agent
+    communication metadata (``agent_behavior``); without it that source is not
+    read and is listed as ``not_authorized``.
+    """
     from actions.agent_attribution.timeline import build_agent_timeline, timeline_section_content
 
     principal = (principal_entity_id or "").strip()
@@ -388,6 +426,8 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
 
         if communication_reader is None and not settings.tenant_surface_communication.agent_communications_enabled:
             completeness["agent_communication"] = "disabled"
+        elif not communication_allowed:
+            completeness["agent_communication"] = "not_authorized"
         else:
             if communication_reader is None:
                 from actions.agent_communication.store import AgentCommunicationAnalysisRepository
@@ -502,5 +542,5 @@ async def erase_findings(tenant_id: str, refs: Any, *, repo: Any = None) -> int:
 __all__ = [
     "CONCLUSIONS", "FINDING_CONTRACT_VERSION", "FindingError", "LABELS",
     "SuspiciousActivityFindingRepository", "build_finding", "erase_findings", "get_finding",
-    "list_findings", "open_finding", "review_finding",
+    "list_findings", "open_finding", "redact_communication", "review_finding",
 ]

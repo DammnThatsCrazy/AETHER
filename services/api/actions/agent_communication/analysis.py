@@ -50,6 +50,9 @@ LOCKSTEP_SECONDS = 1.0
 LOCKSTEP_MIN_HITS = 3
 LOCKSTEP_MAX_NEIGHBOURS = 64
 LOCKSTEP_MAX_REFS_PER_PAIR = 25
+# A payload cluster pairs at most this many of its senders with each other;
+# every further sender is linked to one of them, so the pair count stays linear.
+CLUSTER_MAX_PAIRED_SENDERS = 32
 LANGUAGE_MIN_CONFIDENCE = 0.5
 MAX_EVIDENCE_REFS = 25
 MAX_RESULTS = 200
@@ -79,6 +82,8 @@ class AnalysisResult:
         for group in (self.dark_channels, self.language_mix):
             for item in group:
                 refs.update(item.get("lineage_refs") or item["observation_ids"])
+        for swarm in self.swarms:
+            refs.update(swarm.get("lineage_refs") or ())
         refs.update(c["initiating_observation_id"] for c in self.contacts)
         return sorted(refs)
 
@@ -261,6 +266,13 @@ def tree_members(rows: list[Mapping[str, Any]], trees: Mapping[str, str]) -> dic
 
 
 def declared_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str]) -> list[dict[str, Any]]:
+    # Every observation inside a tree can name a member or a run of it, so the
+    # whole tree is the swarm's lineage (an erased observation drops the snapshot).
+    tree_rows: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        root = trees.get(row.get("run_id") or "")
+        if root:
+            tree_rows[root].add(row["observation_id"])
     out: list[dict[str, Any]] = []
     for root, agents in sorted(tree_members(rows, trees).items()):
         if len(agents) < 2:
@@ -269,7 +281,8 @@ def declared_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str]) -> 
         runs = sorted(r for r, t in trees.items() if t == root)
         out.append({"swarm_id": "acs_" + hashlib.sha256(f"tree|{root}".encode()).hexdigest()[:24],
                     "basis": claim.basis, "members": list(claim.members), "signals": [],
-                    "root_run_id": root, "runs": runs[:MAX_EVIDENCE_REFS], "interpretation": None})
+                    "root_run_id": root, "runs": runs[:MAX_EVIDENCE_REFS], "interpretation": None,
+                    "lineage_refs": sorted(tree_rows.get(root, ()))})
     return out[:MAX_RESULTS]
 
 
@@ -304,13 +317,27 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
             agent_tree[a].add(root)
     links: dict[tuple[str, str], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     lineage: dict[tuple[str, str], set[str]] = defaultdict(set)
+    # Clusters are linked by index: their refs and lineage are held once, never
+    # copied per pair.
+    pair_clusters: dict[tuple[str, str], set[int]] = defaultdict(set)
 
-    for c in clusters:
-        senders = [s for s in c["detail"]["senders"] if _is_agent(s)]
-        for i, a in enumerate(senders):
-            for b in senders[i + 1:]:
-                links[(a, b)]["payload_cluster"].extend(c["evidence_refs"][:5])
-                lineage[(a, b)].update(c["lineage_refs"])
+    def _separate(a: str, b: str) -> bool:
+        return not (agent_tree.get(a) and agent_tree.get(a) & agent_tree.get(b, set()))
+
+    for ci, c in enumerate(clusters):
+        senders = sorted({s for s in c["detail"]["senders"] if _is_agent(s)})
+        head, rest = senders[:CLUSTER_MAX_PAIRED_SENDERS], senders[CLUSTER_MAX_PAIRED_SENDERS:]
+        for i, a in enumerate(head):
+            for b in head[i + 1:]:
+                pair_clusters[(a, b)].add(ci)
+        # Past the bound, each sender joins through the first head sender it
+        # can be inferred with: membership stays complete, pairs stay linear.
+        for b in rest:
+            anchor = next((a for a in head if _separate(a, b)), None)
+            if anchor is not None:
+                pair_clusters[tuple(sorted((anchor, b)))].add(ci)
+    for pair in pair_clusters:
+        links[pair]  # noqa: B018 - registers the pair; its cluster refs join per component
     for pair, refs in _lockstep_pairs(rows).items():
         links[pair]["timing"].extend(refs[:5])
         lineage[pair].update(refs)
@@ -341,11 +368,16 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
             continue
         signals: dict[str, list[str]] = defaultdict(list)
         full: set[str] = set()
+        cluster_ids: set[int] = set()
         for (a, b), sig in kept.items():
             if a in members:
                 full |= lineage.get((a, b), set())
+                cluster_ids |= pair_clusters.get((a, b), set())
                 for name, refs in sig.items():
                     signals[name].extend(refs)
+        for ci in sorted(cluster_ids):
+            signals["payload_cluster"].extend(clusters[ci]["evidence_refs"][:5])
+            full.update(clusters[ci]["lineage_refs"])
         refs = list(dict.fromkeys(r for name in sorted(signals) for r in signals[name]))
         names = tuple(sorted(signals))
         key = "|".join(sorted(members))
@@ -363,7 +395,8 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
                                evidence_count=interp_row["evidence_count"]))
         out.append({"swarm_id": "acs_" + hashlib.sha256(f"inferred|{key}".encode()).hexdigest()[:24],
                     "basis": claim.basis, "members": list(claim.members), "signals": list(claim.signals),
-                    "root_run_id": None, "runs": [], "interpretation": interp_row})
+                    "root_run_id": None, "runs": [], "interpretation": interp_row,
+                    "lineage_refs": interp_row["lineage_refs"]})
     return out[:MAX_RESULTS]
 
 

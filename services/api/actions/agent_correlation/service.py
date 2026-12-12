@@ -288,18 +288,24 @@ def observation_tenant_surface(
 ) -> Optional[dict[str, Any]]:
     """The tenant surface for a correlation observation's source account (WO-15 step 2g).
 
-    The account is the one bound for the observation's provider family (a
-    verified connection or a tenant declaration); its realm is the surface
-    environment. A family with no bound account (Aether MCP tasks, for
+    The account is the one the mapper scoped the observation to: its first
+    object ref of the observation's own provider family (a Stripe Connect event
+    naming account B is B's, whatever the family default). An observation that
+    names no account of its own falls back to the account bound for its family
+    (a verified connection or a tenant declaration). The account's realm is the
+    surface environment. A family with no account at all (Aether MCP tasks, for
     example) observes no identifier and is ``unknown``. None when not stamped.
     """
     if registry is None:
         return None
     from tenancy.surfaces.assignment import assign_observed
 
-    binding = defaults.get(obs.provider_family)
-    account = str(getattr(binding, "source_account_key", "") or "").strip() if binding is not None else ""
-    realm = getattr(binding, "source_account_realm", None) if binding is not None else None
+    scope: Any = next((ref for ref in obs.object_refs
+                       if ref.provider_family == obs.provider_family and ref.source_account_key), None)
+    if scope is None:
+        scope = defaults.get(obs.provider_family)
+    account = str(getattr(scope, "source_account_key", "") or "").strip() if scope is not None else ""
+    realm = getattr(scope, "source_account_realm", None) if scope is not None else None
     return assign_observed(
         registry, {"provider_source_account": account} if account else {},
         at=obs.occurred_at, environment=realm, path="correlation",

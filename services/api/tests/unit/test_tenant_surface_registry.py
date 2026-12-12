@@ -214,6 +214,38 @@ async def test_a_registry_write_that_loses_releases_the_claims_it_reserved():
     assert claim_key("page_host", "docs.example.com") not in store.claims.rows
 
 
+
+async def test_a_losing_save_never_releases_a_claim_the_winning_save_adopted():
+    # Save A reserves a claim and pauses; save B of the same tenant adopts that
+    # claim and wins; A then loses its compare-and-set. B's claim must survive,
+    # so another tenant still cannot take the identifier.
+    store = TenantSurfaceStore(registries=_Repo(), claims=_Repo())
+    await store.save(SurfaceRegistry("t1"), _northstar())
+    base = await store.load("t1")
+    docs = claim_key("page_host", "docs.example.com")
+    a = base.propose("page_host", "docs.example.com", kind="web_storefront", environment="live",
+                     observed_at=T0, display_name="Docs A")[0]
+    b = base.propose("page_host", "docs.example.com", kind="web_storefront", environment="live",
+                     observed_at=T0, display_name="Docs B")[0]
+    real = store.registries.replace_if_matches
+    state = {"paused": False}
+
+    async def interleaved(key, row, tenant_id, expected):
+        if not state["paused"]:
+            state["paused"] = True
+            await store.save(base, b)  # B runs to completion while A is between steps
+        return await real(key, row, tenant_id, expected)
+
+    store.registries.replace_if_matches = interleaved
+    with pytest.raises(TenantSurfaceError, match="changed while saving"):
+        await store.save(base, a)
+    assert store.claims.rows[docs]["tenant_id"] == "t1"
+    other = SurfaceRegistry("t2").propose("page_host", "docs.example.com", kind="web_storefront",
+                                         environment="live", observed_at=T0)[0]
+    with pytest.raises(TenantSurfaceError):
+        await TenantSurfaceStore(registries=store.registries, claims=store.claims).save(
+            SurfaceRegistry("t2"), other)
+
 def test_identifier_handover_by_effective_dates():
     registry = _northstar()
     us = registry.claimed_by("provider_source_account", "northstar-us.myshopify.com", T0)

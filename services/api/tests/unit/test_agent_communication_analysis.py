@@ -458,6 +458,30 @@ def test_lockstep_pairs_are_bounded_in_a_burst():
     assert len(pairs[("a0", "a1")]) == analysis.LOCKSTEP_MAX_REFS_PER_PAIR
 
 
+
+def test_a_cluster_from_many_senders_is_linked_without_every_pair():
+    import tracemalloc
+
+    rows = [_row(f"m{i:04d}", f"a{i:04d}", ["z"], digest="same", at=T0 + timedelta(seconds=5 * i))
+            for i in range(600)]
+    tracemalloc.start()
+    result = analysis.analyse(rows)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    swarm = next(s for s in result.swarms if s["basis"] == "inferred")
+    assert set(swarm["members"]) == {r["sender"] for r in rows}
+    assert set(swarm["interpretation"]["lineage_refs"]) == {r["observation_id"] for r in rows}
+    assert peak < 40 * 1024 * 1024
+
+
+def test_a_declared_swarm_cites_the_observations_that_declare_it():
+    rows = [_row("t1", "a", ["tool:search"], run="r1"), _row("t2", "b", ["tool:fetch"], run="r1")]
+    result = analysis.analyse(rows)
+    declared = next(s for s in result.swarms if s["basis"] == "declared_tree")
+    assert declared["members"] == ["a", "b"]
+    assert declared["lineage_refs"] == ["t1", "t2"]
+    assert {"t1", "t2"} <= set(result.lineage())
+
 # ── 3.6 Pattern Discovery kinds ────────────────────────────────────────────
 
 def test_communication_kinds_are_registered_and_capped():

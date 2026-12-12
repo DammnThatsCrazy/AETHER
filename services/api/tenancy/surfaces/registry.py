@@ -349,11 +349,14 @@ class TenantSurfaceStore:
                 saved = await self.registries.replace_if_matches(after.tenant_id, row, after.tenant_id,
                                                                  {"revision": before.revision})
         except Exception:
-            await self._release_claims(after.tenant_id, reserved)
+            await self._rollback_claims(after.tenant_id, reserved)
             raise
         if not saved:
-            await self._release_claims(after.tenant_id, reserved)
+            await self._rollback_claims(after.tenant_id, reserved)
             raise TenantSurfaceError("the surface registry changed while saving; reload and retry")
+        # A concurrent save of this tenant that lost may have released a claim
+        # this save adopted rather than created; re-assert every claim it holds.
+        await self._reserve_claims(after.tenant_id, sorted(new - old), release_on_conflict=False)
         for key in sorted(old - new):
             claim = await self.claims.find_by_id(key)
             if isinstance(claim, dict) and claim.get("tenant_id") == after.tenant_id:
@@ -365,7 +368,8 @@ class TenantSurfaceStore:
         return {claim_key(i.identifier_type, i.value) for s in registry.surfaces if s.assignable
                 for i in s.identifiers}
 
-    async def _reserve_claims(self, tenant_id: str, keys: list[str]) -> list[str]:
+    async def _reserve_claims(self, tenant_id: str, keys: list[str], *,
+                              release_on_conflict: bool = True) -> list[str]:
         """Create each claim for ``tenant_id``; on any held by another tenant, undo and refuse."""
         reserved: list[str] = []
         for key in keys:
@@ -374,10 +378,21 @@ class TenantSurfaceStore:
                 continue
             holder = await self.claims.find_by_id(key)
             if isinstance(holder, dict) and holder.get("tenant_id") not in (None, tenant_id):
+                if not release_on_conflict:
+                    continue  # the registry is already saved; a lost claim is not taken back
                 await self._release_claims(tenant_id, reserved)
                 identifier_type, _, value = key.partition(":")
                 raise TenantSurfaceError(f"{identifier_type} {value!r} is claimed by another tenant")
         return reserved
+
+    async def _rollback_claims(self, tenant_id: str, keys: list[str]) -> None:
+        """Release a losing save's reservations, except any the stored (winning)
+        registry of the same tenant now holds: that save adopted the claim."""
+        try:
+            held = self._claim_keys(await self.load(tenant_id))
+        except Exception:  # noqa: BLE001 - when the winner cannot be read, keep the claims
+            return
+        await self._release_claims(tenant_id, [k for k in keys if k not in held])
 
     async def _release_claims(self, tenant_id: str, keys: list[str]) -> None:
         for key in keys:

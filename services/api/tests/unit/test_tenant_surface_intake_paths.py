@@ -154,3 +154,26 @@ def test_correlation_observations_without_a_bound_account_are_unknown():
 def test_a_proposed_surface_assigns_as_proposed():
     defaults = {"shopify": AccountBinding(US_SHOP, "live")}
     assert observation_tenant_surface(_observation(), defaults, _registry(confirm=False))["status"] == "proposed"
+
+
+def test_a_correlation_observation_is_assigned_from_the_account_it_names():
+    # A Stripe Connect event naming account B is B's surface, not the family default A.
+    from shared.integration_contracts.correlation import ObservedObjectRef
+
+    registry = SurfaceRegistry(TENANT)
+    surfaces = {}
+    for account in ("acct_a", "acct_b"):
+        registry, sid = registry.propose("provider_source_account", account, kind="web_storefront",
+                                         environment="live", observed_at=T0)
+        registry = registry.confirm(sid)
+        surfaces[account] = sid
+    obs = CorrelationObservation(
+        tenant_id=TENANT, observation_id="stripe:evt_1", source_role="system_of_record",
+        provider_family="stripe", occurred_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        object_refs=(ObservedObjectRef(provider_family="stripe", source_account_realm="live",
+                                       source_account_key="acct_b", object_type="charge", object_id="ch_1"),),
+    )
+    defaults = {"stripe": AccountBinding("acct_a", "live")}
+    assert observation_tenant_surface(obs, defaults, registry)["id"] == surfaces["acct_b"]
+    # With several verified accounts and no default, the named account still decides.
+    assert observation_tenant_surface(obs, {}, registry)["id"] == surfaces["acct_b"]
