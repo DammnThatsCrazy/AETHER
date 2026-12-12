@@ -50,6 +50,7 @@ class AgentCommunicationService:
         interpretations: Optional[AgentCommunicationInterpretationRepository] = None,
         analyses: Optional[AgentCommunicationAnalysisRepository] = None,
         retention_preset: str = DEFAULT_PRESET,
+        lifecycle: Any = None,
     ) -> None:
         self.observations = observations or AgentCommunicationObservationRepository()
         self.payloads = payloads or AgentCommunicationPayloadRepository()
@@ -62,6 +63,7 @@ class AgentCommunicationService:
         self.analyses = analyses or AgentCommunicationAnalysisRepository()
         stores_bodies(retention_preset)  # validates the preset name
         self.retention_preset = retention_preset
+        self._lifecycle = lifecycle
 
     async def ingest(self, tenant_id: str, captured: Iterable[Captured],
                      rejected: Iterable[Rejected] = (), *, source: str) -> dict[str, Any]:
@@ -282,6 +284,28 @@ class AgentCommunicationService:
                           labels={"tenant_id": tenant_id, "method": row.get("method", ""), "verdict": verdict})
         return row
 
+    @property
+    def lifecycle(self) -> Any:
+        if self._lifecycle is None:
+            from shared.storage.lifecycle import StorageLifecycle  # lazy
+
+            self._lifecycle = StorageLifecycle()
+        return self._lifecycle
+
+    async def _retention_holds(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Every active legal hold that could cover a body or a translation."""
+        repo = self.lifecycle.hold_repo
+        out: list[dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = await repo.find_many(filters={"tenant_id": tenant_id, "status": "active"},
+                                        limit=_HOLD_PAGE, offset=offset)
+            out.extend(h for h in page if h.get("tenant_id") == tenant_id and h.get("status") == "active"
+                       and (h.get("resource_type") or "") in _HELD_RESOURCES)
+            if len(page) < _HOLD_PAGE:
+                return out
+            offset += _HOLD_PAGE
+
     async def apply_retention(self, tenant_id: str, *, now: Optional[datetime] = None,
                               batch: int = 500, max_rows: int = 50_000, cursor: int = 0) -> dict[str, Any]:
         """Delete bodies (and their cached translations) older than the preset allows.
@@ -290,9 +314,18 @@ class AgentCommunicationService:
         a stable order. An expired row drops out of that set as its body goes,
         so ``cursor`` counts only the rows kept; an incomplete sweep returns the
         cursor to resume from, and a fresh sweep never rereads cleared rows.
+
+        Active legal holds are honoured. A hold on ``agent_communication_payloads``
+        (or a tenant-wide hold) keeps the body, and the row stays marked as
+        holding it; a hold on ``agent_communication_translations`` keeps the
+        cached translations. A subject-scoped hold covers every row that names
+        the subject anywhere, as erasure matches it. Held rows are counted in
+        the report, never silently skipped.
         """
         cutoff = body_cutoff(self.retention_preset, now)
-        deleted = translations = scanned = 0
+        holds = await self._retention_holds(tenant_id)
+        deleted = translations = scanned = held_bodies = held_translations = 0
+        hold_ids: set[str] = set()
         kept = max(0, int(cursor))
         exhausted = False
         while scanned < max_rows:
@@ -310,11 +343,21 @@ class AgentCommunicationService:
                 if not expired(row, cutoff):
                     kept += 1
                     continue
-                if await self.payloads.delete_body(tenant_id, row["observation_id"]):
-                    deleted += 1
-                if row.get("payload_digest"):
+                body_hold = _covering_hold(holds, PAYLOADS_RESOURCE, row)
+                translation_hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
+                if translation_hold is not None:
+                    held_translations += 1
+                    hold_ids.add(str(translation_hold.get("hold_id")))
+                elif row.get("payload_digest"):
                     translations += await self.translator.cache.delete_for_tenant_where(
                         tenant_id, "payload_digest", [row["payload_digest"]])
+                if body_hold is not None:
+                    held_bodies += 1
+                    hold_ids.add(str(body_hold.get("hold_id")))
+                    kept += 1
+                    continue
+                if await self.payloads.delete_body(tenant_id, row["observation_id"]):
+                    deleted += 1
                 await self.observations.update(
                     self.observations.row_id(tenant_id, row["observation_id"]),
                     {"payload_stored": False, "payload_retention": "expired_by_preset"})
@@ -322,7 +365,37 @@ class AgentCommunicationService:
                 break
         return {"preset": self.retention_preset, "cutoff": cutoff.isoformat(), "scanned": scanned,
                 "bodies_deleted": deleted, "translations_deleted": translations,
+                "bodies_held": held_bodies, "translations_held": held_translations,
+                "legal_holds": sorted(hold_ids),
                 "complete": exhausted, "cursor": None if exhausted else kept}
+
+
+PAYLOADS_RESOURCE = "agent_communication_payloads"
+TRANSLATIONS_RESOURCE = "agent_communication_translations"
+_HELD_RESOURCES = frozenset({"", PAYLOADS_RESOURCE, TRANSLATIONS_RESOURCE})
+_HOLD_PAGE = 500
+
+
+def _mentions(value: Any, ref: str) -> bool:
+    if isinstance(value, str):
+        return value == ref
+    if isinstance(value, dict):
+        return any(_mentions(v, ref) for v in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_mentions(v, ref) for v in value)
+    return False
+
+
+def _covering_hold(holds: list[dict[str, Any]], resource_type: str,
+                   row: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The first hold on ``resource_type`` (or tenant-wide) that covers the row."""
+    for hold in holds:
+        if (hold.get("resource_type") or "") not in ("", resource_type):
+            continue
+        subject = hold.get("subject_ref") or ""
+        if not subject or _mentions(row, subject):
+            return hold
+    return None
 
 
 __all__ = ["AgentCommunicationService", "DEFAULT_MAX_PAYLOAD_BYTES", "PayloadUnavailable"]

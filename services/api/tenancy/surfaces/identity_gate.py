@@ -20,17 +20,21 @@ The gate is inactive, and the resolver behaves exactly as before, when:
   feature). Such a candidate is kept; the surface index fills in as events
   resolve to it.
 
-The per-entity surface index (``identity_entity_surfaces``) is written after
-each resolution. It holds only tenant surface ids for a canonical entity, and
-always the complete set: every write is an atomic set union (no lost update
-between concurrent resolutions, no truncation), and a merge folds the merged
-entities' surfaces into the survivor, so a later gate check sees every surface
-the joined identity spans.
+The per-entity surface index (``identity_entity_surfaces``) holds two sets of
+tenant surface ids for a canonical entity. ``tenant_surface_ids`` is observed
+activity: written only when an event resolves to the entity and when a merge
+folds the merged entities' activity into the survivor. Population predicates
+read only this set. ``reserved_surface_ids`` is the gate's policy reservation
+(below); population predicates never read it, so a reservation never makes an
+entity qualify for a surface it was not active on. The gate checks the union
+of both. Every write is an atomic set union (no lost update between concurrent
+resolutions, no truncation), and a merge folds both sets into the survivor's,
+so a later gate check sees every surface the joined identity spans.
 
 The check and the record are one step. After the pairwise check on a snapshot,
 the gate reserves, on each kept candidate, every surface the joined identity
-will span, with a compare-and-set against the entity's set as it stands at the
-write. A concurrent event that recorded a surface blocked with any of them
+will span, with a compare-and-set against the entity's activity and
+reservations as they stand at the write. A concurrent event that recorded a surface blocked with any of them
 makes the reservation fail, and that candidate is dropped (``restricted``), so
 two events on mutually blocked surfaces never both join one entity. Contended
 reservations fail closed. A reservation is not released when the resolution
@@ -54,6 +58,20 @@ logger = get_logger("aether.tenant_surfaces.identity_gate")
 RESTRICTED_REASON_CODE = "cross_surface_restricted"
 # Compare-and-set attempts before a contended reservation fails closed.
 RESERVE_ATTEMPTS = 8
+# Observed activity (population predicates read only this) and the gate's
+# policy reservations (checked together with activity, never read as activity).
+ACTIVITY_FIELD = "tenant_surface_ids"
+RESERVED_FIELD = "reserved_surface_ids"
+_FIELDS = (ACTIVITY_FIELD, RESERVED_FIELD)
+
+
+def _union(*lists: Any) -> list[str]:
+    out: list[str] = []
+    for values in lists:
+        for value in values or []:
+            if isinstance(value, str) and value and value not in out:
+                out.append(value)
+    return out
 
 
 class EntitySurfaceRepository(BaseRepository):
@@ -66,7 +84,10 @@ class EntitySurfaceRepository(BaseRepository):
     def key(tenant_id: str, entity_id: str) -> str:
         return f"{tenant_id}:{entity_id}"
 
-    async def surfaces_for(self, tenant_id: str, entity_ids: list[str]) -> dict[str, list[str]]:
+    async def surfaces_for(self, tenant_id: str, entity_ids: list[str], *,
+                           include_reserved: bool = False) -> dict[str, list[str]]:
+        """Surfaces each entity was active on; with ``include_reserved``, also the
+        gate's policy reservations (the set the gate checks)."""
         ids = [self.key(tenant_id, e) for e in entity_ids]
         if not ids:
             return {}
@@ -82,19 +103,29 @@ class EntitySurfaceRepository(BaseRepository):
         for entity_id in entity_ids:
             row = rows.get(self.key(tenant_id, entity_id))
             if row and row.get("tenant_id") == tenant_id:
-                out[entity_id] = list(row.get("tenant_surface_ids") or [])
+                out[entity_id] = _union(row.get(ACTIVITY_FIELD),
+                                        row.get(RESERVED_FIELD) if include_reserved else None)
         return out
+
+    async def reserved_for(self, tenant_id: str, entity_ids: list[str]) -> dict[str, list[str]]:
+        """The gate's policy reservations alone, per entity (for folding on merge)."""
+        both = await self.surfaces_for(tenant_id, entity_ids, include_reserved=True)
+        activity = await self.surfaces_for(tenant_id, entity_ids)
+        return {e: [s for s in both[e] if s not in activity.get(e, [])] for e in both}
 
     async def add(self, tenant_id: str, entity_id: str, tenant_surface_id: str) -> None:
         await self.add_many(tenant_id, entity_id, [tenant_surface_id])
 
-    async def add_many(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str]) -> None:
-        """Union ``tenant_surface_ids`` into the entity's set in one atomic write.
+    async def add_many(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str], *,
+                       field: str = ACTIVITY_FIELD) -> None:
+        """Union ``tenant_surface_ids`` into the entity's ``field`` set in one atomic write.
 
         Postgres does the union inside one ``INSERT ... ON CONFLICT DO UPDATE``,
         so two resolutions adding different surfaces both survive. In memory
         the read and write happen with no await between them.
         """
+        if field not in _FIELDS:
+            raise ValueError(f"unknown surface field {field!r}")
         additions = sorted({s for s in tenant_surface_ids if isinstance(s, str) and s})
         if not additions or not entity_id:
             return
@@ -104,23 +135,22 @@ class EntitySurfaceRepository(BaseRepository):
             row = self._store.get(key)
             if row is not None and row.get("tenant_id") != tenant_id:
                 return
-            current = list((row or {}).get("tenant_surface_ids") or [])
+            current = list((row or {}).get(field) or [])
             merged = current + [s for s in additions if s not in current]
             self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
-                                "canonical_entity_id": entity_id, "tenant_surface_ids": merged}
+                                "canonical_entity_id": entity_id, field: merged}
             return
         await self._ensure_table()
-        seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id,
-                "tenant_surface_ids": additions}
+        seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id, field: additions}
         table = self.table_name
         await pool.execute(
             f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
                 VALUES ($1, $2::jsonb, $3, NOW(), NOW())
                 ON CONFLICT (id) DO UPDATE SET
-                  data = jsonb_set({table}.data, '{{tenant_surface_ids}}', (
+                  data = jsonb_set({table}.data, '{{{field}}}', (
                     SELECT COALESCE(jsonb_agg(s ORDER BY s), '[]'::jsonb) FROM (
                       SELECT jsonb_array_elements_text(
-                        COALESCE({table}.data->'tenant_surface_ids', '[]'::jsonb)) AS s
+                        COALESCE({table}.data->'{field}', '[]'::jsonb)) AS s
                       UNION SELECT unnest($4::text[])
                     ) u)),
                   updated_at = NOW()
@@ -131,13 +161,15 @@ class EntitySurfaceRepository(BaseRepository):
 
     async def reserve_if_compatible(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str],
                                     compatible: Callable[[list[str]], bool]) -> bool:
-        """Union ``tenant_surface_ids`` into the entity's set only if ``compatible``
-        accepts the set as it stands at the moment of the write.
+        """Union ``tenant_surface_ids`` into the entity's policy reservations only
+        if ``compatible`` accepts its activity and reservations as they stand at
+        the moment of the write.
 
-        A compare-and-set on the stored set: a concurrent resolution that
-        changed it first makes this one re-read and re-check, so two events on
-        mutually blocked surfaces cannot both join the same entity. Fails
-        closed (False) after ``RESERVE_ATTEMPTS`` contended tries.
+        A compare-and-set on both stored sets: a concurrent resolution that
+        changed either first makes this one re-read and re-check, so two events
+        on mutually blocked surfaces cannot both join the same entity. The
+        activity set is never written here. Fails closed (False) after
+        ``RESERVE_ATTEMPTS`` contended tries.
         """
         wanted = {s for s in tenant_surface_ids if isinstance(s, str) and s}
         if not wanted or not entity_id:
@@ -148,13 +180,15 @@ class EntitySurfaceRepository(BaseRepository):
             row = self._store.get(key)
             if row is not None and row.get("tenant_id") != tenant_id:
                 return False
-            current = list((row or {}).get("tenant_surface_ids") or [])
+            row = row or {}
+            current = _union(row.get(ACTIVITY_FIELD), row.get(RESERVED_FIELD))
             if not compatible(current):
                 return False
             if not wanted <= set(current):
-                self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
+                reserved = list(row.get(RESERVED_FIELD) or [])
+                self._store[key] = {**row, "id": key, "tenant_id": tenant_id,
                                     "canonical_entity_id": entity_id,
-                                    "tenant_surface_ids": current + sorted(wanted - set(current))}
+                                    RESERVED_FIELD: reserved + sorted(wanted - set(current))}
             return True
         await self._ensure_table()
         table = self.table_name
@@ -164,7 +198,7 @@ class EntitySurfaceRepository(BaseRepository):
                 if not compatible([]):
                     return False
                 seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id,
-                        "tenant_surface_ids": sorted(wanted)}
+                        RESERVED_FIELD: sorted(wanted)}
                 inserted = await pool.fetchval(
                     f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
                         VALUES ($1, $2::jsonb, $3, NOW(), NOW()) ON CONFLICT (id) DO NOTHING RETURNING id""",
@@ -175,19 +209,21 @@ class EntitySurfaceRepository(BaseRepository):
             if found["tenant_id"] != tenant_id:
                 return False
             data = json.loads(found["data"]) if isinstance(found["data"], str) else dict(found["data"])
-            raw = data.get("tenant_surface_ids")
-            current = list(raw or [])
+            raw_activity, raw_reserved = data.get(ACTIVITY_FIELD), data.get(RESERVED_FIELD)
+            current = _union(raw_activity, raw_reserved)
             if not compatible(current):
                 return False
             if wanted <= set(current):
                 return True
             updated = await pool.fetchval(
                 f"""UPDATE {table}
-                    SET data = jsonb_set(data, '{{tenant_surface_ids}}', $2::jsonb), updated_at = NOW()
+                    SET data = jsonb_set(data, '{{{RESERVED_FIELD}}}', $2::jsonb), updated_at = NOW()
                     WHERE id = $1 AND tenant_id = $4
-                      AND COALESCE(data->'tenant_surface_ids', 'null'::jsonb) = $3::jsonb
+                      AND COALESCE(data->'{ACTIVITY_FIELD}', 'null'::jsonb) = $3::jsonb
+                      AND COALESCE(data->'{RESERVED_FIELD}', 'null'::jsonb) = $5::jsonb
                     RETURNING id""",
-                key, json.dumps(sorted(set(current) | wanted)), json.dumps(raw), tenant_id)
+                key, json.dumps(sorted(set(raw_reserved or []) | (wanted - set(current)))),
+                json.dumps(raw_activity), tenant_id, json.dumps(raw_reserved))
             if updated:
                 return True
         logger.warning("tenant surface reservation contended; failing closed",
@@ -304,10 +340,11 @@ async def gate_candidates(tenant_id: str, event: dict[str, Any], candidates: lis
         return SurfaceGateResult(active=True, kept=[], event_surface_id=surface,
                                  policy_version=registry.policy.policy_version)
     repo = entity_surfaces or EntitySurfaceRepository()
-    snapshot = await repo.surfaces_for(tenant_id, list(candidates))
+    snapshot = await repo.surfaces_for(tenant_id, list(candidates), include_reserved=True)
     result = apply_gate(registry, surface, list(candidates), snapshot)
-    # The check above read a snapshot. Reserve, on each kept candidate, every
-    # surface the joined identity will span (the event's and the kept
+    # The check above read a snapshot of activity and reservations. Reserve
+    # (as policy, never as activity), on each kept candidate, every surface the
+    # joined identity will span (the event's and the kept
     # candidates'), atomically against the entity's set as it is at write
     # time. A concurrent event that added a surface blocked with any of them
     # makes the reservation fail, and that candidate is dropped. Surfaces
@@ -351,11 +388,13 @@ async def record_entity_surface(tenant_id: str, entity_id: str, event: dict[str,
 
 async def merge_entity_surfaces(tenant_id: str, survivor_id: str, merged_ids: list[str], *,
                                 entity_surfaces: Optional[EntitySurfaceRepository] = None) -> None:
-    """Fold the surfaces of entities merged into ``survivor_id`` into its set.
+    """Fold the surfaces of entities merged into ``survivor_id`` into its sets.
 
     Alias lookups follow a merge tombstone to the survivor, so the survivor
     must carry every surface its fragments spanned; otherwise a surface blocked
-    with a fragment's surface could later join through the survivor.
+    with a fragment's surface could later join through the survivor. Activity
+    folds into activity and reservations into reservations, so a merge never
+    turns a fragment's reservation into observed activity.
     """
     others = [e for e in merged_ids if e and e != survivor_id]
     if not others or not survivor_id:
@@ -365,6 +404,10 @@ async def merge_entity_surfaces(tenant_id: str, survivor_id: str, merged_ids: li
     union = sorted({s for surfaces in spans.values() for s in surfaces})
     if union:
         await repo.add_many(tenant_id, survivor_id, union)
+    reserved = await repo.reserved_for(tenant_id, others)
+    held = sorted({s for surfaces in reserved.values() for s in surfaces})
+    if held:
+        await repo.add_many(tenant_id, survivor_id, held, field=RESERVED_FIELD)
 
 
 __all__ = [

@@ -35,7 +35,10 @@ survivor canonical entity and tombstones the merged subject
 guard). A split unwinds an incorrect merge, revoking the specific `SAME_AS`
 edges rather than deleting vertices (a vertex may be shared). With tenant
 surfaces on, a merge (automatic or operator) also folds the source entity's
-tenant surfaces into the survivor's `identity_entity_surfaces` row.
+tenant surfaces into the survivor's `identity_entity_surfaces` row: observed
+activity (`tenant_surface_ids`) into activity and identity-gate reservations
+(`reserved_surface_ids`) into reservations. Population predicates read only
+activity.
 
 SDK observations are processed by the durable `identity-worker` after the
 validated event is published (V1) or relayed from the transactional outbox

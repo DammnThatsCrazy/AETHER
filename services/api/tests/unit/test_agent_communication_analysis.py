@@ -315,6 +315,74 @@ async def test_retention_sweep_resumes_and_reaches_old_rows_past_the_scan_cap():
     assert again["scanned"] == 5 and again["bodies_deleted"] == 0
 
 
+async def _held_service(**hold):
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    placed = await lifecycle.place_hold(TENANT, reason="litigation", **hold)
+    service = _service(retention_preset="bodies_7d", lifecycle=lifecycle)
+    old = T0 - timedelta(days=30)
+    await service.ingest(TENANT, [from_report(TENANT, _report("old", "a", ["b"], at=old))], source="report")
+    return service, lifecycle, placed
+
+
+async def test_a_resource_hold_keeps_expired_bodies_and_reports_them():
+    service, lifecycle, placed = await _held_service(resource_type="agent_communication_payloads")
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_deleted"] == 0 and report["bodies_held"] == 1
+    assert report["legal_holds"] == [placed["hold_id"]]
+    row = await service.get(TENANT, "old")
+    assert row["payload_stored"] is True and row.get("payload_retention") != "expired_by_preset"
+    assert await service.payloads.get_body(TENANT, "old") is not None
+    await lifecycle.release_hold(placed["hold_id"])
+    released = await service.apply_retention(TENANT, now=T0)
+    assert released["bodies_deleted"] == 1 and released["bodies_held"] == 0
+
+
+async def test_a_tenant_wide_hold_keeps_bodies_and_translations():
+    service, _, _ = await _held_service()
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_held"] == 1 and report["translations_held"] == 1
+    assert report["bodies_deleted"] == 0 and report["translations_deleted"] == 0
+
+
+async def test_a_translation_hold_keeps_translations_but_the_body_still_expires():
+    service, _, _ = await _held_service(resource_type="agent_communication_translations")
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_deleted"] == 1 and report["translations_held"] == 1
+    assert report["translations_deleted"] == 0
+
+
+async def test_a_subject_hold_covers_only_rows_naming_the_subject():
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    await lifecycle.place_hold(TENANT, reason="litigation", resource_type="agent_communication_payloads",
+                               subject_ref="agent:c")
+    service = _service(retention_preset="bodies_7d", lifecycle=lifecycle)
+    service.crosswalk_repo = FakeBindings({"a": "agent:a", "b": "agent:b", "c": "agent:c"})
+    old = T0 - timedelta(days=30)
+    await service.ingest(TENANT, [from_report(TENANT, _report("ab", "a", ["b"], at=old)),
+                                  from_report(TENANT, _report("ac", "a", ["c"], at=old, text="Other."))],
+                         source="report")
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_deleted"] == 1 and report["bodies_held"] == 1
+    assert (await service.get(TENANT, "ab"))["payload_stored"] is False
+    assert (await service.get(TENANT, "ac"))["payload_stored"] is True
+
+
+async def test_another_tenants_hold_does_not_block_the_sweep():
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    await lifecycle.place_hold("other-tenant", reason="litigation")
+    service = _service(retention_preset="bodies_7d", lifecycle=lifecycle)
+    await service.ingest(TENANT, [from_report(TENANT, _report("old", "a", ["b"], at=T0 - timedelta(days=30)))],
+                         source="report")
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_deleted"] == 1 and report["bodies_held"] == 0
+
+
 async def test_a_retried_ingest_restores_a_body_lost_after_the_row_was_written(monkeypatch):
     service = _service()
     report = from_report(TENANT, _report("m1", "a", ["b"], text="Keep this body."))

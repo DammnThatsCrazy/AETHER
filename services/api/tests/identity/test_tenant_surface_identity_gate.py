@@ -254,7 +254,7 @@ class _StaleSnapshot(identity_gate.EntitySurfaceRepository):
         super().__init__()
         self.stale = stale
 
-    async def surfaces_for(self, tenant_id, entity_ids):
+    async def surfaces_for(self, tenant_id, entity_ids, *, include_reserved=False):
         return {e: list(self.stale[e]) for e in entity_ids if e in self.stale}
 
 
@@ -279,7 +279,9 @@ async def test_two_events_on_blocked_surfaces_cannot_both_join_one_entity():
     assert app.kept == [] and app.dropped == ["e_us"]
     assert app.blocked_pairs == [tuple(sorted((APP, EU)))]
     assert app.ledger()["outcome"] == "restricted"
-    assert sorted((await repo.surfaces_for(TENANT, ["e_us"]))["e_us"]) == sorted([US, EU])
+    assert sorted((await repo.surfaces_for(TENANT, ["e_us"], include_reserved=True))["e_us"]) == sorted([US, EU])
+    # EU is a policy reservation, not activity: the entity was only seen on US.
+    assert (await repo.surfaces_for(TENANT, ["e_us"]))["e_us"] == [US]
 
 
 @pytest.mark.asyncio
@@ -311,7 +313,50 @@ async def test_a_first_surface_is_recorded_when_the_entity_has_none():
     result = await identity_gate.gate_candidates(TENANT, _event(US), ["e_new"], entity_surfaces=repo,
                                                  registry=registry)
     assert result.kept == ["e_new"]
-    assert await repo.surfaces_for(TENANT, ["e_new"]) == {"e_new": [US]}
+    assert await repo.surfaces_for(TENANT, ["e_new"], include_reserved=True) == {"e_new": [US]}
+    assert await repo.surfaces_for(TENANT, ["e_new"]) == {"e_new": []}
+
+
+@pytest.mark.asyncio
+async def test_a_reservation_never_makes_an_unmerged_entity_qualify_for_a_surface():
+    # Separate US-only and EU-only entities, US-EU allowed for identity_link,
+    # and the resolver then does not merge them (Codex review on PR 918).
+    from identity.population.resolvers import tenant_surface_resolver
+
+    registry = _registry().allow_pair(US, EU, ["identity_link"])
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "e_us", US)
+    await repo.add(TENANT, "e_eu", EU)
+    result = await identity_gate.gate_candidates(TENANT, _event(US), ["e_us", "e_eu"], entity_surfaces=repo,
+                                                 registry=registry)
+    assert result.kept == ["e_us", "e_eu"]
+
+    async def loader(_tenant):
+        return registry
+
+    class _Predicate:
+        tenant_surface_ids = (EU,)
+        match = "any"
+
+    resolve = tenant_surface_resolver(registry_loader=loader, index=repo)
+    outcomes = await resolve(TENANT, _Predicate(), ["e_us", "e_eu"])
+    assert outcomes["e_us"].matched is False and outcomes["e_eu"].matched is True
+    # The gate still sees the reservation, so a surface blocked with EU cannot join e_us.
+    assert sorted((await repo.surfaces_for(TENANT, ["e_us"], include_reserved=True))["e_us"]) == sorted([US, EU])
+
+
+@pytest.mark.asyncio
+async def test_a_merge_folds_reservations_as_reservations_and_activity_as_activity():
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "survivor", US)
+    await repo.add(TENANT, "fragment", APP)
+    await repo.add_many(TENANT, "fragment", [EU], field=identity_gate.RESERVED_FIELD)
+    await identity_gate.merge_entity_surfaces(TENANT, "survivor", ["survivor", "fragment"], entity_surfaces=repo)
+    assert sorted((await repo.surfaces_for(TENANT, ["survivor"]))["survivor"]) == sorted([US, APP])
+    assert sorted((await repo.surfaces_for(TENANT, ["survivor"], include_reserved=True))["survivor"]) == sorted(
+        [US, APP, EU])
+    with pytest.raises(ValueError):
+        await repo.add_many(TENANT, "survivor", [EU], field="other")
 
 
 PG_URL = __import__("os").getenv("IDENTITY_GATE_TEST_DATABASE_URL")
@@ -362,7 +407,8 @@ async def test_on_postgres_the_losing_reservation_rereads_and_fails_closed():
         loser._pool = _InterleavingPool(pool, eu_lands_first)
         loser._table_ensured = True
         assert not await loser.reserve_if_compatible(tenant, "e_us", [APP], allowed_with(APP))
-        assert sorted((await winner.surfaces_for(tenant, ["e_us"]))["e_us"]) == sorted([US, EU])
+        assert sorted((await winner.surfaces_for(tenant, ["e_us"], include_reserved=True))["e_us"]) == sorted([US, EU])
+        assert (await winner.surfaces_for(tenant, ["e_us"]))["e_us"] == [US]  # activity untouched
         # A compatible reservation that loses a race retries and succeeds.
         await winner.add(tenant, "e_two", US)
         other = identity_gate.EntitySurfaceRepository()
@@ -371,7 +417,17 @@ async def test_on_postgres_the_losing_reservation_rereads_and_fails_closed():
         checked = []
         assert await other.reserve_if_compatible(tenant, "e_two", [EU], lambda cur: checked.append(sorted(cur)) or True)
         assert checked == [[US], sorted([US, APP])]  # re-read after the lost compare-and-set
-        assert sorted((await winner.surfaces_for(tenant, ["e_two"]))["e_two"]) == sorted([US, EU, APP])
+        assert sorted((await winner.surfaces_for(tenant, ["e_two"], include_reserved=True))["e_two"]) == sorted(
+            [US, EU, APP])
+        assert sorted((await winner.surfaces_for(tenant, ["e_two"]))["e_two"]) == sorted([US, APP])
+        # A reservation on an entity with no row seeds reservations only.
+        assert await winner.reserve_if_compatible(tenant, "e_three", [EU], lambda cur: True)
+        assert await winner.surfaces_for(tenant, ["e_three"]) == {"e_three": []}
+        assert await winner.surfaces_for(tenant, ["e_three"], include_reserved=True) == {"e_three": [EU]}
+        # Activity written after a reservation is seen by the compare-and-set.
+        await winner.add(tenant, "e_three", APP)
+        assert sorted((await winner.surfaces_for(tenant, ["e_three"], include_reserved=True))["e_three"]) == sorted(
+            [EU, APP])
     finally:
         await pool.execute("DELETE FROM identity_entity_surfaces WHERE tenant_id = $1", tenant)
         await pool.close()

@@ -297,10 +297,16 @@ entities and before it checks for conflicting strong aliases:
   and the event carries a `context.tenant_surface.id`. Otherwise resolution is
   unchanged.
 - Each candidate's surfaces come from `identity_entity_surfaces`, keyed by
-  tenant and canonical entity. The resolver writes it after each decision as
-  an atomic union (no read-modify-write, so concurrent decisions never drop a
-  surface), with no cap. When entities merge, automatically or by an operator,
-  the source's surfaces are folded into the target's row.
+  tenant and canonical entity. A row holds two sets. `tenant_surface_ids` is
+  observed activity: the resolver adds the event's surface after each
+  decision. `reserved_surface_ids` holds the gate's policy reservations
+  (below). Writes are atomic unions (no read-modify-write, so concurrent
+  decisions never drop a surface), with no cap. When entities merge,
+  automatically or by an operator, the source's activity is folded into the
+  target's activity and its reservations into the target's reservations. The
+  gate checks both sets. `tenant_surface` population predicates read only
+  activity, so a reservation never makes an entity qualify for a surface it
+  was not active on.
 - A candidate is kept only when every pair in the joined set is allowed:
   the event's surface, the candidate's surfaces and those of the other kept
   candidates. Merged surfaces are followed to their target. A link through a
@@ -308,8 +314,9 @@ entities and before it checks for conflicting strong aliases:
   kept.
 - The check and the record are one step. After checking a snapshot, the gate
   reserves, on each kept candidate, every surface the joined identity will
-  span. Each reservation is a compare-and-set against the entity's row as it
-  stands at the write. If a concurrent event recorded a surface blocked with
+  span, as a reservation rather than activity. Each reservation is a
+  compare-and-set against both of the entity's sets as they stand at the
+  write. If a concurrent event recorded a surface blocked with
   any of them, the reservation fails and that candidate is dropped like any
   other. So two events on mutually blocked surfaces (A–B and A–C allowed,
   B–C not) cannot both join an entity on A. A contended reservation fails
