@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -70,7 +71,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => { server.resetHandlers(); renderCalls = []; });
 afterAll(() => server.close());
 
-function wrap(node: JSX.Element, tenant = 'tenant-comm') {
+function wrap(node: ReactElement, tenant = 'tenant-comm') {
   return render(
     <ThemeProvider>
       <MemoryRouter>
