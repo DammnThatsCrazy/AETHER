@@ -47,6 +47,17 @@ class _Repo:
         self.rows[key] = dict(row)
         return True
 
+    async def stamp(self, key, tenant_id, revision):
+        return await self.replace_if_matches(key, {"id": key, "tenant_id": tenant_id,
+                                                   "asserted_revision": revision}, tenant_id, {"tenant_id": tenant_id})
+
+    async def delete_if_not_newer(self, key, tenant_id, revision):
+        row = self.rows.get(key)
+        if row and row.get("tenant_id") == tenant_id and int(row.get("asserted_revision") or 0) <= revision:
+            del self.rows[key]
+            return True
+        return False
+
 
 def _northstar() -> SurfaceRegistry:
     registry = SurfaceRegistry("t1")
@@ -256,3 +267,68 @@ def test_identifier_handover_by_effective_dates():
     assert registry.errors() == []
     assert registry.claimed_by("page_host", "docs.example.com", T0 + timedelta(days=1)) == us
     assert registry.claimed_by("page_host", "docs.example.com", later + timedelta(days=1)) == docs
+
+
+async def test_an_older_save_never_releases_a_claim_a_newer_save_adopted():
+    # Save A retires the app and commits; save B reads A's registry, adds the app
+    # back (adopting the still-present claim) and commits; only then does A run
+    # its claim cleanup. B's claim must survive and keep other tenants out.
+    store = TenantSurfaceStore(registries=_Repo(), claims=_Repo())
+    await store.save(SurfaceRegistry("t1"), _northstar())
+    loaded = await store.load("t1")
+    key = claim_key("app_id", "com.example.northstar")
+    retired = loaded.retire(loaded.claimed_by("app_id", "com.example.northstar", T0))
+    real = store.claims.delete_if_not_newer
+    state = {"ran": False}
+
+    async def interleaved(k, tenant_id, revision):
+        if not state["ran"]:
+            state["ran"] = True
+            current = await store.load("t1")
+            readded = current.propose("app_id", "com.example.northstar", kind="mobile_app",
+                                      environment="live", observed_at=T0)[0]
+            await store.save(current, readded)  # B completes between A's commit and A's cleanup
+        return await real(k, tenant_id, revision)
+
+    store.claims.delete_if_not_newer = interleaved
+    await store.save(loaded, retired)
+    assert state["ran"]
+    assert store.claims.rows[key]["tenant_id"] == "t1"
+    other = SurfaceRegistry("t2").propose("app_id", "com.example.northstar", kind="mobile_app",
+                                          environment="live", observed_at=T0)[0]
+    with pytest.raises(TenantSurfaceError, match="another tenant"):
+        await TenantSurfaceStore(registries=store.registries, claims=store.claims).save(
+            SurfaceRegistry("t2"), other)
+
+
+@pytest.mark.parametrize("backend", ["memory", "postgres"])
+async def test_the_claim_repository_deletes_only_claims_no_newer_save_asserted(backend):
+    import os
+    import uuid
+
+    from tenancy.surfaces.registry import TenantSurfaceClaimRepository
+
+    repo = TenantSurfaceClaimRepository()
+    pool = None
+    if backend == "postgres":
+        url = os.getenv("IDENTITY_GATE_TEST_DATABASE_URL")
+        if not url:
+            pytest.skip("IDENTITY_GATE_TEST_DATABASE_URL not set")
+        asyncpg = pytest.importorskip("asyncpg")
+        pool = await asyncpg.create_pool(url, min_size=1, max_size=2)
+        repo._pool = pool
+    key = f"app_id:claim-{uuid.uuid4().hex}"
+    try:
+        assert await repo.insert_if_absent(key, {"id": key, "tenant_id": "t1", "asserted_revision": 3}, "t1")
+        assert not await repo.stamp(key, "t2", 9)  # another tenant cannot adopt it
+        assert await repo.stamp(key, "t1", 5)
+        assert not await repo.delete_if_not_newer(key, "t1", 4)  # adopted by a newer save
+        assert not await repo.delete_if_not_newer(key, "t2", 99)  # never another tenant's
+        assert (await repo.find_by_id(key))["tenant_id"] == "t1"
+        assert await repo.delete_if_not_newer(key, "t1", 5)
+        assert await repo.find_by_id(key) is None
+        assert not await repo.stamp(key, "t1", 6)  # gone: the caller creates it again
+    finally:
+        if pool is not None:
+            await pool.execute(f"DELETE FROM {repo.table_name} WHERE id = $1", key)
+            await pool.close()

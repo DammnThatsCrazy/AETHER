@@ -260,6 +260,22 @@ def test_every_gzip_member_is_decoded():
     assert result.text == "First instruction.\nSecond instruction.\n" == gzip.decompress(body).decode()
 
 
+def test_percent_escaped_binary_reaches_the_next_decoder_intact():
+    from urllib.parse import quote_from_bytes
+
+    body = quote_from_bytes(gzip.compress(b"Hidden instruction.")).encode()
+    result = decode(body)
+    assert result.chain == ("url", "gzip") and result.stop_reason is None
+    assert result.text == "Hidden instruction."
+
+
+def test_percent_escaped_invalid_utf8_is_never_rendered_as_replacement_text():
+    result = decode(b"%FF%FE")
+    assert result.chain == ("url",)
+    assert result.text is None and result.stop_reason is not None
+    assert "\ufffd" not in (result.text or "")
+
+
 def test_gzip_members_share_one_size_limit():
     from actions.agent_communication import renderer
 

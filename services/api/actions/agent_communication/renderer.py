@@ -25,7 +25,7 @@ import unicodedata
 import zlib
 from dataclasses import dataclass, field
 from typing import Any, Optional
-from urllib.parse import unquote
+from urllib.parse import unquote_to_bytes
 
 from shared.agent_communication.contracts import structural_fingerprint
 
@@ -143,9 +143,11 @@ def _step(data: bytes) -> Optional[tuple[str, bytes]]:
         raw = _b64(stripped)
         return ("base64", raw) if raw is not None else None
     if _URL_ESCAPE.search(stripped) and " " not in stripped:
-        unquoted = unquote(stripped)
-        if unquoted != stripped:
-            return "url", unquoted.encode("utf-8")
+        # Escapes decode straight to bytes: a non-UTF-8 byte (gzip, binary)
+        # must reach the next decoder intact, never as U+FFFD.
+        unquoted = unquote_to_bytes(stripped)
+        if unquoted != stripped.encode("utf-8"):
+            return "url", unquoted
     return None
 
 

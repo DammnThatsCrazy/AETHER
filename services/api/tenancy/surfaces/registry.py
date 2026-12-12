@@ -282,11 +282,41 @@ class TenantSurfaceRegistryRepository(BaseRepository):
 class TenantSurfaceClaimRepository(BaseRepository):
     """Identifier claims across tenants (table ``tenant_surface_identifier_claims``).
 
-    Keyed by ``{identifier_type}:{normalized value}``; holds the claiming tenant only.
+    Keyed by ``{identifier_type}:{normalized value}``; holds the claiming tenant
+    and ``asserted_revision``, the registry revision of the last save that
+    created or adopted the claim.
     """
 
     def __init__(self) -> None:
         super().__init__("tenant_surface_identifier_claims")
+
+    async def stamp(self, key: str, tenant_id: str, revision: int) -> bool:
+        """Mark ``tenant_id``'s existing claim as asserted by ``revision``. False
+        when the claim is gone or held by another tenant."""
+        return await self.replace_if_matches(
+            key, {"id": key, "tenant_id": tenant_id, ASSERTED_REVISION: revision}, tenant_id,
+            {"tenant_id": tenant_id})
+
+    async def delete_if_not_newer(self, key: str, tenant_id: str, revision: int) -> bool:
+        """Delete ``tenant_id``'s claim unless a save newer than ``revision``
+        adopted it since: one atomic conditional delete."""
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if (isinstance(row, dict) and row.get("tenant_id") == tenant_id
+                    and int(row.get(ASSERTED_REVISION) or 0) <= revision):
+                del self._store[key]
+                return True
+            return False
+        await self._ensure_table()
+        status = await pool.execute(
+            f"""DELETE FROM {self.table_name} WHERE id = $1 AND tenant_id = $2
+                AND COALESCE((data->>'{ASSERTED_REVISION}')::bigint, 0) <= $3""",
+            key, tenant_id, revision)
+        return str(status).split()[-1] != "0"
+
+
+ASSERTED_REVISION = "asserted_revision"
 
 
 def claim_key(identifier_type: str, value: str) -> str:
@@ -338,7 +368,11 @@ class TenantSurfaceStore:
         if errors:
             raise TenantSurfaceError("; ".join(errors))
         new, old = self._claim_keys(after), self._claim_keys(before)
-        reserved = await self._reserve_claims(after.tenant_id, sorted(new - old))
+        # The revision this save writes. Claims it creates or adopts carry it, so
+        # the cleanup of an older save that retired the same identifier cannot
+        # delete a claim this save now depends on.
+        stamp = before.revision + 1
+        reserved = await self._reserve_claims(after.tenant_id, sorted(new - old), revision=stamp)
         row = {**after.to_row(), "id": after.tenant_id}
         try:
             if before.revision == 0 and not await self.registries.find_by_id(after.tenant_id):
@@ -356,11 +390,12 @@ class TenantSurfaceStore:
             raise TenantSurfaceError("the surface registry changed while saving; reload and retry")
         # A concurrent save of this tenant that lost may have released a claim
         # this save adopted rather than created; re-assert every claim it holds.
-        await self._reserve_claims(after.tenant_id, sorted(new - old), release_on_conflict=False)
+        await self._reserve_claims(after.tenant_id, sorted(new - old), revision=stamp,
+                                   release_on_conflict=False)
         for key in sorted(old - new):
-            claim = await self.claims.find_by_id(key)
-            if isinstance(claim, dict) and claim.get("tenant_id") == after.tenant_id:
-                await self.claims.delete(key)
+            # Conditional: a later save of this tenant that re-added the identifier
+            # stamped the claim with its newer revision and keeps it.
+            await self.claims.delete_if_not_newer(key, after.tenant_id, stamp)
         return after
 
     @staticmethod
@@ -368,15 +403,26 @@ class TenantSurfaceStore:
         return {claim_key(i.identifier_type, i.value) for s in registry.surfaces if s.assignable
                 for i in s.identifiers}
 
-    async def _reserve_claims(self, tenant_id: str, keys: list[str], *,
+    async def _reserve_claims(self, tenant_id: str, keys: list[str], *, revision: int,
                               release_on_conflict: bool = True) -> list[str]:
-        """Create each claim for ``tenant_id``; on any held by another tenant, undo and refuse."""
+        """Create each claim for ``tenant_id``, or adopt (stamp) this tenant's
+        existing one; on any held by another tenant, undo and refuse."""
         reserved: list[str] = []
         for key in keys:
-            if await self.claims.insert_if_absent(key, {"id": key, "tenant_id": tenant_id}, tenant_id):
-                reserved.append(key)
-                continue
-            holder = await self.claims.find_by_id(key)
+            holder: Any = None
+            for _ in range(3):  # a claim released between the two calls is created again
+                if await self.claims.insert_if_absent(
+                        key, {"id": key, "tenant_id": tenant_id, ASSERTED_REVISION: revision}, tenant_id):
+                    reserved.append(key)
+                    holder = None
+                    break
+                holder = await self.claims.find_by_id(key)
+                if not isinstance(holder, dict) or holder.get("tenant_id") in (None, tenant_id):
+                    if await self.claims.stamp(key, tenant_id, revision):
+                        holder = None
+                        break
+                    continue
+                break
             if isinstance(holder, dict) and holder.get("tenant_id") not in (None, tenant_id):
                 if not release_on_conflict:
                     continue  # the registry is already saved; a lost claim is not taken back

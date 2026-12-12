@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:3d61090d6d86d5ea1481b4e2878d94b3fdd63bb1b8fb22c00d121096c8c06984"
+  "services/api/actions/": "sha256:55b3a3877191b023e8f465e22b1b70f5a7405eefc42f0210f0aff03f1ee35ee4"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
@@ -55,7 +55,7 @@ source_hashes:
   "services/api/intelligence/": "sha256:3cb12048dcf043becf1c0d12254434b3ca36d2d35927acaeb39f4e339acddd87"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:3e82ae4a624e6e1c74aadb37ef2b0a2c9bcc99c80a2eb07ca2ebd2cbfef5712c"
+  "services/api/tenancy/": "sha256:897475fb9fdc528fad116c66024ee644ca057eb44828d265fa03eaeb3ce26454"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4517,8 +4517,11 @@ kept. The first save of a tenant's registry is create-only too. When the
 registry write then loses its compare-and-set, the claims that save reserved
 are released, except any the stored registry of the same tenant now holds (a
 concurrent save that won adopted it); the winning save also re-asserts its
-claims after it writes. Claims the new registry no longer holds are dropped
-last.
+claims after it writes. Each claim records `asserted_revision`, the revision
+of the last save that created or adopted it. Claims the new registry no longer
+holds are dropped last, by a conditional delete that skips any claim a newer
+save adopted meanwhile, so a save that re-adds a just-retired identifier keeps
+its claim.
 
 `mapping_version` and `policy_version` are content hashes, so an assignment
 or policy result cites exactly the configuration that produced it. Contract:
@@ -4865,7 +4868,7 @@ Relationship 360 shows the five communication edges as registered predicates
 | GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first by event time (`occurred_at`), not by when the row was stored, on every backend. Caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
-| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip` (every member of a multi-member stream, under one shared size cap; trailing bytes that are not a gzip member stop the decode), `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. Showing a cached translation records this observation among the translation's `observation_ids` (an atomic set union, so concurrent uses all survive), so erasing this observation's subject also erases the translation. `interpretation` holds labelled interpretations. |
+| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url` (escapes decode to raw bytes, so binary content reaches the next step intact), `gzip` (every member of a multi-member stream, under one shared size cap; trailing bytes that are not a gzip member stop the decode), `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. Showing a cached translation records this observation among the translation's `observation_ids` (an atomic set union, so concurrent uses all survive), so erasing this observation's subject also erases the translation. `interpretation` holds labelled interpretations. |
 | GET | `/v1/agent-communications/agents/{agent_entity_id}/contacts?limit=` | `agent_behavior`. The Agent 360 view for one canonical Agent: peers, channels, decode states, languages, tool calls, contact assessments and swarms (the same object as `interactions.agentToAgent`). Each peer's `evidenceRefs` (up to 5) are newest first by event time across both directions, so the first is the message behind `lastAt`. `disabled`, `unknown`, `missing`, `degraded` or `available`; never a body. |
 | GET | `/v1/agent-communications/runs/{run_id}?limit=` | `agent_behavior`. The Execution 360 view: the run's messages and tool calls by exact `run_id`, in event-time order. |
 | GET | `/v1/agent-communications/observations/{observation_id}/detail` | `agent_behavior`. The Communication 360 message view: source evidence metadata, resolution, `bodyStored`, cached translation languages and labelled interpretations. 404 for an unknown or another tenant's id. Never the body. |
