@@ -306,6 +306,16 @@ entities and before it checks for conflicting strong aliases:
   candidates. Merged surfaces are followed to their target. A link through a
   third surface is never implied. A candidate with no recorded surface is
   kept.
+- The check and the record are one step. After checking a snapshot, the gate
+  reserves, on each kept candidate, every surface the joined identity will
+  span. Each reservation is a compare-and-set against the entity's row as it
+  stands at the write. If a concurrent event recorded a surface blocked with
+  any of them, the reservation fails and that candidate is dropped like any
+  other. So two events on mutually blocked surfaces (A–B and A–C allowed,
+  B–C not) cannot both join an entity on A. A contended reservation fails
+  closed after eight tries. A reservation stays when the resolution then does
+  not join that candidate. Only surfaces the policy already allowed together
+  are reserved, and the gate errs toward keeping identities apart.
 - Dropped candidates leave the match. Matching types, the surviving canonical
   entity and the source entity are recomputed from the kept ones, so the event
   can start a new entity. The decision gains the reason code

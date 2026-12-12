@@ -338,11 +338,15 @@ def from_otel_spans(tenant_id: str, batch: dict[str, Any]) -> tuple[list[Capture
     spans = _flatten_spans(batch)
     if len(spans) > MAX_REPORTS_PER_BATCH:
         raise CaptureError(f"at most {MAX_REPORTS_PER_BATCH} spans per batch")
-    by_id = {}
+    # Span ids are unique only within a trace, so the index and every parent
+    # lookup are keyed by (trace id, span id): a batch carrying two traces that
+    # reuse a span id never takes one trace's agent as the other's sender.
+    by_id: dict[tuple[str, str], dict[str, Any]] = {}
     for span, _resource in spans:
         span_id = span.get("spanId") or span.get("span_id")
-        if span_id:
-            by_id[str(span_id)] = span
+        trace = span.get("traceId") or span.get("trace_id")
+        if span_id and trace:
+            by_id[(str(trace), str(span_id))] = span
 
     def agent_of(span: dict[str, Any]) -> Optional[str]:
         attrs = _attributes(span.get("attributes"))
@@ -350,11 +354,15 @@ def from_otel_spans(tenant_id: str, batch: dict[str, Any]) -> tuple[list[Capture
         return str(value) if value else None
 
     def ancestor_agent(span: dict[str, Any]) -> Optional[str]:
+        trace = span.get("traceId") or span.get("trace_id")
+        if not trace:
+            return None
+        trace = str(trace)
         seen: set[str] = set()
         parent = span.get("parentSpanId") or span.get("parent_span_id")
         while parent and str(parent) not in seen:
             seen.add(str(parent))
-            node = by_id.get(str(parent))
+            node = by_id.get((trace, str(parent)))
             if node is None:
                 return None
             agent = agent_of(node)

@@ -167,6 +167,26 @@ def test_otel_genai_spans_become_messages_and_tool_calls():
     assert "otel:trace-1:s4" not in by_id
 
 
+def test_otel_senders_are_found_only_within_the_spans_own_trace():
+    # Span ids are unique per trace: both traces use "root" and "child". Each
+    # child's sender must come from its own trace's root, whatever the order.
+    def in_trace(trace, span):
+        return {**span, "traceId": trace}
+
+    body = {"resourceSpans": [{"scopeSpans": [{"spans": [
+        in_trace("trace-a", _span("root", "invoke_agent", agent="planner-a")),
+        in_trace("trace-b", _span("root", "invoke_agent", agent="planner-b")),
+        in_trace("trace-a", _span("child", "invoke_agent", parent="root", agent="worker-a")),
+        in_trace("trace-b", _span("child", "invoke_agent", parent="root", agent="worker-b")),
+        in_trace("trace-c", _span("orphan", "invoke_agent", parent="root", agent="worker-c")),
+    ]}]}]}
+    captured, rejected = from_otel_spans(TENANT, body)
+    senders = {c.observation.observation_id: c.observation.sender for c in captured}
+    assert senders == {"otel:trace-a:child": "planner-a", "otel:trace-b:child": "planner-b"}
+    # trace-c has no "root" of its own: rejected, never borrowed from another trace.
+    assert len(rejected) == 3
+
+
 def test_otel_body_without_spans_is_refused():
     with pytest.raises(CaptureError):
         from_otel_spans(TENANT, {"nothing": []})

@@ -26,12 +26,22 @@ always the complete set: every write is an atomic set union (no lost update
 between concurrent resolutions, no truncation), and a merge folds the merged
 entities' surfaces into the survivor, so a later gate check sees every surface
 the joined identity spans.
+
+The check and the record are one step. After the pairwise check on a snapshot,
+the gate reserves, on each kept candidate, every surface the joined identity
+will span, with a compare-and-set against the entity's set as it stands at the
+write. A concurrent event that recorded a surface blocked with any of them
+makes the reservation fail, and that candidate is dropped (``restricted``), so
+two events on mutually blocked surfaces never both join one entity. Contended
+reservations fail closed. A reservation is not released when the resolution
+then does not join that candidate: the gate errs toward keeping identities
+apart, and only surfaces the policy already allowed together are reserved.
 """
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from repositories.repos import BaseRepository
 from shared.logger.logger import get_logger, metrics
@@ -42,6 +52,8 @@ from tenancy.surfaces.registry import SurfaceRegistry
 logger = get_logger("aether.tenant_surfaces.identity_gate")
 
 RESTRICTED_REASON_CODE = "cross_surface_restricted"
+# Compare-and-set attempts before a contended reservation fails closed.
+RESERVE_ATTEMPTS = 8
 
 
 class EntitySurfaceRepository(BaseRepository):
@@ -115,6 +127,72 @@ class EntitySurfaceRepository(BaseRepository):
                 WHERE {table}.tenant_id = EXCLUDED.tenant_id""",
             key, json.dumps(seed), tenant_id, additions,
         )
+
+
+    async def reserve_if_compatible(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str],
+                                    compatible: Callable[[list[str]], bool]) -> bool:
+        """Union ``tenant_surface_ids`` into the entity's set only if ``compatible``
+        accepts the set as it stands at the moment of the write.
+
+        A compare-and-set on the stored set: a concurrent resolution that
+        changed it first makes this one re-read and re-check, so two events on
+        mutually blocked surfaces cannot both join the same entity. Fails
+        closed (False) after ``RESERVE_ATTEMPTS`` contended tries.
+        """
+        wanted = {s for s in tenant_surface_ids if isinstance(s, str) and s}
+        if not wanted or not entity_id:
+            return True
+        key = self.key(tenant_id, entity_id)
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if row is not None and row.get("tenant_id") != tenant_id:
+                return False
+            current = list((row or {}).get("tenant_surface_ids") or [])
+            if not compatible(current):
+                return False
+            if not wanted <= set(current):
+                self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
+                                    "canonical_entity_id": entity_id,
+                                    "tenant_surface_ids": current + sorted(wanted - set(current))}
+            return True
+        await self._ensure_table()
+        table = self.table_name
+        for _ in range(RESERVE_ATTEMPTS):
+            found = await pool.fetchrow(f"SELECT data, tenant_id FROM {table} WHERE id = $1", key)
+            if found is None:
+                if not compatible([]):
+                    return False
+                seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id,
+                        "tenant_surface_ids": sorted(wanted)}
+                inserted = await pool.fetchval(
+                    f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
+                        VALUES ($1, $2::jsonb, $3, NOW(), NOW()) ON CONFLICT (id) DO NOTHING RETURNING id""",
+                    key, json.dumps(seed), tenant_id)
+                if inserted:
+                    return True
+                continue
+            if found["tenant_id"] != tenant_id:
+                return False
+            data = json.loads(found["data"]) if isinstance(found["data"], str) else dict(found["data"])
+            raw = data.get("tenant_surface_ids")
+            current = list(raw or [])
+            if not compatible(current):
+                return False
+            if wanted <= set(current):
+                return True
+            updated = await pool.fetchval(
+                f"""UPDATE {table}
+                    SET data = jsonb_set(data, '{{tenant_surface_ids}}', $2::jsonb), updated_at = NOW()
+                    WHERE id = $1 AND tenant_id = $4
+                      AND COALESCE(data->'tenant_surface_ids', 'null'::jsonb) = $3::jsonb
+                    RETURNING id""",
+                key, json.dumps(sorted(set(current) | wanted)), json.dumps(raw), tenant_id)
+            if updated:
+                return True
+        logger.warning("tenant surface reservation contended; failing closed",
+                       extra={"tenant_id": tenant_id, "entity_id": entity_id})
+        return False
 
 
 def event_surface_id(event: dict[str, Any]) -> Optional[str]:
@@ -226,7 +304,37 @@ async def gate_candidates(tenant_id: str, event: dict[str, Any], candidates: lis
         return SurfaceGateResult(active=True, kept=[], event_surface_id=surface,
                                  policy_version=registry.policy.policy_version)
     repo = entity_surfaces or EntitySurfaceRepository()
-    result = apply_gate(registry, surface, list(candidates), await repo.surfaces_for(tenant_id, list(candidates)))
+    snapshot = await repo.surfaces_for(tenant_id, list(candidates))
+    result = apply_gate(registry, surface, list(candidates), snapshot)
+    # The check above read a snapshot. Reserve, on each kept candidate, every
+    # surface the joined identity will span (the event's and the kept
+    # candidates'), atomically against the entity's set as it is at write
+    # time. A concurrent event that added a surface blocked with any of them
+    # makes the reservation fail, and that candidate is dropped. Surfaces
+    # already reserved on an earlier candidate stay reserved when a later one
+    # is dropped: the gate errs toward keeping identities apart.
+    joined = {surface}
+    for entity_id in result.kept:
+        joined.update(snapshot.get(entity_id, []))
+    for entity_id in list(result.kept):
+        seen: list[str] = []
+
+        def compatible(current: list[str]) -> bool:
+            seen[:] = current
+            have = set(current)
+            return all(_allowed(registry, x, y)
+                       for x in have - joined for y in joined - have)
+
+        if await repo.reserve_if_compatible(tenant_id, entity_id, sorted(joined), compatible):
+            joined.update(seen)
+            continue
+        result.kept.remove(entity_id)
+        result.dropped.append(entity_id)
+        for x in set(seen) - joined:
+            for y in joined - set(seen):
+                pair = tuple(sorted((x, y)))
+                if not _allowed(registry, x, y) and pair not in result.blocked_pairs:
+                    result.blocked_pairs.append(pair)
     if result.restricted:
         metrics.increment("identity_cross_surface_restricted_total", labels={"tenant_id": tenant_id})
     return result
