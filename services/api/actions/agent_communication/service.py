@@ -221,6 +221,9 @@ class AgentCommunicationService:
         if target_language and row.get("payload_digest"):
             hit = await self.translator.cache.get(tenant_id, row["payload_digest"], target_language)
             if hit is not None:
+                # Shown for this observation, so erasing its subject must reach
+                # the translation too (erasure follows ``observation_ids``).
+                hit = (await self.translator.cache.remember_use(hit, observation_id)) or hit
                 cached = {k: hit.get(k) for k in ("target_language", "method", "model_version", "uncertain",
                                                   "layer", "text", "translated_at")}
         interpretations = await self.interpretations.for_observation(tenant_id, observation_id)
@@ -307,7 +310,8 @@ class AgentCommunicationService:
             offset += _HOLD_PAGE
 
     async def apply_retention(self, tenant_id: str, *, now: Optional[datetime] = None,
-                              batch: int = 500, max_rows: int = 50_000, cursor: int = 0) -> dict[str, Any]:
+                              batch: int = 500, max_rows: int = 50_000, cursor: int = 0,
+                              translation_cursor: int = 0) -> dict[str, Any]:
         """Delete bodies (and their cached translations) older than the preset allows.
 
         Only rows that still hold a body are read (``payload_stored`` true), in
@@ -321,11 +325,17 @@ class AgentCommunicationService:
         cached translations. A subject-scoped hold covers every row that names
         the subject anywhere, as erasure matches it. Held rows are counted in
         the report, never silently skipped.
+
+        A row whose body expired while its translations were held is marked
+        ``translations_pending``; every sweep revisits those rows (after the
+        body pass, with ``translation_cursor`` counting the ones still held)
+        and deletes the translations once no hold covers them.
         """
         cutoff = body_cutoff(self.retention_preset, now)
         holds = await self._retention_holds(tenant_id)
         deleted = translations = scanned = held_bodies = held_translations = 0
         hold_ids: set[str] = set()
+        handled: set[str] = set()  # rows this sweep already decided
         kept = max(0, int(cursor))
         exhausted = False
         while scanned < max_rows:
@@ -343,9 +353,10 @@ class AgentCommunicationService:
                 if not expired(row, cutoff):
                     kept += 1
                     continue
+                handled.add(str(row["observation_id"]))
                 body_hold = _covering_hold(holds, PAYLOADS_RESOURCE, row)
                 translation_hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
-                if translation_hold is not None:
+                if translation_hold is not None and row.get("payload_digest"):
                     held_translations += 1
                     hold_ids.add(str(translation_hold.get("hold_id")))
                 elif row.get("payload_digest"):
@@ -360,14 +371,46 @@ class AgentCommunicationService:
                     deleted += 1
                 await self.observations.update(
                     self.observations.row_id(tenant_id, row["observation_id"]),
-                    {"payload_stored": False, "payload_retention": "expired_by_preset"})
+                    {"payload_stored": False, "payload_retention": "expired_by_preset",
+                     "translations_pending": translation_hold is not None and bool(row.get("payload_digest"))})
             if exhausted:
                 break
+        # Translations kept by a hold after their body expired.
+        still_held = max(0, int(translation_cursor))
+        pending_done = False
+        while scanned < max_rows:
+            want = min(batch, max_rows - scanned)
+            rows = await self.observations.find_many(
+                filters={"tenant_id": tenant_id, "translations_pending": True}, limit=want,
+                offset=still_held, sort_by="created_at", sort_order="asc")
+            pending_done = len(rows) < want
+            rows = [r for r in rows if r.get("tenant_id") == tenant_id]
+            if not rows:
+                pending_done = True
+                break
+            scanned += len(rows)
+            for row in rows:
+                hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
+                if hold is not None:
+                    if str(row["observation_id"]) not in handled:
+                        held_translations += 1
+                    hold_ids.add(str(hold.get("hold_id")))
+                    still_held += 1
+                    continue
+                if row.get("payload_digest"):
+                    translations += await self.translator.cache.delete_for_tenant_where(
+                        tenant_id, "payload_digest", [row["payload_digest"]])
+                await self.observations.update(
+                    self.observations.row_id(tenant_id, row["observation_id"]), {"translations_pending": False})
+            if pending_done:
+                break
+        complete = exhausted and pending_done
         return {"preset": self.retention_preset, "cutoff": cutoff.isoformat(), "scanned": scanned,
                 "bodies_deleted": deleted, "translations_deleted": translations,
                 "bodies_held": held_bodies, "translations_held": held_translations,
-                "legal_holds": sorted(hold_ids),
-                "complete": exhausted, "cursor": None if exhausted else kept}
+                "legal_holds": sorted(hold_ids), "complete": complete,
+                "cursor": None if complete else kept,
+                "translation_cursor": None if complete else (still_held if exhausted else 0)}
 
 
 PAYLOADS_RESOURCE = "agent_communication_payloads"

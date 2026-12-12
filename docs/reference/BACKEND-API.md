@@ -44,18 +44,18 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:da7c1008b38d6b54d6cc02f38e224fad1ce3bc52fa7aa422006f3662b7fc1e59"
+  "services/api/actions/": "sha256:107d0042caa0bebf0199e3bd963f7dd1ec3fde619d717b6653cae19530a429d7"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
   "services/api/governance/": "sha256:13d464b70b2529962252293da8b229dc1a782f51e05d7fc5f592cc42db697865"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:e377432d9e029126fc2436a1a4783a97133c449128b04783063e038e214decb1"
-  "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
-  "services/api/intelligence/": "sha256:c6a112299a8068391c9a06ae120899578e0c8bf34209a94647577c20125ccded"
+  "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
+  "services/api/intelligence/": "sha256:3ed694ae0bc9b8c8454f6680f4907efa2923c58e821d28661fa24a64239c3a77"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:f461dc2a75d6f07508c5cd20548de7096a1ad7815d25b48d83a9c22ec10f896a"
+  "services/api/tenancy/": "sha256:493bf52a32cb5382c9d2e7045a4a0dc6beeaebed8502c11d60b7ae00ede17173"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4633,8 +4633,12 @@ The job also points the event's analytics row at the corrected surface
 query cache, so scope filters need no join. A correction to "no surface" writes
 `tenant_surface_id: null` explicitly. When a correction already stands but its
 analytics row was never updated (the sync failed), the next run rewrites the
-row and counts it under `counts.resynced`. Bronze and the correction history
-are never changed.
+row and counts it under `counts.resynced`. When the job corrects an event
+whose analytics row is not written yet, the analytics recorder applies the
+standing correction as it writes the row (the correction is stored before the
+job syncs, and the row before the recorder reads the correction, so whichever
+runs second sees the other). Bronze and the correction history are never
+changed.
 
 The identity resolver reads the same stamp. Two identities on surfaces the
 tenant has not allowed for `identity_link` stay separate, and the decision
@@ -4856,7 +4860,7 @@ Relationship 360 shows the five communication edges as registered predicates
 | GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first by event time (`occurred_at`), not by when the row was stored, on every backend. Caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
-| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. `interpretation` holds labelled interpretations. |
+| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. Showing a cached translation records this observation among the translation's `observation_ids`, so erasing this observation's subject also erases the translation. `interpretation` holds labelled interpretations. |
 | GET | `/v1/agent-communications/agents/{agent_entity_id}/contacts?limit=` | `agent_behavior`. The Agent 360 view for one canonical Agent: peers, channels, decode states, languages, tool calls, contact assessments and swarms (the same object as `interactions.agentToAgent`). `disabled`, `unknown`, `missing`, `degraded` or `available`; never a body. |
 | GET | `/v1/agent-communications/runs/{run_id}?limit=` | `agent_behavior`. The Execution 360 view: the run's messages and tool calls by exact `run_id`, in event-time order. |
 | GET | `/v1/agent-communications/observations/{observation_id}/detail` | `agent_behavior`. The Communication 360 message view: source evidence metadata, resolution, `bodyStored`, cached translation languages and labelled interpretations. 404 for an unknown or another tenant's id. Never the body. |
@@ -4864,8 +4868,8 @@ Relationship 360 shows the five communication edges as registered predicates
 | GET | `/v1/agent-communications/analysis` | `agent_behavior`. The latest snapshot; 404 before the first run. |
 | GET | `/v1/agent-communications/interpretations?method=&review_state=&limit=` | `agent_behavior`. Interpretations by confidence. `method` is one of the contract's interpretation methods; `review_state` is `unreviewed`, `correct`, `wrong` or `partly`. |
 | POST | `/v1/agent-communications/interpretations/{interpretation_id}/review` | `agent_behavior`. Body `{verdict, note?}` with `verdict` `correct`, `wrong` or `partly`. Appends a review (reviewer, time, note) and sets `review_state`. 404 for another tenant's or an unknown id; 422 for another verdict. |
-| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Honours active legal holds: a hold on `agent_communication_payloads`, or a tenant-wide hold, keeps the body and leaves the row marked as holding it; a hold on `agent_communication_translations` keeps the cached translations. A subject-scoped hold covers every row that names the subject anywhere. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted`, `bodies_held`, `translations_held`, `legal_holds` (the ids of the holds that kept something) and `complete`. Takes `cursor` (default 0); an incomplete run returns the
-`cursor` to resume from, and a complete one returns `cursor: null`. |
+| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Honours active legal holds: a hold on `agent_communication_payloads`, or a tenant-wide hold, keeps the body and leaves the row marked as holding it; a hold on `agent_communication_translations` keeps the cached translations. A subject-scoped hold covers every row that names the subject anywhere. A row whose body expired while its translations were held is marked `translations_pending: true`; every sweep revisits those rows and deletes the translations once no hold covers them. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted`, `bodies_held`, `translations_held`, `legal_holds` (the ids of the holds that kept something) and `complete`. Takes `cursor` and `translation_cursor` (both default 0); an incomplete run returns both, to resume the body pass and the held-translation pass, and a complete
+one returns `cursor: null` and `translation_cursor: null`. |
 | POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
 
 The Access Kit (CLI and MCP) names seven of these routes as query capabilities, all metadata `GET`s: `GET /observations` (`communications.observations.list`), `GET /observations/{observation_id}` (`communications.observation.read`), `GET /observations/{observation_id}/detail` (`communications.message.read`), `GET /agents/{agent_entity_id}/contacts` (`communications.contacts.read`), `GET /runs/{run_id}` (`communications.run.read`), `GET /analysis` (`communications.analysis.read`) and `GET /interpretations` (`communications.interpretations.list`). They count against the per-credential Access Kit cap, are audited as Access Kit interactions and are valid for delegated MCP OAuth tokens. The body routes (`/payload`, `/render`, `/translate`), ingest, analysis runs, interpretation review and retention are refused with `403 ACCESS_KIT_CAPABILITY_UNAVAILABLE` when the call is marked as coming from the CLI or MCP.

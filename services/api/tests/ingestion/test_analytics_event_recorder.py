@@ -746,3 +746,40 @@ async def test_graphql_sessions_rejects_unrecorded_fields():
 
     with pytest.raises(BadRequestError):
         _parse_and_validate_graphql("{ sessions { session_id device_type } }")
+
+
+# ── WO-15: a surface correction made before the row existed ──────────────
+
+
+@pytest.mark.parametrize("repo", ["inmem"], indirect=True)
+async def test_a_correction_recorded_before_the_row_is_applied_when_the_row_is_written(repo, monkeypatch):
+    from tenancy.surfaces import assignment
+    from tenancy.surfaces.backfill import TenantSurfaceCorrectionRepository
+
+    monkeypatch.setattr(assignment, "surfaces_enabled", lambda: True)
+    tenant = _tenant()
+    event = _bus_event(tenant)
+    event_id = event.payload["event_id"]
+    corrections = TenantSurfaceCorrectionRepository()
+    # Backfill ran first: the correction exists, but there was no row to sync.
+    await corrections.insert(corrections.key(tenant, event_id), {
+        "tenant_id": tenant, "event_id": event_id, "source": "backfill", "history": [],
+        "current": {"id": "ts_shop_example_com", "status": "resolved"}})
+    await workers.analytics_event_recorder(event)
+    row = await repo.get_event(event_id, tenant_id=tenant)
+    assert row["tenant_surface_id"] == "ts_shop_example_com"
+    assert row["tenant_surface_source"] == "correction"
+    by_surface = await repo.query_events(tenant, {"tenant_surface_id": "ts_shop_example_com"}, limit=10)
+    assert [r["event_id"] for r in by_surface] == [event_id]
+
+
+@pytest.mark.parametrize("repo", ["inmem"], indirect=True)
+async def test_an_event_without_a_correction_keeps_its_ingestion_stamp(repo, monkeypatch):
+    from tenancy.surfaces import assignment
+
+    monkeypatch.setattr(assignment, "surfaces_enabled", lambda: True)
+    tenant = _tenant()
+    event = _bus_event(tenant)
+    await workers.analytics_event_recorder(event)
+    row = await repo.get_event(event.payload["event_id"], tenant_id=tenant)
+    assert row.get("tenant_surface_source") != "correction"

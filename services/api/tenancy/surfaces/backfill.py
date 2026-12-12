@@ -215,6 +215,26 @@ async def sync_analytics_row(tenant_id: str, event_id: str, assigned: dict[str, 
     return True
 
 
+async def apply_existing_correction(tenant_id: str, event_id: str) -> bool:
+    """Point a just-recorded analytics row at the event's persisted correction.
+
+    Backfill writes the correction before it syncs the analytics row, and the
+    recorder writes the row before calling this, so whichever runs second sees
+    the other's write: a correction made before the row existed is never lost.
+    Returns True when the row was changed.
+    """
+    repo = TenantSurfaceCorrectionRepository()
+    key = repo.key(tenant_id, event_id)
+    correction = (await repo.find_by_ids([key])).get(key)
+    current = correction.get("current") if correction and correction.get("tenant_id") == tenant_id else None
+    if not isinstance(current, dict) or not isinstance(current.get("status"), str):
+        return False
+    if not await sync_analytics_row(tenant_id, event_id, current, only_if_changed=True):
+        return False
+    await _invalidate_analytics_cache(tenant_id)
+    return True
+
+
 async def _invalidate_analytics_cache(tenant_id: str) -> None:
     try:
         from dependencies.providers import get_cache

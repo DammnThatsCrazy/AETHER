@@ -200,3 +200,19 @@ def test_a_correction_whose_analytics_sync_failed_is_resynced_on_the_next_run(mo
     assert analytics["a:e1"]["tenant_surface_id"] == "ts_shop_example_com"
     again = asyncio.run(correct_page("t1", registry, [_row(1)], repo, now=NOW))
     assert again["resynced"] == 0
+
+
+def test_a_correction_made_before_the_analytics_row_existed_is_applied_later(monkeypatch):
+    registry = _registry()
+    analytics: dict = {}
+    _patch_analytics(monkeypatch, analytics)
+    monkeypatch.setattr(backfill, "TenantSurfaceCorrectionRepository", lambda: repo)
+    repo = _Repo()
+    asyncio.run(correct_page("t1", registry, [_row(1)], repo, now=NOW))
+    assert repo.rows["t1:e1"]["current"]["id"] == "ts_shop_example_com" and analytics == {}
+    # The recorder writes the row afterwards with the ingestion stamp only.
+    analytics["a:e1"] = {"tenant_id": "t1", "tenant_surface_id": None, "tenant_surface_status": "unknown"}
+    assert asyncio.run(backfill.apply_existing_correction("t1", "e1"))
+    assert analytics["a:e1"]["tenant_surface_id"] == "ts_shop_example_com"
+    assert not asyncio.run(backfill.apply_existing_correction("t1", "e1"))
+    assert not asyncio.run(backfill.apply_existing_correction("t1", "e2"))

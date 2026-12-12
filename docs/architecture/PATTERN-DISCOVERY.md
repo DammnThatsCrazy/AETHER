@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:8c74ce9ff281787c9c89686fa46aad15619603de32066e57d51488fe116d9326"
+  "services/api/intelligence/pattern_discovery/": "sha256:1687b29e3d2069bb72622afc03e0f7fc731b629d66248175e0344c604fe97509"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -161,7 +161,9 @@ run's `window_hours`. The window is applied inside that bounded read, so
 recently imported history cannot crowd out current messages. It does this
 when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes the rows inline as
 `communications`. Fan-out uses a sliding 60-second window with rolling
-recipient counts, linear in each sender's messages. A shared-resource hand-off pairs a read
+recipient counts, linear in each sender's messages. An opaque message finds the
+recipient's first tool call at or after it by binary search over that
+recipient's sorted calls, so a long call history is never rescanned. A shared-resource hand-off pairs a read
 with the latest write of the same `resource_revision`; a read without a
 revision pairs with the latest write of any revision. Agents are `agent:<canonical id>` when the
 crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is

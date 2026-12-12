@@ -383,6 +383,44 @@ async def test_another_tenants_hold_does_not_block_the_sweep():
     assert report["bodies_deleted"] == 1 and report["bodies_held"] == 0
 
 
+async def _cache_translation(service, observation_id, target="fr"):
+    from shared.agent_communication.contracts import Translation
+
+    row = await service.get(TENANT, observation_id)
+    return await service.translator.cache.save(TENANT, observation_id, Translation(
+        source_observation_id=observation_id, source_digest=row["payload_digest"], target_language=target,
+        method="translation_model", model_version="m-1"), "Bonjour.")
+
+
+async def test_a_translation_released_from_its_hold_is_deleted_by_a_later_sweep():
+    service, lifecycle, placed = await _held_service(resource_type="agent_communication_translations")
+    await _cache_translation(service, "old")
+    first = await service.apply_retention(TENANT, now=T0)
+    assert first["bodies_deleted"] == 1 and first["translations_held"] == 1 and first["complete"] is True
+    row = await service.get(TENANT, "old")
+    assert row["payload_stored"] is False and row["translations_pending"] is True
+    held = await service.apply_retention(TENANT, now=T0)
+    assert held["translations_held"] == 1 and held["translations_deleted"] == 0
+    await lifecycle.release_hold(placed["hold_id"])
+    released = await service.apply_retention(TENANT, now=T0)
+    assert released["translations_deleted"] == 1 and released["translations_held"] == 0
+    assert (await service.get(TENANT, "old"))["translations_pending"] is False
+    assert await service.translator.cache.get(TENANT, row["payload_digest"], "fr") is None
+
+
+async def test_rendering_a_cached_translation_records_the_observation_for_erasure():
+    service = _service()
+    await service.ingest(TENANT, [from_report(TENANT, _report("bob", "a", ["b"], text="Same words.")),
+                                  from_report(TENANT, _report("alice", "b", ["a"], text="Same words."))],
+                         source="report")
+    cached = await _cache_translation(service, "bob")
+    assert cached["observation_ids"] == ["bob"]
+    view = await service.render(TENANT, "alice", actor_id="u", target_language="fr")
+    assert view["decoded_content"]["translation"]["text"] == "Bonjour."
+    row = await service.translator.cache.get(TENANT, cached["payload_digest"], "fr")
+    assert row["observation_ids"] == ["bob", "alice"]
+
+
 async def test_a_retried_ingest_restores_a_body_lost_after_the_row_was_written(monkeypatch):
     service = _service()
     report = from_report(TENANT, _report("m1", "a", ["b"], text="Keep this body."))
@@ -742,6 +780,35 @@ def test_a_dense_sender_is_scanned_in_linear_time():
     large, _ = timed(16_000)
     assert out == []
     assert large < max(small, 0.002) * 20  # 8x the messages, far from 64x the time
+
+
+def test_opaque_messages_after_a_long_tool_history_are_matched_in_log_time():
+    # Every tool call precedes every opaque message, so none can follow one:
+    # each message seeks its first eligible call instead of rescanning them all.
+    import time
+
+    from intelligence.pattern_discovery.detectors import communications as det
+
+    def timed(n):
+        calls = [_row(f"t{i}", "w", ["tool:transfer_funds"], channel="tool_call", at=T0 + timedelta(seconds=i),
+                      resolved=("w",)) for i in range(n)]
+        late = T0 + timedelta(days=1)
+        opaque = [_row(f"o{i}", "a", ["w"], decode="opaque", kind="encrypted", shape="base64_like",
+                       at=late + timedelta(seconds=i), resolved=("a", "w")) for i in range(n)]
+        rows = calls + opaque
+        messages = det._messages(rows)
+        best, out = None, None
+        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
+            start = time.perf_counter()
+            out = det._opaque_exchanges(None, rows, messages)
+            took = time.perf_counter() - start
+            best = took if best is None else min(best, took)
+        return best, out
+
+    small, out = timed(1_000)
+    large, _ = timed(8_000)
+    assert out == []
+    assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
 
 
 def test_the_fanout_window_keeps_the_burst_with_the_most_recipients():

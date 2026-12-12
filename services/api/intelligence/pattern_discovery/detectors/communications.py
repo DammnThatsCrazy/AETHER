@@ -23,6 +23,7 @@ competing explanations.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Mapping, Optional
@@ -105,15 +106,21 @@ def _opaque_exchanges(frame: DiscoveryFrame, rows: list[dict[str, Any]],
                     tool_calls[caller].append((at, rec[5:], row))
     for calls in tool_calls.values():
         calls.sort(key=lambda c: c[0])
+    call_times = {recipient: [c[0] for c in calls] for recipient, calls in tool_calls.items()}
     groups: dict[tuple[str, str], list[tuple[str, str, dict[str, Any], dict[str, Any]]]] = defaultdict(list)
     for at, sender, recipient, row in messages:
         if row.get("decode_state") not in _OPAQUE:
             continue
         shape = (row.get("fingerprint") or {}).get("shape") or "unknown"
-        for t, tool, call in tool_calls.get(recipient, ()):
-            if at <= t <= at + OPAQUE_FOLLOW:
-                groups[(shape, tool)].append((sender, recipient, row, call))
-                break
+        # The first call at or after the message, found by binary search, so
+        # a long call history before the message is never rescanned.
+        times = call_times.get(recipient)
+        if not times:
+            continue
+        i = bisect_left(times, at)
+        if i < len(times) and times[i] <= at + OPAQUE_FOLLOW:
+            _, tool, call = tool_calls[recipient][i]
+            groups[(shape, tool)].append((sender, recipient, row, call))
     out: list[RawPattern] = []
     for (shape, tool), hits in sorted(groups.items()):
         pairs = {(s, r) for s, r, _, _ in hits}

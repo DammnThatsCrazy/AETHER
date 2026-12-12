@@ -295,6 +295,8 @@ async def review_interpretation(request: Request, interpretation_id: str, body: 
 
 
 @router.post(f"{PREFIX}/retention/apply")
-async def apply_retention(request: Request, cursor: int = Query(0, ge=0)) -> dict[str, Any]:
+async def apply_retention(request: Request, cursor: int = Query(0, ge=0),
+                          translation_cursor: int = Query(0, ge=0)) -> dict[str, Any]:
     require_permission(request, "admin")
-    return await get_service().apply_retention(active_tenant_id(request), cursor=cursor)
+    return await get_service().apply_retention(active_tenant_id(request), cursor=cursor,
+                                               translation_cursor=translation_cursor)
