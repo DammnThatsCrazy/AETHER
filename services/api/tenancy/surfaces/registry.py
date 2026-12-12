@@ -291,11 +291,24 @@ class TenantSurfaceClaimRepository(BaseRepository):
         super().__init__("tenant_surface_identifier_claims")
 
     async def stamp(self, key: str, tenant_id: str, revision: int) -> bool:
-        """Mark ``tenant_id``'s existing claim as asserted by ``revision``. False
-        when the claim is gone or held by another tenant."""
-        return await self.replace_if_matches(
-            key, {"id": key, "tenant_id": tenant_id, ASSERTED_REVISION: revision}, tenant_id,
-            {"tenant_id": tenant_id})
+        """Raise ``tenant_id``'s existing claim to at least ``revision`` (never
+        lower it: saves finish their post-commit work out of order). False when
+        the claim is gone or held by another tenant."""
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if not isinstance(row, dict) or row.get("tenant_id") != tenant_id:
+                return False
+            row[ASSERTED_REVISION] = max(int(row.get(ASSERTED_REVISION) or 0), revision)
+            return True
+        await self._ensure_table()
+        status = await pool.execute(
+            f"""UPDATE {self.table_name} SET data = jsonb_set(data, '{{{ASSERTED_REVISION}}}',
+                  to_jsonb(GREATEST(COALESCE((data->>'{ASSERTED_REVISION}')::bigint, 0), $3::bigint))),
+                  updated_at = NOW()
+                WHERE id = $1 AND tenant_id = $2""",
+            key, tenant_id, revision)
+        return str(status).split()[-1] != "0"
 
     async def delete_if_not_newer(self, key: str, tenant_id: str, revision: int) -> bool:
         """Delete ``tenant_id``'s claim unless a save newer than ``revision``

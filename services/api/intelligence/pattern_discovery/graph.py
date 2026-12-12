@@ -53,18 +53,30 @@ async def tenant_graph_edges(tenant_id: str, graph: Optional[Any] = None,
         logger.warning("pattern_discovery.graph_read_failed",
                        extra={"tenant_id": tenant_id, "error_type": type(exc).__name__})
         return [], {"graph": "unavailable", "error_type": type(exc).__name__}
-    kinds = {v.vertex_id: str(v.vertex_type or "vertex").lower() for v in vertices}
+    from shared.graph.graph import VertexType, is_communication_edge
+
+    # Agent communication edges and the shared-resource vertices they create are
+    # communication metadata (WO-15). Motifs persist participant ids and examples
+    # as ordinary patterns, so they never take this input; the communication
+    # detector covers it under its own protection.
+    shared = {v.vertex_id for v in vertices if v.vertex_type == VertexType.SHARED_RESOURCE}
+    kinds = {v.vertex_id: str(v.vertex_type or "vertex").lower() for v in vertices if v.vertex_id not in shared}
     out = []
+    excluded = 0
     for e in edges:
         # Discovery's own promotion edges are not evidence for discovery.
         if (e.properties or {}).get("source") == ACTOR:
+            continue
+        if is_communication_edge(e) or e.from_vertex_id in shared or e.to_vertex_id in shared:
+            excluded += 1
             continue
         out.append({
             "source": e.from_vertex_id, "target": e.to_vertex_id, "type": e.edge_type,
             "source_kind": kinds.get(e.from_vertex_id, "vertex"),
             "target_kind": kinds.get(e.to_vertex_id, "vertex"),
         })
-    return out, {"graph": "ok", "edges": len(out), "truncated": bool(truncated), "vertices": len(kinds)}
+    return out, {"graph": "ok", "edges": len(out), "truncated": bool(truncated), "vertices": len(kinds),
+                 "communication_edges_excluded": excluded}
 
 
 async def project_promotion(pattern: dict[str, Any], risk_outcomes: list[dict[str, Any]],

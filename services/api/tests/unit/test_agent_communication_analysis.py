@@ -1108,3 +1108,39 @@ async def test_on_postgres_lineage_is_unioned_atomically_from_stale_snapshots():
     finally:
         await pool.execute("DELETE FROM agent_communication_translations WHERE tenant_id = $1", tenant)
         await pool.close()
+
+
+def test_graph_motifs_never_take_agent_communication_edges_or_shared_resources():
+    """Motifs persist participant ids as ordinary patterns, so communication
+    edges (and the SharedResource vertices they create) stay out of their input
+    even when the caller could read them."""
+    from intelligence.pattern_discovery.graph import tenant_graph_edges
+    from shared.graph.graph import _COMMUNICATION_GRAPH_ACCESS, Edge, Vertex, VertexType
+
+    class _G:
+        def __init__(self):
+            self.vertices = [Vertex(vertex_type="User", vertex_id=f"u{i}", properties={"tenant_id": TENANT})
+                             for i in range(3)]
+            self.vertices.append(Vertex(vertex_type=VertexType.SHARED_RESOURCE, vertex_id="res1",
+                                        properties={"tenant_id": TENANT}))
+            self.edges = [
+                Edge(edge_type="REFERRED", from_vertex_id="u0", to_vertex_id="u1", properties={"tenant_id": TENANT}),
+                Edge(edge_type="MESSAGED", from_vertex_id="u1", to_vertex_id="u2",
+                     properties={"tenant_id": TENANT, "provenance": "agent_communication"}),
+                Edge(edge_type="WROTE", from_vertex_id="u2", to_vertex_id="res1", properties={"tenant_id": TENANT}),
+            ]
+
+        async def get_edges_for_tenant(self, tenant_id, limit=1000, **kw):
+            return list(self.edges), False
+
+        async def get_vertices_for_tenant(self, tenant_id, limit=1000, **kw):
+            return list(self.vertices)
+
+    token = _COMMUNICATION_GRAPH_ACCESS.set(True)  # a caller with agent_behavior access
+    try:
+        edges, cov = asyncio.run(tenant_graph_edges(TENANT, graph=_G()))
+    finally:
+        _COMMUNICATION_GRAPH_ACCESS.reset(token)
+    assert [e["type"] for e in edges] == ["REFERRED"]
+    assert cov["communication_edges_excluded"] == 2
+    assert cov["vertices"] == 3

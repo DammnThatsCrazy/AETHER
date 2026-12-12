@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:420e9c0d9bf472dd6fcb85c8a1523bbcf4d9afa8f364b535fc01270709832420"
+  "services/api/intelligence/pattern_discovery/": "sha256:76653cb347d21039594b8eac73f64dfa3cb37f5b831807dd32f5ba2090c425df"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -188,7 +188,11 @@ repeats its members' titles, entities and references, so it is stored with
 `communication_derived` and hidden the same way. A pattern that a
 communication-derived duplicate was merged into inherits the flag while that
 duplicate's members show through it, across re-detection, and drops it again
-when the duplicate is withdrawn. Its review, curate, promote
+when the duplicate is withdrawn. Graph motifs never read agent communication
+edges (provenance `agent_communication`) or edges touching a `SharedResource`
+vertex, whoever runs discovery, because a motif stores its participants as an
+ordinary pattern; coverage reports how many were skipped as
+`graph.communication_edges_excluded`. Its review, curate, promote
 and deprecate calls on one answer `404`. The daily pattern notification goes
 to the ordinary inbox, which needs only `read`, so it counts
 communication-derived patterns without naming them. A run it starts neither reads communication observations nor

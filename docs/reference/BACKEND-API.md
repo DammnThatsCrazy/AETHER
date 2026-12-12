@@ -52,10 +52,10 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:0864f9ea6fec329cd2966202a4eae08b15d79b88881da114bb235da96c0edad3"
+  "services/api/intelligence/": "sha256:a9db1c8d87c67b250250ee41895af0ece0a2fd3e91241a03ee367ac1761671cf"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:897475fb9fdc528fad116c66024ee644ca057eb44828d265fa03eaeb3ce26454"
+  "services/api/tenancy/": "sha256:fa25145326cfbb60409e7a953140a9494554d25b8cb6267c0edbb20306d1a1ba"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4518,7 +4518,8 @@ registry write then loses its compare-and-set, the claims that save reserved
 are released, except any the stored registry of the same tenant now holds (a
 concurrent save that won adopted it); the winning save also re-asserts its
 claims after it writes. Each claim records `asserted_revision`, the revision
-of the last save that created or adopted it. Claims the new registry no longer
+of the newest save that created or adopted it; re-asserting only ever raises
+it, so an older save finishing late cannot lower it. Claims the new registry no longer
 holds are dropped last, by a conditional delete that skips any claim a newer
 save adopted meanwhile, so a save that re-adds a just-retired identifier keeps
 its claim.

@@ -48,8 +48,11 @@ class _Repo:
         return True
 
     async def stamp(self, key, tenant_id, revision):
-        return await self.replace_if_matches(key, {"id": key, "tenant_id": tenant_id,
-                                                   "asserted_revision": revision}, tenant_id, {"tenant_id": tenant_id})
+        row = self.rows.get(key)
+        if row is None or row.get("tenant_id") != tenant_id:
+            return False
+        row["asserted_revision"] = max(int(row.get("asserted_revision") or 0), revision)
+        return True
 
     async def delete_if_not_newer(self, key, tenant_id, revision):
         row = self.rows.get(key)
@@ -322,6 +325,8 @@ async def test_the_claim_repository_deletes_only_claims_no_newer_save_asserted(b
         assert await repo.insert_if_absent(key, {"id": key, "tenant_id": "t1", "asserted_revision": 3}, "t1")
         assert not await repo.stamp(key, "t2", 9)  # another tenant cannot adopt it
         assert await repo.stamp(key, "t1", 5)
+        assert await repo.stamp(key, "t1", 1)  # a late, older save never lowers it
+        assert (await repo.find_by_id(key))["asserted_revision"] == 5
         assert not await repo.delete_if_not_newer(key, "t1", 4)  # adopted by a newer save
         assert not await repo.delete_if_not_newer(key, "t2", 99)  # never another tenant's
         assert (await repo.find_by_id(key))["tenant_id"] == "t1"
