@@ -992,7 +992,13 @@ supported it, and its `resolution_method` is `source_reported`. The edges are:
 
 Both ends must be canonical Agents resolved through an exact two-way
 deployment binding. An unresolved sender or recipient gets no vertex and no
-edge. Writes go through the mutation gateway.
+edge. Writes go through the mutation gateway. No backend upserts edges by
+key, and the gateway's `off` mode projects every edge. So the projector first
+claims each edge's idempotency key in `agent_communication_graph_edges` with
+an atomic insert-if-absent, and only the winning claim writes the edge. A
+failed write releases its claims. A claim still pending after five minutes is
+treated as abandoned and taken over. Claim rows hold the tenant, the hashed
+key and the claim state, never an agent id.
 
 Each of these edge types is a registered relationship predicate in
 `relationship-predicate-registry.json` (family `AGENTIC`, source kind

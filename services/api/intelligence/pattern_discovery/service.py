@@ -142,7 +142,10 @@ class PatternDiscoveryService:
             from actions.agent_communication.store import AgentCommunicationObservationRepository
 
             reader = self._communication_reader or AgentCommunicationObservationRepository()
-            rows = await reader.list_for_tenant(tenant_id, limit=limit)
+            since_iso = (datetime.now(timezone.utc) - timedelta(hours=window_hours)).isoformat()
+            # The window is applied inside the bounded read, newest messages
+            # first by event time, so imported history never crowds out current evidence.
+            rows = await reader.list_for_tenant(tenant_id, limit=limit, since=since_iso)
         except Exception as exc:  # noqa: BLE001 - an unavailable store is reported, not hidden
             logger.warning("pattern_discovery.communication_read_failed",
                            extra={"tenant_id": tenant_id, "error_type": type(exc).__name__})
@@ -158,7 +161,8 @@ class PatternDiscoveryService:
                   max_events: Optional[int] = None, kinds: Optional[list[str]] = None,
                   events: Optional[list[dict]] = None, edges: Optional[list[dict]] = None,
                   include_store: bool = True, requested_by: Optional[str] = None,
-                  communications: Optional[list[dict]] = None) -> dict[str, Any]:
+                  communications: Optional[list[dict]] = None,
+                  communication_allowed: bool = True) -> dict[str, Any]:
         cfg = _config()
         window_hours = window_hours or cfg.window_hours
         max_events = max_events or cfg.max_events
@@ -191,7 +195,12 @@ class PatternDiscoveryService:
             coverage["ml"] = {"status": "disabled"}
 
         comm_rows = [r for r in (communications or []) if r.get("tenant_id") == tenant_id]
-        if communications is None and include_store and (not kinds or set(kinds) & COMMUNICATION_KINDS):
+        if not communication_allowed:
+            # A caller without ``agent_behavior`` neither reads communication
+            # metadata nor creates patterns from it; those kinds are unmeasured.
+            comm_rows = []
+            coverage["communications"] = {"store": "not_authorized", "rows": 0}
+        elif communications is None and include_store and (not kinds or set(kinds) & COMMUNICATION_KINDS):
             comm_rows, coverage["communications"] = await self._read_communications(tenant_id, max_events, window_hours)
         else:
             coverage["communications"] = {"store": "inline" if communications is not None else "skipped",
@@ -253,11 +262,24 @@ class PatternDiscoveryService:
                 deprecated += 1
         baseline_updated = False
         window_end = result.stats.get("window_end")
+        peers = result.baseline_delta.get("agent_peer_pairs")
+        learned_now = set(peers or []) - set(baseline.get("agent_peer_pairs") or [])
+
+        def merge_peers(current: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+            # Fold only the pairs this run learned into the pairs stored now, so
+            # a pair removed meanwhile (subject erasure) is not written back
+            # from this run's start-of-run copy.
+            if peers is not None:
+                from .detectors.communications import MAX_PEER_PAIRS
+
+                out["agent_peer_pairs"] = sorted(set(current.get("agent_peer_pairs") or []) | learned_now)[-MAX_PEER_PAIRS:]
+            return out
+
         if rows and window_end and _advances(baseline.get("last_window_end"), window_end, window_hours):
             def fold(current: dict[str, Any]) -> dict[str, Any]:
                 out = result.apply_to_baseline(current)
                 out["last_window_end"] = window_end
-                return out
+                return merge_peers(current, out)
 
             await self.baselines.save(tenant_id, fold)
             baseline_updated = True
@@ -267,11 +289,9 @@ class PatternDiscoveryService:
         # Learned peer pairs are a set (seen ∪ now), safe to fold on any run that
         # read communications, including one with no events: otherwise a
         # communication-only tenant never learns and re-reports every contact.
-        peers = result.baseline_delta.get("agent_peer_pairs")
-        if not baseline_updated and peers is not None and \
-                sorted(peers) != sorted(baseline.get("agent_peer_pairs") or []):
+        if not baseline_updated and peers is not None and learned_now:
             def fold_peers(current: dict[str, Any]) -> dict[str, Any]:
-                return {**current, "agent_peer_pairs": list(peers)}
+                return merge_peers(current, dict(current))
 
             await self.baselines.save(tenant_id, fold_peers)
             coverage["baseline_peer_pairs"] = {"status": "saved", "pairs": len(peers)}

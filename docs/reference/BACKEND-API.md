@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:4d092fe80621dde8aee16c39c09fb5c5d1dbc3884c80bde83717976bf7eece2d"
+  "services/api/actions/": "sha256:5cd185ad1aa7190e92eac19401355719571aaf5d83547e2dc310e835acff868c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:e377432d9e029126fc2436a1a4783a97133c449128b04783063e038e214decb1"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
-  "services/api/intelligence/": "sha256:2186e4d86b9874160d9788d1ac77cc2e0c89e7158fc15a335f0f09e8c0395521"
+  "services/api/intelligence/": "sha256:c6a112299a8068391c9a06ae120899578e0c8bf34209a94647577c20125ccded"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:7433c737b98d02a3ee3702bf9017d59664dc01da95154344666977b07866f0d1"
@@ -4789,7 +4789,12 @@ between two resolved canonical Agents give `MESSAGED`, or `DELEGATED_TO` when
 the message carries a delegation id. Tool calls give `AGENT_USED_TOOL_OBS`.
 Shared-resource writes and reads give `WROTE_RESOURCE` / `READ_RESOURCE`. Each
 relationship is one edge per pair, never one per message, and unresolved ends
-get none (see
+get none. That holds whatever the mutation gateway's rollout mode: before
+writing, the projector claims each edge's idempotency key in
+`agent_communication_graph_edges` (atomic insert-if-absent). Only the winning
+claim writes the edge, and a failed write releases it for the next message. A
+pending claim older than five minutes is treated as abandoned. The ingest
+summary reports `edges_existing` and `already_projected` (see
 [INTELLIGENCE-GRAPH](../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)).
 
 In the 360 frames, agent communication is added to the `interactions`
@@ -4848,7 +4853,7 @@ Relationship 360 shows the five communication edges as registered predicates
 | POST | `/v1/agent-communications/observations` | `write`. Body `{reports: [...]}` (1–500). Each report has `observation_id`, `occurred_at` (with a timezone), `sender`, `recipients`, `channel` and `transport`. Optional: `recipient_scope` (default `direct` for one recipient, `group` for more); `run_id`, `parent_run_id`, `delegation_id`, `task_id`; one of `payload_text`, `payload_json` or `payload_base64`; `payload_kind`, `encrypted`; `declared_runtime` / `declared_model` with `declared_source`; `resource_ref`, `resource_revision` and `resource_operation` (`write` or `read`; all three required for `shared_resource`); `surface_identifiers`, `environment`. Unknown fields reject the report. Covers MCP and Access Kit reports, an A2A gateway tap and shared-resource reads and writes. Returns `stored`, `duplicate`, `rejected` (`{index, reason}`) and `graph` (per stored observation: `status`, `edges`, `skipped_recipients`). |
 | POST | `/v1/agent-communications/otel` | `write`. OpenTelemetry GenAI spans, as an OTLP/JSON `resourceSpans` body or `{spans: [...]}`. An `invoke_agent` span is a direct message to `gen_ai.agent.id`. An `execute_tool` span is a tool call to `tool:<gen_ai.tool.name>`. The sender is the nearest ancestor span in the same batch and the same trace that names an agent; parent lookups are keyed by trace id and span id, because span ids are unique only within a trace. A span without such an ancestor is rejected, not guessed. `run_id` is the trace id. Content is taken only from `gen_ai.input.messages` or `gen_ai.tool.call.arguments` when present. The runtime and model are `runtime_self_report` (`reported_unverified`). Other operations are ignored. |
 | POST | `/v1/agent-communications/a2a` | `write`. Body `{envelope, sender, recipient, occurred_at}` with one A2A JSON-RPC `message/send` or `message/stream`. The id is `a2a:<messageId>`, `contextId` becomes `run_id` and `taskId` becomes `task_id`. Text parts are the body. |
-| GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first, caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
+| GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first by event time (`occurred_at`), not by when the row was stored, on every backend. Caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
 | GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
 | GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
 | GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url`, `gzip`, `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. `interpretation` holds labelled interpretations. |
@@ -5170,6 +5175,8 @@ Handoff rows hold both anonymous IDs: they are retained 90 days (`journey_handof
 - `POST /v1/fraud/fleet-hypotheses/{id}/review` — `fraud:evaluate`. Human `confirm`/`reject` with a reason; the only path to a confirmed status. Written atomically against the record's `revision`, so concurrent reviews are all kept in `review_history`.
 
 ### Pattern discovery (flag `AETHER_PATTERN_DISCOVERY_ENABLED`)
+
+Patterns derived from agent communication metadata (the `agent_*` communication kinds) need `agent_behavior` as well as the route's permission. Without it, every route below leaves them out, a call naming one answers `404`, and a run neither reads communication observations nor creates them (coverage `communications.store: not_authorized`).
 
 Discovers patterns nobody defined in advance from raw and semi-structured evidence. Patterns that clear the confidence and novelty bar are `surfaced` to users automatically (no human step); every pattern stays `inferred`, with capped confidence and competing explanations, and stays reviewable through curation (hide / unhide / pin / unpin / rename) and optional verdicts. Only a deliberate promotion writes risk signals or graph edges. Kinds: `sequence`, `shared_attribute_cluster`, `behavioral_cohort`, `temporal_burst`, `lockstep`, `behavioral_outlier`, `novel_motif`, `schema_drift`, `segment_shift`, `agent_spawn_anomaly`, `agent_tool_signature`, `agent_interaction_cluster`, `agent_opaque_exchange`, `agent_new_peer_contact`, `agent_message_fanout`, `agent_shared_resource_chain`, `traffic_anomaly`, `cross_domain`. See `docs/architecture/PATTERN-DISCOVERY.md`.
 

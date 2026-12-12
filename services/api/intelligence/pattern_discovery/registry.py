@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -470,20 +471,50 @@ _SCAN_PAGE = 500
 _SCAN_LIMIT = 5_000
 
 
+# Whether the current request may see patterns derived from agent
+# communication metadata (WO-15). Tenant routes set it from the caller's
+# ``agent_behavior`` permission; internal callers (workers, erasure) keep the
+# default and see everything.
+_COMMUNICATION_VISIBLE: ContextVar[bool] = ContextVar("pattern_communication_visible", default=True)
+
+
+def set_communication_visibility(allowed: bool) -> None:
+    _COMMUNICATION_VISIBLE.set(bool(allowed))
+
+
+def communication_visible() -> bool:
+    return _COMMUNICATION_VISIBLE.get()
+
+
+def _visible(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if _COMMUNICATION_VISIBLE.get():
+        return rows
+    from .contracts import COMMUNICATION_KINDS
+
+    return [r for r in rows if r.get("kind") not in COMMUNICATION_KINDS]
+
+
 class PatternRegistryRepository(BaseRepository):
-    """Tenant-scoped JSONB store of discovered patterns (``discovered_patterns``)."""
+    """Tenant-scoped JSONB store of discovered patterns (``discovered_patterns``).
+
+    Every read hides communication-derived patterns from a request that may not
+    see agent communication metadata; writes always work on the stored row."""
 
     def __init__(self) -> None:
         super().__init__("discovered_patterns")
 
-    async def get(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
+    async def _get_stored(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
         row = await self.find_by_id(pid)
         return copy.deepcopy(row) if row and row.get("tenant_id") == tenant_id else None
+
+    async def get(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
+        row = await self._get_stored(tenant_id, pid)
+        return row if row is not None and _visible([row]) else None
 
     async def upsert_detected(self, record: dict[str, Any]) -> dict[str, Any]:
         tenant_id = record["tenant_id"]
         for _ in range(_MAX_WRITE_ATTEMPTS):
-            existing = await self.get(tenant_id, record["pattern_id"])
+            existing = await self._get_stored(tenant_id, record["pattern_id"])
             if existing is None:
                 fresh = copy.deepcopy(record)
                 fresh["revision"] = 1
@@ -501,9 +532,10 @@ class PatternRegistryRepository(BaseRepository):
                      fn: Callable[[dict[str, Any]], dict[str, Any]]) -> Optional[dict[str, Any]]:
         """Apply ``fn`` atomically; ``None`` when the pattern does not exist.
         ``LifecycleError`` from ``fn`` propagates unchanged."""
+        visible = communication_visible()
         for _ in range(_MAX_WRITE_ATTEMPTS):
-            row = await self.get(tenant_id, pid)
-            if row is None:
+            row = await self._get_stored(tenant_id, pid)
+            if row is None or (not visible and not _visible([row])):
                 return None
             expected = row.get("revision", 0)  # before fn, which may mutate row in place
             updated = fn(copy.deepcopy(row))
@@ -527,7 +559,7 @@ class PatternRegistryRepository(BaseRepository):
             if len(page) < _SCAN_PAGE:
                 break
             offset += _SCAN_PAGE
-        return out[:limit]
+        return _visible(out)[:limit]
 
     async def list_patterns(self, tenant_id: str, *, statuses: Optional[set[str]] = None,
                             kind: Optional[str] = None, min_confidence: float = 0.0,
@@ -555,7 +587,7 @@ class PatternRegistryRepository(BaseRepository):
             tenant_id, keys, max(1, min(int(limit), 5_000)),
         )
         rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
-        return [r for r in rows if r.get("tenant_id") == tenant_id]
+        return _visible([r for r in rows if r.get("tenant_id") == tenant_id])
 
     async def for_entities(self, tenant_id: str, entity_keys: list[str], limit: int = 2_000) -> list[dict[str, Any]]:
         """Patterns implicating any of ``entity_keys`` (graph overlay)."""
@@ -587,7 +619,7 @@ class PatternRegistryRepository(BaseRepository):
                 tenant_id, entity_key, max(1, min(int(limit) * 4, 2_000)),
             )
             rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
-            rows = [r for r in rows if r.get("tenant_id") == tenant_id]
+            rows = _visible([r for r in rows if r.get("tenant_id") == tenant_id])
         else:
             rows = [r for r in await self.scan(tenant_id) if entity_key in (r.get("affected_entity_keys") or [])]
         rows.sort(key=lambda r: (-float(r.get("severity_score") or 0), r.get("pattern_id", "")))

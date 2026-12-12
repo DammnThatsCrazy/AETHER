@@ -96,6 +96,9 @@ def test_failed_read_is_unavailable_never_empty(enabled):
         async def find_many(self, **_):
             raise RuntimeError("db down")
 
+        async def list_for_tenant(self, *_a, **_kw):
+            raise RuntimeError("db down")
+
     view = run(projection.agent_view(TENANT, "agent:planner", observations=Broken(),
                                      analyses=AgentCommunicationAnalysisRepository()))
     assert view["state"] == "unavailable" and view["reason"] == "read_failed:RuntimeError"

@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:bad825d242e81c32b217188671cb086b2e7c79ea340ae2d79322c10e700aba16"
+  "services/api/intelligence/pattern_discovery/": "sha256:8c74ce9ff281787c9c89686fa46aad15619603de32066e57d51488fe116d9326"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -156,9 +156,12 @@ never fails a run. Flag: `PATTERN_DISCOVERY_ML_ENABLED`.
 **Agent communication.** The four `agent_*` communication kinds read stored
 agent communication observations (`detectors/communications.py`; metadata
 only, never a body), not the event store. The service reads the newest
-`max_events` rows inside the run's `window_hours` (older rows are counted as
-`outside_window`, never scored) when `FEATURE_AGENT_COMMUNICATIONS` is on, or
-takes them inline as `communications`. A shared-resource hand-off pairs a read
+`max_events` rows by event time (`occurred_at`, not insertion time) inside the
+run's `window_hours`. The window is applied inside that bounded read, so
+recently imported history cannot crowd out current messages. It does this
+when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes the rows inline as
+`communications`. Fan-out uses a sliding 60-second window with rolling
+recipient counts, linear in each sender's messages. A shared-resource hand-off pairs a read
 with the latest write of the same `resource_revision`; a read without a
 revision pairs with the latest write of any revision. Agents are `agent:<canonical id>` when the
 crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is
@@ -166,8 +169,20 @@ disabled or fails, these kinds are unmeasured: their patterns are not aged on
 that run's absence, and the learned `agent_peer_pairs` baseline is kept as is.
 When the read succeeds, newly learned peer pairs are saved even on a run that
 did not otherwise update the baseline (coverage reports
-`baseline_peer_pairs`).
+`baseline_peer_pairs`). Only the pairs a run learned are folded into the pairs
+stored at write time, so a pair removed while the run was going (subject
+erasure) is never written back.
 Agent 360 lists them under `communication_patterns`.
+
+Communication patterns carry agent identities and contact details, so they
+follow the agent communication routes' permission. A tenant caller without
+`agent_behavior` gets no communication pattern from any pattern read: list,
+detail, graph, entity context, lenses, overlay, stats, "what's new" and the
+three 360 sections. Its review, curate, promote and deprecate calls on one
+answer `404`. A run it starts neither reads communication observations nor
+creates these patterns. Coverage reports `communications.store` as
+`not_authorized`, and the kinds are left unmeasured. Workers and Kyber
+operators keep full visibility.
 
 ## Scoring and analyst feedback
 
@@ -301,8 +316,10 @@ PostgreSQL when `PATTERN_DISCOVERY_TEST_DSN` is set. Storage policies are in
   are deleted, because one remaining entity would re-identify the erased one
   by difference. Run records listing a redacted pattern are deleted too, as
   are the subject's own `pattern_viewer_state` rows. A legal hold on
-  `discovered_patterns` skips the plane. Baselines and feedback carry no
-  subject keys.
+  `discovered_patterns` skips the plane. The baseline's learned agent contact
+  pairs (`agent_peer_pairs`) name agents, so every pair with the subject at
+  either end (`agent:` or `agent_ref:` form) is removed. The rest of the
+  baseline and the feedback rows carry no subject keys.
 - **Consent.** Per-entity reads (entity context, the three 360 sections, the
   Journey 360 lens and "what's new" for an entity scope) and promotion require an affirmative `analytics` consent receipt from the
   authoritative server store, the same rule Agent 360 applies before reading

@@ -14,12 +14,24 @@ the first observation that supported it travels as ``source_event_id``.
 
 An unresolved sender or recipient is never given a vertex or an edge: the
 graph holds canonical Agents only. Writes go through the graph mutation gateway.
+
+The single edge per triple does not depend on the gateway's rollout mode or on
+the backend upserting by key (none of them do): before persisting, the
+projector claims each edge's idempotency key in
+``agent_communication_graph_edges`` with an atomic insert-if-absent. Only a
+won claim, or a pending claim abandoned for longer than
+``CLAIM_STALE_SECONDS``, is persisted. A failed write releases its claims so
+the next observation of the triple projects it. Claim rows hold only the
+tenant, the hashed key and the claim state, never an agent id.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
+
+from repositories.repos import BaseRepository
 
 from shared.graph.edge_properties import (
     build_edge_properties,
@@ -31,6 +43,47 @@ from shared.graph.graph import Edge, EdgeType, Vertex, VertexType
 Persist = Callable[..., Awaitable[Any]]
 
 _MESSAGE_CHANNELS = frozenset({"direct_message", "queue", "inbound_surface", "discovery"})
+# A claim still pending after this long belongs to a write that never finished.
+CLAIM_STALE_SECONDS = 300
+
+
+class CommunicationEdgeClaimRepository(BaseRepository):
+    """One row per (tenant, edge type, sender, target): the edge is persisted once."""
+
+    def __init__(self) -> None:
+        super().__init__("agent_communication_graph_edges")
+
+    @staticmethod
+    def row_id(idempotency_key: str) -> str:
+        return "ace_" + idempotency_key
+
+    async def claim(self, tenant_id: str, idempotency_key: str) -> bool:
+        """True when this caller should persist the edge."""
+        now = datetime.now(timezone.utc)
+        row_id = self.row_id(idempotency_key)
+        if await self.insert_if_absent(row_id, {"tenant_id": tenant_id, "state": "pending",
+                                                "claimed_at": now.isoformat()}, tenant_id):
+            return True
+        existing = await self.find_by_id(row_id)
+        if not existing or existing.get("tenant_id") != tenant_id:
+            return False
+        if existing.get("state") == "projected":
+            return False
+        try:
+            claimed = datetime.fromisoformat(str(existing.get("claimed_at")))
+        except ValueError:
+            claimed = now
+        if (now - claimed).total_seconds() < CLAIM_STALE_SECONDS:
+            return False
+        await self.update(row_id, {"claimed_at": now.isoformat()})
+        return True
+
+    async def settle(self, idempotency_keys: list[str], *, projected: bool) -> None:
+        for key in idempotency_keys:
+            if projected:
+                await self.update(self.row_id(key), {"state": "projected"})
+            else:
+                await self.delete(self.row_id(key))
 
 
 def shared_resource_vertex_id(tenant_id: str, resource_ref: str) -> str:
@@ -116,19 +169,43 @@ def build_mutations(row: dict[str, Any]) -> tuple[list[Any], dict[str, Any]]:
 
 
 class CommunicationGraphProjector:
-    def __init__(self, persist: Optional[Persist] = None) -> None:
+    def __init__(self, persist: Optional[Persist] = None,
+                 claims: Optional[CommunicationEdgeClaimRepository] = None) -> None:
         self._persist = persist
+        self._claims = claims
 
     async def project(self, row: dict[str, Any]) -> dict[str, Any]:
         mutations, summary = build_mutations(row)
         if not mutations:
             return summary
+        tenant_id = row["tenant_id"]
+        claims = self._claims or CommunicationEdgeClaimRepository()
+        won: list[str] = []
+        kept: list[Any] = []
+        for mutation in mutations:
+            if isinstance(mutation, Edge):
+                key = mutation.properties["idempotency_key"]
+                if key in won or not await claims.claim(tenant_id, key):
+                    continue
+                won.append(key)
+            kept.append(mutation)
+        summary["edges_existing"] = summary["edges"] - len(won)
+        summary["edges"] = len(won)
+        if not won:
+            summary["status"] = "already_projected"
+            return summary
         persist = self._persist
         if persist is None:
             from actions.agentic_observability.foundation import persist_mutations as persist
-        result = await persist(mutations, tenant_id=row["tenant_id"], trace_id=row["observation_id"])
-        summary["status"] = getattr(result, "graph_projection_status", "unknown")
+        try:
+            result = await persist(kept, tenant_id=tenant_id, trace_id=row["observation_id"])
+        except Exception:
+            await claims.settle(won, projected=False)
+            raise
+        status = getattr(result, "graph_projection_status", "unknown")
+        await claims.settle(won, projected=status == "persisted")
+        summary["status"] = status
         return summary
 
 
-__all__ = ["CommunicationGraphProjector", "build_mutations", "shared_resource_vertex_id", "tool_vertex_id"]
+__all__ = ["CLAIM_STALE_SECONDS", "CommunicationEdgeClaimRepository", "CommunicationGraphProjector", "build_mutations", "shared_resource_vertex_id", "tool_vertex_id"]

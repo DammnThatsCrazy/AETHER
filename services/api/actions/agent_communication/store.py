@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
@@ -65,6 +66,9 @@ def observation_row(
     return row
 
 
+_FILTER_KEY = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]{0,63}")
+
+
 class AgentCommunicationObservationRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("agent_communication_observations")
@@ -83,11 +87,46 @@ class AgentCommunicationObservationRepository(BaseRepository):
         return row if row and row.get("tenant_id") == tenant_id else None
 
     async def list_for_tenant(self, tenant_id: str, *, filters: Optional[dict[str, Any]] = None,
-                              limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
+                              limit: int = 100, offset: int = 0,
+                              since: Optional[str] = None, sort_order: str = "desc") -> list[dict[str, Any]]:
+        """Messages by **event time** (``occurred_at``, then id), newest first
+        unless ``sort_order`` is ``"asc"``.
+
+        ``find_many`` sorts PostgreSQL rows only by insertion timestamps, which
+        after delayed or replayed ingestion would return the most recently
+        stored rows rather than the newest messages, so this query orders by
+        the stored ``occurred_at`` itself. Every row holds it as a UTC ISO-8601
+        string, whose text order is its time order. ``since`` keeps only
+        messages at or after that UTC ISO instant, before the limit applies.
+        """
         query = {k: v for k, v in (filters or {}).items() if v not in (None, "")}
-        query["tenant_id"] = tenant_id
-        rows = await self.find_many(filters=query, limit=limit, offset=offset,
-                                    sort_by="occurred_at", sort_order="desc")
+        for key in query:
+            if not _FILTER_KEY.fullmatch(key) or key == "tenant_id":
+                raise ValueError(f"invalid filter key: {key!r}")
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [r for r in self._store.values() if r.get("tenant_id") == tenant_id
+                    and all(str(r.get(k)) == str(v) for k, v in query.items())
+                    and (since is None or str(r.get("occurred_at") or "") >= since)]
+            rows.sort(key=lambda r: (str(r.get("occurred_at") or ""), str(r.get("id") or "")),
+                      reverse=sort_order != "asc")
+            return [dict(r) for r in rows[offset: offset + limit]]
+        await self._ensure_table()
+        conditions = ["tenant_id = $1"]
+        params: list[Any] = [tenant_id]
+        for key, value in query.items():
+            params.append(str(value))
+            conditions.append(f"data->>'{key}' = ${len(params)}")
+        if since is not None:
+            params.append(since)
+            conditions.append(f"data->>'occurred_at' >= ${len(params)}")
+        params += [max(0, int(limit)), max(0, int(offset))]
+        direction = "ASC NULLS FIRST" if sort_order == "asc" else "DESC NULLS LAST"
+        records = await pool.fetch(
+            f"SELECT data FROM {self.table_name} WHERE {' AND '.join(conditions)} "
+            f"ORDER BY data->>'occurred_at' {direction}, id {direction} "
+            f"LIMIT ${len(params) - 1} OFFSET ${len(params)}", *params)
+        rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
         return [r for r in rows if r.get("tenant_id") == tenant_id]
 
 

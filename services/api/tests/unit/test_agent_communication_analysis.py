@@ -598,11 +598,91 @@ async def test_communication_reads_respect_the_run_window(monkeypatch):
     assert coverage["outside_window"] == 1 and coverage["window_hours"] == 24
 
 
+async def test_a_run_without_agent_behavior_neither_reads_nor_creates_communication_patterns(monkeypatch):
+    now = datetime.now(timezone.utc)
+    rows = [_row(f"m{i}", "hub", [f"w{i}"], at=now - timedelta(seconds=60 - 3 * i), resolved=("hub",))
+            for i in range(9)]
+    service = _comm_service(monkeypatch, rows)
+    out = await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS), communication_allowed=False)
+    assert out["coverage"]["communications"] == {"store": "not_authorized", "rows": 0}
+    assert not [p for p in await service.registry.scan(TENANT) if p.get("kind") in COMMUNICATION_KINDS]
+    assert set(COMMUNICATION_KINDS) <= set(out["coverage"]["aging"]["skipped_kinds"])
+
+
+async def test_communication_patterns_are_hidden_from_a_reader_without_agent_behavior(monkeypatch):
+    from intelligence.pattern_discovery import registry as reg
+
+    now = datetime.now(timezone.utc)
+    rows = [_row(f"m{i}", "hub", [f"w{i}"], at=now - timedelta(seconds=60 - 3 * i), resolved=("hub",))
+            for i in range(9)]
+    service = _comm_service(monkeypatch, rows)
+    await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS))
+    fanout = next(p for p in await service.registry.scan(TENANT) if p.get("kind") == KIND_AGENT_FANOUT)
+    reg.set_communication_visibility(False)
+    try:
+        assert await service.get_pattern(TENANT, fanout["pattern_id"]) is None
+        assert not [p for p in await service.registry.scan(TENANT) if p.get("kind") in COMMUNICATION_KINDS]
+        assert await service.registry.for_entity(TENANT, "agent:hub") == []
+        assert await service.registry.mutate(TENANT, fanout["pattern_id"], lambda r: r) is None
+    finally:
+        reg.set_communication_visibility(True)
+    assert (await service.get_pattern(TENANT, fanout["pattern_id"])) is not None
+
+
+async def test_a_run_never_writes_back_a_pair_removed_while_it_ran(monkeypatch):
+    from intelligence.pattern_discovery.erasure import _erase_peer_pairs, subject_keys
+
+    now = datetime.now(timezone.utc)
+    service = _comm_service(monkeypatch, [_row("m1", "a", ["b"], at=now - timedelta(minutes=5), resolved=("a", "b"))])
+    await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS))
+    service._communication_reader.rows.append(_row("m2", "a", ["c"], at=now - timedelta(minutes=1), resolved=("a", "c")))
+    original_get = service.baselines.get
+
+    async def get_then_erase(tenant_id):
+        snapshot = await original_get(tenant_id)  # the run's start-of-run copy still holds a|b
+        await _erase_peer_pairs(tenant_id, subject_keys(frozenset({"b"})))
+        return snapshot
+
+    monkeypatch.setattr(service.baselines, "get", get_then_erase)
+    await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS))
+    assert (await original_get(TENANT))["agent_peer_pairs"] == ["agent:a|agent:c"]
+
+
 def test_message_fanout_burst():
     comms = [_row(f"m{i}", "hub", [f"w{i}"], at=T0 + timedelta(seconds=3 * i), resolved=("hub",)) for i in range(9)]
     result = _discover(comms)
     pats = [r for r in result.records if r["kind"] == KIND_AGENT_FANOUT]
     assert len(pats) == 1 and pats[0]["occurrence_count"] == 9
+
+
+def test_a_dense_sender_is_scanned_in_linear_time():
+    # Many messages from one sender inside one window, all to one recipient:
+    # no pattern, and the window is advanced with rolling counts, not rescanned.
+    import time
+
+    def timed(n):
+        comms = [_row(f"m{i}", "hub", ["w"], at=T0 + timedelta(milliseconds=5 * i), resolved=("hub", "w"))
+                 for i in range(n)]
+        from intelligence.pattern_discovery.detectors import communications as det
+
+        messages = det._messages(comms)
+        start = time.perf_counter()
+        out = det._fanout(messages)
+        return time.perf_counter() - start, out
+
+    small, out = timed(2_000)
+    large, _ = timed(16_000)
+    assert out == []
+    assert large < max(small, 0.002) * 20  # 8x the messages, far from 64x the time
+
+
+def test_the_fanout_window_keeps_the_burst_with_the_most_recipients():
+    comms = [_row(f"a{i}", "hub", [f"w{i % 3}"], at=T0 + timedelta(seconds=i), resolved=("hub",)) for i in range(30)]
+    comms += [_row(f"b{i}", "hub", [f"x{i}"], at=T0 + timedelta(hours=1, seconds=2 * i), resolved=("hub",))
+              for i in range(9)]
+    pats = [r for r in _discover(comms).records if r["kind"] == KIND_AGENT_FANOUT]
+    assert len(pats) == 1 and pats[0]["occurrence_count"] == 9
+    assert {f"agent_ref:x{i}" for i in range(9)} <= set(pats[0]["affected_entity_keys"])
 
 
 def test_shared_resource_write_read_chain():

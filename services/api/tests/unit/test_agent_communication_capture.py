@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -373,13 +373,55 @@ async def test_resolved_agents_get_one_durable_messaged_edge():
     service = _service(bindings=BOTH, graph=graph)
     out = await service.ingest(TENANT, [from_report(TENANT, _report()),
                                         from_report(TENANT, _report(observation_id="m-2"))], source="report")
-    assert out["graph"]["m-1"] == {"edges": 1, "skipped_recipients": 0, "status": "persisted"}
+    assert out["graph"]["m-1"] == {"edges": 1, "edges_existing": 0, "skipped_recipients": 0, "status": "persisted"}
     edges = [m for batch in graph.batches for m in batch]
     assert {(e.edge_type, e.from_vertex_id, e.to_vertex_id) for e in edges} == {
         ("MESSAGED", "agent:planner", "agent:writer")}
     # Both messages converge on one idempotency key: one edge in the graph, not one per message.
     assert len({e.properties["idempotency_key"] for e in edges}) == 1
     assert edges[0].properties["source_event_id"] == "m-1"
+    # ... and only the first message writes it, whatever the gateway mode.
+    assert len(edges) == 1
+    assert out["graph"]["m-2"]["status"] == "already_projected" and out["graph"]["m-2"]["edges_existing"] == 1
+
+
+class FailingGraph(RecordingGraph):
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+
+    async def __call__(self, mutations, *, tenant_id, trace_id):
+        self.batches.append(mutations)
+        if self.failures:
+            self.failures -= 1
+            return SimpleNamespace(graph_projection_status="failed")
+        return SimpleNamespace(graph_projection_status="persisted")
+
+
+async def test_a_failed_edge_write_releases_its_claim():
+    graph = FailingGraph(failures=1)
+    service = _service(bindings=BOTH, graph=graph)
+    out = await service.ingest(TENANT, [from_report(TENANT, _report()),
+                                        from_report(TENANT, _report(observation_id="m-2")),
+                                        from_report(TENANT, _report(observation_id="m-3"))], source="report")
+    assert out["graph"]["m-1"]["status"] == "failed"
+    assert out["graph"]["m-2"]["status"] == "persisted"
+    assert out["graph"]["m-3"]["status"] == "already_projected"
+
+
+async def test_an_abandoned_pending_claim_is_taken_over():
+    from actions.agent_communication import graph as comm_graph
+
+    claims = comm_graph.CommunicationEdgeClaimRepository()
+    assert await claims.claim(TENANT, "k1") is True
+    assert await claims.claim(TENANT, "k1") is False  # in flight elsewhere
+    stale = (datetime.now(timezone.utc) - timedelta(seconds=comm_graph.CLAIM_STALE_SECONDS + 5)).isoformat()
+    await claims.update(claims.row_id("k1"), {"claimed_at": stale})
+    assert await claims.claim(TENANT, "k1") is True
+    await claims.settle(["k1"], projected=True)
+    await claims.update(claims.row_id("k1"), {"claimed_at": stale})
+    assert await claims.claim(TENANT, "k1") is False  # projected claims are final
+    assert await claims.claim("other-tenant", "k1") is False
 
 
 async def test_unresolved_ends_never_get_edges():
@@ -434,3 +476,58 @@ def test_render_and_translate_routes_are_payload_gated(monkeypatch):
     assert missing.status_code == 503 and missing.json()["detail"]["code"] == "translation_not_configured"
     bad = client.post("/v1/agent-communications/observations/m-1/translate", json={"target_language": "French!"})
     assert bad.status_code == 422
+
+
+# ── Event-time ordering of the observation store (Codex review on PR 918) ────
+
+def _stored(oid, occurred_at, tenant, run_id="run-1"):
+    return {"id": "acm_" + oid, "tenant_id": tenant, "observation_id": oid, "occurred_at": occurred_at,
+            "run_id": run_id, "sender": "planner-runtime", "channel": "direct_message"}
+
+
+async def _save_out_of_order(repo, tenant=TENANT):
+    # Inserted newest-first: insertion order is the opposite of event order.
+    for oid, at in (("late", "2026-12-01T12:00:00+00:00"), ("mid", "2026-12-01T11:00:00+00:00"),
+                    ("early", "2026-12-01T10:00:00+00:00"), ("replayed_old", "2026-11-01T10:00:00+00:00")):
+        assert await repo.insert_if_absent(f"acm_{tenant}_{oid}", _stored(oid, at, tenant), tenant)
+
+
+async def test_observations_are_listed_by_event_time_and_windowed_before_the_limit():
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+
+    repo = AgentCommunicationObservationRepository()
+    await _save_out_of_order(repo)
+    newest = await repo.list_for_tenant(TENANT, limit=2)
+    assert [r["observation_id"] for r in newest] == ["late", "mid"]
+    oldest = await repo.list_for_tenant(TENANT, filters={"run_id": "run-1"}, limit=2, sort_order="asc")
+    assert [r["observation_id"] for r in oldest] == ["replayed_old", "early"]
+    recent = await repo.list_for_tenant(TENANT, limit=10, since="2026-12-01T00:00:00+00:00")
+    assert [r["observation_id"] for r in recent] == ["late", "mid", "early"]
+    with pytest.raises(ValueError):
+        await repo.list_for_tenant(TENANT, filters={"bad key'": "x"})
+
+
+async def test_on_postgres_observations_are_listed_by_event_time_not_insertion():
+    import os
+    import uuid
+
+    url = os.getenv("AGENT_COMMUNICATION_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("AGENT_COMMUNICATION_TEST_DATABASE_URL not set")
+    asyncpg = pytest.importorskip("asyncpg")
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+
+    pool = await asyncpg.create_pool(url, min_size=1, max_size=2)
+    tenant = f"tenant-pg-{uuid.uuid4().hex[:8]}"
+    try:
+        repo = AgentCommunicationObservationRepository()
+        repo._pool = pool
+        await _save_out_of_order(repo, tenant)
+        assert [r["observation_id"] for r in await repo.list_for_tenant(tenant, limit=2)] == ["late", "mid"]
+        asc = await repo.list_for_tenant(tenant, filters={"run_id": "run-1"}, limit=2, sort_order="asc")
+        assert [r["observation_id"] for r in asc] == ["replayed_old", "early"]
+        recent = await repo.list_for_tenant(tenant, limit=10, since="2026-12-01T00:00:00+00:00")
+        assert [r["observation_id"] for r in recent] == ["late", "mid", "early"]
+    finally:
+        await pool.execute("DELETE FROM agent_communication_observations WHERE tenant_id = $1", tenant)
+        await pool.close()

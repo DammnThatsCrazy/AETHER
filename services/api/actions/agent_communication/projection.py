@@ -99,11 +99,9 @@ async def agent_view(tenant_id: str, agent_entity_id: Optional[str], *, limit: i
     limit = min(max(limit, 1), MAX_ROWS)
     observations, analyses = _repos(observations, analyses)
     try:
-        sent_rows = await observations.find_many(
-            filters={"tenant_id": tenant_id, "sender_agent_entity_id": agent_entity_id}, limit=limit + 1,
-            sort_by="occurred_at", sort_order="desc")
-        scanned = await observations.find_many(filters={"tenant_id": tenant_id}, limit=RECEIVED_SCAN,
-                                               sort_by="occurred_at", sort_order="desc")
+        sent_rows = await observations.list_for_tenant(
+            tenant_id, filters={"sender_agent_entity_id": agent_entity_id}, limit=limit + 1)
+        scanned = await observations.list_for_tenant(tenant_id, limit=RECEIVED_SCAN)
         analysis = await analyses.latest(tenant_id)
     except Exception as exc:  # noqa: BLE001 - a failed read is reported, never empty
         return _unavailable(exc)
@@ -205,9 +203,8 @@ async def run_view(tenant_id: str, run_id: Optional[str], *, limit: int = 200,
     windowed = start is not None or end is not None
     observations, _ = _repos(observations, None)
     try:
-        rows = await observations.find_many(filters={"tenant_id": tenant_id, "run_id": run_id},
-                                            limit=(MAX_ROWS if windowed else limit) + 1,
-                                            sort_by="occurred_at", sort_order="asc")
+        rows = await observations.list_for_tenant(tenant_id, filters={"run_id": run_id},
+                                                  limit=(MAX_ROWS if windowed else limit) + 1, sort_order="asc")
     except Exception as exc:  # noqa: BLE001
         return _unavailable(exc)
     rows = [r for r in rows if r.get("tenant_id") == tenant_id and r.get("run_id") == run_id]

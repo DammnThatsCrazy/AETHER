@@ -189,14 +189,24 @@ def _fanout(messages: list) -> list[RawPattern]:
         by_sender[sender].append((at, recipient, row))
     out: list[RawPattern] = []
     for sender, msgs in sorted(by_sender.items()):
-        best: list = []
+        # Sliding window with rolling recipient counts: linear in the sender's
+        # messages, and the best window is kept as indices, never copied.
+        counts: dict[str, int] = defaultdict(int)
+        best_size, best_span = 0, (0, -1)
         j = 0
-        for i in range(len(msgs)):
-            while msgs[i][0] - msgs[j][0] > FANOUT_WINDOW:
+        for i, (at, recipient, _row) in enumerate(msgs):
+            counts[recipient] += 1
+            while at - msgs[j][0] > FANOUT_WINDOW:
+                gone = msgs[j][1]
+                counts[gone] -= 1
+                if not counts[gone]:
+                    del counts[gone]
                 j += 1
-            window = msgs[j:i + 1]
-            if len({m[1] for m in window}) > len({m[1] for m in best}):
-                best = window
+            if len(counts) > best_size:
+                best_size, best_span = len(counts), (j, i)
+        if best_size < FANOUT_MIN:
+            continue
+        best = msgs[best_span[0]:best_span[1] + 1]
         reached = sorted({m[1] for m in best})
         if len(reached) < FANOUT_MIN:
             continue
