@@ -59,7 +59,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/graph/": "sha256:e0f5ba1702b49e9cf03c968fa38c3331315d379af4d3408b87bb2500c90760ef"
+  "services/api/shared/graph/": "sha256:c79feeb4f96c2385a347361b034894df351b79ca6f0f4dac708dcdba30876cef"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -1008,6 +1008,16 @@ Each of these edge types is a registered relationship predicate in
 labels them as registered, not as `unmapped_graph_edge_type`. An edge records
 that contact happened. It never asserts authority; that is the contact
 assessment's job.
+
+Communication edges are communication metadata, so graph reads gate them on
+the same `agent_behavior` permission as the communication routes. The auth
+middleware sets a per-request flag (`set_communication_graph_access` in
+`shared/graph/graph.py`) from the caller's permissions; it starts denied before
+authentication. When denied, `GraphClient` vertex, edge, neighbor and k-hop
+reads drop edges whose `provenance` is `agent_communication` and hide
+`SharedResource` vertices, and the k-hop path skips the backend traversal so
+it cannot route around the filter. Governed graph change reads withhold the
+same rows. Background jobs outside a request keep full access.
 
 Spawn and delegation facts from agents without a validated deployment also
 project bounded `SPAWNED_SUBAGENT` / `DELEGATED_TO` edges per (parent, child)

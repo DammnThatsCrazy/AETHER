@@ -253,6 +253,28 @@ def test_a_compression_bomb_stops_at_the_size_limit_without_inflating_everything
     assert seen == [renderer.MAX_DECODED_BYTES + 1]
 
 
+def test_every_gzip_member_is_decoded():
+    body = gzip.compress(b"First instruction.\n") + gzip.compress(b"Second instruction.\n")
+    result = decode(body)
+    assert result.chain == ("gzip",) and result.stop_reason is None
+    assert result.text == "First instruction.\nSecond instruction.\n" == gzip.decompress(body).decode()
+
+
+def test_gzip_members_share_one_size_limit():
+    from actions.agent_communication import renderer
+
+    half = b"\0" * (renderer.MAX_DECODED_BYTES // 2 + 1)
+    body = gzip.compress(half) + gzip.compress(half)  # each fits, together they do not
+    result = decode(body)
+    assert result.stop_reason == "decoded_size_limit" and result.data == b""
+
+
+def test_bytes_after_a_gzip_member_are_not_dropped_as_if_decoded():
+    body = gzip.compress(b"First instruction.\n") + b"trailing bytes that are not gzip"
+    result = decode(body)
+    assert result.chain == () and result.stop_reason == "unknown_encoding"
+
+
 def test_a_truncated_gzip_stream_stops_the_chain():
     body = gzip.compress(b"hello agents " * 100)[:-12]
     result = decode(body)

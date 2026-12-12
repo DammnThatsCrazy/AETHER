@@ -71,6 +71,21 @@ def _report(**overrides):
 
 # ── Capture and classification ───────────────────────────────────────────────
 
+@pytest.mark.parametrize("claimed", ["signed_runtime_metadata", "trusted_registry", "runtime_self_report"])
+def test_a_reported_declaration_is_recorded_as_a_self_report(claimed):
+    # Nothing on the report path verifies a signature or a registry, so a
+    # report naming a stronger source is still the reporter's own word.
+    captured = from_report(TENANT, _report(declared_model="invented-model", declared_source=claimed))
+    obs = captured.observation
+    assert obs.declared_source == "runtime_self_report"
+    assert obs.declaration_claim_state == "reported_unverified"
+
+
+def test_an_unknown_declared_source_is_still_refused():
+    with pytest.raises(CaptureError):
+        from_report(TENANT, _report(declared_model="m", declared_source="made_up"))
+
+
 def test_report_with_visible_text_is_decoded_natural_language():
     item = from_report(TENANT, _report())
     obs = item.observation

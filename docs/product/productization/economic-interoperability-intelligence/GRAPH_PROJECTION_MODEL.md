@@ -32,7 +32,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/graph/graph.py": "sha256:d89e116d3e5a50a5fee15b9b44c29ac1f46243473716478af2ce71e37cf79a91"
+  "services/api/shared/graph/graph.py": "sha256:95e06f238c2803ec4cb78e18b4a6ad534701bfaa157c66c35c04310723520f0a"
   "services/api/shared/graph/relationship_layers.py": "sha256:7943caa787a4f455e97b0070d14e962086e2da44815dd9276503b343f5177b21"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
@@ -119,7 +119,7 @@ Per-tenant reads use `GraphClient.get_vertices_for_tenant(tenant_id, limit)`,
 which puts the predicate **inside** the query — Neptune
 `.has(TENANT_PROPERTY, t).limit(n)`, Postgres `WHERE tenant_id = $1 ... LIMIT`
 (the tenant is denormalised to an indexed column via `tenant_of`), in-memory
-filter-then-slice — so the cap bounds that tenant's rows. `get_all_vertices(limit)` remains for genuinely
+filter-then-slice — so the cap bounds that tenant's rows. Inside a request whose caller lacks `agent_behavior`, these reads also drop `SharedResource` vertices and agent communication edges after the query, so such a page can hold fewer than `limit` rows (see [INTELLIGENCE-GRAPH](../../../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)). `get_all_vertices(limit)` remains for genuinely
 global reads and applies its cap to the whole graph; using it to answer a
 per-tenant question truncates silently, because the tenant's rows may sort past
 the cap and never reach the filter. `scripts/validate_graph_scoped_reads.py` is

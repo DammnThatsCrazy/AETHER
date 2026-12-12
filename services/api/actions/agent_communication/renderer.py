@@ -86,17 +86,29 @@ def _bounded_inflate(data: bytes, *, wbits: int) -> Optional[bytes]:
     expands to gigabytes costs one bounded buffer. A result longer than
     ``MAX_DECODED_BYTES`` is reported as too large by the caller; a stream that
     ends early or is corrupt stops the chain (None).
+
+    A gzip body may hold several members back to back; each is inflated in
+    turn under the same total cap. Bytes left after the last stream that are
+    not another gzip member also stop the chain, so a partial decode is never
+    reported as the whole body.
     """
-    inflater = zlib.decompressobj(wbits=wbits)
-    try:
-        out = inflater.decompress(data, MAX_DECODED_BYTES + 1)
-    except zlib.error:
-        return None
-    if len(out) > MAX_DECODED_BYTES:
-        return out
-    if not inflater.eof:
-        return None
-    return out
+    out = b""
+    remaining = data
+    while True:
+        inflater = zlib.decompressobj(wbits=wbits)
+        try:
+            out += inflater.decompress(remaining, MAX_DECODED_BYTES + 1 - len(out))
+        except zlib.error:
+            return None
+        if len(out) > MAX_DECODED_BYTES:
+            return out
+        if not inflater.eof:  # truncated (the cap returned above)
+            return None
+        remaining = inflater.unused_data
+        if not remaining:
+            return out
+        if wbits != 31 or remaining[:2] != b"\x1f\x8b":
+            return None
 
 
 def _step(data: bytes) -> Optional[tuple[str, bytes]]:

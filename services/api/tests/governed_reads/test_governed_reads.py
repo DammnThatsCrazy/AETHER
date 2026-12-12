@@ -153,6 +153,46 @@ async def test_graph_changes_include_edges_touching_the_subject_at_either_endpoi
     reset_graph_ledger_memory()
 
 
+async def test_graph_changes_withhold_communication_edges_without_the_permission(monkeypatch):
+    # Codex review on #918: a communication edge's ledger row names both agents
+    # and the private observation, so it needs agent_behavior here too.
+    from actions.agent_communication.graph import build_mutations
+    from repositories.graph_mutation_ledger import (
+        GraphMutationLedgerRepository,
+        reset_graph_ledger_memory,
+    )
+    from shared.graph import graph as graph_module
+    from shared.graph.graph import GraphClient
+    from shared.graph.mutation_gateway import GraphMutationGateway
+    from shared.graph.mutation_intents import edge_intent
+
+    import config.settings as settings_module
+
+    monkeypatch.setattr(settings_module.settings, "temporal_observatory",
+                        settings_module.TemporalObservatoryConfig(mutation_gateway_mode="shadow"))
+    reset_graph_ledger_memory()
+    tenant = f"tenant-gc-{uuid.uuid4().hex[:8]}"
+    ledger = GraphMutationLedgerRepository()
+    gateway = GraphMutationGateway(graph_client=GraphClient(), ledger=ledger)
+    row = {"tenant_id": tenant, "observation_id": "obs-private", "occurred_at": "2026-12-01T10:00:00+00:00",
+           "channel": "direct_message", "transport": "a2a",
+           "resolution": {"sender": {"status": "resolved", "canonical_agent_entity_id": "agent-a"},
+                          "recipients": [{"status": "resolved", "canonical_agent_entity_id": "agent-b"}]}}
+    (message,), _ = build_mutations(row)
+    await gateway.apply(edge_intent(message, tenant_id=tenant))
+    await gateway.apply(_edge_intent(tenant, "agent-a", "geo:city:x"))
+
+    graph_module.set_communication_graph_access(False)
+    denied = await G.graph_changes(tenant, "agent-a", limit=50, ledger=ledger)
+    assert [c["structure"]["edge_type"] for c in denied["changes"]] == ["LOCATED_AT"]
+    assert "obs-private" not in repr(denied) and "agent-b" not in repr(denied)
+    assert "agent_communication_withheld" in denied["limitations"]
+    graph_module.set_communication_graph_access(True)
+    allowed = await G.graph_changes(tenant, "agent-a", limit=50, ledger=ledger)
+    assert {c["structure"]["edge_type"] for c in allowed["changes"]} == {"MESSAGED", "LOCATED_AT"}
+    reset_graph_ledger_memory()
+
+
 async def test_enforce_refuses_a_governed_read_before_it_runs(monkeypatch):
     from fastapi import HTTPException
 

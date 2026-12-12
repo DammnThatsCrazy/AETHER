@@ -844,6 +844,11 @@ def register_middleware(app: FastAPI) -> None:
         from governance.security.request_context import bind_current_request
         bind_current_request(request)
 
+        # Graph reads in this request return agent communication metadata only
+        # to a caller holding its permission (set again once authenticated).
+        from shared.graph.graph import set_communication_graph_access
+        set_communication_graph_access(False)
+
         # --- Auth (skip public paths) ---
         if not _is_public_path(route_template):
             try:
@@ -855,6 +860,11 @@ def register_middleware(app: FastAPI) -> None:
                 return JSONResponse(status_code=e.code.value, content=e.to_dict())
             request.state.tenant = context
             request.state.tenant_id = context.tenant_id
+            from shared.agent_communication.contracts import METADATA_PERMISSION
+            try:
+                set_communication_graph_access(bool(context.has_permission(METADATA_PERMISSION)))
+            except Exception:  # noqa: BLE001 - a context that cannot answer is a denial
+                set_communication_graph_access(False)
             platform_operator = await is_platform_operator(context.tenant_id)
             request.state.platform_operator = platform_operator
             # PR 2 route policy hook (observe by default; enforced mode denies

@@ -111,7 +111,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
-  "services/api/middleware/middleware.py": "sha256:64dc3cd910aa45b8cf26907edf3c95ba032971474107752744f1c2a9763d137c"
+  "services/api/middleware/middleware.py": "sha256:35c6cdb2870898e705c7978f9aaa29dd36f3ce52953e5d77935b69397198c93a"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:d2ae5b8587e050b25ce2a60c433b9d610db0f8bc211f2a8da36d4eb0ab35b201"

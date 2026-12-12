@@ -220,6 +220,11 @@ def from_report(tenant_id: str, report: dict[str, Any]) -> Captured:
     declared_source = report.get("declared_source")
     if declared_source is not None and declared_source not in DECLARED_SOURCES:
         raise CaptureError(f"declared_source must be one of {list(DECLARED_SOURCES)}")
+    # A report is the reporter's own word. Nothing on this path verifies a
+    # runtime signature or consults a registry, so a stronger source the
+    # report names is recorded as a self-report (reported_unverified).
+    if declared_source is not None:
+        declared_source = "runtime_self_report"
     environment = report.get("environment")
     if environment is not None and environment not in ("live", "test"):
         raise CaptureError("environment must be live or test")
