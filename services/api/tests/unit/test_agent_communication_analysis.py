@@ -811,9 +811,13 @@ def test_a_dense_sender_is_scanned_in_linear_time():
         from intelligence.pattern_discovery.detectors import communications as det
 
         messages = det._messages(comms)
-        start = time.perf_counter()
-        out = det._fanout(messages)
-        return time.perf_counter() - start, out
+        best, out = None, None
+        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
+            start = time.perf_counter()
+            out = det._fanout(messages)
+            took = time.perf_counter() - start
+            best = took if best is None else min(best, took)
+        return best, out
 
     small, out = timed(2_000)
     large, _ = timed(16_000)
