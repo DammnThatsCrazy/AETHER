@@ -774,6 +774,84 @@ async def test_communication_patterns_are_hidden_from_a_reader_without_agent_beh
     assert (await service.get_pattern(TENANT, fanout["pattern_id"])) is not None
 
 
+def _composite_members():
+    from intelligence.pattern_discovery.contracts import KIND_SEQUENCE, RawPattern
+
+    agents = ["agent_ref:secret-a", "agent_ref:secret-b", "agent_ref:secret-c", "agent_ref:secret-d"]
+
+    def raw(kind, title):
+        return RawPattern(kind=kind, signature={"t": title}, title=title, summary=title,
+                          affected_entities=agents, evidence=[], occurrence_count=3,
+                          first_observed_at=T0, last_observed_at=T0, risk_categories=["agentic"])
+
+    return raw(KIND_AGENT_FANOUT, "Message fan-out burst from agent_ref:secret-a"), raw(KIND_SEQUENCE, "a → b → c")
+
+
+@pytest.mark.parametrize("comm_from_earlier_run", [False, True])
+def test_a_composite_with_a_communication_member_is_communication_derived(comm_from_earlier_run):
+    from intelligence.pattern_discovery.detectors.cross_domain import correlate
+    from intelligence.pattern_discovery.detectors.frame import DetectorConfig
+    from intelligence.pattern_discovery.engine import _raw_from_record
+
+    comm, other = _composite_members()
+    if comm_from_earlier_run:  # rebuilt from its stored record, as cross-run correlation does
+        comm = _raw_from_record({"kind": comm.kind, "title": comm.title, "affected_entity_keys": comm.affected_entities})
+        patterns, current = [other, comm], 1
+    else:
+        patterns, current = [comm, other], 2
+    out = correlate(patterns, ["p1", "p2"], DetectorConfig(), [0.5, 0.5], current_count=current).patterns
+    assert len(out) == 1 and out[0].communication_derived
+    _, plain = _composite_members()
+    from intelligence.pattern_discovery.contracts import KIND_TEMPORAL_BURST
+
+    burst = plain.__class__(**{**plain.__dict__, "kind": KIND_TEMPORAL_BURST, "signature": {"t": "burst"}})
+    assert not correlate([plain, burst], ["p1", "p2"], DetectorConfig(), [0.5, 0.5]).patterns[0].communication_derived
+
+
+async def test_composites_of_communication_patterns_are_hidden_without_agent_behavior():
+    from intelligence.pattern_discovery import registry as reg
+    from intelligence.pattern_discovery.contracts import KIND_CROSS_DOMAIN
+
+    repo = reg.PatternRegistryRepository()
+    await repo.insert("cd1", {"pattern_id": "cd1", "tenant_id": TENANT, "kind": KIND_CROSS_DOMAIN,
+                              "communication_derived": True, "affected_entity_keys": ["agent_ref:secret-a"],
+                              "title": "3 entities linked", "status": "surfaced"})
+    await repo.insert("cd2", {"pattern_id": "cd2", "tenant_id": TENANT, "kind": KIND_CROSS_DOMAIN,
+                              "communication_derived": False, "affected_entity_keys": ["user:u1"],
+                              "title": "plain", "status": "surfaced"})
+    reg.set_communication_visibility(False)
+    try:
+        assert [p["pattern_id"] for p in await repo.scan(TENANT)] == ["cd2"]
+        assert await repo.get(TENANT, "cd1") is None
+    finally:
+        reg.set_communication_visibility(True)
+    assert {p["pattern_id"] for p in await repo.scan(TENANT)} == {"cd1", "cd2"}
+
+
+async def test_pattern_notifications_never_name_communication_derived_patterns(monkeypatch):
+    from intelligence.pattern_discovery import feed
+    from journeys.notification_intelligence import inbox
+
+    sent = []
+
+    async def capture(tenant_id, **kwargs):
+        sent.append(kwargs)
+        return kwargs
+
+    monkeypatch.setattr(inbox, "create_inbox_notification", capture)
+    surfaced = [
+        {"kind": KIND_AGENT_FANOUT, "status": "surfaced", "severity": "critical",
+         "title": "Message fan-out burst from agent_ref:secret-agent"},
+        {"kind": "cross_domain", "communication_derived": True, "status": "surfaced", "severity": "high",
+         "title": "Linked: Message fan-out burst from agent_ref:secret-agent"},
+        {"kind": "sequence", "status": "surfaced", "severity": "high", "title": "checkout → refund"},
+    ]
+    await feed.notify_new_patterns(TENANT, surfaced, run_id="r1")
+    body = sent[0]["body"]
+    assert "secret-agent" not in body and "secret-agent" not in sent[0]["title"]
+    assert "checkout → refund" in body and "2 agent communication patterns" in body
+
+
 async def test_a_run_never_writes_back_a_pair_removed_while_it_ran(monkeypatch):
     from intelligence.pattern_discovery.erasure import _erase_peer_pairs, subject_keys
 
@@ -823,6 +901,41 @@ def test_a_dense_sender_is_scanned_in_linear_time():
     large, _ = timed(16_000)
     assert out == []
     assert large < max(small, 0.002) * 20  # 8x the messages, far from 64x the time
+
+
+def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():
+    # Many senders with no prior contacts against a full baseline: no pattern,
+    # and the baseline is indexed once rather than rescanned per sender.
+    import time
+
+    from intelligence.pattern_discovery.detectors import communications as det
+
+    def timed(n):
+        frame = SimpleNamespace(baseline={"agent_peer_pairs": [f"known{i}|peer{i}" for i in range(n)]})
+        messages = [(T0, f"fresh{i}", f"other{i}", {}) for i in range(n)]
+        best, out = None, None
+        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
+            start = time.perf_counter()
+            out, _learned = det._new_peers(frame, messages)
+            took = time.perf_counter() - start
+            best = took if best is None else min(best, took)
+        return best, out
+
+    small, out = timed(1_000)
+    large, _ = timed(8_000)
+    assert out == []
+    assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
+
+
+def test_new_peer_contact_counts_known_peers_for_refs_containing_the_separator():
+    from intelligence.pattern_discovery.detectors import communications as det
+
+    frame = SimpleNamespace(baseline={"agent_peer_pairs": ["a|b|old1", "a|b|old2", "a|other"]})
+    out, _ = det._new_peers(frame, [(T0, "a|b", "new", {"observation_id": "o1"}),
+                                    (T0, "a", "old-peer-of-a", {"observation_id": "o2"})])
+    by_sender = {p.signature["sender"]: p for p in out}
+    assert by_sender["a|b"].baseline == {"known_peers": 2}
+    assert by_sender["a"].baseline == {"known_peers": 3}
 
 
 def test_opaque_messages_after_a_long_tool_history_are_matched_in_log_time():

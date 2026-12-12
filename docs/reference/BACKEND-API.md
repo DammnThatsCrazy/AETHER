@@ -50,12 +50,12 @@ source_hashes:
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
   "services/api/governance/": "sha256:13d464b70b2529962252293da8b229dc1a782f51e05d7fc5f592cc42db697865"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
-  "services/api/identity/": "sha256:48f86ab6f1b44d09d5c12ca2b1a29d80f758be46d25860149f28a9b04eb63ab3"
+  "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:2bfc7c1a4527462bae6774d44ad5a9fd27b733ee2c1e825cf286160b8798ec94"
+  "services/api/intelligence/": "sha256:3cb12048dcf043becf1c0d12254434b3ca36d2d35927acaeb39f4e339acddd87"
   "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:002e60e86dcfdf717a85868e6e6bce1d1cf1dde9b27d547c860d81cbd99c9ab5"
+  "services/api/tenancy/": "sha256:3e82ae4a624e6e1c74aadb37ef2b0a2c9bcc99c80a2eb07ca2ebd2cbfef5712c"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4648,7 +4648,8 @@ compare-and-set per candidate, so concurrent events on mutually blocked
 surfaces cannot both join one entity. The resolver also holds a join lease on
 every candidate it checks until its merge commits, so other resolutions
 cannot add surfaces to any of them in between; a candidate held past the wait,
-or merged meanwhile, is dropped as restricted. IDENTITY-RESOLUTION describes
+or merged meanwhile, is dropped as restricted. A `restore_pre_merge_entity`
+split clears the restored entity's merge mark. IDENTITY-RESOLUTION describes
 the rule.
 
 Projections read an event's effective assignment: its correction when one

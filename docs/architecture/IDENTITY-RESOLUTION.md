@@ -40,7 +40,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:632bb946e366b12ea0ff5211c0ecf739826a91e24226d70b31ad3a5e7eb08173"
+  "services/api/identity/identity/": "sha256:f9d769fc8569386732cbe4a96a8870cebb46c1f8a12b68e15c59d4909e6b6eae"
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
@@ -336,7 +336,9 @@ entities and before it checks for conflicting strong aliases:
   (`merged_into`, set when a merge folds it), is dropped with the outcome
   `restricted` and the reason that a concurrent resolution held or merged
   it. A lease left by a resolution that died expires after 30 seconds and is
-  taken over.
+  taken over. A merge repair that restores the pre-merge entity
+  (`fragment_split`, `restore_pre_merge_entity`) clears its `merged_into`
+  mark along with the subject's, so the restored identity resolves again.
 - Dropped candidates leave the match. Matching types, the surviving canonical
   entity and the source entity are recomputed from the kept ones, so the event
   can start a new entity. The decision gains the reason code

@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:1687b29e3d2069bb72622afc03e0f7fc731b629d66248175e0344c604fe97509"
+  "services/api/intelligence/pattern_discovery/": "sha256:30c0ae360503997750c404e5b798be8c839efb1f2f2064b29976b5ea6d991db9"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -161,7 +161,9 @@ run's `window_hours`. The window is applied inside that bounded read, so
 recently imported history cannot crowd out current messages. It does this
 when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes the rows inline as
 `communications`. Fan-out uses a sliding 60-second window with rolling
-recipient counts, linear in each sender's messages. An opaque message finds the
+recipient counts, linear in each sender's messages. New-peer detection indexes
+the learned baseline once per run (known peers per sender), so many senders
+never rescan it. An opaque message finds the
 recipient's first tool call at or after it by binary search over that
 recipient's sorted calls, so a long call history is never rescanned. A shared-resource hand-off pairs a read
 with the latest write of the same `resource_revision`; a read without a
@@ -180,8 +182,13 @@ Communication patterns carry agent identities and contact details, so they
 follow the agent communication routes' permission. A tenant caller without
 `agent_behavior` gets no communication pattern from any pattern read: list,
 detail, graph, entity context, lenses, overlay, stats, "what's new" and the
-three 360 sections. Its review, curate, promote and deprecate calls on one
-answer `404`. A run it starts neither reads communication observations nor
+three 360 sections. The same holds for `cross_domain` composites with a
+communication member, whether from this run or an earlier one: the composite
+repeats its members' titles, entities and references, so it is stored with
+`communication_derived` and hidden the same way. Its review, curate, promote
+and deprecate calls on one answer `404`. The daily pattern notification goes
+to the ordinary inbox, which needs only `read`, so it counts
+communication-derived patterns without naming them. A run it starts neither reads communication observations nor
 creates these patterns. Coverage reports `communications.store` as
 `not_authorized`, and the kinds are left unmeasured. Workers and Kyber
 operators keep full visibility.

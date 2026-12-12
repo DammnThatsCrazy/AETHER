@@ -110,6 +110,11 @@ async def test_bad_merge_split_restores_fragment_and_queues_restatement():
     assert restored["status"] == "active"
     assert restored.get("merged_into_entity_id") is None
     assert await repo.resolve_surviving_canonical_entity_id(tenant_id, merged_fragment) == merged_fragment
+    # The tenant-surface index loses its merge tombstone with the subject, so the
+    # identity gate does not keep rejecting the restored id as a merged fragment.
+    from tenancy.surfaces.identity_gate import EntitySurfaceRepository
+
+    assert await EntitySurfaceRepository().merged_into_for(tenant_id, [merged_fragment]) == {}
 
     source_aliases = await repo.find_aliases_by_signal(tenant_id, IdentitySignalType.EMAIL_HASH, email_hash)
     live_aliases = [row for row in source_aliases if not row.get("revoked_at")]

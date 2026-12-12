@@ -43,7 +43,7 @@ from repositories.repos import BaseRepository
 from shared.common.common import ConflictError, utc_now
 
 from .contracts import (
-    DETECTOR_VERSION, MAX_AFFECTED_ENTITIES, PROMOTABLE_STATUSES, REVIEWED_STATUSES,
+    COMMUNICATION_KINDS, DETECTOR_VERSION, MAX_AFFECTED_ENTITIES, PROMOTABLE_STATUSES, REVIEWED_STATUSES,
     STALE_AFTER_RUNS, STATUS_CANDIDATE, STATUS_DEPRECATED, STATUS_DUPLICATE, STATUS_HIDDEN,
     STATUS_SURFACED, STATUS_PROMOTED, SYSTEM_STATUSES, VERDICT_STATUS, RawPattern, content_hash,
     entity_ref, pattern_id, size_bucket,
@@ -139,6 +139,7 @@ def build_record(tenant_id: str, raw: RawPattern, scored: dict[str, Any], *, run
         "detector": raw.detector,
         "detector_version": DETECTOR_VERSION,
         "member_pattern_ids": raw.member_pattern_ids,
+        "communication_derived": bool(raw.communication_derived or raw.kind in COMMUNICATION_KINDS),
         "duplicate_of": None,
         "run_ids": [run_id],
         "last_run_id": run_id,
@@ -489,9 +490,9 @@ def communication_visible() -> bool:
 def _visible(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if _COMMUNICATION_VISIBLE.get():
         return rows
-    from .contracts import COMMUNICATION_KINDS
+    from .contracts import is_communication_derived
 
-    return [r for r in rows if r.get("kind") not in COMMUNICATION_KINDS]
+    return [r for r in rows if not is_communication_derived(r)]
 
 
 class PatternRegistryRepository(BaseRepository):

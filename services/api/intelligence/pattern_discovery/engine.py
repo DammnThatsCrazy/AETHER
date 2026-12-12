@@ -14,7 +14,9 @@ from typing import Any, Iterable, Optional
 from shared.logger.logger import get_logger
 
 from .baselines import update_baseline
-from .contracts import DETECTOR_VERSION, KIND_CROSS_DOMAIN, PATTERN_KINDS, RawPattern, content_hash
+from .contracts import (
+    DETECTOR_VERSION, KIND_CROSS_DOMAIN, PATTERN_KINDS, RawPattern, content_hash, is_communication_derived,
+)
 from .detectors import DETECTORS, DetectorConfig, DiscoveryFrame, correlate, known_motif_signatures
 from .detectors.schema_drift import current_profiles
 from .extraction import ExtractionResult, extract_events
@@ -52,6 +54,7 @@ def _raw_from_record(rec: dict[str, Any]) -> RawPattern:
         last_observed_at=coerce_utc_lenient(rec.get("last_observed_at")),
         risk_categories=list(rec.get("risk_categories") or []), novelty=float(rec.get("novelty") or 0.0),
         episode_count=int(rec.get("episode_count") or 0), detector=rec.get("detector", ""),
+        communication_derived=is_communication_derived(rec),
     )
 
 

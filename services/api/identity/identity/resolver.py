@@ -2543,6 +2543,11 @@ class IdentityResolutionService:
             resulting_entity_id = plan.target_entity_id or str(uuid.uuid4())
             # Reactivate (or recreate) the pre-merge subject as a live identity.
             await self._repo.restore_subject(tenant_id, resulting_entity_id, entity_type)
+            # WO-15: drop the surface index's merge tombstone with the subject's,
+            # or the identity gate keeps rejecting the restored id as merged.
+            from tenancy.surfaces.identity_gate import restore_entity_surfaces
+
+            await restore_entity_surfaces(tenant_id, resulting_entity_id)
         else:  # move_to_existing_entity — target already validated active
             resulting_entity_id = plan.target_entity_id  # type: ignore[assignment]
 

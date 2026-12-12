@@ -514,6 +514,53 @@ async def test_a_waiting_resolution_proceeds_once_the_merge_commits():
 
 
 @pytest.mark.asyncio
+async def test_a_restored_identity_is_no_longer_dropped_as_merged():
+    registry = _registry()
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "r1", US)
+    await repo.add(TENANT, "r2", US)
+    await identity_gate.merge_entity_surfaces(TENANT, "r1", ["r1", "r2"], entity_surfaces=repo)
+    merged = await identity_gate.gate_candidates(TENANT, _event(US), ["r2"], entity_surfaces=repo,
+                                                 registry=registry)
+    await merged.release()
+    assert merged.kept == [] and merged.contended == ["r2"]
+    await identity_gate.restore_entity_surfaces(TENANT, "r2", entity_surfaces=repo)
+    restored = await identity_gate.gate_candidates(TENANT, _event(US), ["r2"], entity_surfaces=repo,
+                                                   registry=registry)
+    await restored.release()
+    assert restored.kept == ["r2"]
+
+
+@pytest.mark.asyncio
+async def test_on_postgres_restoring_an_identity_clears_its_merge_tombstone():
+    if not PG_URL:
+        pytest.skip("IDENTITY_GATE_TEST_DATABASE_URL not set")
+    asyncpg = pytest.importorskip("asyncpg")
+    try:
+        pool = await asyncpg.create_pool(PG_URL, min_size=1, max_size=2)
+    except Exception as exc:  # pragma: no cover - environment
+        pytest.skip(f"postgres unavailable: {exc}")
+    tenant = f"{TENANT}_pg_{__import__('uuid').uuid4().hex[:8]}"
+    try:
+        repo = identity_gate.EntitySurfaceRepository()
+        repo._pool = pool
+        await repo.add(tenant, "p1", US)
+        await repo.add(tenant, "p2", US)
+        await identity_gate.merge_entity_surfaces(tenant, "p1", ["p1", "p2"], entity_surfaces=repo)
+        assert await repo.merged_into_for(tenant, ["p1", "p2"]) == {"p2": "p1"}
+        await identity_gate.restore_entity_surfaces(tenant, "p2", entity_surfaces=repo)
+        assert await repo.merged_into_for(tenant, ["p1", "p2"]) == {}
+        assert (await repo.surfaces_for(tenant, ["p2"]))["p2"] == [US]  # its own surfaces stay
+        # Another tenant's restore cannot clear this tenant's tombstone.
+        await identity_gate.merge_entity_surfaces(tenant, "p1", ["p1", "p2"], entity_surfaces=repo)
+        await identity_gate.restore_entity_surfaces(tenant + "_other", "p2", entity_surfaces=repo)
+        assert await repo.merged_into_for(tenant, ["p2"]) == {"p2": "p1"}
+    finally:
+        await pool.execute(f"DELETE FROM {repo.table_name} WHERE tenant_id = $1", tenant)
+        await pool.close()
+
+
+@pytest.mark.asyncio
 async def test_an_expired_lease_is_taken_over():
     repo = identity_gate.EntitySurfaceRepository()
     assert await repo.acquire_lease(TENANT, "x1", "dead", ttl=-1)

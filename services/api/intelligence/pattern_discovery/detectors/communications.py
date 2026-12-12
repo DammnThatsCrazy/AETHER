@@ -164,11 +164,23 @@ def _new_peers(frame: DiscoveryFrame, messages: list) -> tuple[list[RawPattern],
             seen[sender].append((recipient, row))
     out: list[RawPattern] = []
     if known:  # the first run only learns who talks to whom
+        # One pass over the baseline: known-peer counts per sender, so each
+        # sender below is a constant-time lookup rather than a baseline scan.
+        known_peers: dict[str, int] = defaultdict(int)
+        for k in known:
+            # Count under every "|" prefix, matching ``k.startswith(sender + "|")``
+            # exactly even when a runtime ref itself contains "|".
+            cut = k.find("|")
+            while cut != -1:
+                known_peers[k[:cut]] += 1
+                cut = k.find("|", cut + 1)
         for sender, contacts in sorted(seen.items()):
-            new = [(r, row) for r, row in contacts if f"{sender}|{r}" not in known]
-            had = sum(1 for k in known if k.startswith(sender + "|"))
-            if not new or had == 0:
+            had = known_peers.get(sender, 0)
+            if had == 0:
                 continue  # a sender never seen before is new as a whole, not a new contact
+            new = [(r, row) for r, row in contacts if f"{sender}|{r}" not in known]
+            if not new:
+                continue
             rows = [row for _, row in new]
             first, last = _bounds(rows)
             out.append(RawPattern(

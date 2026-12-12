@@ -223,6 +223,21 @@ class EntitySurfaceRepository(BaseRepository):
                 WHERE {table}.tenant_id = EXCLUDED.tenant_id""",
             key, json.dumps(seed), tenant_id, survivor_id)
 
+    async def clear_merged(self, tenant_id: str, entity_id: str) -> None:
+        """Drop ``entity_id``'s merge tombstone (the identity was restored)."""
+        key = self.key(tenant_id, entity_id)
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if row is not None and row.get("tenant_id") == tenant_id:
+                row.pop(MERGED_FIELD, None)
+            return
+        await self._ensure_table()
+        await pool.execute(
+            f"""UPDATE {self.table_name} SET data = data - '{MERGED_FIELD}', updated_at = NOW()
+                WHERE id = $1 AND tenant_id = $2 AND data ? '{MERGED_FIELD}'""",
+            key, tenant_id)
+
     async def merged_into_for(self, tenant_id: str, entity_ids: list[str]) -> dict[str, str]:
         """The entities among ``entity_ids`` already merged into another, with their survivor."""
         ids = [self.key(tenant_id, e) for e in entity_ids]
@@ -664,8 +679,23 @@ async def merge_entity_surfaces(tenant_id: str, survivor_id: str, merged_ids: li
         await repo.mark_merged(tenant_id, entity_id, survivor_id)
 
 
+async def restore_entity_surfaces(tenant_id: str, entity_id: str, *,
+                                  entity_surfaces: Optional[EntitySurfaceRepository] = None) -> None:
+    """Clear the merge tombstone of an identity restored by a merge repair.
+
+    The gate drops candidates marked ``merged_into`` as stale fragments, so a
+    restored identity must lose the mark or it could never resolve again. Its
+    own surface sets were never removed; the survivor keeps the union, which
+    only makes the survivor stricter.
+    """
+    if not tenant_id or not entity_id:
+        return
+    repo = entity_surfaces or EntitySurfaceRepository()
+    await repo.clear_merged(tenant_id, entity_id)
+
+
 __all__ = [
     "EntitySurfaceRepository", "RESTRICTED_REASON_CODE", "SurfaceGateResult", "apply_gate",
     "event_surface_id", "gate_candidates", "join_lease_scope", "merge_entity_surfaces",
-    "record_entity_surface",
+    "record_entity_surface", "restore_entity_surfaces",
 ]

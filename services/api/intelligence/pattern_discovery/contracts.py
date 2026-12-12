@@ -68,6 +68,14 @@ COMMUNICATION_KINDS: frozenset[str] = frozenset({
     KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT, KIND_AGENT_RESOURCE_CHAIN,
 })
 
+
+
+def is_communication_derived(row: dict[str, Any]) -> bool:
+    """Whether a stored pattern carries agent communication metadata: a
+    communication kind, or a composite with a communication-derived member."""
+    return row.get("kind") in COMMUNICATION_KINDS or bool(row.get("communication_derived"))
+
+
 CONFIDENCE_CAPS: dict[str, float] = {
     KIND_SEQUENCE: 0.75,
     KIND_SHARED_ATTRIBUTE: 0.75,
@@ -230,6 +238,9 @@ class RawPattern:
     detector: str = ""
     #: Member pattern ids (cross-domain composites only).
     member_pattern_ids: list[str] = field(default_factory=list)
+    #: Built from agent communication metadata, directly or through a member
+    #: pattern (WO-15): reads need ``agent_behavior``.
+    communication_derived: bool = False
 
     @property
     def signature_hash(self) -> str:
