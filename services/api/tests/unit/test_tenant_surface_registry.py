@@ -29,6 +29,12 @@ class _Repo:
             raise RuntimeError("duplicate key")
         self.rows[key] = dict(row)
 
+    async def insert_if_absent(self, key, row, tenant_id):
+        if key in self.rows:
+            return False
+        self.rows[key] = dict(row)
+        return True
+
     async def delete(self, key):
         return self.rows.pop(key, None) is not None
 
@@ -163,6 +169,49 @@ async def test_store_saves_under_compare_and_set_and_rejects_foreign_claims():
     retired = loaded.retire(app)
     await store.save(loaded, retired)
     assert key not in store.claims.rows
+
+
+async def test_two_first_saves_cannot_overwrite_each_other():
+    class _RacingRepo(_Repo):
+        async def find_by_id(self, key):
+            return None  # both writers saw no registry yet
+
+    store = TenantSurfaceStore(registries=_RacingRepo(), claims=_Repo())
+    first = _northstar()
+    await store.save(SurfaceRegistry("t1"), first)
+    second = SurfaceRegistry("t1").propose("page_host", "other.example.com", kind="web_storefront",
+                                           environment="live", observed_at=T0)[0]
+    with pytest.raises(TenantSurfaceError, match="changed while saving"):
+        await store.save(SurfaceRegistry("t1"), second)
+    assert store.registries.rows["t1"]["surfaces"] == first.to_row()["surfaces"]
+
+
+async def test_a_claim_won_by_another_tenant_fails_the_save_before_the_registry_is_written():
+    store = TenantSurfaceStore(registries=_Repo(), claims=_Repo())
+    key = claim_key("app_id", "com.example.northstar")
+    store.claims.rows[key] = {"id": key, "tenant_id": "t2"}
+
+    async def no_foreign(registry):
+        return []  # the other tenant's claim landed after the pre-save check
+
+    store._foreign_claims = no_foreign
+    with pytest.raises(TenantSurfaceError, match="claimed by another tenant"):
+        await store.save(SurfaceRegistry("t1"), _northstar())
+    assert store.claims.rows[key]["tenant_id"] == "t2"
+    assert "t1" not in store.registries.rows
+    assert [k for k, v in store.claims.rows.items() if v["tenant_id"] == "t1"] == []  # reservations undone
+
+
+async def test_a_registry_write_that_loses_releases_the_claims_it_reserved():
+    store = TenantSurfaceStore(registries=_Repo(), claims=_Repo())
+    await store.save(SurfaceRegistry("t1"), _northstar())
+    loaded = await store.load("t1")
+    extra = loaded.propose("page_host", "docs.example.com", kind="web_storefront", environment="live",
+                           observed_at=T0)[0]
+    stale = SurfaceRegistry.from_row("t1", {**loaded.to_row(), "revision": loaded.revision + 5})
+    with pytest.raises(TenantSurfaceError, match="changed while saving"):
+        await store.save(stale, extra)
+    assert claim_key("page_host", "docs.example.com") not in store.claims.rows
 
 
 def test_identifier_handover_by_effective_dates():

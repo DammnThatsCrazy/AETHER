@@ -1226,6 +1226,11 @@ class IdentityResolutionService:
                 self._metrics.record_merge(tenant_id=tenant_id)
                 auto_merged_from_ids.append(from_id)
 
+            if auto_merged_from_ids and surface_gate.active:
+                from tenancy.surfaces.identity_gate import merge_entity_surfaces
+
+                await merge_entity_surfaces(tenant_id, canonical_entity_id, auto_merged_from_ids)
+
             # Bump the survivor's resolution revision once per auto-merge. The
             # event is emitted only after the audit decision and durable job
             # enqueue below, so it can carry the committed decision/version and
@@ -1973,6 +1978,11 @@ class IdentityResolutionService:
         await self._repo.mark_subject_merged_by_canonical_id(
             tenant_id, secondary_entity_id, primary_entity_id
         )
+        # WO-15: the survivor carries the merged entity's tenant surfaces, so the
+        # identity gate keeps seeing every surface the joined identity spans.
+        from tenancy.surfaces.identity_gate import merge_entity_surfaces
+
+        await merge_entity_surfaces(tenant_id, primary_entity_id, [secondary_entity_id])
         self._metrics.record_merge(tenant_id=tenant_id)
         if deterministic_merge_id:
             revision_before, revision_after = await self._repo.advance_resolution_revision_for_merge_once(

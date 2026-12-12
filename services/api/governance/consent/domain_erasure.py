@@ -220,7 +220,7 @@ AGENT_COMMUNICATION_SPECS: tuple[TableSpec, ...] = (
     TableSpec("agent_communication_observations", ("observation_id",), nested=True,
               children=((TableSpec("agent_communication_payloads", ("observation_id",)), "observation_id"),
                         (TableSpec("agent_communication_translations", ("translation_id",)), "observation_ids"),
-                        (TableSpec("agent_communication_interpretations", ("interpretation_id",)), "evidence_refs"),
+                        (TableSpec("agent_communication_interpretations", ("interpretation_id",)), "lineage_refs"),
                         (TableSpec("agent_communication_analyses", ("analysis_run_id",)),
                          "cited_observation_ids"))),
 )

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from shared.common.common import utc_now
+from shared.temporal.instant import coerce_utc_lenient
 from shared.logger.logger import get_logger, metrics
 
 from .baselines import PatternBaselineRepository
@@ -127,8 +128,12 @@ class PatternDiscoveryService:
         return rows[:max_events], {"store": "ok", "rows": min(len(rows), max_events), "truncated": truncated,
                                    "window_hours": window_hours, "since": since, "limit": max_events}
 
-    async def _read_communications(self, tenant_id: str, limit: int) -> tuple[list[dict], dict[str, Any]]:
-        """Stored agent communication metadata (WO-15), when that intake is on."""
+    async def _read_communications(self, tenant_id: str, limit: int,
+                                   window_hours: int) -> tuple[list[dict], dict[str, Any]]:
+        """Stored agent communication metadata (WO-15) inside the run's window, when that intake is on.
+
+        The same ``window_hours`` cutoff as the event read applies, so a quiet
+        tenant's old messages are not reported as current behaviour."""
         from config.settings import settings
 
         if not settings.tenant_surface_communication.agent_communications_enabled:
@@ -142,7 +147,11 @@ class PatternDiscoveryService:
             logger.warning("pattern_discovery.communication_read_failed",
                            extra={"tenant_id": tenant_id, "error_type": type(exc).__name__})
             return [], {"store": "unavailable", "error_type": type(exc).__name__}
-        return rows, {"store": "ok", "rows": len(rows), "truncated": len(rows) >= limit}
+        since = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+        inside = [r for r in rows if (at := coerce_utc_lenient(r.get("occurred_at"))) is not None and at >= since]
+        return inside, {"store": "ok", "rows": len(inside), "outside_window": len(rows) - len(inside),
+                        "truncated": len(rows) >= limit, "window_hours": window_hours,
+                        "since": since.isoformat()}
 
     # ── Discovery run ────────────────────────────────────────────────────────
     async def run(self, tenant_id: str, *, window_hours: Optional[int] = None,
@@ -183,7 +192,7 @@ class PatternDiscoveryService:
 
         comm_rows = [r for r in (communications or []) if r.get("tenant_id") == tenant_id]
         if communications is None and include_store and (not kinds or set(kinds) & COMMUNICATION_KINDS):
-            comm_rows, coverage["communications"] = await self._read_communications(tenant_id, max_events)
+            comm_rows, coverage["communications"] = await self._read_communications(tenant_id, max_events, window_hours)
         else:
             coverage["communications"] = {"store": "inline" if communications is not None else "skipped",
                                           "rows": len(comm_rows)}
@@ -255,6 +264,17 @@ class PatternDiscoveryService:
         elif rows:
             coverage["baseline"] = {"status": "skipped_overlapping_window",
                                     "last_window_end": baseline.get("last_window_end"), "window_end": window_end}
+        # Learned peer pairs are a set (seen ∪ now), safe to fold on any run that
+        # read communications, including one with no events: otherwise a
+        # communication-only tenant never learns and re-reports every contact.
+        peers = result.baseline_delta.get("agent_peer_pairs")
+        if not baseline_updated and peers is not None and \
+                sorted(peers) != sorted(baseline.get("agent_peer_pairs") or []):
+            def fold_peers(current: dict[str, Any]) -> dict[str, Any]:
+                return {**current, "agent_peer_pairs": list(peers)}
+
+            await self.baselines.save(tenant_id, fold_peers)
+            coverage["baseline_peer_pairs"] = {"status": "saved", "pairs": len(peers)}
 
         by_status: dict[str, int] = {}
         for r in saved:

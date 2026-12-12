@@ -3416,10 +3416,15 @@ class Agent360Provider:
         ]
         # WO-15: agent ↔ agent communication joined through the canonical Agent
         # (additive under interactions.agentToAgent; current bounded read only).
-        from actions.agent_communication.projection import agent_view, attach
+        from actions.agent_communication.projection import (
+            agent_view, attach, communication_authorized, not_authorized,
+        )
 
-        attach(sections, await agent_view(
-            tenant_id, delegation_agent_id, historical=request.timeRange is not None))
+        if communication_authorized(context, tenant_id, self.projection_id, request.subject):
+            attach(sections, await agent_view(
+                tenant_id, delegation_agent_id, historical=request.timeRange is not None))
+        else:
+            attach(sections, not_authorized())
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,

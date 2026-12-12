@@ -84,3 +84,18 @@ async def test_the_limit_reports_truncation(monkeypatch):
         await _seed(f"e{n}", US)
     data = (await routes.surface_events(_request(), US, limit=2)).data
     assert data["count"] == 2 and data["truncated"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_chain_of_merges_counts_every_surface_under_the_last_target(monkeypatch):
+    registry = _registry()
+    registry, app = registry.propose("sdk_key", "app.example.com", kind="web_storefront", environment="live",
+                                     observed_at=T0)
+    registry = registry.confirm(app)
+    # EU -> US, then US -> APP: EU still says merged_into=US, but it counts under APP.
+    monkeypatch.setattr(routes, "_store", lambda: _Store(registry.merge(EU, US).merge(US, app)))
+    await _seed("e1", US)
+    await _seed("e2", EU)
+    await _seed("e3", app)
+    data = (await routes.surface_events(_request(), app)).data
+    assert data["count"] == 3 and sorted(data["includes_merged"]) == sorted([US, EU])

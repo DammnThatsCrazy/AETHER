@@ -48,6 +48,8 @@ CLUSTER_MIN_MESSAGES = 3
 DARK_MIN_MESSAGES = 3
 LOCKSTEP_SECONDS = 1.0
 LOCKSTEP_MIN_HITS = 3
+LOCKSTEP_MAX_NEIGHBOURS = 64
+LOCKSTEP_MAX_REFS_PER_PAIR = 25
 LANGUAGE_MIN_CONFIDENCE = 0.5
 MAX_EVIDENCE_REFS = 25
 MAX_RESULTS = 200
@@ -68,6 +70,17 @@ class AnalysisResult:
     language_mix: list[dict[str, Any]] = field(default_factory=list)
     contacts: list[dict[str, Any]] = field(default_factory=list)
     stats: dict[str, Any] = field(default_factory=dict)
+
+    def lineage(self) -> list[str]:
+        """Every observation any part of this result rests on (for erasure)."""
+        refs: set[str] = set()
+        for item in self.interpretations:
+            refs.update(item.get("lineage_refs") or item["evidence_refs"])
+        for group in (self.dark_channels, self.language_mix):
+            for item in group:
+                refs.update(item.get("lineage_refs") or item["observation_ids"])
+        refs.update(c["initiating_observation_id"] for c in self.contacts)
+        return sorted(refs)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -115,13 +128,22 @@ def _interpretation_id(method: str, key: str) -> str:
 
 
 def _interpretation(method: str, key: str, statement: str, confidence: float, refs: list[str],
-                    count: int, *, kind: str, detail: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+                    count: int, *, kind: str, detail: Optional[dict[str, Any]] = None,
+                    lineage: Optional[Iterable[str]] = None) -> dict[str, Any]:
+    """One labelled interpretation.
+
+    ``evidence_refs`` is the display sample (at most ``MAX_EVIDENCE_REFS``);
+    ``lineage_refs`` is every observation the statement rests on, so erasing any
+    one of them removes the interpretation even when it is not in the sample.
+    """
     interp = Interpretation(
         source_observation_id=refs[0], method=method, method_version=ANALYSIS_VERSION, statement=statement,
         confidence=round(confidence, 3), evidence_refs=tuple(refs[:MAX_EVIDENCE_REFS]), evidence_count=count,
     )
+    full = sorted({r for r in (lineage if lineage is not None else refs) if isinstance(r, str) and r}
+                  | set(interp.evidence_refs))
     return {"interpretation_id": _interpretation_id(method, key), "kind": kind, **asdict(interp),
-            "evidence_refs": list(interp.evidence_refs), "detail": detail or {}}
+            "evidence_refs": list(interp.evidence_refs), "lineage_refs": full, "detail": detail or {}}
 
 
 # ── Structural clusters ─────────────────────────────────────────────────────
@@ -175,6 +197,7 @@ def dark_channels(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
             "first_observed_at": stamps[0].isoformat() if stamps else None,
             "last_observed_at": stamps[-1].isoformat() if stamps else None,
             "observation_ids": [m["observation_id"] for m in msgs][:MAX_EVIDENCE_REFS],
+            "lineage_refs": sorted(m["observation_id"] for m in msgs),
         })
     return out[:MAX_RESULTS]
 
@@ -253,16 +276,22 @@ def declared_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str]) -> 
 def _lockstep_pairs(rows: list[Mapping[str, Any]]) -> dict[tuple[str, str], list[str]]:
     timed = sorted(((t, r) for r in rows if (t := _ts(r)) and _is_agent(r.get("sender") or "")),
                    key=lambda x: x[0])
+    # Bounded work: each message is compared with at most LOCKSTEP_MAX_NEIGHBOURS
+    # predecessors inside the window, and each pair keeps at most
+    # LOCKSTEP_MAX_REFS_PER_PAIR hits. A pair at the cap still has far more than
+    # LOCKSTEP_MIN_HITS, so dropping any one uncited hit cannot undo the signal.
     hits: dict[tuple[str, str], list[str]] = defaultdict(list)
     j = 0
     for i, (t, row) in enumerate(timed):
         while (t - timed[j][0]).total_seconds() > LOCKSTEP_SECONDS:
             j += 1
-        for k in range(j, i):
+        for k in range(max(j, i - LOCKSTEP_MAX_NEIGHBOURS), i):
             other = timed[k][1]
             if other["sender"] != row["sender"]:
                 a, b = sorted((other["sender"], row["sender"]))
-                hits[(a, b)].append(row["observation_id"])
+                pair = hits[(a, b)]
+                if len(pair) < LOCKSTEP_MAX_REFS_PER_PAIR and row["observation_id"] not in pair[-1:]:
+                    pair.append(row["observation_id"])
     return {p: refs for p, refs in hits.items() if len(refs) >= LOCKSTEP_MIN_HITS}
 
 
@@ -274,14 +303,17 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
         for a in agents:
             agent_tree[a].add(root)
     links: dict[tuple[str, str], dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    lineage: dict[tuple[str, str], set[str]] = defaultdict(set)
 
     for c in clusters:
         senders = [s for s in c["detail"]["senders"] if _is_agent(s)]
         for i, a in enumerate(senders):
             for b in senders[i + 1:]:
                 links[(a, b)]["payload_cluster"].extend(c["evidence_refs"][:5])
+                lineage[(a, b)].update(c["lineage_refs"])
     for pair, refs in _lockstep_pairs(rows).items():
         links[pair]["timing"].extend(refs[:5])
+        lineage[pair].update(refs)
     by_resource: dict[str, dict[str, str]] = defaultdict(dict)
     for row in rows:
         if row.get("channel") == "shared_resource" and row.get("resource_ref") and _is_agent(row.get("sender") or ""):
@@ -291,6 +323,7 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
         for i, a in enumerate(names):
             for b in names[i + 1:]:
                 links[(a, b)]["shared_infrastructure"].extend([agents[a], agents[b]])
+                lineage[(a, b)].update((agents[a], agents[b]))
 
     uf = _Union()
     kept: dict[tuple[str, str], dict[str, list[str]]] = {}
@@ -307,8 +340,10 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
         if len(members) < 2:
             continue
         signals: dict[str, list[str]] = defaultdict(list)
+        full: set[str] = set()
         for (a, b), sig in kept.items():
             if a in members:
+                full |= lineage.get((a, b), set())
                 for name, refs in sig.items():
                     signals[name].extend(refs)
         refs = list(dict.fromkeys(r for name in sorted(signals) for r in signals[name]))
@@ -319,7 +354,7 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
         interp_row = _interpretation("swarm_inference", key, statement,
                                      min(INFERRED_SWARM_CAP, 0.2 + 0.1 * len(names) + 0.02 * len(refs)),
                                      refs, len(refs), kind="inferred_swarm",
-                                     detail={"members": sorted(members), "signals": list(names)})
+                                     detail={"members": sorted(members), "signals": list(names)}, lineage=full)
         claim = SwarmClaim(basis="inferred", members=tuple(sorted(members)), signals=names,
                            interpretation=Interpretation(
                                source_observation_id=interp_row["source_observation_id"], method="swarm_inference",
@@ -352,7 +387,9 @@ def _scripts(word: str) -> set[str]:
 def covert_text_signals(text: str) -> dict[str, Any]:
     zero_width = sum(1 for ch in text if ch in _ZERO_WIDTH)
     tags = sum(1 for ch in text if 0xE0000 <= ord(ch) <= 0xE007F)
-    mixed = sorted({w for w in _WORD.findall(text) if len(_scripts(w) & {"LATIN", "CYRILLIC", "GREEK"}) > 1})[:10]
+    # Counts only: the words themselves are captured content and must not leave
+    # the body's access, retention and erasure through a derived row.
+    mixed = sum(1 for w in _WORD.findall(text) if len(_scripts(w) & {"LATIN", "CYRILLIC", "GREEK"}) > 1)
     dense = [t for t in _TOKEN.findall(text) if _entropy(t) >= 4.0]
     signals: dict[str, Any] = {}
     if zero_width:
@@ -401,7 +438,8 @@ def language_mix(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if len(langs) > 1:
             out.append({"run_id": run, "basis": "observed",
                         "languages": {k: len(v) for k, v in sorted(langs.items())},
-                        "observation_ids": [r for v in langs.values() for r in v][:MAX_EVIDENCE_REFS]})
+                        "observation_ids": [r for v in langs.values() for r in v][:MAX_EVIDENCE_REFS],
+                        "lineage_refs": sorted(r for v in langs.values() for r in v)})
     return out[:MAX_RESULTS]
 
 

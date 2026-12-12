@@ -1,6 +1,7 @@
 """WO-15 3.5 / 3.6 / 3.7b: structural analysis, pattern kinds, finding observations, review loop and retention."""
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -182,7 +183,7 @@ def test_language_mix_is_observed_per_run():
             _row("m4", "c", ["d"], run="r2", lang="en", conf=0.9)]
     mix = analysis.language_mix(rows)
     assert mix == [{"run_id": "r1", "basis": "observed", "languages": {"en": 1, "es": 1},
-                    "observation_ids": ["m1", "m2"]}]
+                    "observation_ids": ["m1", "m2"], "lineage_refs": ["m1", "m2"]}]
 
 
 def test_contacts_keep_activity_authority_and_coverage_apart():
@@ -296,6 +297,46 @@ async def test_retention_sweep_deletes_old_bodies_and_marks_the_row():
     assert again["bodies_deleted"] == 0
 
 
+async def test_retention_sweep_resumes_and_reaches_old_rows_past_the_scan_cap():
+    service = _service(retention_preset="bodies_7d")
+    recent = [from_report(TENANT, _report(f"n{i}", "a", ["b"], at=T0 - timedelta(hours=i), text=f"Recent {i}."))
+              for i in range(5)]
+    old = [from_report(TENANT, _report(f"o{i}", "a", ["b"], at=T0 - timedelta(days=40 + i), text=f"Old {i}."))
+           for i in range(3)]
+    await service.ingest(TENANT, recent + old, source="report")
+    first = await service.apply_retention(TENANT, now=T0, batch=2, max_rows=4)
+    assert first["complete"] is False and first["cursor"] == 4
+    second = await service.apply_retention(TENANT, now=T0, batch=2, cursor=first["cursor"])
+    assert second["complete"] is True and second["cursor"] is None
+    assert first["bodies_deleted"] + second["bodies_deleted"] == 3
+    assert [(await service.get(TENANT, f"o{i}"))["payload_stored"] for i in range(3)] == [False] * 3
+    assert [(await service.get(TENANT, f"n{i}"))["payload_stored"] for i in range(5)] == [True] * 5
+    again = await service.apply_retention(TENANT, now=T0)
+    assert again["scanned"] == 5 and again["bodies_deleted"] == 0
+
+
+async def test_a_retried_ingest_restores_a_body_lost_after_the_row_was_written(monkeypatch):
+    service = _service()
+    report = from_report(TENANT, _report("m1", "a", ["b"], text="Keep this body."))
+    real_save = service.payloads.save
+
+    async def failing(*args, **kwargs):
+        raise RuntimeError("payload store down")
+
+    monkeypatch.setattr(service.payloads, "save", failing)
+    with pytest.raises(RuntimeError):
+        await service.ingest(TENANT, [report], source="report")
+    monkeypatch.setattr(service.payloads, "save", real_save)
+    with pytest.raises(PayloadUnavailable):
+        await service.open_payload(TENANT, "m1", actor_id="u")
+    out = await service.ingest(TENANT, [report], source="report")
+    assert out["duplicate"] == ["m1"] and out["bodies_restored"] == ["m1"]
+    opened = await service.open_payload(TENANT, "m1", actor_id="u")
+    assert base64.b64decode(opened["payload_base64"]) == b"Keep this body."
+    again = await service.ingest(TENANT, [report], source="report")
+    assert again["bodies_restored"] == []
+
+
 async def test_analyse_stores_interpretations_and_reviews_survive_reanalysis():
     service = _service()
     reports = [from_report(TENANT, _report(f"m{i}", "a" if i % 2 else "b", ["c"], text="same payload",
@@ -373,6 +414,50 @@ def test_new_tables_are_erased_with_the_observations_they_cite():
     assert {"agent_communication_interpretations", "agent_communication_analyses"} <= set(tables)
 
 
+def test_interpretation_lineage_covers_every_member_beyond_the_display_sample():
+    rows = [_row(f"m{i:03d}", f"a{i % 3}", ["b"], digest="same", at=T0 + timedelta(seconds=10 * i))
+            for i in range(40)]
+    cluster = analysis.structural_clusters(rows)[0]
+    assert len(cluster["evidence_refs"]) == analysis.MAX_EVIDENCE_REFS
+    assert cluster["lineage_refs"] == sorted(r["observation_id"] for r in rows)
+    assert "agent_communication_interpretations" in tables_of(AGENT_COMMUNICATION_SPECS)
+    spec = {child.table: field for parent in AGENT_COMMUNICATION_SPECS for child, field in parent.children}
+    assert spec["agent_communication_interpretations"] == "lineage_refs"
+
+
+def test_inferred_swarm_lineage_includes_the_whole_cluster_it_rests_on():
+    rows = [_row(f"m{i:03d}", ["x", "y"][i % 2], ["z"], digest="same", run=f"r{i % 2}",
+                 at=T0 + timedelta(minutes=i)) for i in range(30)]
+    swarm = next(s for s in analysis.analyse(rows).swarms if s["basis"] == "inferred")
+    assert set(swarm["interpretation"]["lineage_refs"]) == {r["observation_id"] for r in rows}
+    assert len(swarm["interpretation"]["evidence_refs"]) <= analysis.MAX_EVIDENCE_REFS
+
+
+async def test_snapshot_and_interpretations_cite_uncited_members_for_erasure():
+    service = _service()
+    reports = [from_report(TENANT, _report(f"m{i:03d}", f"a{i % 3}", ["b"], text="identical payload",
+                                           at=T0 + timedelta(seconds=10 * i))) for i in range(40)]
+    await service.ingest(TENANT, reports, source="report")
+    snapshot = await service.analyse(TENANT)
+    last = "m039"
+    assert last in snapshot["cited_observation_ids"]
+    found = await service.interpretations.for_observation(TENANT, last)
+    assert any(i["method"] == "structural_cluster" for i in found)
+
+
+def test_covert_signals_hold_counts_never_the_captured_words():
+    signals = analysis.covert_text_signals("pay the рaypal invoice and the bаnk")
+    assert signals["mixed_script_words"] == 2
+    assert all(isinstance(v, int) for v in signals.values())
+
+
+def test_lockstep_pairs_are_bounded_in_a_burst():
+    rows = [_row(f"m{i:04d}", f"a{i % 2}", ["b"], at=T0 + timedelta(microseconds=i)) for i in range(2_000)]
+    pairs = analysis._lockstep_pairs(rows)
+    assert list(pairs) == [("a0", "a1")]
+    assert len(pairs[("a0", "a1")]) == analysis.LOCKSTEP_MAX_REFS_PER_PAIR
+
+
 # ── 3.6 Pattern Discovery kinds ────────────────────────────────────────────
 
 def test_communication_kinds_are_registered_and_capped():
@@ -412,6 +497,53 @@ def test_new_peer_contact_learns_first_then_reports():
     assert len(pats) == 1 and "agent:c" in pats[0]["affected_entity_keys"]
 
 
+class _CommReader:
+    def __init__(self, rows):
+        self.rows = rows
+
+    async def list_for_tenant(self, tenant_id, *, limit=100, **kwargs):
+        return [r for r in self.rows if r["tenant_id"] == tenant_id][:limit]
+
+
+def _comm_service(monkeypatch, rows):
+    from config.settings import settings
+    from intelligence.pattern_discovery.service import PatternDiscoveryService
+
+    import dataclasses
+
+    monkeypatch.setattr(settings, "tenant_surface_communication", dataclasses.replace(
+        settings.tenant_surface_communication, agent_communications_enabled=True))
+
+    class _NoEvents:
+        async def query_events(self, tenant_id, filters, limit=100):
+            return []
+
+    return PatternDiscoveryService(event_reader=_NoEvents(), communication_reader=_CommReader(rows))
+
+
+async def test_a_communication_only_run_persists_the_learned_peer_pairs(monkeypatch):
+    now = datetime.now(timezone.utc)
+    service = _comm_service(monkeypatch, [_row("m1", "a", ["b"], at=now - timedelta(minutes=5), resolved=("a", "b"))])
+    await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS))
+    baseline = await service.baselines.get(TENANT)
+    assert baseline["agent_peer_pairs"] == ["agent:a|agent:b"]
+    service._communication_reader.rows.append(
+        _row("m2", "a", ["c"], at=now - timedelta(minutes=1), resolved=("a", "c")))
+    out = await service.run(TENANT, kinds=sorted(COMMUNICATION_KINDS))
+    peers = [p for p in await service.registry.scan(TENANT) if p.get("kind") == KIND_AGENT_NEW_PEER]
+    assert len(peers) == 1 and "agent:c" in peers[0]["affected_entity_keys"]
+    assert out["coverage"]["communications"]["rows"] == 2
+
+
+async def test_communication_reads_respect_the_run_window(monkeypatch):
+    now = datetime.now(timezone.utc)
+    rows = [_row("old", "a", ["b"], at=now - timedelta(days=30)), _row("new", "a", ["b"], at=now - timedelta(minutes=1))]
+    service = _comm_service(monkeypatch, rows)
+    got, coverage = await service._read_communications(TENANT, 100, 24)
+    assert [r["observation_id"] for r in got] == ["new"]
+    assert coverage["outside_window"] == 1 and coverage["window_hours"] == 24
+
+
 def test_message_fanout_burst():
     comms = [_row(f"m{i}", "hub", [f"w{i}"], at=T0 + timedelta(seconds=3 * i), resolved=("hub",)) for i in range(9)]
     result = _discover(comms)
@@ -429,6 +561,22 @@ def test_shared_resource_write_read_chain():
     result = _discover(comms)
     pats = [r for r in result.records if r["kind"] == KIND_AGENT_RESOURCE_CHAIN]
     assert len(pats) == 1 and set(pats[0]["affected_entity_keys"]) == {"agent_ref:a", "agent_ref:b"}
+
+
+@pytest.mark.parametrize("read_revision,expected", [("new", 1), ("old", 0)])
+def test_a_read_counts_as_a_hand_off_only_for_the_revision_written(read_revision, expected):
+    comms = [_row("w0", "a", [], channel="shared_resource", resource="kv://handoff", op="write", at=T0)]
+    comms[0]["resource_revision"] = "old"
+    for i in range(3):
+        at = T0 + timedelta(hours=i + 1)
+        write = _row(f"w{i + 1}", "a", [], channel="shared_resource", resource="kv://handoff", op="write", at=at)
+        read = _row(f"r{i}", "b", [], channel="shared_resource", resource="kv://handoff", op="read",
+                    at=at + timedelta(minutes=2))
+        write["resource_revision"], read["resource_revision"] = "new", read_revision
+        comms += [write, read]
+    pats = [r for r in _discover(comms).records if r["kind"] == KIND_AGENT_RESOURCE_CHAIN]
+    # "old" was written once, hours before the reads: no read took a newer writer's data.
+    assert len(pats) == expected
 
 
 def test_no_communications_leaves_the_learned_pairs_alone():

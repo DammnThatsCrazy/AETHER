@@ -163,7 +163,7 @@ class AgentCommunicationInterpretationRepository(BaseRepository):
     async def for_observation(self, tenant_id: str, observation_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=2_000)
         return [r for r in rows if r.get("tenant_id") == tenant_id
-                and observation_id in (r.get("evidence_refs") or [])][:limit]
+                and observation_id in (r.get("lineage_refs") or r.get("evidence_refs") or [])][:limit]
 
     async def list_for_tenant(self, tenant_id: str, *, limit: int = 2_000) -> list[dict[str, Any]]:
         rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)

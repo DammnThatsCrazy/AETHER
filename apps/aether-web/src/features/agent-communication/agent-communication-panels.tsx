@@ -91,10 +91,18 @@ export function SwarmGraph({ swarms, focus }: { swarms: AgentContacts['swarms'];
 
 type ContentView = 'metadata' | 'original' | 'translation';
 
-/** One message: metadata always; original or translation only on request, each open audited. */
+/**
+ * One message: metadata always; original or translation only on request, each open audited.
+ * Keyed by observation, so opened content (and any request still in flight) never carries
+ * over to the next message selected.
+ */
 export function MessageDetailPanel({ observationId, targetLanguage = 'en' }: {
   observationId: string; targetLanguage?: string;
 }) {
+  return <MessageDetailBody key={observationId} observationId={observationId} targetLanguage={targetLanguage} />;
+}
+
+function MessageDetailBody({ observationId, targetLanguage }: { observationId: string; targetLanguage: string }) {
   const detail = useMessageDetail(observationId);
   const [view, setView] = useState<ContentView>('metadata');
   const [render, setRender] = useState<RenderResult | null>(null);

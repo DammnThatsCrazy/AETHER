@@ -242,8 +242,12 @@ async def surface_events(request: Request, tenant_surface_id: str, start: Option
     surface = registry.get(tenant_surface_id)
     if surface is None:
         raise NotFoundError(f"unknown tenant surface {tenant_surface_id}")
+    from tenancy.surfaces.identity_gate import current_surface_id
+
+    # Follow the whole merge chain (A -> B -> C counts A under C), as the gate does.
     ids = [s.tenant_surface_id for s in registry.surfaces
-           if s.tenant_surface_id == tenant_surface_id or s.merged_into == tenant_surface_id]
+           if s.tenant_surface_id == tenant_surface_id
+           or current_surface_id(registry, s.tenant_surface_id) == tenant_surface_id]
     repo = AnalyticsRepository(get_cache())
     rows: list[dict] = []
     truncated = False

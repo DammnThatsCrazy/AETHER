@@ -44,18 +44,18 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:8eafbd58460c8cd47a30364cd03428916d4f50df7a6015bc28b31481aa73b9b0"
+  "services/api/actions/": "sha256:16f579e9a023cf61595f375f0779856474ca1d0df254c643dcbac1e8a089c4d2"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:0a7d8152f9f97f3e5b1f28fb8b83b28c1b9e343c64156e23d72887d50b1b2533"
-  "services/api/governance/": "sha256:111adf16f5518b060082f4209080ace893ea97a090a735fa53f6cbfdd03dead8"
+  "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
+  "services/api/governance/": "sha256:13d464b70b2529962252293da8b229dc1a782f51e05d7fc5f592cc42db697865"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
-  "services/api/identity/": "sha256:a0e67d8caffec82a14cdea2197e41402a8e94d0880d8647a9f03b0990a91498f"
+  "services/api/identity/": "sha256:e377432d9e029126fc2436a1a4783a97133c449128b04783063e038e214decb1"
   "services/api/ingestion/": "sha256:f71a944351f46fdff55aa3b57bdda3089aa3590cbdc06ea4fedc9a77bac402cc"
-  "services/api/intelligence/": "sha256:ca3475f7263b86cf83f16287c57d87cdeffa4505695085fec5a6597e97832bf0"
-  "services/api/journeys/": "sha256:6027cec041cc1fef9a93ac17114b3e2950ce0d71b0726e9f0d9a832bced8e6b5"
+  "services/api/intelligence/": "sha256:2186e4d86b9874160d9788d1ac77cc2e0c89e7158fc15a335f0f09e8c0395521"
+  "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:6d75f48182572d92dfbf8ffd68cc04c31684245d5adb201866d96635219cc63a"
+  "services/api/tenancy/": "sha256:ee65ca8e133d557475c827cf44ce6bd5ab16fc3630925f56520f89c334130102"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4510,7 +4510,12 @@ The registry is stored as tenant configuration (`tenant_surface_registries`,
 one row per tenant). Saves use compare-and-set on `revision`, so a stale editor
 gets `400` and reloads. An identifier claimed by another tenant (indexed in
 `tenant_surface_identifier_claims`) or by two of the tenant's own surfaces over
-overlapping dates is rejected.
+overlapping dates is rejected. A save reserves each new identifier claim
+create-only before it writes the registry, so two tenants racing for one
+identifier cannot both win; the loser gets `400` and nothing of its save is
+kept. The first save of a tenant's registry is create-only too. When the
+registry write then loses its compare-and-set, the claims that save reserved
+are released. Claims the new registry no longer holds are dropped last.
 
 `mapping_version` and `policy_version` are content hashes, so an assignment
 or policy result cites exactly the configuration that produced it. Contract:
@@ -4528,7 +4533,7 @@ or policy result cites exactly the configuration that produced it. Contract:
 | PUT | `/v1/tenant-surfaces/policy/pairs` | `admin`. Body `{surfaces: [s1, s2], operations}`. Operations are `identity_link`, `journey`, `aggregate_metric`, `export` and `model_use`. An empty list removes the pair. |
 | GET | `/v1/tenant-surfaces/policy/check?s1=&s2=&operation=` | `read`. `allowed` or `blocked`, with `policy_version`. |
 | POST | `/v1/tenant-surfaces/assign` | `read`. A dry run. Body `{identifiers: {type: value}, environment?, at?}`. Returns the `context.tenant_surface` an observation would get: `id`, `status` (`resolved`, `proposed`, `unresolved`, `conflicting` or `unknown`), the matched `rule` and `mapping_version`, plus any conflicting `candidates`. Precedence: provider source account, then app ID, then SDK key, then page host. A request origin is never used. |
-| GET | `/v1/tenant-surfaces/{id}/events` | `read`. Population scope "events on S": the count of events whose effective assignment is this surface (`resolved` or `proposed`), optionally within `start`/`end`. Surfaces merged into it are counted with it and listed in `includes_merged`. `count` is exact up to `limit` (default 1000, max 10000); above it `truncated` is true. An unknown surface is 404. |
+| GET | `/v1/tenant-surfaces/{id}/events` | `read`. Population scope "events on S": the count of events whose effective assignment is this surface (`resolved` or `proposed`), optionally within `start`/`end`. Surfaces merged into it, directly or through a chain of merges, are counted with it and listed in `includes_merged`. `count` is exact up to `limit` (default 1000, max 10000); above it `truncated` is true. An unknown surface is 404. |
 
 **Assignment at SDK ingestion.** With the flag on, `/v1/batch` (and its
 aliases) and `/v2/batch` add `context.tenant_surface` (`id`, `status`, `rule`,
@@ -4553,8 +4558,10 @@ cache stamp two more paths. Each reads the registry once per call.
   `context.tenant_surface` to the Bronze and outbox payload. They use
   `provider_source_account`, which is the discovered account record's
   `shop_domain` when the record has one and belongs to the tenant. Otherwise it
-  is the provider-side account id. Analytics rows built from these events carry
-  the stamp as SDK events do.
+  is the provider-side account id. The environment is the source account's
+  realm (`live` or `test`, from the event or payload context), so a test-mode
+  event never lands on a live surface. Analytics rows built from these events
+  carry the stamp as SDK events do.
 - Agent correlation observations (the WO-13 records) store a `tenant_surface`
   on their `agent_correlation_observations` row. The value comes from the
   account bound for the observation's provider family, whether verified or
@@ -4620,7 +4627,10 @@ its ingestion stamp. An unstamped event the registry still cannot place gets
 no row.
 The job also points the event's analytics row at the corrected surface
 (`tenant_surface_source: correction`) and refreshes the tenant's analytics
-query cache, so scope filters need no join. Bronze and the correction history
+query cache, so scope filters need no join. A correction to "no surface" writes
+`tenant_surface_id: null` explicitly. When a correction already stands but its
+analytics row was never updated (the sync failed), the next run rewrites the
+row and counts it under `counts.resynced`. Bronze and the correction history
 are never changed.
 
 The identity resolver reads the same stamp. Two identities on surfaces the
@@ -4706,7 +4716,9 @@ on path `agent_communication` when `FEATURE_TENANT_SURFACES` is on.
 Metadata and bodies are stored apart:
 
 * `agent_communication_observations` holds the metadata. The first write wins
-  per observation id; a repeat is reported as `duplicate`.
+  per observation id; a repeat is reported as `duplicate`. When a retry
+  carries the same body (same `payload_digest`) for a row whose body write was
+  lost, the body is stored again and counted in `bodies_restored`.
 * `agent_communication_payloads` holds the bodies. How long they are kept is
   the deployment's `AGENT_COMMUNICATIONS_RETENTION_PRESET`: `metadata_only`
   (bodies are never stored), `bodies_7d`, `bodies_30d` (default) or
@@ -4722,8 +4734,9 @@ Visible natural-language text gets a detected `language` and
 `language_confidence` at ingest (script, then a weighted stopword profile).
 Too little evidence leaves both unset rather than defaulting. The same text is
 checked for covert-text signals while the body is in hand (invisible and
-Unicode tag characters, mixed-script words, high-entropy tokens); the counts
-are kept on the row as `covert_signals`, even under `metadata_only`.
+Unicode tag characters, mixed-script words, high-entropy tokens); only the
+counts are kept on the row as `covert_signals`, even under `metadata_only`.
+No word from the body is stored there.
 
 Structural analysis (`POST .../analysis`) reads the newest 5,000 stored
 observations and never opens a body. It produces:
@@ -4735,7 +4748,9 @@ observations and never opens a body. It produces:
   none decodable (observed, not interpreted);
 * **swarms**: `declared_tree` from the run tree (`run_id` / `parent_run_id`
   and delegations), and `inferred` across run trees from payload clusters,
-  lockstep timing (within 1 s, three or more times) or a shared resource. An
+  lockstep timing (within 1 s, three or more times; each message is compared
+  with at most 64 neighbours and a pair keeps at most 25 sample refs) or a
+  shared resource. An
   inferred swarm always names its signals and is a `swarm_inference`
   interpretation, confidence at most 0.6;
 * **covert-text** interpretations from the ingest-time signals, confidence at
@@ -4751,7 +4766,10 @@ observations and never opens a body. It produces:
   `AgentCommunicationOffRosterContact`, severity `info`); nothing is blocked.
 
 Every interpretation is labelled `layer: interpretation`, names its method and
-cites the observations it rests on. A reviewer gives a verdict (`correct`,
+cites the observations it rests on. `evidence_refs` is a display sample of at
+most 25; `lineage_refs` lists every observation the interpretation depends on.
+The analysis record's `cited_observation_ids` is the union of all lineage, and
+erasing an observation removes every interpretation whose lineage holds it. A reviewer gives a verdict (`correct`,
 `wrong` or `partly`). The next analysis scales that method's confidence by
 (correct + ½·partly + 1) / (reviews + 1), keeping the uncalibrated value in
 `detail`. A re-analysis never drops a review.
@@ -4768,7 +4786,11 @@ In the 360 frames, agent communication is added to the `interactions`
 section under `agentToAgent`. It is metadata only; bodies and translations
 open only through the audited render route. With `FEATURE_AGENT_COMMUNICATIONS`
 off the view is `disabled` and nothing is read, and a failed read is
-`unavailable`, never empty.
+`unavailable`, never empty. The view is read only when the frame runtime
+derived an `agent_communication` read authorization for that projection, which
+needs the `agent_behavior` permission on the same tenant. Without it the view is
+`suppressed`, with no evidence and no claims, and no communication row is
+read.
 
 A frame shows only `available` sections, so a view that cites evidence lifts
 an `empty`, `missing` or `unknown` target section to the view's state, and a
@@ -4824,7 +4846,8 @@ Relationship 360 shows the five communication edges as registered predicates
 | GET | `/v1/agent-communications/analysis` | `agent_behavior`. The latest snapshot; 404 before the first run. |
 | GET | `/v1/agent-communications/interpretations?method=&review_state=&limit=` | `agent_behavior`. Interpretations by confidence. `method` is one of the contract's interpretation methods; `review_state` is `unreviewed`, `correct`, `wrong` or `partly`. |
 | POST | `/v1/agent-communications/interpretations/{interpretation_id}/review` | `agent_behavior`. Body `{verdict, note?}` with `verdict` `correct`, `wrong` or `partly`. Appends a review (reviewer, time, note) and sets `review_state`. 404 for another tenant's or an unknown id; 422 for another verdict. |
-| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted` and `complete`. |
+| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted` and `complete`. Takes `cursor` (default 0); an incomplete run returns the
+`cursor` to resume from, and a complete one returns `cursor: null`. |
 | POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
 
 The Access Kit (CLI and MCP) names seven of these routes as query capabilities, all metadata `GET`s: `GET /observations` (`communications.observations.list`), `GET /observations/{observation_id}` (`communications.observation.read`), `GET /observations/{observation_id}/detail` (`communications.message.read`), `GET /agents/{agent_entity_id}/contacts` (`communications.contacts.read`), `GET /runs/{run_id}` (`communications.run.read`), `GET /analysis` (`communications.analysis.read`) and `GET /interpretations` (`communications.interpretations.list`). They count against the per-credential Access Kit cap, are audited as Access Kit interactions and are valid for delegated MCP OAuth tokens. The body routes (`/payload`, `/render`, `/translate`), ingest, analysis runs, interpretation review and retention are refused with `403 ACCESS_KIT_CAPABILITY_UNAVAILABLE` when the call is marked as coming from the CLI or MCP.

@@ -232,12 +232,22 @@ def _resource_chains(rows: list[dict[str, Any]]) -> list[RawPattern]:
     for ref, ops in sorted(by_resource.items()):
         ops.sort(key=lambda o: (o[0], o[3]["observation_id"]))
         hops: list[tuple[str, str, dict[str, Any], dict[str, Any]]] = []
-        last_write: Optional[tuple[datetime, str, dict[str, Any]]] = None
+        # A read consumes the write of the same revision (the shared-resource
+        # contract carries ``resource_revision``); a read of an older revision
+        # did not take the newer writer's data. A read that names no revision
+        # falls back to the latest write of the resource.
+        last_write: dict[str, tuple[datetime, str, dict[str, Any]]] = {}
+        latest: Optional[tuple[datetime, str, dict[str, Any]]] = None
         for at, op, agent, row in ops:
+            revision = row.get("resource_revision") or None
             if op == "write":
-                last_write = (at, agent, row)
-            elif last_write and agent != last_write[1] and at - last_write[0] <= CHAIN_WINDOW:
-                hops.append((last_write[1], agent, last_write[2], row))
+                latest = (at, agent, row)
+                if revision:
+                    last_write[revision] = latest
+                continue
+            source = last_write.get(revision) if revision else latest
+            if source and agent != source[1] and at - source[0] <= CHAIN_WINDOW:
+                hops.append((source[1], agent, source[2], row))
         if len(hops) < CHAIN_MIN_OCCURRENCES:
             continue
         evs = [h[2] for h in hops] + [h[3] for h in hops]

@@ -14,7 +14,7 @@ source_hashes:
   "services/api/identity/identity/graph_reconciliation.py": "sha256:5a3635cc5fd3efc2abf2f1c55687dfc4e4e396cd4af7671f3531598dd9d7a29a"
   "services/api/identity/identity/reconciliation_routes.py": "sha256:3fee3e01149f08645f47338505621c3c2f890d2f51ea02ae9388c8505371259c"
   "services/api/identity/identity/redirects.py": "sha256:1944d336dd223513fe98d4b145856fa03a19ff1f2b3475e1dc95f7f597d72ae0"
-  "services/api/identity/identity/resolver.py": "sha256:b8f3215721e5ae302e75f6dd27ab5f771f67c747b7ce6e1c8a1e53b1574190ee"
+  "services/api/identity/identity/resolver.py": "sha256:9a146ab947ad18bde6b90a0c177de20305f491ed8a9bbf203473f9fe84f711f9"
 ---
 
 # Runbook — Identity Repair
@@ -33,7 +33,9 @@ survivor canonical entity and tombstones the merged subject
 (`merged_into_entity_id`); reads redirect through the survivor chain via
 `resolve_entity_redirect` (bounded by `max_hops=10`, with a visited-set cycle
 guard). A split unwinds an incorrect merge, revoking the specific `SAME_AS`
-edges rather than deleting vertices (a vertex may be shared).
+edges rather than deleting vertices (a vertex may be shared). With tenant
+surfaces on, a merge (automatic or operator) also folds the source entity's
+tenant surfaces into the survivor's `identity_entity_surfaces` row.
 
 SDK observations are processed by the durable `identity-worker` after the
 validated event is published (V1) or relayed from the transactional outbox

@@ -112,6 +112,26 @@ describe('Agent communication panels', () => {
     expect(renderCalls).toEqual(['original', 'en']);
   });
 
+  it('drops opened content when another message is selected', async () => {
+    const tree = (id: string) => (
+      <ThemeProvider>
+        <MemoryRouter>
+          <GraphContextProvider scope={{ tenant_id: 'tenant-comm', workspace_id: 'w', environment_id: 'production' }}>
+            <MessageDetailPanel observationId={id} />
+          </GraphContextProvider>
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+    const view = render(tree('m1'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show original' }));
+    expect(await screen.findByText('ファイルを確認してください')).toBeInTheDocument();
+    view.rerender(tree('m9'));
+    expect(await screen.findByText('structural_cluster')).toBeInTheDocument();
+    expect(screen.queryByText('ファイルを確認してください')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Metadata' }).closest('[data-observation-id]'))
+      .toHaveAttribute('data-observation-id', 'm9');
+  });
+
   it('explains a refused open', async () => {
     wrap(<MessageDetailPanel observationId="m9" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show original' }));

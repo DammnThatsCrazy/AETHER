@@ -5248,10 +5248,22 @@ async def test_execution_subject_carries_the_runs_agent_messages_when_enabled(
         await store.save({"tenant_id": tenant, "observation_id": oid, "occurred_at": "2026-12-01T10:00:00+00:00",
                           "sender": "planner", "recipients": ["tool:search"], "channel": "tool_call",
                           "run_id": "exec-1", "decode_state": "decoded"})
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    plain = await _context(request)
+    authorized = plain.model_copy(update={"experience360ReadAuthorizations": [ProjectionReadAuthorization(
+        tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+        sourceSlotId="agent_communication", consumerProjectionId="execution360",
+        targetProjectionId="execution360", capabilityKey="agent_communication", policyState="allowed",
+        policyIds=["tenant_permission:agent_behavior"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
     try:
-        on = await Execution360Provider(source).project(request, await _context(request))
+        denied = await Execution360Provider(source).project(request, plain)
+        on = await Execution360Provider(source).project(request, authorized)
     finally:
         repos.reset_in_memory_stores()
+    hidden = next(section for section in denied.sections if section.id == "interactions")
+    assert hidden.content["agentToAgent"]["state"] == "suppressed"  # no server-derived decision: not read
+    assert "steps" not in hidden.content["agentToAgent"]
     interactions = next(section for section in on.sections if section.id == "interactions")
     sequence = interactions.content["agentToAgent"]
     assert sequence["state"] == "available" and [s["observationId"] for s in sequence["steps"]] == ["m1"]

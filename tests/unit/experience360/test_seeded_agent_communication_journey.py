@@ -226,6 +226,19 @@ def test_tenant_isolation(journey):
     assert isolation["list"] == {"status": 200, "count": 0}
 
 
+def test_a_caller_without_the_communication_permission_gets_no_communication_in_any_frame(journey):
+    """Same tenant, readable frames, no ``agent_behavior``: no 360 surface reads or shows communication."""
+    frames = journey["unauthorized_frames"]
+    communication_slots = {"agent360": "communications", "execution360": "inputs_outputs",
+                           "communications360": "message_inventory"}
+    for name, frame in frames.items():
+        assert frame["status"] == 200, name
+        assert all(v["state"] == "suppressed" and v["evidenceIds"] == [] for v in frame["views"]), name
+        assert frame["slots"][communication_slots[name]] != "available", name
+    authorized = journey["frames"]["agent360:root"]
+    assert any(v["state"] == "available" and v["evidenceIds"] for v in authorized["views"])
+
+
 def test_erasure_removes_the_source_and_every_derivative(journey):
     erasure = journey["erasure"]
     assert erasure["before"] == {"observation": "available", "payload": 200}

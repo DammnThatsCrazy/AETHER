@@ -509,6 +509,24 @@ def _journey() -> dict:
                      "count": len((o_list.json() or {}).get("observations") or []) if o_list.content else None},
         }
 
+        # ── A same-tenant caller without the communication permission ─────
+        reader_key = "ak_ac_reader_without_agent_behavior_0001"
+        client.portal.call(lambda: get_registry().api_key_validator.register_api_key(
+            api_key=reader_key, tenant_id=TENANT, role="editor", tier="gamma", permissions=["read", "write"]))
+        reader = {"X-API-Key": reader_key}
+        unauthorized = {}
+        for name, surface, kind, subject in (("agent360", "agent360", "agent", ROOT),
+                                             ("execution360", "execution360", "execution", ROOT_RUN),
+                                             ("communications360", "communications360", "agent", ROOT)):
+            response = raw("POST", "/v1/experience360/frames",
+                           {"surfaceId": surface, "subject": {"kind": kind, "id": subject}}, headers=reader)
+            body = response.json() if response.content else {}
+            unauthorized[name] = {"status": response.status_code,
+                                  "slots": {sl["id"]: sl["state"] for sl in body.get("slots") or []},
+                                  "views": [{"state": v["state"], "evidenceIds": v["evidenceIds"]}
+                                            for v in _frame_views(body)]}
+        out["unauthorized_frames"] = unauthorized
+
         # ── Erasure: the person's DSR removes the message to them ─────────
         before = {
             "observation": detail("ac-to-person")["state"],
@@ -524,7 +542,7 @@ def _journey() -> dict:
         gone = raw("GET", f"{PREFIX}/observations/ac-to-person/detail")
         payload_after = raw("GET", f"{PREFIX}/observations/ac-to-person/payload")
         derived = [i for i in _IN_MEMORY_STORES.get("agent_communication_interpretations", {}).values()
-                   if "ac-to-person" in json.dumps(i.get("evidence_refs") or [])]
+                   if "ac-to-person" in json.dumps((i.get("lineage_refs") or []) + (i.get("evidence_refs") or []))]
         bodies = [p for p in _IN_MEMORY_STORES.get("agent_communication_payloads", {}).values()
                   if p.get("observation_id") == "ac-to-person"]
         out["erasure"] = {

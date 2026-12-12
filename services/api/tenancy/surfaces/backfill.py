@@ -128,7 +128,8 @@ async def correct_page(
     now: datetime,
 ) -> dict[str, int]:
     """Assign one page of stored events and write a correction wherever the result changed."""
-    counts = {"rows": 0, "corrected": 0, "unchanged": 0, "unplaced": 0, "externalized": 0, "undated": 0}
+    counts = {"rows": 0, "corrected": 0, "unchanged": 0, "resynced": 0, "unplaced": 0, "externalized": 0,
+              "undated": 0}
     pending: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
     for row in rows:
         counts["rows"] += 1
@@ -162,6 +163,11 @@ async def correct_page(
             continue
         if _same(prior, assigned):
             counts["unchanged"] += 1
+            if prior_row:
+                # A correction written by an earlier attempt whose analytics sync
+                # failed: finish the sync now (a no-op when the row already matches).
+                if await sync_analytics_row(tenant_id, event_id, assigned, only_if_changed=True):
+                    counts["resynced"] += 1
             continue
         history = list((prior_row or {}).get("history") or [])
         if prior is not None:
@@ -176,17 +182,21 @@ async def correct_page(
             await corrections.insert(key, row)
         await sync_analytics_row(tenant_id, event_id, assigned)
         counts["corrected"] += 1
-    if counts["corrected"]:
+    if counts["corrected"] or counts["resynced"]:
         await _invalidate_analytics_cache(tenant_id)
     return counts
 
 
-async def sync_analytics_row(tenant_id: str, event_id: str, assigned: dict[str, Any]) -> bool:
+async def sync_analytics_row(tenant_id: str, event_id: str, assigned: dict[str, Any], *,
+                             only_if_changed: bool = False) -> bool:
     """Point the event's analytics row at its corrected surface (a derived read model).
 
     Bronze and the correction history are untouched; the row only mirrors the
     effective assignment so scope filters (``tenant_surface_id``) need no join.
-    Returns False when the event has no analytics row.
+    An unplaced assignment writes ``tenant_surface_id: null`` explicitly, because
+    the update merges fields and a dropped key would keep the old surface.
+    Returns False when the event has no analytics row, or, with
+    ``only_if_changed``, when the row already matches.
     """
     from repositories.repos import _EventStore, analytics_event_record_id
 
@@ -195,11 +205,12 @@ async def sync_analytics_row(tenant_id: str, event_id: str, assigned: dict[str, 
     row = await store.find_by_id(record_id)
     if row is None or row.get("tenant_id") != tenant_id:
         return False
-    updated = {**row, "tenant_surface_status": assigned.get("status"), "tenant_surface_source": "correction"}
-    if assigned.get("id"):
-        updated["tenant_surface_id"] = assigned["id"]
-    else:
-        updated.pop("tenant_surface_id", None)
+    target_id = assigned.get("id") or None
+    if only_if_changed and row.get("tenant_surface_id") == target_id \
+            and row.get("tenant_surface_status") == assigned.get("status"):
+        return False
+    updated = {**row, "tenant_surface_status": assigned.get("status"), "tenant_surface_source": "correction",
+               "tenant_surface_id": target_id}
     await store.update(record_id, updated)
     return True
 

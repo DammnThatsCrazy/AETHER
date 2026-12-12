@@ -3797,10 +3797,17 @@ class Execution360Provider:
         # required slots show them only with a claim routed to them: the run's
         # inputs and outputs cite every message, tool calls cite tool calls.
         if request.subject.kind in ("execution", "workflow_run"):
-            from actions.agent_communication.projection import attach, run_view, slot_claims
+            from actions.agent_communication.projection import (
+                attach, communication_authorized, not_authorized, run_view, slot_claims,
+            )
 
-            sequence = await run_view(tenant_id, request.subject.id)
-            if sequence.get("state") not in ("missing", "disabled"):
+            if communication_authorized(context, tenant_id, self.projection_id, request.subject):
+                sequence = await run_view(tenant_id, request.subject.id)
+            else:
+                sequence = not_authorized()
+            if sequence.get("state") == "suppressed":
+                attach(sections, sequence)
+            elif sequence.get("state") not in ("missing", "disabled"):
                 attach(sections, sequence)
                 claims = [*claims, *slot_claims(sequence, request.subject, ("inputs_outputs",)),
                           *slot_claims(sequence, request.subject, ("tool_calls",),

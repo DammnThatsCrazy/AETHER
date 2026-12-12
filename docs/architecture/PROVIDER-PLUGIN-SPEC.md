@@ -19,7 +19,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:2b77c95ec27bb719fc77c3470dd4ae676b55bd537634f47fd259709766d586d3"
+  "services/api/connectors/provider_runtime/": "sha256:ba46ef57de1e9eacf628134a77aea6dfa4da6f5e3f6f6ecbdc31c2231cc38b99"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
@@ -241,7 +241,7 @@ consent-denied event is skipped — no Bronze row, no publish, a metric and a
 warning — so individual events inside a verified delivery can be dropped by
 tenant data-policy or consent independently of `verify()`; the delivery itself
 is never silently failed wholesale.
-With `FEATURE_TENANT_SURFACES` on, the bridge adds `context.tenant_surface` to each admitted event before the durable write (WO-15). It assigns the event from its provider source account: the discovered account record's `shop_domain` when the record has one, else the provider-side account id. A plugin therefore needs nothing new, but it must set `account_id` on its events for them to be assigned.
+With `FEATURE_TENANT_SURFACES` on, the bridge adds `context.tenant_surface` to each admitted event before the durable write (WO-15). It assigns the event from its provider source account: the discovered account record's `shop_domain` when the record has one, else the provider-side account id. The surface environment is the source account's realm (`live` or `test`, read from the event or payload context), so a test-mode event never lands on a live surface. A plugin therefore needs nothing new, but it must set `account_id` on its events for them to be assigned.
 After the Bronze write, the bridge records each event's ingestion outcome (accepted, duplicate, or consent-rejected) against the rights-admitted source in `source_ingestion_outcomes` and re-evaluates that source's reliability for Risk360 `source_trust`; a failure there is logged and never fails the delivery.
 
 Pull sync uses the same tenant rights gate as webhooks: before any raw payload is

@@ -21,7 +21,11 @@ The gate is inactive, and the resolver behaves exactly as before, when:
   resolve to it.
 
 The per-entity surface index (``identity_entity_surfaces``) is written after
-each resolution. It holds only tenant surface ids for a canonical entity.
+each resolution. It holds only tenant surface ids for a canonical entity, and
+always the complete set: every write is an atomic set union (no lost update
+between concurrent resolutions, no truncation), and a merge folds the merged
+entities' surfaces into the survivor, so a later gate check sees every surface
+the joined identity spans.
 """
 from __future__ import annotations
 
@@ -38,7 +42,6 @@ from tenancy.surfaces.registry import SurfaceRegistry
 logger = get_logger("aether.tenant_surfaces.identity_gate")
 
 RESTRICTED_REASON_CODE = "cross_surface_restricted"
-MAX_SURFACES_PER_ENTITY = 50
 
 
 class EntitySurfaceRepository(BaseRepository):
@@ -71,16 +74,47 @@ class EntitySurfaceRepository(BaseRepository):
         return out
 
     async def add(self, tenant_id: str, entity_id: str, tenant_surface_id: str) -> None:
+        await self.add_many(tenant_id, entity_id, [tenant_surface_id])
+
+    async def add_many(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str]) -> None:
+        """Union ``tenant_surface_ids`` into the entity's set in one atomic write.
+
+        Postgres does the union inside one ``INSERT ... ON CONFLICT DO UPDATE``,
+        so two resolutions adding different surfaces both survive. In memory
+        the read and write happen with no await between them.
+        """
+        additions = sorted({s for s in tenant_surface_ids if isinstance(s, str) and s})
+        if not additions or not entity_id:
+            return
         key = self.key(tenant_id, entity_id)
-        row = await self.find_by_id(key)
-        if row is None:
-            await self.insert(key, {"tenant_id": tenant_id, "canonical_entity_id": entity_id,
-                                    "tenant_surface_ids": [tenant_surface_id]})
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if row is not None and row.get("tenant_id") != tenant_id:
+                return
+            current = list((row or {}).get("tenant_surface_ids") or [])
+            merged = current + [s for s in additions if s not in current]
+            self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
+                                "canonical_entity_id": entity_id, "tenant_surface_ids": merged}
             return
-        current = list(row.get("tenant_surface_ids") or [])
-        if tenant_surface_id in current or len(current) >= MAX_SURFACES_PER_ENTITY:
-            return
-        await self.update(key, {**row, "tenant_surface_ids": [*current, tenant_surface_id]})
+        await self._ensure_table()
+        seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id,
+                "tenant_surface_ids": additions}
+        table = self.table_name
+        await pool.execute(
+            f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
+                VALUES ($1, $2::jsonb, $3, NOW(), NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                  data = jsonb_set({table}.data, '{{tenant_surface_ids}}', (
+                    SELECT COALESCE(jsonb_agg(s ORDER BY s), '[]'::jsonb) FROM (
+                      SELECT jsonb_array_elements_text(
+                        COALESCE({table}.data->'tenant_surface_ids', '[]'::jsonb)) AS s
+                      UNION SELECT unnest($4::text[])
+                    ) u)),
+                  updated_at = NOW()
+                WHERE {table}.tenant_id = EXCLUDED.tenant_id""",
+            key, json.dumps(seed), tenant_id, additions,
+        )
 
 
 def event_surface_id(event: dict[str, Any]) -> Optional[str]:
@@ -207,7 +241,25 @@ async def record_entity_surface(tenant_id: str, entity_id: str, event: dict[str,
     await (entity_surfaces or EntitySurfaceRepository()).add(tenant_id, entity_id, surface)
 
 
+async def merge_entity_surfaces(tenant_id: str, survivor_id: str, merged_ids: list[str], *,
+                                entity_surfaces: Optional[EntitySurfaceRepository] = None) -> None:
+    """Fold the surfaces of entities merged into ``survivor_id`` into its set.
+
+    Alias lookups follow a merge tombstone to the survivor, so the survivor
+    must carry every surface its fragments spanned; otherwise a surface blocked
+    with a fragment's surface could later join through the survivor.
+    """
+    others = [e for e in merged_ids if e and e != survivor_id]
+    if not others or not survivor_id:
+        return
+    repo = entity_surfaces or EntitySurfaceRepository()
+    spans = await repo.surfaces_for(tenant_id, others)
+    union = sorted({s for surfaces in spans.values() for s in surfaces})
+    if union:
+        await repo.add_many(tenant_id, survivor_id, union)
+
+
 __all__ = [
     "EntitySurfaceRepository", "RESTRICTED_REASON_CODE", "SurfaceGateResult", "apply_gate",
-    "event_surface_id", "gate_candidates", "record_entity_surface",
+    "event_surface_id", "gate_candidates", "merge_entity_surfaces", "record_entity_surface",
 ]

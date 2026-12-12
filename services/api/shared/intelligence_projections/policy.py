@@ -25,6 +25,12 @@ from shared.intelligence_projections.generated_registry import (
     PRODUCT_360_SURFACE_DEFINITIONS,
 )
 
+#: (surface, subject kind) pairs whose frames may attach agent-to-agent communication.
+AGENT_COMMUNICATION_READ_SCOPES = frozenset({
+    ("agent360", "agent"), ("execution360", "execution"), ("execution360", "workflow_run"),
+    ("communications360", "agent"), ("communications360", "message"),
+})
+
 
 # Authority references are intentionally mapped in code rather than guessed
 # from caller-controlled purpose strings. A new catalog reference must receive
@@ -183,6 +189,37 @@ class RequestAccessPolicyEvaluator:
         return Experience360PolicyDisposition(
             state="allowed" if decision.allowed else "denied", policyIds=[decision.policy_key],
             reasonCodes=["access_granted" if decision.allowed else "access_denied"],
+            evaluatedAt=_utc_now_iso(),
+        )
+
+    async def evaluate_agent_communication_read(
+        self, frame_request: Experience360FrameRequest
+    ) -> Experience360PolicyDisposition:
+        """Server-derived ``agent_communication`` read decision (WO-15).
+
+        Parity with the ``/v1/agent-communications`` metadata reads: the caller
+        must hold the communication metadata permission on the frame's own
+        tenant. Agent, Execution and Communications 360 attach agent-to-agent
+        communication only under this decision; the frame body cannot supply it.
+        """
+        from shared.agent_communication.contracts import METADATA_PERMISSION
+
+        actor = tenant_actor(self._request)
+        if actor.tenant_id != frame_request.tenantId or (
+                frame_request.surfaceId, frame_request.subject.kind) not in AGENT_COMMUNICATION_READ_SCOPES:
+            raise ValueError("agent communication policy scope mismatch")
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        has_permission = getattr(tenant, "has_permission", None)
+        allowed = bool(
+            tenant is not None
+            and str(getattr(tenant, "tenant_id", "")) == frame_request.tenantId
+            and callable(has_permission)
+            and has_permission(METADATA_PERMISSION)
+        )
+        return Experience360PolicyDisposition(
+            state="allowed" if allowed else "denied",
+            policyIds=[f"tenant_permission:{METADATA_PERMISSION}"],
+            reasonCodes=["access_granted" if allowed else "access_denied"],
             evaluatedAt=_utc_now_iso(),
         )
 

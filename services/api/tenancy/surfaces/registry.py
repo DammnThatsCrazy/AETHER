@@ -325,34 +325,64 @@ class TenantSurfaceStore:
         return foreign
 
     async def save(self, before: SurfaceRegistry, after: SurfaceRegistry) -> SurfaceRegistry:
+        """Validate, reserve new identifier claims, then compare-and-set the registry.
+
+        Claims are reserved first (create-only), so of two tenants racing for
+        one identifier exactly one wins and the other's save fails before its
+        registry is written. A registry write that loses its own race releases
+        the claims it reserved.
+        """
         if before.tenant_id != after.tenant_id:
             raise TenantSurfaceError("a registry change cannot move tenants")
         errors = after.errors(await self._foreign_claims(after))
         if errors:
             raise TenantSurfaceError("; ".join(errors))
+        new, old = self._claim_keys(after), self._claim_keys(before)
+        reserved = await self._reserve_claims(after.tenant_id, sorted(new - old))
         row = {**after.to_row(), "id": after.tenant_id}
-        if before.revision == 0 and not await self.registries.find_by_id(after.tenant_id):
-            await self.registries.insert(after.tenant_id, row)
-        else:
-            ok = await self.registries.replace_if_matches(after.tenant_id, row, after.tenant_id,
-                                                          {"revision": before.revision})
-            if not ok:
-                raise TenantSurfaceError("the surface registry changed while saving; reload and retry")
-        await self._sync_claims(before, after)
+        try:
+            if before.revision == 0 and not await self.registries.find_by_id(after.tenant_id):
+                # Two first saves can both see no row; only one create wins and the
+                # loser must reload rather than overwrite it (insert is an upsert).
+                saved = await self.registries.insert_if_absent(after.tenant_id, row, after.tenant_id)
+            else:
+                saved = await self.registries.replace_if_matches(after.tenant_id, row, after.tenant_id,
+                                                                 {"revision": before.revision})
+        except Exception:
+            await self._release_claims(after.tenant_id, reserved)
+            raise
+        if not saved:
+            await self._release_claims(after.tenant_id, reserved)
+            raise TenantSurfaceError("the surface registry changed while saving; reload and retry")
+        for key in sorted(old - new):
+            claim = await self.claims.find_by_id(key)
+            if isinstance(claim, dict) and claim.get("tenant_id") == after.tenant_id:
+                await self.claims.delete(key)
         return after
 
-    async def _sync_claims(self, before: SurfaceRegistry, after: SurfaceRegistry) -> None:
-        def keys(registry: SurfaceRegistry) -> set[str]:
-            return {claim_key(i.identifier_type, i.value) for s in registry.surfaces if s.assignable
-                    for i in s.identifiers}
+    @staticmethod
+    def _claim_keys(registry: SurfaceRegistry) -> set[str]:
+        return {claim_key(i.identifier_type, i.value) for s in registry.surfaces if s.assignable
+                for i in s.identifiers}
 
-        new, old = keys(after), keys(before)
-        for key in sorted(new - old):
-            if not await self.claims.find_by_id(key):
-                await self.claims.insert(key, {"id": key, "tenant_id": after.tenant_id})
-        for key in sorted(old - new):
-            row = await self.claims.find_by_id(key)
-            if isinstance(row, dict) and row.get("tenant_id") == after.tenant_id:
+    async def _reserve_claims(self, tenant_id: str, keys: list[str]) -> list[str]:
+        """Create each claim for ``tenant_id``; on any held by another tenant, undo and refuse."""
+        reserved: list[str] = []
+        for key in keys:
+            if await self.claims.insert_if_absent(key, {"id": key, "tenant_id": tenant_id}, tenant_id):
+                reserved.append(key)
+                continue
+            holder = await self.claims.find_by_id(key)
+            if isinstance(holder, dict) and holder.get("tenant_id") not in (None, tenant_id):
+                await self._release_claims(tenant_id, reserved)
+                identifier_type, _, value = key.partition(":")
+                raise TenantSurfaceError(f"{identifier_type} {value!r} is claimed by another tenant")
+        return reserved
+
+    async def _release_claims(self, tenant_id: str, keys: list[str]) -> None:
+        for key in keys:
+            claim = await self.claims.find_by_id(key)
+            if isinstance(claim, dict) and claim.get("tenant_id") == tenant_id:
                 await self.claims.delete(key)
 
 

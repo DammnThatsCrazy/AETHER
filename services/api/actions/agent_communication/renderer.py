@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import gzip
 import json
 import re
 import unicodedata
@@ -53,10 +52,18 @@ class Decoded:
 
 
 def _b64(text: str) -> Optional[bytes]:
+    """Exact Base64: the standard alphabet, else the URL-safe one; never a lossy mix.
+
+    Validation is strict, so a URL-safe body is never half-decoded by the
+    standard alphabet silently dropping ``-`` and ``_``."""
     padded = text + "=" * (-len(text) % 4)
-    for decoder in (base64.b64decode, base64.urlsafe_b64decode):
+    try:
+        raw = padded.encode("ascii")
+    except UnicodeEncodeError:
+        return None
+    for alphabet in (raw, raw.translate(bytes.maketrans(b"-_", b"+/"))):
         try:
-            return decoder(padded.encode("ascii"))
+            return base64.b64decode(alphabet, validate=True)
         except (binascii.Error, ValueError):
             continue
     return None
@@ -72,18 +79,34 @@ def _as_text(data: bytes) -> Optional[str]:
     return text
 
 
+def _bounded_inflate(data: bytes, *, wbits: int) -> Optional[bytes]:
+    """Inflate at most ``MAX_DECODED_BYTES + 1`` bytes, never the whole bomb.
+
+    The output is capped while decompressing, so a small compressed body that
+    expands to gigabytes costs one bounded buffer. A result longer than
+    ``MAX_DECODED_BYTES`` is reported as too large by the caller; a stream that
+    ends early or is corrupt stops the chain (None).
+    """
+    inflater = zlib.decompressobj(wbits=wbits)
+    try:
+        out = inflater.decompress(data, MAX_DECODED_BYTES + 1)
+    except zlib.error:
+        return None
+    if len(out) > MAX_DECODED_BYTES:
+        return out
+    if not inflater.eof:
+        return None
+    return out
+
+
 def _step(data: bytes) -> Optional[tuple[str, bytes]]:
     """One exact decoding step, or None when nothing applies."""
     if data[:2] == b"\x1f\x8b":
-        try:
-            return "gzip", gzip.decompress(data)[:MAX_DECODED_BYTES + 1]
-        except (OSError, EOFError, zlib.error):
-            return None
+        out = _bounded_inflate(data, wbits=31)
+        return None if out is None else ("gzip", out)
     if data[:1] == b"\x78" and len(data) > 2 and data[1] in (0x01, 0x5E, 0x9C, 0xDA):
-        try:
-            return "deflate", zlib.decompress(data)[:MAX_DECODED_BYTES + 1]
-        except zlib.error:
-            return None
+        out = _bounded_inflate(data, wbits=15)
+        return None if out is None else ("deflate", out)
     text = _as_text(data)
     if text is None:
         return None

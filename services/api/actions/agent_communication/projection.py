@@ -283,6 +283,31 @@ def _view_evidence(view: dict[str, Any]) -> bool:
     return any(p.get("evidenceRefs") for p in view.get("peers") or [])
 
 
+COMMUNICATION_CAPABILITY = "agent_communication"
+
+
+def communication_authorized(context: Any, tenant_id: str, projection_id: str, subject: Any) -> bool:
+    """True when the frame carries a server-derived ``agent_communication`` read
+    decision for exactly this tenant, projection and subject."""
+    return any(
+        auth.capabilityKey == COMMUNICATION_CAPABILITY
+        and auth.policyState == "allowed"
+        and auth.tenantId == tenant_id
+        and auth.targetProjectionId == projection_id
+        and auth.sourceSubject.kind == subject.kind
+        and auth.sourceSubject.id == subject.id
+        for auth in getattr(context, "experience360ReadAuthorizations", None) or ()
+    )
+
+
+def not_authorized() -> dict[str, Any]:
+    """The view an unauthorized frame carries (the disabled view while the intake is off)."""
+    if not _enabled():
+        return _disabled()
+    return {"state": "suppressed", "reason": "agent communication requires the agent communication read "
+            "permission; it was not read", "contentPolicy": CONTENT_POLICY}
+
+
 def attach(sections: list[Any], view: dict[str, Any], *,
            section_ids: tuple[str, ...] = ("interactions",)) -> None:
     """Add ``view`` under ``agentToAgent`` to each named section the result carries.
@@ -379,4 +404,5 @@ def slot_claims(view: dict[str, Any], subject: Any, slot_ids: tuple[str, ...], *
     )]
 
 
-__all__ = ["agent_view", "attach", "message_view", "run_view", "slot_claims"]
+__all__ = ["COMMUNICATION_CAPABILITY", "agent_view", "attach", "communication_authorized", "message_view",
+           "not_authorized", "run_view", "slot_claims"]

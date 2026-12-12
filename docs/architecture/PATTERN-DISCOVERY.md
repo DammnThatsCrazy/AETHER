@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:47012110e3308f4a75e989963bc0d48d55e36f755dc1cb8179bf024378643089"
+  "services/api/intelligence/pattern_discovery/": "sha256:bad825d242e81c32b217188671cb086b2e7c79ea340ae2d79322c10e700aba16"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -156,11 +156,17 @@ never fails a run. Flag: `PATTERN_DISCOVERY_ML_ENABLED`.
 **Agent communication.** The four `agent_*` communication kinds read stored
 agent communication observations (`detectors/communications.py`; metadata
 only, never a body), not the event store. The service reads the newest
-`max_events` rows when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes them
-inline as `communications`. Agents are `agent:<canonical id>` when the
+`max_events` rows inside the run's `window_hours` (older rows are counted as
+`outside_window`, never scored) when `FEATURE_AGENT_COMMUNICATIONS` is on, or
+takes them inline as `communications`. A shared-resource hand-off pairs a read
+with the latest write of the same `resource_revision`; a read without a
+revision pairs with the latest write of any revision. Agents are `agent:<canonical id>` when the
 crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is
 disabled or fails, these kinds are unmeasured: their patterns are not aged on
 that run's absence, and the learned `agent_peer_pairs` baseline is kept as is.
+When the read succeeds, newly learned peer pairs are saved even on a run that
+did not otherwise update the baseline (coverage reports
+`baseline_peer_pairs`).
 Agent 360 lists them under `communication_patterns`.
 
 ## Scoring and analyst feedback

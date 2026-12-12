@@ -47,7 +47,7 @@ def _registry_for(monkeypatch: pytest.MonkeyPatch, registry):
     monkeypatch.setattr(assignment, "registry_for_ingestion", loader)
 
 
-def _event(event_id: str, *, account_id: str, connection_id: str = "conn_1"):
+def _event(event_id: str, *, account_id: str, connection_id: str = "conn_1", realm: str | None = None):
     event = make_aether_event(
         provider_identity="shopify.orders.catalog",
         event_type="commerce.order.created",
@@ -57,7 +57,8 @@ def _event(event_id: str, *, account_id: str, connection_id: str = "conn_1"):
         data={"order_id": event_id},
         observed_at="2026-12-02T00:00:00+00:00",
         account_id=account_id,
-        context={"acquisition_mode": "webhook", "connection_id": connection_id},
+        context={"acquisition_mode": "webhook", "connection_id": connection_id,
+                 **({"source_account_realm": realm} if realm else {})},
     )
     return event.model_copy(update={"event_id": event_id})
 
@@ -93,6 +94,20 @@ async def test_provider_events_are_assigned_by_the_account_shop_domain(monkeypat
     # An account with no record falls back to its provider id, which no surface holds.
     assert by_id["evt_2"]["status"] == "unresolved"
     assert by_id["evt_2"]["id"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_test_realm_event_never_lands_on_the_live_surface(monkeypatch):
+    _registry_for(monkeypatch, _registry())
+    await ProviderAccountRepository().upsert(ProviderAccountRecord(
+        account_id="conn_1:123", tenant_id=TENANT, connection_id="conn_1",
+        provider_identity="shopify.orders.catalog", external_id="123", metadata={"shop_domain": US_SHOP},
+    ))
+    payloads = await _ingest([_event("evt_t", account_id="123", realm="test"),
+                              _event("evt_l", account_id="123", realm="live")])
+    by_id = {p["event_id"]: p["context"]["tenant_surface"] for p in payloads}
+    assert by_id["evt_l"]["id"] == "ts_northstar_us_myshopify_com"
+    assert by_id["evt_t"]["id"] != "ts_northstar_us_myshopify_com"
 
 
 @pytest.mark.asyncio

@@ -2595,7 +2595,15 @@ class Communication360Provider:
         # message inventory and evidence trace for the Communications 360 surface).
         # A required Communications 360 slot shows the view only with a claim
         # routed to it, so each view also carries one observed claim.
-        if request.subject.kind == "agent":
+        from actions.agent_communication.projection import communication_authorized, not_authorized
+
+        communication_allowed = communication_authorized(context, request.tenantId, self.projection_id,
+                                                         request.subject)
+        if request.subject.kind in ("agent", "message") and not communication_allowed:
+            from actions.agent_communication.projection import attach
+
+            attach(sections, not_authorized(), section_ids=("interactions", "message_inventory", "evidence_trace"))
+        elif request.subject.kind == "agent":
             from actions.agent_communication.projection import agent_view, attach, slot_claims
 
             a2a = await agent_view(

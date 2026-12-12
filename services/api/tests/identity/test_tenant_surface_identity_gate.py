@@ -192,3 +192,52 @@ async def test_erasing_an_entity_removes_its_surface_index_and_nothing_else():
     assert await repo.delete_for_tenant_where(TENANT, "canonical_entity_id", ["ent_erased"]) == 1
     assert await repo.surfaces_for(TENANT, ["ent_erased", "ent_kept"]) == {"ent_kept": [EU]}
     assert await repo.surfaces_for("other_tenant", ["ent_erased"]) == {"ent_erased": [US]}
+
+
+# -- The surface index stays complete (Codex review on PR 918) -----------------
+
+
+@pytest.mark.asyncio
+async def test_concurrent_additions_both_survive():
+    import asyncio
+
+    repo = identity_gate.EntitySurfaceRepository()
+    await asyncio.gather(repo.add(TENANT, "ent_race", US), repo.add(TENANT, "ent_race", EU))
+    assert sorted((await repo.surfaces_for(TENANT, ["ent_race"]))["ent_race"]) == sorted([US, EU])
+
+
+@pytest.mark.asyncio
+async def test_the_index_is_never_truncated():
+    repo = identity_gate.EntitySurfaceRepository()
+    ids = [f"ts_s{i:03d}" for i in range(75)]
+    for sid in ids:
+        await repo.add(TENANT, "ent_wide", sid)
+    assert sorted((await repo.surfaces_for(TENANT, ["ent_wide"]))["ent_wide"]) == ids
+
+
+@pytest.mark.asyncio
+async def test_a_merge_folds_the_merged_entitys_surfaces_into_the_survivor():
+    # S1-S2 and S1-S3 are allowed, S2-S3 is not. After e_s2 merges into e_s1, an
+    # S3 event must not join the survivor: the gate has to see S2 on it.
+    registry = _registry().allow_pair(US, EU, ["identity_link"]).allow_pair(US, APP, ["identity_link"])
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "e_s1", US)
+    await repo.add(TENANT, "e_s2", EU)
+    await identity_gate.merge_entity_surfaces(TENANT, "e_s1", ["e_s2"], entity_surfaces=repo)
+    spans = await repo.surfaces_for(TENANT, ["e_s1"])
+    assert sorted(spans["e_s1"]) == sorted([US, EU])
+    result = apply_gate(registry, APP, ["e_s1"], spans)
+    assert result.dropped == ["e_s1"]
+    assert result.blocked_pairs == [tuple(sorted((APP, EU)))]
+
+
+@pytest.mark.asyncio
+async def test_an_operator_merge_folds_surfaces_too(monkeypatch):
+    _use_registry(monkeypatch, _registry().allow_pair(US, EU, ["identity_link"]))
+    resolver = _resolver()
+    us = await resolver.resolve_event(_identify("e1", "anon_us", "u_us", "jane@example.com", US), TENANT)
+    eu = await resolver.resolve_event(_identify("e2", "anon_eu", "u_eu", "joe@example.com", EU), TENANT)
+    assert us.canonical_entity_id != eu.canonical_entity_id
+    await resolver.operator_merge(TENANT, us.canonical_entity_id, eu.canonical_entity_id, actor_id="op-1")
+    spans = await identity_gate.EntitySurfaceRepository().surfaces_for(TENANT, [us.canonical_entity_id])
+    assert sorted(spans[us.canonical_entity_id]) == sorted([US, EU])

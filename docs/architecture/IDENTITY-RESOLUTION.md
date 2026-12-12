@@ -40,7 +40,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:22294036c75134e0aa58462ce2994a06ae7edaf3970e2453a59ab95619f2dc9e"
+  "services/api/identity/identity/": "sha256:512bad01d1c5e248eabf4fde29cd8a5cbab2f3b46592f07354416164e554fa7d"
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
@@ -297,8 +297,10 @@ entities and before it checks for conflicting strong aliases:
   and the event carries a `context.tenant_surface.id`. Otherwise resolution is
   unchanged.
 - Each candidate's surfaces come from `identity_entity_surfaces`, keyed by
-  tenant and canonical entity. The resolver writes it after each decision.
-  At most 50 surfaces are kept per entity.
+  tenant and canonical entity. The resolver writes it after each decision as
+  an atomic union (no read-modify-write, so concurrent decisions never drop a
+  surface), with no cap. When entities merge, automatically or by an operator,
+  the source's surfaces are folded into the target's row.
 - A candidate is kept only when every pair in the joined set is allowed:
   the event's surface, the candidate's surfaces and those of the other kept
   candidates. Merged surfaces are followed to their target. A link through a

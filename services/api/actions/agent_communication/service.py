@@ -71,6 +71,7 @@ class AgentCommunicationService:
         cache: dict[str, dict[str, Any]] = {}
         stored: list[str] = []
         duplicate: list[str] = []
+        repaired: list[str] = []
         graph: dict[str, dict[str, Any]] = {}
         for item in captured:
             obs = item.observation
@@ -103,6 +104,10 @@ class AgentCommunicationService:
                                   tenant_surface=surface, payload_stored=payload is not None,
                                   resource_operation=item.resource_operation, covert_signals=covert)
             if not await self.observations.save(row):
+                # A retry of an ingest that failed after the row was written but
+                # before its body was: put the same body back (digest must match).
+                if payload is not None and await self._restore_missing_body(tenant_id, obs, row, payload):
+                    repaired.append(obs.observation_id)
                 duplicate.append(obs.observation_id)
                 continue
             if payload is not None:
@@ -123,9 +128,21 @@ class AgentCommunicationService:
         return {
             "stored": stored,
             "duplicate": duplicate,
+            "bodies_restored": repaired,
             "graph": graph,
             "rejected": [{"index": r.index, "reason": r.reason} for r in rejected],
         }
+
+    async def _restore_missing_body(self, tenant_id: str, obs: Any, row: dict[str, Any], payload: bytes) -> bool:
+        existing = await self.observations.get(tenant_id, obs.observation_id)
+        if not existing or not existing.get("payload_stored"):
+            return False  # never captured, or deliberately expired / erased
+        if existing.get("payload_digest") != row.get("payload_digest"):
+            return False  # a different body under the same id is not ours to write
+        if await self.payloads.find_by_id(self.payloads.row_id(tenant_id, obs.observation_id)):
+            return False
+        await self.payloads.save(obs, payload)
+        return True
 
     async def list(self, tenant_id: str, *, filters: Optional[dict[str, Any]] = None,
                    limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
@@ -237,11 +254,7 @@ class AgentCommunicationService:
             "language_mix": result.language_mix, "contacts": result.contacts, "stats": result.stats,
             "interpretation_ids": [i["interpretation_id"] for i in result.interpretations],
             # Every observation the snapshot cites, so erasing one removes the snapshot.
-            "cited_observation_ids": sorted(
-                {ref for i in result.interpretations for ref in i["evidence_refs"]}
-                | {ref for d in result.dark_channels for ref in d["observation_ids"]}
-                | {ref for m in result.language_mix for ref in m["observation_ids"]}
-                | {c["initiating_observation_id"] for c in result.contacts}),
+            "cited_observation_ids": result.lineage(),
         }
         await self.analyses.replace(tenant_id, snapshot)
         off_roster = [c for c in result.contacts if c["off_roster"]]
@@ -270,19 +283,32 @@ class AgentCommunicationService:
         return row
 
     async def apply_retention(self, tenant_id: str, *, now: Optional[datetime] = None,
-                              batch: int = 500, max_rows: int = 50_000) -> dict[str, Any]:
-        """Delete bodies (and their cached translations) older than the preset allows."""
+                              batch: int = 500, max_rows: int = 50_000, cursor: int = 0) -> dict[str, Any]:
+        """Delete bodies (and their cached translations) older than the preset allows.
+
+        Only rows that still hold a body are read (``payload_stored`` true), in
+        a stable order. An expired row drops out of that set as its body goes,
+        so ``cursor`` counts only the rows kept; an incomplete sweep returns the
+        cursor to resume from, and a fresh sweep never rereads cleared rows.
+        """
         cutoff = body_cutoff(self.retention_preset, now)
         deleted = translations = scanned = 0
-        offset = 0
+        kept = max(0, int(cursor))
+        exhausted = False
         while scanned < max_rows:
-            rows = await self.observations.list_for_tenant(tenant_id, limit=batch, offset=offset)
+            want = min(batch, max_rows - scanned)
+            rows = await self.observations.find_many(
+                filters={"tenant_id": tenant_id, "payload_stored": True}, limit=want,
+                offset=kept, sort_by="created_at", sort_order="asc")
+            exhausted = len(rows) < want
+            rows = [r for r in rows if r.get("tenant_id") == tenant_id]
             if not rows:
+                exhausted = True
                 break
             scanned += len(rows)
-            offset += len(rows)
             for row in rows:
                 if not expired(row, cutoff):
+                    kept += 1
                     continue
                 if await self.payloads.delete_body(tenant_id, row["observation_id"]):
                     deleted += 1
@@ -292,9 +318,11 @@ class AgentCommunicationService:
                 await self.observations.update(
                     self.observations.row_id(tenant_id, row["observation_id"]),
                     {"payload_stored": False, "payload_retention": "expired_by_preset"})
+            if exhausted:
+                break
         return {"preset": self.retention_preset, "cutoff": cutoff.isoformat(), "scanned": scanned,
                 "bodies_deleted": deleted, "translations_deleted": translations,
-                "complete": scanned < max_rows}
+                "complete": exhausted, "cursor": None if exhausted else kept}
 
 
 __all__ = ["AgentCommunicationService", "DEFAULT_MAX_PAYLOAD_BYTES", "PayloadUnavailable"]

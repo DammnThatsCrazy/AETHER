@@ -289,6 +289,18 @@ async def _provider_source_account(
     return value
 
 
+def _source_account_realm(payload: dict, event: AetherEvent) -> Optional[str]:
+    """The verified provider account realm (``live`` / ``test``) the normalizer stamped, if any.
+
+    A test-account event must never land on a live surface that shares its
+    account identifier, so the realm is the surface environment."""
+    for context in (event.context or {}, payload.get("context") or {}):
+        realm = context.get("source_account_realm") if isinstance(context, dict) else None
+        if realm in ("live", "test"):
+            return realm
+    return None
+
+
 async def _stamp_tenant_surface(
     payload: dict, event: AetherEvent, registry: Any, cache: dict[tuple[str, str], str]
 ) -> None:
@@ -305,7 +317,8 @@ async def _stamp_tenant_surface(
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
     stamp = assign_observed(
-        registry, {"provider_source_account": account} if account else {}, at=at, path="provider",
+        registry, {"provider_source_account": account} if account else {}, at=at,
+        environment=_source_account_realm(payload, event), path="provider",
     )
     if stamp is not None:
         context = dict(payload.get("context") or {})

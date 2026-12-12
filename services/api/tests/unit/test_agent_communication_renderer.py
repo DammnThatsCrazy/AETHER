@@ -225,3 +225,54 @@ async def test_runtime_call_reserves_meters_and_settles(monkeypatch):
     with pytest.raises(TranslationUnavailable) as exc:
         await translation.runtime_call(TENANT, "translate-model", "prompt")
     assert exc.value.code == "model_token_budget_exceeded"
+
+
+@pytest.mark.parametrize("compress", [gzip.compress, zlib.compress])
+def test_a_compression_bomb_stops_at_the_size_limit_without_inflating_everything(compress, monkeypatch):
+    from actions.agent_communication import renderer
+
+    seen = []
+    real = zlib.decompressobj
+
+    class _Spy:
+        def __init__(self, *args, **kwargs):
+            self._inner = real(*args, **kwargs)
+
+        def decompress(self, data, max_length=0):
+            seen.append(max_length)
+            return self._inner.decompress(data, max_length)
+
+        @property
+        def eof(self):
+            return self._inner.eof
+
+    monkeypatch.setattr(renderer.zlib, "decompressobj", _Spy)
+    bomb = compress(b"\0" * (64 * 1024 * 1024))
+    result = decode(bomb)
+    assert result.stop_reason == "decoded_size_limit" and result.data == b""
+    assert seen == [renderer.MAX_DECODED_BYTES + 1]
+
+
+def test_a_truncated_gzip_stream_stops_the_chain():
+    body = gzip.compress(b"hello agents " * 100)[:-12]
+    result = decode(body)
+    assert result.chain == () and result.stop_reason == "unknown_encoding"
+
+
+@pytest.mark.parametrize("body,expected", [
+    (b"________________", b"\xff" * 12),
+    (b"-_v7-_v7-_v7-_v7", base64.urlsafe_b64decode("-_v7-_v7-_v7-_v7")),
+])
+def test_url_safe_base64_is_decoded_exactly_never_by_the_standard_alphabet(body, expected):
+    from actions.agent_communication.renderer import _b64
+
+    assert _b64(body.decode()) == expected
+    result = decode(body)
+    assert result.chain[:1] == ("base64",) and result.data == expected
+
+
+def test_standard_base64_still_decodes():
+    from actions.agent_communication.renderer import _b64
+
+    assert _b64(base64.b64encode(b"\xfb\xff hello").decode()) == b"\xfb\xff hello"
+    assert _b64("not base64!") is None

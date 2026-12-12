@@ -70,7 +70,8 @@ def test_unstamped_history_gets_a_correction_and_the_stamp_wins_when_it_already_
     rows = [_row(1), _row(2, stamp=resolved), _row(3, site=None), _row(4, externalized=True),
             _row(5, received=None)]
     counts = asyncio.run(correct_page("t1", registry, rows, repo, now=NOW))
-    assert counts == {"rows": 5, "corrected": 1, "unchanged": 1, "unplaced": 1, "externalized": 1, "undated": 1}
+    assert counts == {"rows": 5, "corrected": 1, "unchanged": 1, "resynced": 0, "unplaced": 1, "externalized": 1,
+                      "undated": 1}
     row = repo.rows["t1:e1"]
     assert row["current"]["id"] == "ts_shop_example_com"
     assert row["current"]["mapping_version"] == registry.mapping_version
@@ -139,3 +140,63 @@ def test_job_failure_is_reported_not_raised(monkeypatch):
     monkeypatch.setattr(backfill, "run_backfill", boom)
     outcome = asyncio.run(backfill.backfill_job({}, SimpleNamespace(tenant_id="t1", heartbeat=None)))
     assert outcome.status == "failed" and outcome.error == "RuntimeError"
+
+
+class _AnalyticsStore:
+    rows: dict = {}
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def find_by_id(self, record_id):
+        row = self.rows.get(record_id)
+        return dict(row) if row else None
+
+    async def update(self, record_id, row):
+        # Mirrors BaseRepository.update: fields merge, so a dropped key survives.
+        self.rows[record_id] = {**self.rows.get(record_id, {}), **row}
+        return self.rows[record_id]
+
+
+def _patch_analytics(monkeypatch, rows):
+    import repositories.repos as repos
+
+    _AnalyticsStore.rows = rows
+    monkeypatch.setattr(repos, "_EventStore", _AnalyticsStore)
+    monkeypatch.setattr(repos, "analytics_event_record_id", lambda tenant_id, event_id: f"a:{event_id}")
+
+
+def test_an_unplaced_correction_clears_the_analytics_surface_explicitly(monkeypatch):
+    rows = {"a:e1": {"tenant_id": "t1", "tenant_surface_id": "ts_old", "tenant_surface_status": "resolved"}}
+    _patch_analytics(monkeypatch, rows)
+    assert asyncio.run(backfill.sync_analytics_row("t1", "e1", {"id": None, "status": "unresolved"}))
+    assert rows["a:e1"]["tenant_surface_id"] is None
+    assert rows["a:e1"]["tenant_surface_status"] == "unresolved"
+
+
+def test_a_correction_whose_analytics_sync_failed_is_resynced_on_the_next_run(monkeypatch):
+    registry = _registry()
+    analytics = {"a:e1": {"tenant_id": "t1", "tenant_surface_id": None, "tenant_surface_status": None}}
+    _patch_analytics(monkeypatch, analytics)
+    real_sync = backfill.sync_analytics_row
+    calls = {"n": 0}
+
+    async def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("analytics down")
+        return await real_sync(*args, **kwargs)
+
+    monkeypatch.setattr(backfill, "sync_analytics_row", flaky)
+    repo = _Repo()
+    try:
+        asyncio.run(correct_page("t1", registry, [_row(1)], repo, now=NOW))
+    except RuntimeError:
+        pass
+    assert repo.rows["t1:e1"]["current"]["id"] == "ts_shop_example_com"
+    assert analytics["a:e1"]["tenant_surface_id"] is None
+    counts = asyncio.run(correct_page("t1", registry, [_row(1)], repo, now=NOW))
+    assert (counts["unchanged"], counts["resynced"]) == (1, 1)
+    assert analytics["a:e1"]["tenant_surface_id"] == "ts_shop_example_com"
+    again = asyncio.run(correct_page("t1", registry, [_row(1)], repo, now=NOW))
+    assert again["resynced"] == 0
