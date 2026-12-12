@@ -3801,10 +3801,18 @@ class Execution360Provider:
                 attach, communication_authorized, not_authorized, run_view, slot_claims,
             )
 
-            if communication_authorized(context, tenant_id, self.projection_id, request.subject):
-                sequence = await run_view(tenant_id, request.subject.id)
-            else:
+            if not communication_authorized(context, tenant_id, self.projection_id, request.subject):
                 sequence = not_authorized()
+            elif temporal_unavailable:
+                # A past state or an unsatisfiable window cannot be served from the
+                # communication store either: attach nothing, cite nothing.
+                sequence = {"state": "missing"}
+            elif request.timeRange is not None:
+                sequence = await run_view(tenant_id, request.subject.id,
+                                          start=_parse_aware_instant(request.timeRange.from_),
+                                          end=_parse_aware_instant(request.timeRange.to))
+            else:
+                sequence = await run_view(tenant_id, request.subject.id)
             if sequence.get("state") == "suppressed":
                 attach(sections, sequence)
             elif sequence.get("state") not in ("missing", "disabled"):

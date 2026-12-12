@@ -84,7 +84,7 @@ source_hashes:
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
   "services/api/actions/agent/agent360_provider.py": "sha256:87cd182b1144e25ce44844bb28379ea2271e03804fac3500b25caab57db51a89"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:a684e96f9e0268215fd108bd506909d27eb46065ab97b994acf2bac9d7b3fca4"
+  "services/api/actions/agent/execution360_provider.py": "sha256:142db575849246723171feba333f3f18eac956156f4566ce9d939b09beda9b8d"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -693,7 +693,9 @@ rail confirms them. No active binding is `unknown`, not `empty`.
 Agent 360, Execution 360 and Communication 360 add agent ↔ agent
 communication to their `interactions` section as `agentToAgent`. Agent 360
 shows peers, channels, decode states and swarms, joined through the canonical
-Agent id. Execution 360 shows the run's ordered messages and tool calls, and
+Agent id. Execution 360 shows the run's ordered messages and tool calls (only
+those inside the request's `timeRange` when one is set; none for an `asOf` or
+unsatisfiable window), and
 Communication 360 shows one message's detail. All three are metadata only and
 `disabled` while `FEATURE_AGENT_COMMUNICATIONS` is off. The frame runtime
 derives an `agent_communication` read authorization for each of these

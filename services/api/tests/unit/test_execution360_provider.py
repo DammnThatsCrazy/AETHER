@@ -5268,3 +5268,54 @@ async def test_execution_subject_carries_the_runs_agent_messages_when_enabled(
     sequence = interactions.content["agentToAgent"]
     assert sequence["state"] == "available" and [s["observationId"] for s in sequence["steps"]] == ["m1"]
     assert sequence["steps"][0]["tool"] == "search"
+
+
+async def test_a_windowed_execution_view_attaches_only_communication_inside_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Communication evidence honours the request's timeRange like the run's other evidence."""
+    from actions.agent_communication import projection
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+    from repositories import repos
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setattr(projection, "_enabled", lambda: True)
+    repos.reset_in_memory_stores()
+    store = AgentCommunicationObservationRepository()
+    for oid, at in (("msg-in-october", "2026-10-16T10:00:00+00:00"), ("msg-in-december", "2026-12-01T10:00:00+00:00")):
+        await store.save({"tenant_id": TENANT, "observation_id": oid, "occurred_at": at, "sender": "planner",
+                          "recipients": ["tool:search"], "channel": "tool_call", "run_id": "exec-1",
+                          "decode_state": "decoded"})
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+
+    async def project(**window):
+        request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"), **window)
+        context = (await _context(request)).model_copy(update={"experience360ReadAuthorizations": [
+            ProjectionReadAuthorization(
+                tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+                sourceSlotId="agent_communication", consumerProjectionId="execution360",
+                targetProjectionId="execution360", capabilityKey="agent_communication", policyState="allowed",
+                policyIds=["tenant_permission:agent_behavior"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
+        return await Execution360Provider(source).project(request, context)
+
+    try:
+        october = await project(timeRange=TimeRangeFilter(**{"from": "2026-10-16T00:00:00+00:00",
+                                                             "to": "2026-10-17T00:00:00+00:00"}))
+        november = await project(timeRange=TimeRangeFilter(**{"from": "2026-11-01T00:00:00+00:00",
+                                                              "to": "2026-11-30T00:00:00+00:00"}))
+    finally:
+        repos.reset_in_memory_stores()
+    seq = next(s for s in october.sections if s.id == "interactions").content["agentToAgent"]
+    assert [s["observationId"] for s in seq["steps"]] == ["msg-in-october"]
+    assert "msg-in-december" not in october.model_dump_json()
+    empty = next(s for s in november.sections if s.id == "interactions").content.get("agentToAgent")
+    assert empty is None or not empty.get("steps")
+    assert not [c for c in november.claims if c.kind == "agent_communication_observed"]

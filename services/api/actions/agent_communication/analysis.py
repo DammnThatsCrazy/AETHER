@@ -293,7 +293,9 @@ def _lockstep_pairs(rows: list[Mapping[str, Any]]) -> dict[tuple[str, str], list
     # predecessors inside the window, and each pair keeps at most
     # LOCKSTEP_MAX_REFS_PER_PAIR hits. A pair at the cap still has far more than
     # LOCKSTEP_MIN_HITS, so dropping any one uncited hit cannot undo the signal.
-    hits: dict[tuple[str, str], list[str]] = defaultdict(list)
+    # A hit cites both participants (the earlier and the later message), so the
+    # lineage names an observation of each agent the inference names.
+    hits: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
     j = 0
     for i, (t, row) in enumerate(timed):
         while (t - timed[j][0]).total_seconds() > LOCKSTEP_SECONDS:
@@ -303,9 +305,10 @@ def _lockstep_pairs(rows: list[Mapping[str, Any]]) -> dict[tuple[str, str], list
             if other["sender"] != row["sender"]:
                 a, b = sorted((other["sender"], row["sender"]))
                 pair = hits[(a, b)]
-                if len(pair) < LOCKSTEP_MAX_REFS_PER_PAIR and row["observation_id"] not in pair[-1:]:
-                    pair.append(row["observation_id"])
-    return {p: refs for p, refs in hits.items() if len(refs) >= LOCKSTEP_MIN_HITS}
+                if len(pair) < LOCKSTEP_MAX_REFS_PER_PAIR and (not pair or pair[-1][1] != row["observation_id"]):
+                    pair.append((other["observation_id"], row["observation_id"]))
+    return {p: list(dict.fromkeys(ref for hit in pair for ref in hit))
+            for p, pair in hits.items() if len(pair) >= LOCKSTEP_MIN_HITS}
 
 
 def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
@@ -324,18 +327,22 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
     def _separate(a: str, b: str) -> bool:
         return not (agent_tree.get(a) and agent_tree.get(a) & agent_tree.get(b, set()))
 
-    for ci, c in enumerate(clusters):
-        senders = sorted({s for s in c["detail"]["senders"] if _is_agent(s)})
-        head, rest = senders[:CLUSTER_MAX_PAIRED_SENDERS], senders[CLUSTER_MAX_PAIRED_SENDERS:]
+    def _bounded_pairs(names: list[str]) -> Iterable[tuple[str, str]]:
+        """All pairs among the first CLUSTER_MAX_PAIRED_SENDERS; each further
+        name joins through the first of those it can be inferred with, so
+        membership stays complete while the pair count stays linear."""
+        head, rest = names[:CLUSTER_MAX_PAIRED_SENDERS], names[CLUSTER_MAX_PAIRED_SENDERS:]
         for i, a in enumerate(head):
             for b in head[i + 1:]:
-                pair_clusters[(a, b)].add(ci)
-        # Past the bound, each sender joins through the first head sender it
-        # can be inferred with: membership stays complete, pairs stay linear.
+                yield a, b
         for b in rest:
             anchor = next((a for a in head if _separate(a, b)), None)
             if anchor is not None:
-                pair_clusters[tuple(sorted((anchor, b)))].add(ci)
+                yield tuple(sorted((anchor, b)))  # type: ignore[misc]
+
+    for ci, c in enumerate(clusters):
+        for pair in _bounded_pairs(sorted({s for s in c["detail"]["senders"] if _is_agent(s)})):
+            pair_clusters[pair].add(ci)
     for pair in pair_clusters:
         links[pair]  # noqa: B018 - registers the pair; its cluster refs join per component
     for pair, refs in _lockstep_pairs(rows).items():
@@ -346,11 +353,9 @@ def inferred_swarms(rows: list[Mapping[str, Any]], trees: Mapping[str, str],
         if row.get("channel") == "shared_resource" and row.get("resource_ref") and _is_agent(row.get("sender") or ""):
             by_resource[row["resource_ref"]].setdefault(row["sender"], row["observation_id"])
     for agents in by_resource.values():
-        names = sorted(agents)
-        for i, a in enumerate(names):
-            for b in names[i + 1:]:
-                links[(a, b)]["shared_infrastructure"].extend([agents[a], agents[b]])
-                lineage[(a, b)].update((agents[a], agents[b]))
+        for a, b in _bounded_pairs(sorted(agents)):
+            links[(a, b)]["shared_infrastructure"].extend([agents[a], agents[b]])
+            lineage[(a, b)].update((agents[a], agents[b]))
 
     uf = _Union()
     kept: dict[tuple[str, str], dict[str, list[str]]] = {}

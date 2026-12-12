@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:c54c9dec45aa8eac912e52e7a6fc527d68a096420bf87fb957f8f8bae389a5e4"
+  "services/api/actions/": "sha256:a8dcaaed968a87609e4ba1fb18a90a297008081cf1d7e3f17d2e47123b0bfdc1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
   "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
@@ -4753,10 +4753,11 @@ observations and never opens a body. It produces:
   and delegations), and `inferred` across run trees from payload clusters,
   lockstep timing (within 1 s, three or more times; each message is compared
   with at most 64 neighbours and a pair keeps at most 25 sample refs) or a
-  shared resource. A payload cluster pairs at most 32 of its senders with each
-  other and links every further sender to one of them, so membership stays
-  complete while the pair count stays linear; a cluster's refs and lineage are
-  held once. An
+  shared resource. A payload cluster, or the agents on one shared resource,
+  pairs at most 32 of its senders with each other and links every further
+  sender to one of them, so membership stays complete while the pair count
+  stays linear; a cluster's refs and lineage are held once. A timing hit cites
+  both messages, so the lineage holds an observation of each participant. An
   inferred swarm always names its signals and is a `swarm_inference`
   interpretation, confidence at most 0.6;
 * **covert-text** interpretations from the ingest-time signals, confidence at
@@ -4793,7 +4794,10 @@ In the 360 frames, agent communication is added to the `interactions`
 section under `agentToAgent`. It is metadata only; bodies and translations
 open only through the audited render route. With `FEATURE_AGENT_COMMUNICATIONS`
 off the view is `disabled` and nothing is read, and a failed read is
-`unavailable`, never empty. The view is read only when the frame runtime
+`unavailable`, never empty. Execution 360 honours the request's `timeRange`:
+only the run's messages inside it are shown and cited (an undated message is
+left out and marks the view degraded), and an `asOf` or unsatisfiable window
+attaches none. The view is read only when the frame runtime
 derived an `agent_communication` read authorization for that projection, which
 needs the `agent_behavior` permission on the same tenant. Without it the view is
 `suppressed`, with no evidence and no claims, and no communication row is

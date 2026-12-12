@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
+from datetime import datetime
 from typing import Any, Optional
 
 logger = logging.getLogger("aether.agent_communication.projection")
@@ -188,21 +189,42 @@ async def agent_view(tenant_id: str, agent_entity_id: Optional[str], *, limit: i
 
 
 async def run_view(tenant_id: str, run_id: Optional[str], *, limit: int = 200,
-                   observations: Any = None) -> dict[str, Any]:
-    """The run's messages and tool calls in time order (Execution 360)."""
+                   observations: Any = None, start: Optional[datetime] = None,
+                   end: Optional[datetime] = None) -> dict[str, Any]:
+    """The run's messages and tool calls in time order (Execution 360).
+
+    With ``start`` / ``end`` only messages whose event time lies inside the
+    window are shown; an undated message is left out and marks the view
+    degraded, as is a window read that hit the row bound.
+    """
     if not _enabled():
         return _disabled()
     if not run_id:
         return {"state": "unknown", "reason": "no run id", "contentPolicy": CONTENT_POLICY}
     limit = min(max(limit, 1), MAX_ROWS)
+    windowed = start is not None or end is not None
     observations, _ = _repos(observations, None)
     try:
-        rows = await observations.find_many(filters={"tenant_id": tenant_id, "run_id": run_id}, limit=limit + 1,
+        rows = await observations.find_many(filters={"tenant_id": tenant_id, "run_id": run_id},
+                                            limit=(MAX_ROWS if windowed else limit) + 1,
                                             sort_by="occurred_at", sort_order="asc")
     except Exception as exc:  # noqa: BLE001
         return _unavailable(exc)
     rows = [r for r in rows if r.get("tenant_id") == tenant_id and r.get("run_id") == run_id]
-    truncated = len(rows) > limit
+    undated = read_capped = False
+    if windowed:
+        from shared.temporal.instant import coerce_utc_lenient
+
+        read_capped = len(rows) > MAX_ROWS
+        inside = []
+        for r in rows:
+            at = coerce_utc_lenient(r.get("occurred_at"))
+            if at is None:
+                undated = True
+            elif (start is None or at >= start) and (end is None or at <= end):
+                inside.append(r)
+        rows = inside
+    truncated = len(rows) > limit or read_capped or undated
     rows = sorted(rows, key=lambda r: (str(r.get("occurred_at")), r["observation_id"]))[:limit]
     steps = [{
         "observationId": r["observation_id"], "occurredAt": r.get("occurred_at"), "channel": r.get("channel"),
@@ -216,11 +238,13 @@ async def run_view(tenant_id: str, run_id: Optional[str], *, limit: int = 200,
         "evidenceRef": _evidence(r),
     } for r in rows]
     return {
-        "state": "missing" if not steps else "degraded" if truncated else "available",
+        "state": ("missing" if not steps and not truncated else "degraded" if truncated else "available"),
         "runId": run_id, "count": len(steps), "steps": steps, "truncated": truncated,
         "contentPolicy": CONTENT_POLICY,
-        "reason": ("no agent communication carries this run id" if not steps
-                   else "observations carrying this exact run id, in event-time order"),
+        "window": ({"from": start.isoformat() if start else None, "to": end.isoformat() if end else None,
+                    "undated_excluded": undated} if windowed else None),
+        "reason": ("no agent communication carries this run id" + (" inside the window" if windowed else "")
+                   if not steps else "observations carrying this exact run id, in event-time order"),
     }
 
 

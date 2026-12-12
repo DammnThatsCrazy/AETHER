@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:35e5911e4a30679651e110e50947b00592bfc4d9af98f4e5b2dcca3e9a167854"
+  "services/api/actions/agent/": "sha256:13e61a8cea5ad218ad3e62795cae094b8eaaeb0295c7fa52e4ecddb15e036312"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -310,7 +310,7 @@ paths through public routes with the staging flag set and fails if they stop
 presenting.
 With `FEATURE_AGENT_COMMUNICATIONS` on, the run's observed agent ↔ agent
 messages add one `agent_communication_observed` claim (`observed`, at most 25
-evidence refs) to `inputs_outputs`, and the run's tool-call messages add one to
+evidence refs; with a `timeRange`, only messages inside it) to `inputs_outputs`, and the run's tool-call messages add one to
 `tool_calls`. Communication 360 gets the same claim for `message_inventory` and
 `evidence_trace`. The claim records only that the messages were observed:
 meaning, authority and authorship are not established, and it never merges

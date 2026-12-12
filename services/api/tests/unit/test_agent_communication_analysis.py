@@ -455,7 +455,9 @@ def test_lockstep_pairs_are_bounded_in_a_burst():
     rows = [_row(f"m{i:04d}", f"a{i % 2}", ["b"], at=T0 + timedelta(microseconds=i)) for i in range(2_000)]
     pairs = analysis._lockstep_pairs(rows)
     assert list(pairs) == [("a0", "a1")]
-    assert len(pairs[("a0", "a1")]) == analysis.LOCKSTEP_MAX_REFS_PER_PAIR
+    # At most LOCKSTEP_MAX_REFS_PER_PAIR hits, each citing both participants.
+    refs = pairs[("a0", "a1")]
+    assert analysis.LOCKSTEP_MAX_REFS_PER_PAIR <= len(refs) <= 2 * analysis.LOCKSTEP_MAX_REFS_PER_PAIR
 
 
 
@@ -481,6 +483,34 @@ def test_a_declared_swarm_cites_the_observations_that_declare_it():
     assert declared["members"] == ["a", "b"]
     assert declared["lineage_refs"] == ["t1", "t2"]
     assert {"t1", "t2"} <= set(result.lineage())
+
+
+def test_a_timing_swarm_cites_an_observation_of_each_participant():
+    rows = []
+    for i in range(3):
+        at = T0 + timedelta(minutes=i)
+        rows += [_row(f"alice{i}", "alice", ["tool:search"], run=f"ra{i}", at=at),
+                 _row(f"bob{i}", "bob", ["tool:fetch"], run=f"rb{i}", at=at + timedelta(milliseconds=100))]
+    result = analysis.analyse(rows)
+    swarm = next(s for s in result.swarms if s["basis"] == "inferred")
+    assert swarm["members"] == ["alice", "bob"]
+    lineage = set(swarm["interpretation"]["lineage_refs"])
+    assert {"alice0", "alice1", "alice2"} <= lineage and {"bob0", "bob1", "bob2"} <= lineage
+    assert {"alice0", "bob0"} <= set(result.lineage())
+
+
+def test_many_agents_on_one_shared_resource_are_linked_without_every_pair():
+    import tracemalloc
+
+    rows = [_row(f"w{i:04d}", f"a{i:04d}", ["store"], channel="shared_resource", resource="doc-1", op="write",
+                 at=T0 + timedelta(seconds=10 * i)) for i in range(600)]
+    tracemalloc.start()
+    result = analysis.analyse(rows)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    swarm = next(s for s in result.swarms if s["basis"] == "inferred")
+    assert set(swarm["members"]) == {r["sender"] for r in rows}
+    assert peak < 40 * 1024 * 1024
 
 # ── 3.6 Pattern Discovery kinds ────────────────────────────────────────────
 
