@@ -309,6 +309,43 @@ class AgentCommunicationService:
                 return out
             offset += _HOLD_PAGE
 
+    async def _translation_hold(self, tenant_id: str, holds: list[dict[str, Any]],
+                                row: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """A hold covering the translations of ``row``'s digest, checked against
+        every observation that shares it (and every one in a cached translation's
+        lineage): deletion removes the digest's translations for all of them."""
+        hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
+        digest = row.get("payload_digest")
+        if hold is not None or not digest or not any(
+                (h.get("resource_type") or "") in ("", TRANSLATIONS_RESOURCE) for h in holds):
+            return hold
+        linked: set[str] = set()
+        for cached in await self.translator.cache.find_many(
+                filters={"tenant_id": tenant_id, "payload_digest": digest}, limit=_HOLD_PAGE):
+            if cached.get("tenant_id") == tenant_id:
+                linked.update(str(i) for i in cached.get("observation_ids") or [])
+        offset = 0
+        while True:
+            page = await self.observations.find_many(
+                filters={"tenant_id": tenant_id, "payload_digest": digest}, limit=_HOLD_PAGE, offset=offset)
+            for other in page:
+                if other.get("tenant_id") != tenant_id:
+                    continue
+                linked.discard(str(other.get("observation_id")))
+                found = _covering_hold(holds, TRANSLATIONS_RESOURCE, other)
+                if found is not None:
+                    return found
+            if len(page) < _HOLD_PAGE:
+                break
+            offset += _HOLD_PAGE
+        for observation_id in sorted(linked):
+            other = await self.observations.get(tenant_id, observation_id)
+            if other is not None:
+                found = _covering_hold(holds, TRANSLATIONS_RESOURCE, other)
+                if found is not None:
+                    return found
+        return None
+
     async def apply_retention(self, tenant_id: str, *, now: Optional[datetime] = None,
                               batch: int = 500, max_rows: int = 50_000, cursor: int = 0,
                               translation_cursor: int = 0) -> dict[str, Any]:
@@ -323,7 +360,9 @@ class AgentCommunicationService:
         (or a tenant-wide hold) keeps the body, and the row stays marked as
         holding it; a hold on ``agent_communication_translations`` keeps the
         cached translations. A subject-scoped hold covers every row that names
-        the subject anywhere, as erasure matches it. Held rows are counted in
+        the subject anywhere, as erasure matches it. Translations are shared by
+        digest, so a translation hold on any observation with the same digest
+        (or in the translation's lineage) keeps them for all. Held rows are counted in
         the report, never silently skipped.
 
         A row whose body expired while its translations were held is marked
@@ -355,7 +394,7 @@ class AgentCommunicationService:
                     continue
                 handled.add(str(row["observation_id"]))
                 body_hold = _covering_hold(holds, PAYLOADS_RESOURCE, row)
-                translation_hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
+                translation_hold = await self._translation_hold(tenant_id, holds, row)
                 if translation_hold is not None and row.get("payload_digest"):
                     held_translations += 1
                     hold_ids.add(str(translation_hold.get("hold_id")))
@@ -390,7 +429,7 @@ class AgentCommunicationService:
                 break
             scanned += len(rows)
             for row in rows:
-                hold = _covering_hold(holds, TRANSLATIONS_RESOURCE, row)
+                hold = await self._translation_hold(tenant_id, holds, row)
                 if hold is not None:
                     if str(row["observation_id"]) not in handled:
                         held_translations += 1

@@ -106,6 +106,20 @@ def test_failed_read_is_unavailable_never_empty(enabled):
 
 # ── Agent 360 / Communication 360 agent subject ─────────────────────────────
 
+def test_a_peers_evidence_is_newest_first_across_both_directions(enabled):
+    # Five older outbound messages and one newer inbound one: the inbound
+    # message behind lastAt comes first and is not crowded out by the cap.
+    rows = [_row(f"out{i}", "planner", ["coder"], at=T0 + timedelta(minutes=i)) for i in range(5)]
+    rows.append(_row("in1", "coder", ["planner"], at=T0 + timedelta(days=1)))
+    run(_seed(rows))
+    view = run(projection.agent_view(TENANT, "agent:planner"))
+    coder = next(p for p in view["peers"] if p["peer"] == "agent:coder")
+    assert coder["lastAt"] == (T0 + timedelta(days=1)).isoformat()
+    assert coder["evidenceRefs"][0]["id"] == "in1"
+    assert [e["id"] for e in coder["evidenceRefs"]] == ["in1", "out4", "out3", "out2", "out1"][
+        :projection.MAX_EVIDENCE]
+
+
 def test_agent_view_joins_sent_and_received_through_the_canonical_id(enabled):
     run(_seed([
         _row("m1", "planner", ["coder"], at=T0, lang="ja"),

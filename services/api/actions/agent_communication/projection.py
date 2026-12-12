@@ -112,6 +112,7 @@ async def agent_view(tenant_id: str, agent_entity_id: Optional[str], *, limit: i
     truncated = len(sent_rows) > limit or len(scanned) >= RECEIVED_SCAN or len(received) >= limit
 
     peers: dict[str, dict[str, Any]] = {}
+    candidates: dict[str, list[dict[str, Any]]] = {}  # every row per peer, both directions
     channels: Counter = Counter()
     decode: Counter = Counter()
     languages: Counter = Counter()
@@ -141,9 +142,22 @@ async def agent_view(tenant_id: str, agent_entity_id: Optional[str], *, limit: i
                     entry["firstAt"] = at
                 if at and (entry["lastAt"] is None or at > entry["lastAt"]):
                     entry["lastAt"] = at
-                if len(entry["evidenceRefs"]) < MAX_EVIDENCE:
-                    entry["evidenceRefs"].append(_evidence(row))
+                candidates.setdefault(peer, []).append(row)
 
+    # Newest first across both directions, then capped: evidenceRefs[0] is the
+    # message behind lastAt whichever way it went.
+    for peer, entry in peers.items():
+        newest = sorted(candidates.get(peer, []),
+                        key=lambda r: (r.get("occurred_at") or "", r.get("observation_id") or ""), reverse=True)
+        seen: set[str] = set()
+        for row in newest:
+            oid = str(row.get("observation_id") or "")
+            if oid in seen:
+                continue
+            seen.add(oid)
+            entry["evidenceRefs"].append(_evidence(row))
+            if len(entry["evidenceRefs"]) >= MAX_EVIDENCE:
+                break
     contacts = {(c.get("sender_agent_entity_id"), c.get("recipient_agent_entity_id") or c.get("recipient")): c
                 for c in (analysis or {}).get("contacts") or []}
     peer_list = []

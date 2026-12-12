@@ -1,6 +1,8 @@
 """WO-15 3.5 / 3.6 / 3.7b: structural analysis, pattern kinds, finding observations, review loop and retention."""
 from __future__ import annotations
 
+import asyncio
+
 import base64
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -406,6 +408,43 @@ async def test_a_translation_released_from_its_hold_is_deleted_by_a_later_sweep(
     assert released["translations_deleted"] == 1 and released["translations_held"] == 0
     assert (await service.get(TENANT, "old"))["translations_pending"] is False
     assert await service.translator.cache.get(TENANT, row["payload_digest"], "fr") is None
+
+
+async def test_a_subject_hold_on_one_observation_keeps_a_translation_shared_by_digest():
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    placed = await lifecycle.place_hold(TENANT, reason="litigation",
+                                        resource_type="agent_communication_translations", subject_ref="agent:c")
+    service = _service(retention_preset="bodies_7d", lifecycle=lifecycle)
+    service.crosswalk_repo = FakeBindings({"a": "agent:a", "b": "agent:b", "c": "agent:c"})
+    old = T0 - timedelta(days=30)
+    # Bob's message (a -> b) is unheld; Alice's (a -> c) is held. Same words, same digest.
+    await service.ingest(TENANT, [from_report(TENANT, _report("bob", "a", ["b"], at=old, text="Same words.")),
+                                  from_report(TENANT, _report("alice", "a", ["c"], at=old, text="Same words."))],
+                         source="report")
+    cached = await _cache_translation(service, "bob")
+    report = await service.apply_retention(TENANT, now=T0)
+    assert report["bodies_deleted"] == 2 and report["translations_deleted"] == 0
+    assert report["translations_held"] == 2
+    assert await service.translator.cache.get(TENANT, cached["payload_digest"], "fr") is not None
+    await lifecycle.release_hold(placed["hold_id"])
+    released = await service.apply_retention(TENANT, now=T0)
+    assert released["translations_deleted"] == 1
+    assert await service.translator.cache.get(TENANT, cached["payload_digest"], "fr") is None
+
+
+async def test_concurrent_uses_of_one_translation_both_reach_its_lineage():
+    service = _service()
+    await service.ingest(TENANT, [from_report(TENANT, _report(o, "a", ["b"], text="Same words."))
+                                  for o in ("m1", "m2", "m3")], source="report")
+    cached = await _cache_translation(service, "m1")
+    # Both callers hold the same stale snapshot (lineage ["m1"]).
+    snapshot = dict(cached)
+    await asyncio.gather(service.translator.cache.remember_use(dict(snapshot), "m2"),
+                         service.translator.cache.remember_use(dict(snapshot), "m3"))
+    row = await service.translator.cache.get(TENANT, cached["payload_digest"], "fr")
+    assert sorted(row["observation_ids"]) == ["m1", "m2", "m3"]
 
 
 async def test_rendering_a_cached_translation_records_the_observation_for_erasure():
@@ -892,3 +931,37 @@ def test_finding_cites_dark_channels_and_off_roster_contacts():
     assert {"unexplained_opaque_exchange:encrypted_by_design",
             "contact_outside_recorded_roster:contact_beyond_task"} <= hyp
     assert finding["verdict"] is None and all(h["state"] == "open" for h in finding["competing_hypotheses"])
+
+
+async def test_on_postgres_lineage_is_unioned_atomically_from_stale_snapshots():
+    import os
+    import uuid
+
+    url = os.getenv("AGENT_COMMUNICATION_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("AGENT_COMMUNICATION_TEST_DATABASE_URL not set")
+    asyncpg = pytest.importorskip("asyncpg")
+    from actions.agent_communication.translation import TranslationCacheRepository
+    from shared.agent_communication.contracts import Translation
+
+    pool = await asyncpg.create_pool(url, min_size=1, max_size=3)
+    tenant = f"tenant-pg-{uuid.uuid4().hex[:8]}"
+    try:
+        cache = TranslationCacheRepository()
+        cache._pool = pool
+        saved = await cache.save(tenant, "m1", Translation(
+            source_observation_id="m1", source_digest="d" * 64, target_language="fr", method="translation_model",
+            model_version="m-1"), "Bonjour.")
+        stale = dict(saved)
+        await asyncio.gather(cache.remember_use(dict(stale), "m2"), cache.remember_use(dict(stale), "m3"))
+        again = await cache.remember_use(dict(stale), "m2")  # already present: unchanged
+        row = await cache.get(tenant, "d" * 64, "fr")
+        assert sorted(row["observation_ids"]) == ["m1", "m2", "m3"]
+        assert sorted(again["observation_ids"]) == ["m1", "m2", "m3"]
+        other = TranslationCacheRepository()
+        other._pool = pool
+        assert (await other.remember_use({**stale, "tenant_id": "someone-else"}, "m9")).get("observation_ids") == ["m1"]
+        assert "m9" not in (await cache.get(tenant, "d" * 64, "fr"))["observation_ids"]
+    finally:
+        await pool.execute("DELETE FROM agent_communication_translations WHERE tenant_id = $1", tenant)
+        await pool.close()

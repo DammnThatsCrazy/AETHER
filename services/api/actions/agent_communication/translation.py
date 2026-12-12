@@ -55,11 +55,41 @@ class TranslationCacheRepository(BaseRepository):
         return row if row and row.get("tenant_id") == tenant_id else None
 
     async def remember_use(self, row: dict[str, Any], observation_id: str) -> dict[str, Any]:
-        ids = list(row.get("observation_ids") or [])
-        if observation_id in ids:
+        """Add ``observation_id`` to the translation's lineage as an atomic set union.
+
+        Erasure finds translations through ``observation_ids``, so two
+        concurrent uses must both survive: Postgres appends inside one
+        conditional UPDATE (the row lock serializes writers), never from the
+        caller's snapshot. In memory the read and write share no await.
+        """
+        if observation_id in (row.get("observation_ids") or []):
             return row
-        ids.append(observation_id)
-        return await self.update(row["translation_id"], {"observation_ids": ids})
+        key = row["translation_id"]
+        pool = await self._ensure_pool()
+        if pool is None:
+            stored = self._store.get(key)
+            if stored is None:
+                return row
+            ids = list(stored.get("observation_ids") or [])
+            if observation_id not in ids:
+                ids.append(observation_id)
+            stored = {**stored, "observation_ids": ids}
+            self._store[key] = stored
+            return dict(stored)
+        await self._ensure_table()
+        table = self.table_name
+        data = await pool.fetchval(
+            f"""UPDATE {table}
+                SET data = CASE WHEN COALESCE(data->'observation_ids', '[]'::jsonb) ? $2 THEN data
+                           ELSE jsonb_set(data, '{{observation_ids}}',
+                                COALESCE(data->'observation_ids', '[]'::jsonb) || to_jsonb($2::text)) END,
+                    updated_at = NOW()
+                WHERE id = $1 AND tenant_id = $3
+                RETURNING data""",
+            key, observation_id, row.get("tenant_id"))
+        if data is None:
+            return row
+        return json.loads(data) if isinstance(data, str) else dict(data)
 
     async def save(self, tenant_id: str, observation_id: str, translation: Translation, text: str) -> dict[str, Any]:
         translation_id = _id(tenant_id, translation.source_digest, translation.target_language)
