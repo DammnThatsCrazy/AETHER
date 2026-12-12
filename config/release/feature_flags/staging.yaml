@@ -148,6 +148,10 @@ runtime:
       - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_PATH_FIDELITY_ENABLED
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
+      # WO-15 tenant surfaces and agent communication. Staging only;
+      # production stays off until the staging proof run passes.
+      - FEATURE_TENANT_SURFACES
+      - FEATURE_AGENT_COMMUNICATIONS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED
@@ -266,6 +270,11 @@ runtime:
       - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_PATH_FIDELITY_ENABLED
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
+      # WO-15 (PR 918): tenant surfaces (registry, proposals, pair policy,
+      # SDK assignment, the identity gate) and agent communication capture,
+      # resolution and governed bodies. Translation stays off (no model set).
+      - FEATURE_TENANT_SURFACES
+      - FEATURE_AGENT_COMMUNICATIONS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED

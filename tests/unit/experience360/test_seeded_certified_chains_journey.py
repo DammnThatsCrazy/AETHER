@@ -192,9 +192,10 @@ def test_an_agent_without_risk_signals_asserts_no_findings(journey):
 def test_the_finding_shows_evidence_and_hypotheses_without_a_verdict(journey):
     finding = journey["finding"]
     assert finding["state"] == "open" and finding["verdict"] is None
-    # Agent communication (WO-15) is off in this journey, so the finding says so rather than omit it.
+    # Agent communication (WO-15) is on with the staging flags, but no analysis
+    # has run for this tenant: the finding says so rather than omit it.
     assert finding["source_completeness"] == {"lineage": "available", "risk_signals": "available",
-                                              "timeline": "available", "agent_communication": "disabled"}
+                                              "timeline": "available", "agent_communication": "not_analysed"}
     labels = {(o["kind"], o["label"]) for o in finding["observations"]}
     # Claude's crosswalked low tool success is unusual; records near in time but
     # not linked are unexplained. Neither is called malicious.

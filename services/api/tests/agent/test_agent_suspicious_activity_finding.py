@@ -421,3 +421,32 @@ def test_stored_communication_observations_are_hidden_from_a_caller_without_agen
     F.SuspiciousActivityFindingRepository().rows["asaf_comm"] = finding
     full = client.get(f"{base}/findings/asaf_comm").json()
     assert "unexplained_opaque_exchange" in {o["kind"] for o in full["observations"]}
+
+
+async def test_agent_communication_is_listed_as_disabled_when_its_feature_is_off(monkeypatch):
+    from dataclasses import replace
+
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "tenant_surface_communication",
+                        replace(settings.tenant_surface_communication, agent_communications_enabled=False))
+    finding = await _open(monkeypatch)
+    assert finding["source_completeness"]["agent_communication"] == "disabled"
+
+
+async def test_agent_communication_is_listed_as_not_analysed_when_on_with_no_analysis(monkeypatch):
+    from dataclasses import replace
+
+    from config.settings import settings
+
+    class _NoAnalysis:
+        async def latest(self, tenant_id):
+            return None
+
+    monkeypatch.setattr(settings, "tenant_surface_communication",
+                        replace(settings.tenant_surface_communication, agent_communications_enabled=True))
+    _patch_timeline(monkeypatch, _rows())
+    finding = await F.open_finding(TENANT, PERSON, opened_by="user-1", timeline_reads=object(),
+                                   lineage_service=_Lineage(_lineage_read()), signal_repo=_Signals([]),
+                                   repo=_Repo(), communication_reader=_NoAnalysis())
+    assert finding["source_completeness"]["agent_communication"] == "not_analysed"

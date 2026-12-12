@@ -729,8 +729,10 @@ Status: decisions recorded (WO-15 decisions 7–25); not started.
 ### WO-15 build status (2026-12-11)
 
 Branch `development-next`, draft PR 918 into `development`. Everything sits
-behind `FEATURE_TENANT_SURFACES` (off everywhere). `FEATURE_AGENT_COMMUNICATIONS`
-is added in step 3, together with its first reader.
+behind `FEATURE_TENANT_SURFACES`. `FEATURE_AGENT_COMMUNICATIONS` is added in
+step 3, together with its first reader. Both are on in staging (the staging
+flag file's `on` list and `task_environment`) and off in production until the
+WO-15 staging pass.
 
 | Step | Scope | State | Commits / evidence |
 |---|---|---|---|

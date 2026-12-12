@@ -4496,8 +4496,8 @@ is refused, does not hide the same place on that person's next event.
 
 ## Tenant surfaces (`/v1/tenant-surfaces/*`, WO-15)
 
-Mounted only when `FEATURE_TENANT_SURFACES` is on (off everywhere until the
-WO-15 staging pass).
+Mounted only when `FEATURE_TENANT_SURFACES` is on (on in staging; off in
+production until the WO-15 staging pass).
 
 A tenant surface says **where** activity happened: a web storefront, a mobile
 app, an API or MCP server, or an offline import. It never decides **who**.
@@ -4693,8 +4693,8 @@ fields, are absent while the feature is off.
 
 ## Agent communication (`/v1/agent-communications/*`, WO-15)
 
-Mounted only when `FEATURE_AGENT_COMMUNICATIONS` is on (off everywhere until
-the WO-15 staging pass). Observation only: Aether records what agents send to
+Mounted only when `FEATURE_AGENT_COMMUNICATIONS` is on (on in staging; off in
+production until the WO-15 staging pass). Observation only: Aether records what agents send to
 each other, to tools and through shared resources. It never blocks, relays or
 answers a message.
 
