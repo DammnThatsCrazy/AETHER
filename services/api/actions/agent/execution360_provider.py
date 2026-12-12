@@ -3793,6 +3793,33 @@ class Execution360Provider:
             latency_cost,
             source_provenance,
         )
+        # WO-15: the run's agent messages and tool calls, by exact run id. The
+        # required slots show them only with a claim routed to them: the run's
+        # inputs and outputs cite every message, tool calls cite tool calls.
+        if request.subject.kind in ("execution", "workflow_run"):
+            from actions.agent_communication.projection import (
+                attach, communication_authorized, not_authorized, run_view, slot_claims,
+            )
+
+            if not communication_authorized(context, tenant_id, self.projection_id, request.subject):
+                sequence = not_authorized()
+            elif temporal_unavailable:
+                # A past state or an unsatisfiable window cannot be served from the
+                # communication store either: attach nothing, cite nothing.
+                sequence = {"state": "missing"}
+            elif request.timeRange is not None:
+                sequence = await run_view(tenant_id, request.subject.id,
+                                          start=_parse_aware_instant(request.timeRange.from_),
+                                          end=_parse_aware_instant(request.timeRange.to))
+            else:
+                sequence = await run_view(tenant_id, request.subject.id)
+            if sequence.get("state") == "suppressed":
+                attach(sections, sequence)
+            elif sequence.get("state") not in ("missing", "disabled"):
+                attach(sections, sequence)
+                claims = [*claims, *slot_claims(sequence, request.subject, ("inputs_outputs",)),
+                          *slot_claims(sequence, request.subject, ("tool_calls",),
+                                       channels=frozenset({"tool_call"}))]
 
         return ProjectionResult(
             projectionId=self.projection_id,

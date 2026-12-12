@@ -46,6 +46,8 @@ class DiscoveryFrame:
     known_motif_signatures: frozenset = frozenset()
     #: ``{hour_iso: score}`` from the ML anomaly model (supplied by the service).
     ml_window_scores: dict[str, float] = field(default_factory=dict)
+    #: Stored agent communication observation rows (metadata only; WO-15).
+    communications: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.events: list[ExtractedEvent] = [e for e in self.extraction.events if e.entity]

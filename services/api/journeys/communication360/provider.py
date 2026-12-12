@@ -2590,6 +2590,36 @@ class Communication360Provider:
             claims = [claim.model_copy(update={
                 "domainSlotIds": sorted(set(claim.domainSlotIds or []) & requested_domains),
             }) for claim in claims]
+        # WO-15: agent ↔ agent communication, additive under agentToAgent in the
+        # sections this request carries (interactions for Agent 360's slot; the
+        # message inventory and evidence trace for the Communications 360 surface).
+        # A required Communications 360 slot shows the view only with a claim
+        # routed to it, so each view also carries one observed claim.
+        from actions.agent_communication.projection import communication_authorized, not_authorized
+
+        communication_allowed = communication_authorized(context, request.tenantId, self.projection_id,
+                                                         request.subject)
+        if request.subject.kind in ("agent", "message") and not communication_allowed:
+            from actions.agent_communication.projection import attach
+
+            attach(sections, not_authorized(), section_ids=("interactions", "message_inventory", "evidence_trace"))
+        elif request.subject.kind == "agent":
+            from actions.agent_communication.projection import agent_view, attach, slot_claims
+
+            a2a = await agent_view(
+                request.tenantId,
+                scope.participant_entity_id if scope.identity_resolution_state == "resolved" else None,
+                historical=request.timeRange is not None)
+            attach(sections, a2a, section_ids=("interactions", "message_inventory", "evidence_trace"))
+            claims.extend(slot_claims(a2a, request.subject, ("message_inventory", "evidence_trace")))
+        elif request.subject.kind == "message":
+            from actions.agent_communication.projection import attach, message_view, slot_claims
+
+            detail = await message_view(request.tenantId, request.subject.id)
+            if detail.get("state") != "missing":
+                attach(sections, detail,
+                       section_ids=("interactions", "message_inventory", "evidence_trace"))
+                claims.extend(slot_claims(detail, request.subject, ("message_inventory", "evidence_trace")))
         if (
             request.subject.kind in {"agent", "entity"}
             and scope.identity_resolution_state != "resolved"

@@ -79,7 +79,51 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
 | WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | closed 2026-12-11 without the live staging chains, which run in the staging pass after WO-15. Built: the shared timeline in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope; the seeded certified chains and the timeline's own 360 section; the behaviour-fact crosswalk; the suspicious-activity finding; the narrowed bring-your-own-model query. Fixed: the anonymous-ID wallet proof gap; Agent 360 `risk_summary` no longer capped by an unknown capability profile |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
-| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | open — decisions recorded 2026-12-11; contracts first, then build. Staging and promotion run after it, together with the WO-13 live chains |
+| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | partial — building on draft PR 918 (`development-next` → `development`). Done: contracts (step 1); surface registry and routes, assignment at SDK ingestion, auto-proposal and the resumable backfill (steps 2a–2d). Done also: the identity policy input and decision-ledger fields (2e). Done also: projections and readiness (2f) and the other intake paths (2g), so step 2 is complete. Step 3 is done: capture (3.1), crosswalk resolution (3.2), graph relationships (3.3), the renderer (3.4), structural analysis (3.5), pattern kinds, findings and alerts (3.6), governance (3.7) and the 360 projections and UI (3.8). Step 4 is done: the seeded acceptance journey and the Access Kit reads are in CI. Next: the verification disposition and merging PR 918. See "WO-15 build status". Staging and promotion run after it, together with the WO-13 live chains |
+
+### What's next, in order (2026-12-11)
+
+Work runs in this order. Each item names its gate, and an item starts when the
+one before it reaches its gate. Credentials and staging access are set up
+once, at item 5.
+
+1. **WO-15 step 2: finish the tenant surface foundation.** Done: sub-steps
+   2e–2g in "WO-15 build status" are complete, with focused tests passing
+   locally. CI runs once at item 4.
+2. **WO-15 step 3: the communication workstreams.** Sub-steps 3.1–3.8 run in
+   parallel against the locked contracts. Done: 3.1–3.8. Remaining: none; 3.8
+   delivered the Agent, Execution and Communication 360 slots and the UI lens. Gate:
+   - `backend_reachability` passes without an allow-list entry;
+   - each workstream's acceptance passes.
+3. **WO-15 step 4: the seeded acceptance journey and Access Kit reads in
+   CI.** Done: the journey passes through the 360 frames, the graph and the
+   Access Kit reads (CLI and MCP).
+4. **Merge PR 918.** Gate:
+   - `make verification-disposition BASE=origin/development EXECUTE=1` passes;
+   - the PR is marked ready, and the single `ci / verdict` is green.
+5. **Credentials and staging access.** Gate: the user approves each staging
+   step. Staging flag changes also need user approval.
+6. **The staging pass**, as one promotion:
+   - the WO-13 live chains (Claude → Phantom/MetaMask → Hyperliquid/Polymarket,
+     the delegated shopping task, the suspicious fleet);
+   - WO-15 on a design partner;
+   - WO-02 parity evidence;
+   - the WO-05 real-device run;
+   - the WO-12 representative scenarios;
+   - the 250k lineage tier on staging.
+
+   Gate: the acceptance scenarios below pass on durable infrastructure.
+7. **Release decisions:**
+   - WO-11: hosted Access Kit enablement and the npm release;
+   - WO-01 enforce per gate, after shadow review;
+   - the production flags from decision 6.
+8. **WO-08:** close the remaining partial slots as each slot's runtime
+   capability lands.
+9. **WO-14:** repository presentation.
+10. **After staging:** the 500k and 1M lineage tiers.
+
+The staging → `main` merge and every production deploy need the user's
+explicit approval.
 
 ## WO-13 — Cross-context agent attribution (added 2026-11-26)
 
@@ -682,6 +726,46 @@ complete account.
 
 Status: decisions recorded (WO-15 decisions 7–25); not started.
 
+### WO-15 build status (2026-12-11)
+
+Branch `development-next`, draft PR 918 into `development`. Everything sits
+behind `FEATURE_TENANT_SURFACES`. `FEATURE_AGENT_COMMUNICATIONS` is added in
+step 3, together with its first reader. Both are on in staging (the staging
+flag file's `on` list and `task_environment`) and off in production until the
+WO-15 staging pass.
+
+| Step | Scope | State | Commits / evidence |
+|---|---|---|---|
+| 1 | Contracts: `tenant-surface-registry.json` and `agent-communication-vocabulary.json`, their Python bindings, and binding-equality tests | done | c6605333; 25 contract tests |
+| 2a | Registry per tenant (tenant configuration, compare-and-set on `revision`); cross-tenant identifier claims; propose, confirm, rename, identifiers, merge and retire; pair policy and check; assignment dry run; `/v1/tenant-surfaces/*` | done | 69aa4795; registry tests |
+| 2b | Assignment at SDK ingestion: `/v1/batch` and `/v2/batch` stamp `context.tenant_surface` (`id`, `status`, `rule`, `mapping_version`) from the bound site key and the page host; 60-second per-tenant cache cleared on save; an unreadable registry stamps nothing | done | df7d8cb1; every batch ingestion test (425) passes |
+| 2c | Auto-proposal: a bound site key no surface has held becomes `proposed` (kind from the key's SDK platform). Page hosts never create surfaces, and retired keys are not proposed again | done | 82693d35 |
+| 2d | Backfill: durable `tenant_surfaces.backfill` job with keyset pages over Bronze and a checkpoint per page; restarts on a new `mapping_version`; changed assignments become correction rows with dated history (Bronze immutable); admin enqueue and status routes | done | 8a0c0f60 |
+| 2e | Identity policy input: before a merge or alias link, the resolver checks `identity_link` for the event's surface against the surfaces of the entities it would join. A blocked pair keeps the identities apart (outcome `restricted`, never a silent merge). Decisions record the ledger fields `tenant_surface_ids`, `policy_result`, `policy_version`, `supersedes_decision_id` and `restricted_reason`. Entities record the surfaces they span (`identity_entity_surfaces`, erased by the DSR identity plane). Built as a candidate gate: dropped candidates leave the match with reason `cross_surface_restricted`; the strong-alias veto still decides allowed pairs. Per-alias surface stamps were not needed | done | 10604b59 |
+| 2f | Projections and readiness: projections read effective assignments (correction, else stamp). Done: analytics rows keep the stamp; Profile 360 `tenant_surface_activity` dimension and per-observation surface (2d8614f8); Population `tenant_surface` predicate for "active on S" and "active on both", with `all` gated on `aggregate_metric` per pair (4cc739ee); readiness `tenant_surfaces` block with next actions (e323616b); Episode 360 surfaces crossed with the `journey` pair check per transition (b89bc90b); Relationship 360 timeline events cite their source observation's surface (7fee754e); Population "events on S" route over effective assignments, with the backfill updating analytics rows (45ee53a4); WO-13 timeline and finding rows carry the surface their correlation record was stored with, and Risk 360 event evidence cites the effective surface (after 2g) | done | 2d8614f8, 4cc739ee, e323616b, b89bc90b, 7fee754e, 45ee53a4, d9a7acf6 |
+| 2g | Other intake paths on the same contract. Done: provider pull and webhook records are assigned in the bridge by `provider_source_account` (the account record's shop domain, else the provider account id); agent correlation observations by the account bound for their provider family, with its realm as the environment. Mobile apps were already covered: their publishable key is site-bound. Not stamped, because they carry no contract identifier: agent observability reports, x402 payment rail observations and offline imports. `app_id` has no server-side source yet. An import column mapped to an identifier is a follow-up decision | done | ee1895ad |
+| 3.1 | Capture: OTel GenAI ingest, MCP and Access Kit reports, the A2A gateway tap, and shared-resource audit (read/write with revision). Done: `actions/agent_communication` with the canonical report, OTel GenAI span (`invoke_agent`, `execute_tool`) and A2A `message/send` adapters; decode state from the payload's shape, `not_captured` / `payload_not_supplied` when no body; fingerprint on every stored observation; metadata and bodies in separate tables; routes at `/v1/agent-communications` behind `FEATURE_AGENT_COMMUNICATIONS` | done | 7675e0e5 |
+| 3.2 | Resolution through the deployment crosswalk (sender and recipients); unresolved recipients stay unresolved. Done: `resolved` only through an exact two-way binding, else `unresolved`; `tool:` refs are `not_agent`; a crosswalk read failure is `lookup_failed` | done | 7675e0e5 |
+| 3.3 | A2A graph relationships through `GraphMutationGateway`. Done: `MESSAGED`, `DELEGATED_TO`, `AGENT_USED_TOOL_OBS` (same tool vertex as Silver), `WROTE_RESOURCE` / `READ_RESOURCE` to a `SharedResource` vertex; one durable edge per pair, never per message; resolved canonical Agents only; registered in `graph.py`, `relationship_layers.py` and `graph-contract.ts` | done | 7aaef475 |
+| 3.4 | Renderer: language detection, translation by the existing model runtime (cache per digest and language), decoders, labelled interpretation layer. Done: deterministic decoder chain (base64, hex, url, gzip, deflate, unverified JWT; MCP / A2A / OTel envelopes); script plus weighted stopword language detection with no default; `render` returns the three layers apart; `translate` goes through the model runtime with entitlement, budget reserve, metering and settle, cached per digest and language. Interpretations are filled by 3.5 | done | 7aaef475 |
+| 3.5 | Structural analysis: fingerprints, clusters, inferred swarms, dark channels, covert-text heuristics, language-mix alerts. Done: `actions/agent_communication/analysis.py` reads stored rows only. It finds payload clusters (byte-identical fingerprints across senders or runs, opaque included), dark channels (every message undecodable), declared swarms from the run tree and inferred swarms (payload cluster, lockstep timing, shared resource; always a `swarm_inference` interpretation naming its signals, cap 0.6), covert-text heuristics from signals taken at ingest (cap 0.6), language-mix runs, and contact assessments (the roster in force is the run's declared tree; off-roster contacts cite the roster and the initiating message). Interpretations are stored in `agent_communication_interpretations` and shown by `render`; the latest snapshot is in `agent_communication_analyses` | done | 3c34c470 |
+| 3.6 | Pattern Discovery kinds, finding observations and ops alerts (off-roster contact; never blocking). Done: four kinds read stored observations (`agent_opaque_exchange`, `agent_new_peer_contact`, `agent_message_fanout`, `agent_shared_resource_chain`), registered in contracts, scoring, lenses, the Agent 360 section and the TypeScript mirrors; unmeasured when the read fails. The WO-13 finding adds `unexplained_opaque_exchange` and `contact_outside_recorded_roster` observations with competing hypotheses, from the latest analysis. Alert `AgentCommunicationOffRosterContact` (info) | done | 3c34c470 |
+| 3.7 | Governance: `agent_payload` permission with audited opens, retention presets, erasure planes for bodies, translations and caches, per-tenant model budget meter, review-verdict loop. Done (3.7a): metadata reads need `agent_behavior`; body opens need `agent_payload` and every attempt (allowed, blocked, failed) is written to the security audit ledger first; DSR component `agent_communication_records` erases observations and their bodies. Done also: translation erasure (a cached translation goes with any observation that used it) and the model budget meter on translation (tenant entitlement, reserve, `model_runtime_token_usage` metering, settle). Done (3.7b): retention presets (`metadata_only`, `bodies_7d`, `bodies_30d`, `bodies_90d`) with an admin sweep that deletes expired bodies and translations, and the review-verdict loop (`correct`, `wrong`, `partly` on each interpretation; the next analysis scales that method's confidence; reviews survive re-analysis) | done | 7675e0e5, 7aaef475, 3c34c470 |
+| 3.8 | Projections and UI: lens views, message detail with an original/translation toggle, swarm graph. Done (3.8a, projections): Agent 360 and Communication 360 (agent subject) carry `interactions.agentToAgent` with peer contacts, channels, decode states, languages, tool calls, contact assessments and swarms, joined only through the canonical Agent id. Execution 360 carries the run's ordered messages and tool calls. Communication 360 (message subject) carries the message detail without its body. The five A2A edges are registered relationship predicates, so Relationship 360 labels them. Done (3.8b, UI, in aether-web, where Agent 360 lives): the Agent 360 "Agent communication" panel (peers, contact assessments, swarm graph), message detail with an explicit, audited original / translation toggle, and the run's agent messages in the run evidence panel, backed by three `agent_behavior` read routes (`/agents/{id}/contacts`, `/runs/{id}`, `/observations/{id}/detail`) | done | ec39f827, 8f99d5d0 |
+| 4 | Seeded acceptance journey and Access Kit reads in CI (release plan step 4). Done (4a, journey): `tests/unit/experience360/test_seeded_agent_communication_journey.py` (suite `experience360-journeys`, PR lane) boots the API in memory with both flags on. It confirms three surfaces (the storefront ↔ app identity link stays `blocked`), then drives a root agent delegating to twelve sub-agents through every intake (canonical report, A2A, OTel). It covers Japanese and Mandarin text, a shared-file write and read, an off-roster contact, a missing grant, an unresolved recipient, an inbound surface message, a byte-identical vector repeated into a tool call, an opaque queue swarm between two outside agents, a model revision, duplicates, late arrivals and an undecodable payload. It asserts the same evidence ids across the routes, the Agent 360 `communications` slot, the Execution 360 `inputs_outputs` / `tool_calls` claims, Communication 360 `message_inventory` / `evidence_trace` and the graph edges, plus tenant isolation and erasure. It found and fixed three defects: views dropped when the target section was empty or absent, required slots with no exact claim, and run trees labelled by the smallest run id instead of the parentless root. The budget cap is covered by the 3.7b unit tests, not the journey. Done (4b, Access Kit): seven metadata reads (`communications.observations`, `.observation`, `.message`, `.contacts`, `.run`, `.analysis`, `.interpretations`) as named query capabilities, with MCP tools, the `aether communications` CLI, the Node client and typings; the agent catalog and llms.txt are regenerated. The journey reads them as CLI and MCP through the real app and gets the same evidence ids as the app's reads. Body routes (payload, render, translate), ingest, analysis runs and retention return `403 ACCESS_KIT_CAPABILITY_UNAVAILABLE`, and nothing is stored | done | 30d3d719, 5614cd97 |
+| 5 | Staging with the WO-13 live chains, then promotion | after merge | none yet |
+
+Known gaps until the steps above land:
+
+- `backend_reachability` now passes: step 3.1 imports
+  `shared/agent_communication/*` from a mounted route. No allow-list entry was added.
+- Until 2e, a surface is a label only: the identity resolver does not yet
+  consult the pair policy.
+- Correction rows are classed as non-subject data. They hold an event id and
+  a surface assignment; erasure tombstones the Bronze events they point to.
+- Auto-proposed surfaces are `live`, because keys carry no test/live marker
+  today.
+
 ### WO-15 release plan
 
 1. **Contracts.**
@@ -764,6 +848,7 @@ Order: finish C2, C4, F and AX, then the v4 work orders in phase order.
 | II — Identity, relationships, populations | WO-04 – WO-07 | Cross-device and multi-agent scenarios pass; records and qualification are evidence-backed |
 | III — Intelligence productization | WO-08 – WO-10 | Required slots and customer/operator reads meet their per-slot contracts |
 | IV — Access and release | WO-11, WO-12 | Credentialed staging, hosted access, real hydration, failure recovery, tenant isolation |
+| V — Attribution and communication | WO-13, WO-15 | Seeded journeys pass in CI; the live WO-13 chains and WO-15 run in the staging pass |
 
 ## Acceptance scenarios (staging)
 

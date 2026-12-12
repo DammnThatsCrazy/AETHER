@@ -81,6 +81,9 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
                            (hard delete); cd_compliance_actions are legal retention
   agent_correlation_records correlation observations naming the subject and their key
                            index rows (hard delete); verdicts are legal retention
+  agent_communication_records agent communication observations naming the subject
+                           anywhere (sender, recipients, resolution) and their
+                           captured bodies (hard delete)
   activity_session_episodes the subject's person-session episodes (subject
                            ``user:<id>``, kind ``activity_session``), their
                            episode_session_index rows and the episode_source_event_index
@@ -152,6 +155,7 @@ SEMANTIC_FACTS_COMPONENT = "semantic_facts"
 AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
 FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
+AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
 SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
@@ -499,6 +503,10 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     clusters_v2 = await _delete_where(repo._clusters, tenant, ["canonical_entity_id"], ids)  # noqa: SLF001
     legacy_clusters = await _delete_where(IdentityClusterRepository(), tenant, ["entity_id"], ids)
     entities = await _delete_where(EntityRepository(), tenant, ["entity_id"], ids)
+    # WO-15: which tenant surfaces each erased entity spanned.
+    from tenancy.surfaces.identity_gate import EntitySurfaceRepository
+
+    entity_surfaces = await _delete_where(EntitySurfaceRepository(), tenant, ["canonical_entity_id"], ids)
 
     identity_edges = await _delete_where(
         repo._edges, tenant, ["source_entity_id", "target_entity_id"], ids  # noqa: SLF001
@@ -523,9 +531,11 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
                     "identity_signal_observations": observations},
         ),
         IDENTITY_SUBJECTS_COMPONENT: Receipt(
-            records_impacted=subjects + clusters_v2 + legacy_clusters + entities + subject_index,
+            records_impacted=(subjects + clusters_v2 + legacy_clusters + entities
+                              + subject_index + entity_surfaces),
             detail={"identity_subjects": subjects, "identity_clusters_v2": clusters_v2,
                     "identity_clusters": legacy_clusters, "entities": entities,
+                    "identity_entity_surfaces": entity_surfaces,
                     "dsr_subject_index": subject_index},
         ),
         GRAPH_EDGES_COMPONENT: Receipt(
@@ -2075,6 +2085,14 @@ async def erase_agent_correlation_plane(subject: ErasureSubject) -> dict[str, Re
         subject, AGENT_CORRELATION_COMPONENT, AGENT_CORRELATION_SPECS)
 
 
+async def erase_agent_communication_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Agent communication observations naming the subject and their captured bodies."""
+    from governance.consent.domain_erasure import AGENT_COMMUNICATION_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENT_COMMUNICATION_COMPONENT, AGENT_COMMUNICATION_SPECS)
+
+
 async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Risk assessments and signals (every source), recommendations with their
     feedback, outcomes, fraud and fleet hypotheses, exploration snapshots and
@@ -2287,6 +2305,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("agentic_observability", (AGENTIC_OBSERVABILITY_COMPONENT,), erase_agentic_observability_plane),
     ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
     ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
+    ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
     (
         "activity_session_episodes",

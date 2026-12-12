@@ -23,7 +23,7 @@ source_hashes:
   "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
   "services/api/repositories/graph_mutation_ledger.py": "sha256:e21bf715cd4d5fd1d0e1e0e4d2051a2f81b295946d3100d87cbec292370c1f13"
   "services/api/repositories/imports_repo.py": "sha256:6bdc0f6089e66d63b93456e5cf99b79653b896a338e3548f19551c48ae3c4f0e"
-  "services/api/shared/graph/graph.py": "sha256:455fee6db2e5a19392a8fd86e9084b41a5fe26291f139952a70a54ed1bce089d"
+  "services/api/shared/graph/graph.py": "sha256:95e06f238c2803ec4cb78e18b4a6ad534701bfaa157c66c35c04310723520f0a"
   "services/api/shared/graph/mutation_gateway.py": "sha256:69452d84207d19d028a52e087958df50e35b1ffdbfa3bc84ec6f0eba62700c9b"
 ---
 

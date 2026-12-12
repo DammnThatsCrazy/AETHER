@@ -1355,6 +1355,20 @@ def create_app() -> FastAPI:
     else:
         logger.info("Risk Overlays: disabled (set FEATURE_RISK_OVERLAYS=true to enable)")
 
+    if settings.tenant_surface_communication.tenant_surfaces_enabled:
+        from tenancy.surfaces.routes import router as tenant_surfaces_router
+        app.include_router(tenant_surfaces_router)
+        logger.info("Tenant surfaces: routes mounted (/v1/tenant-surfaces)")
+    else:
+        logger.info("Tenant surfaces: disabled (set FEATURE_TENANT_SURFACES=true to enable)")
+
+    if settings.tenant_surface_communication.agent_communications_enabled:
+        from actions.agent_communication.routes import router as agent_communication_router
+        app.include_router(agent_communication_router)
+        logger.info("Agent communication: routes mounted (/v1/agent-communications)")
+    else:
+        logger.info("Agent communication: disabled (set FEATURE_AGENT_COMMUNICATIONS=true to enable)")
+
     # ── Risk360 / Fraud360 intelligence-projection convergence (flag-gated) ──
     # Read-only projection planes over the shipped fraud/risk subsystems
     # (services/api/intelligence/risk360, services/api/intelligence/fraud360). Each plane's provider is registered

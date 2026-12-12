@@ -85,6 +85,17 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/observability/agent/correlation/tasks/{task_ref}/chain"): "attribution.task_chain.read",
     ("GET", "/v1/observability/agent/correlation/findings"): "attribution.findings.list",
     ("GET", "/v1/observability/agent/correlation/findings/{finding_id}"): "attribution.finding.read",
+    # WO-15 agent communication metadata reads. Never a body: the payload,
+    # render and translate routes are not named, nor are ingest, analysis runs,
+    # interpretation review or retention, so a CLI- or MCP-marked call to them
+    # is refused.
+    ("GET", "/v1/agent-communications/observations"): "communications.observations.list",
+    ("GET", "/v1/agent-communications/observations/{observation_id}"): "communications.observation.read",
+    ("GET", "/v1/agent-communications/observations/{observation_id}/detail"): "communications.message.read",
+    ("GET", "/v1/agent-communications/agents/{agent_entity_id}/contacts"): "communications.contacts.read",
+    ("GET", "/v1/agent-communications/runs/{run_id}"): "communications.run.read",
+    ("GET", "/v1/agent-communications/analysis"): "communications.analysis.read",
+    ("GET", "/v1/agent-communications/interpretations"): "communications.interpretations.list",
 }
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
@@ -833,6 +844,11 @@ def register_middleware(app: FastAPI) -> None:
         from governance.security.request_context import bind_current_request
         bind_current_request(request)
 
+        # Graph reads in this request return agent communication metadata only
+        # to a caller holding its permission (set again once authenticated).
+        from shared.graph.graph import set_communication_graph_access
+        set_communication_graph_access(False)
+
         # --- Auth (skip public paths) ---
         if not _is_public_path(route_template):
             try:
@@ -844,6 +860,11 @@ def register_middleware(app: FastAPI) -> None:
                 return JSONResponse(status_code=e.code.value, content=e.to_dict())
             request.state.tenant = context
             request.state.tenant_id = context.tenant_id
+            from shared.agent_communication.contracts import METADATA_PERMISSION
+            try:
+                set_communication_graph_access(bool(context.has_permission(METADATA_PERMISSION)))
+            except Exception:  # noqa: BLE001 - a context that cannot answer is a denial
+                set_communication_graph_access(False)
             platform_operator = await is_platform_operator(context.tenant_id)
             request.state.platform_operator = platform_operator
             # PR 2 route policy hook (observe by default; enforced mode denies

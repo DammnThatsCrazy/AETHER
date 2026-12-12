@@ -118,8 +118,14 @@ class CorrelationEngine:
         self._verdicts = verdicts or CorrelationVerdictRepository()
         self._projector = projector or GraphProjector()
 
-    async def ingest(self, obs: CorrelationObservation, *, provider: str, kind: str) -> IngestResult:
-        stored = await self._observations.save(obs, provider=provider, kind=kind)
+    async def ingest(
+        self, obs: CorrelationObservation, *, provider: str, kind: str,
+        tenant_surface: Optional[dict[str, Any]] = None,
+    ) -> IngestResult:
+        if tenant_surface is None:
+            stored = await self._observations.save(obs, provider=provider, kind=kind)
+        else:
+            stored = await self._observations.save(obs, provider=provider, kind=kind, tenant_surface=tenant_surface)
         result = IngestResult(observation_id=obs.observation_id, source_role=obs.source_role, duplicate=not stored)
         if not stored:
             if not await self._observations.is_correlated(obs.tenant_id, obs.observation_id):

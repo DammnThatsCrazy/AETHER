@@ -16,11 +16,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from shared.common.common import utc_now
+from shared.temporal.instant import coerce_utc_lenient
 from shared.logger.logger import get_logger, metrics
 
 from .baselines import PatternBaselineRepository
 from .contracts import (
-    KIND_NOVEL_MOTIF, KIND_TRAFFIC_ANOMALY, PATTERN_KINDS, VISIBLE_STATUSES, STATUS_DEPRECATED,
+    COMMUNICATION_KINDS, KIND_NOVEL_MOTIF, KIND_TRAFFIC_ANOMALY, PATTERN_KINDS, VISIBLE_STATUSES, STATUS_DEPRECATED,
     STATUS_PROMOTED,
 )
 from .detectors import DETECTORS
@@ -92,8 +93,10 @@ class PatternDiscoveryService:
                  graph_client: Optional[Any] = None,
                  ml_client: Optional[Any] = None,
                  viewer_state: Optional[Any] = None,
-                 notifier: Optional[Any] = None) -> None:
+                 notifier: Optional[Any] = None,
+                 communication_reader: Optional[Any] = None) -> None:
         self.registry = registry or PatternRegistryRepository()
+        self._communication_reader = communication_reader
         self.baselines = baselines or PatternBaselineRepository()
         self.feedback = feedback or PatternFeedbackRepository()
         self.runs = runs or PatternDiscoveryRunRepository()
@@ -125,11 +128,41 @@ class PatternDiscoveryService:
         return rows[:max_events], {"store": "ok", "rows": min(len(rows), max_events), "truncated": truncated,
                                    "window_hours": window_hours, "since": since, "limit": max_events}
 
+    async def _read_communications(self, tenant_id: str, limit: int,
+                                   window_hours: int) -> tuple[list[dict], dict[str, Any]]:
+        """Stored agent communication metadata (WO-15) inside the run's window, when that intake is on.
+
+        The same ``window_hours`` cutoff as the event read applies, so a quiet
+        tenant's old messages are not reported as current behaviour."""
+        from config.settings import settings
+
+        if not settings.tenant_surface_communication.agent_communications_enabled:
+            return [], {"store": "disabled"}
+        try:
+            from actions.agent_communication.store import AgentCommunicationObservationRepository
+
+            reader = self._communication_reader or AgentCommunicationObservationRepository()
+            since_iso = (datetime.now(timezone.utc) - timedelta(hours=window_hours)).isoformat()
+            # The window is applied inside the bounded read, newest messages
+            # first by event time, so imported history never crowds out current evidence.
+            rows = await reader.list_for_tenant(tenant_id, limit=limit, since=since_iso)
+        except Exception as exc:  # noqa: BLE001 - an unavailable store is reported, not hidden
+            logger.warning("pattern_discovery.communication_read_failed",
+                           extra={"tenant_id": tenant_id, "error_type": type(exc).__name__})
+            return [], {"store": "unavailable", "error_type": type(exc).__name__}
+        since = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+        inside = [r for r in rows if (at := coerce_utc_lenient(r.get("occurred_at"))) is not None and at >= since]
+        return inside, {"store": "ok", "rows": len(inside), "outside_window": len(rows) - len(inside),
+                        "truncated": len(rows) >= limit, "window_hours": window_hours,
+                        "since": since.isoformat()}
+
     # ── Discovery run ────────────────────────────────────────────────────────
     async def run(self, tenant_id: str, *, window_hours: Optional[int] = None,
                   max_events: Optional[int] = None, kinds: Optional[list[str]] = None,
                   events: Optional[list[dict]] = None, edges: Optional[list[dict]] = None,
-                  include_store: bool = True, requested_by: Optional[str] = None) -> dict[str, Any]:
+                  include_store: bool = True, requested_by: Optional[str] = None,
+                  communications: Optional[list[dict]] = None,
+                  communication_allowed: bool = True) -> dict[str, Any]:
         cfg = _config()
         window_hours = window_hours or cfg.window_hours
         max_events = max_events or cfg.max_events
@@ -161,11 +194,23 @@ class PatternDiscoveryService:
         else:
             coverage["ml"] = {"status": "disabled"}
 
+        comm_rows = [r for r in (communications or []) if r.get("tenant_id") == tenant_id]
+        if not communication_allowed:
+            # A caller without ``agent_behavior`` neither reads communication
+            # metadata nor creates patterns from it; those kinds are unmeasured.
+            comm_rows = []
+            coverage["communications"] = {"store": "not_authorized", "rows": 0}
+        elif communications is None and include_store and (not kinds or set(kinds) & COMMUNICATION_KINDS):
+            comm_rows, coverage["communications"] = await self._read_communications(tenant_id, max_events, window_hours)
+        else:
+            coverage["communications"] = {"store": "inline" if communications is not None else "skipped",
+                                          "rows": len(comm_rows)}
+
         prior = [r for r in await self.registry.scan(tenant_id, limit=2_000)
                  if r.get("status") not in (STATUS_DEPRECATED, "duplicate", "benign")]
         result = run_discovery(tenant_id, rows, baseline=baseline, feedback=feedback, edges=graph_edges,
                                kinds=kinds, run_id=run_id, extraction=extraction,
-                               ml_window_scores=ml_scores, prior_patterns=prior)
+                               ml_window_scores=ml_scores, prior_patterns=prior, communications=comm_rows)
 
         saved: list[dict[str, Any]] = []
         merged = 0
@@ -195,6 +240,10 @@ class PatternDiscoveryService:
             unmeasured.add(KIND_TRAFFIC_ANOMALY)
         if (coverage.get("graph") or {}).get("graph") == "unavailable":
             unmeasured.add(KIND_NOVEL_MOTIF)
+        # Communication kinds are measured only when their observations were read
+        # (or supplied inline); a disabled or failed read leaves their patterns as they are.
+        if (coverage.get("communications") or {}).get("store") not in ("ok", "inline"):
+            unmeasured |= COMMUNICATION_KINDS
         # A cycle search cut short by its budget did not visit every component,
         # so a motif missing from this run may simply not have been searched.
         if ((result.stats.get("detectors") or {}).get("motifs") or {}).get("cycles_truncated"):
@@ -213,17 +262,39 @@ class PatternDiscoveryService:
                 deprecated += 1
         baseline_updated = False
         window_end = result.stats.get("window_end")
+        peers = result.baseline_delta.get("agent_peer_pairs")
+        learned_now = set(peers or []) - set(baseline.get("agent_peer_pairs") or [])
+
+        def merge_peers(current: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+            # Fold only the pairs this run learned into the pairs stored now, so
+            # a pair removed meanwhile (subject erasure) is not written back
+            # from this run's start-of-run copy.
+            if peers is not None:
+                from .detectors.communications import MAX_PEER_PAIRS
+
+                out["agent_peer_pairs"] = sorted(set(current.get("agent_peer_pairs") or []) | learned_now)[-MAX_PEER_PAIRS:]
+            return out
+
         if rows and window_end and _advances(baseline.get("last_window_end"), window_end, window_hours):
             def fold(current: dict[str, Any]) -> dict[str, Any]:
                 out = result.apply_to_baseline(current)
                 out["last_window_end"] = window_end
-                return out
+                return merge_peers(current, out)
 
             await self.baselines.save(tenant_id, fold)
             baseline_updated = True
         elif rows:
             coverage["baseline"] = {"status": "skipped_overlapping_window",
                                     "last_window_end": baseline.get("last_window_end"), "window_end": window_end}
+        # Learned peer pairs are a set (seen ∪ now), safe to fold on any run that
+        # read communications, including one with no events: otherwise a
+        # communication-only tenant never learns and re-reports every contact.
+        if not baseline_updated and peers is not None and learned_now:
+            def fold_peers(current: dict[str, Any]) -> dict[str, Any]:
+                return merge_peers(current, dict(current))
+
+            await self.baselines.save(tenant_id, fold_peers)
+            coverage["baseline_peer_pairs"] = {"status": "saved", "pairs": len(peers)}
 
         by_status: dict[str, int] = {}
         for r in saved:

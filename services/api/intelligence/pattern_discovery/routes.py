@@ -53,7 +53,7 @@ from .contracts import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from .registry import LifecycleError
+from .registry import LifecycleError, communication_visible, set_communication_visibility
 
 
 class SeenRequest(BaseModel):
@@ -91,8 +91,21 @@ def _tenant(request: Request, permission: str) -> tuple[str, str]:
     ):
         raise ForbiddenError("Tenant account is suspended")
     tenant.require_permission(permission)
+    # Patterns derived from agent communication metadata are visible only to a
+    # caller holding ``agent_behavior``, as on the communication routes.
+    set_communication_visibility(_communication_allowed(tenant))
     actor = getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None) or f"tenant:{tenant_id}"
     return tenant_id, str(actor)
+
+
+def _communication_allowed(tenant: Any) -> bool:
+    from shared.agent_communication.contracts import METADATA_PERMISSION
+
+    check = getattr(tenant, "has_permission", None)
+    try:
+        return bool(check(METADATA_PERMISSION)) if callable(check) else False
+    except Exception:  # noqa: BLE001 - an unreadable grant is no grant
+        return False
 
 
 def _operator(request: Request) -> str:
@@ -124,6 +137,7 @@ async def _run(tenant_id: str, body: DiscoveryRunRequest, actor: str) -> dict:
     return await get_service().run(
         tenant_id, window_hours=body.window_hours, max_events=body.max_events, kinds=body.kinds,
         events=body.events, edges=body.edges, include_store=body.include_store, requested_by=actor,
+        communication_allowed=communication_visible(),
     )
 
 

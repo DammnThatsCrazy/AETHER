@@ -550,7 +550,6 @@ tests/unit/test_ops_readiness_operator_tenants.py
 tests/unit/test_pattern_discovery_contract_parity.py
 tests/unit/test_pilot_staging_contract.py
 tests/unit/test_processes.py
-tests/unit/test_product_360_surface_catalog.py
 tests/unit/test_production_lead_intake.py
 tests/unit/test_profile360_canonical_activity_as_of.py
 tests/unit/test_prune_auth0_mcp_clients.py

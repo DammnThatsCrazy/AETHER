@@ -124,6 +124,8 @@ class ReadinessSources:
     surfaces: tuple[Mapping[str, Any], ...] = ()
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
     launch: Optional[LaunchSource] = None
+    #: WO-15: returns the tenant-surfaces block, or None when the feature is off.
+    tenant_surfaces: Optional[Callable[[str], Awaitable[Optional[Mapping[str, Any]]]]] = None
 
 
 def _stage(stage_id: str, state: str, evidence: Mapping[str, Any] | None = None,
@@ -340,7 +342,14 @@ async def build_readiness(tenant_id: str, sources: ReadinessSources) -> dict[str
     checks = compose_launch_checks(launch, stages, surfaces_out)
     if failures and not any(b.startswith("source_unavailable:launch_checks") for b in blocking):
         blocking.extend(f for f in failures if f.startswith("source_unavailable:launch_checks"))
-    return {
+    surfaces_block = None
+    if sources.tenant_surfaces is not None:
+        surfaces_failures: list[str] = []
+        surfaces_block = await _safe("tenant_surfaces", sources.tenant_surfaces(tenant_id), surfaces_failures)
+        blocking.extend(surfaces_failures)
+        if surfaces_block:
+            blocking.extend(f"tenant_surfaces:{b['code']}" for b in surfaces_block.get("blockers") or [])
+    out = {
         "tenant_id": tenant_id,
         "computed_at": now.isoformat(),
         "overall": overall,
@@ -354,6 +363,9 @@ async def build_readiness(tenant_id: str, sources: ReadinessSources) -> dict[str
         "surfaces": surfaces_out,
         "blocking_reasons": blocking,
     }
+    if surfaces_block is not None:
+        out["tenant_surfaces"] = dict(surfaces_block)
+    return out
 
 
 def compose_launch_checks(launch: Optional[Mapping[str, Any]], stages: list[dict[str, Any]],
@@ -462,7 +474,14 @@ def default_sources() -> ReadinessSources:
         presence=postgres_presence,
         surfaces=tuple(PRODUCT_360_SURFACE_DEFINITIONS.values()),
         launch=_recorded_launch_checks,
+        tenant_surfaces=_tenant_surfaces,
     )
+
+
+async def _tenant_surfaces(tenant_id: str) -> Optional[Mapping[str, Any]]:
+    from tenancy.surfaces.readiness import tenant_surfaces_readiness
+
+    return await tenant_surfaces_readiness(tenant_id)
 
 
 async def _recorded_launch_checks(tenant_id: str) -> Mapping[str, Any]:

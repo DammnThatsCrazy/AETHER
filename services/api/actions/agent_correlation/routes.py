@@ -189,6 +189,25 @@ class ReviewFindingRequest(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+def _communication_allowed(request: Request) -> bool:
+    """Whether the caller holds ``agent_behavior``, the permission the agent
+    communication routes require for the same metadata a finding can carry."""
+    from shared.agent_communication.contracts import METADATA_PERMISSION
+
+    tenant = getattr(request.state, "tenant", None)
+    check = getattr(tenant, "has_permission", None)
+    try:
+        return bool(check(METADATA_PERMISSION)) if callable(check) else False
+    except Exception:  # noqa: BLE001 - an adapter that refuses is a denial
+        return False
+
+
+def _visible(finding: dict[str, Any], allowed: bool) -> dict[str, Any]:
+    from actions.agent_attribution.finding import redact_communication
+
+    return finding if allowed else redact_communication(finding)
+
+
 @router.post(f"{PREFIX}/findings")
 async def open_suspicious_activity_finding(body: OpenFindingRequest, request: Request) -> dict[str, Any]:
     """Compose a finding from lineage, the timeline and Risk360 signals. No verdict."""
@@ -197,12 +216,14 @@ async def open_suspicious_activity_finding(body: OpenFindingRequest, request: Re
 
     require_permission(request, "write")
     tenant = request.state.tenant
+    allowed = _communication_allowed(request)
     try:
-        return await open_finding(
+        return _visible(await open_finding(
             active_tenant_id(request), body.principal_entity_id,
             opened_by=getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None) or "api_key",
             timeline_reads=GovernedTimelineReads(correlation=get_service()),
-        )
+            communication_allowed=allowed,
+        ), allowed)
     except FindingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -215,7 +236,9 @@ async def list_suspicious_activity_findings(
 
     require_permission(request, "read")
     principal = (principal_entity_id or "").strip() or None
-    return {"items": await list_findings(active_tenant_id(request), principal_entity_id=principal)}
+    allowed = _communication_allowed(request)
+    return {"items": [_visible(f, allowed) for f in
+                      await list_findings(active_tenant_id(request), principal_entity_id=principal)]}
 
 
 @router.get(f"{PREFIX}/findings/{{finding_id}}")
@@ -226,7 +249,7 @@ async def get_suspicious_activity_finding(finding_id: str, request: Request) -> 
     finding = await get_finding(active_tenant_id(request), finding_id)
     if finding is None:
         raise HTTPException(status_code=404, detail="unknown finding")
-    return finding
+    return _visible(finding, _communication_allowed(request))
 
 
 @router.post(f"{PREFIX}/findings/{{finding_id}}/review")
@@ -242,10 +265,10 @@ async def review_suspicious_activity_finding(
         # A conclusion must name who made it, so an API key cannot record one.
         raise HTTPException(status_code=403, detail="a review requires an authenticated user")
     try:
-        return await review_finding(
+        return _visible(await review_finding(
             active_tenant_id(request), finding_id, conclusion=body.conclusion, reviewer=reviewer,
             evidence_refs=body.evidence_refs, note=body.note,
-        )
+        ), _communication_allowed(request))
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="unknown finding") from exc
     except FindingError as exc:

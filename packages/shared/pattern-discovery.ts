@@ -26,6 +26,10 @@ export const PATTERN_KINDS = [
   'agent_spawn_anomaly',
   'agent_tool_signature',
   'agent_interaction_cluster',
+  'agent_opaque_exchange',
+  'agent_new_peer_contact',
+  'agent_message_fanout',
+  'agent_shared_resource_chain',
   'traffic_anomaly',
   'cross_domain',
 ] as const;
@@ -45,6 +49,10 @@ export const PATTERN_CONFIDENCE_CAPS: Readonly<Record<PatternKind, number>> = {
   agent_spawn_anomaly: 0.7,
   agent_tool_signature: 0.75,
   agent_interaction_cluster: 0.75,
+  agent_opaque_exchange: 0.6,
+  agent_new_peer_contact: 0.55,
+  agent_message_fanout: 0.6,
+  agent_shared_resource_chain: 0.65,
   traffic_anomaly: 0.6,
   cross_domain: 0.85,
 };

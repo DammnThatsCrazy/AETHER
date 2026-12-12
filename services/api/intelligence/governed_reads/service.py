@@ -197,10 +197,20 @@ async def graph_changes(tenant_id: str, subject_id: str, *, since_offset: Option
                 "subject_id": subject_id, "state": "degraded", "changes": [],
                 "limitations": [f"ledger_unavailable:{type(exc).__name__}"]}
     page = rows[:limit]
+    from shared.graph.graph import communication_graph_access
+
+    # Edges projected from agent communication (and shared-resource vertices)
+    # need ``agent_behavior``, as on every other graph read: without it their
+    # ledger rows, which name both ends and the observation, are left out.
+    hide_communication = not communication_graph_access()
     changes = []
+    withheld = 0
     for row in page:
-        change = {k: row.get(k) for k in _CHANGE_FIELDS if row.get(k) is not None}
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        if hide_communication and _is_communication_change(payload):
+            withheld += 1
+            continue
+        change = {k: row.get(k) for k in _CHANGE_FIELDS if row.get(k) is not None}
         structure = {k: payload[k] for k in _STRUCTURE_KEYS if isinstance(payload.get(k), (str, int))}
         if structure:
             change["structure"] = structure
@@ -210,8 +220,18 @@ async def graph_changes(tenant_id: str, subject_id: str, *, since_offset: Option
         "subject_id": subject_id, "state": "available" if changes else "empty",
         "changes": changes,
         "next_since_offset": page[-1].get("ledger_offset") if len(rows) > limit and page else None,
-        "limitations": ["structure_only_no_payloads"],
+        "limitations": ["structure_only_no_payloads"]
+        + (["agent_communication_withheld"] if withheld else []),
     }
+
+
+def _is_communication_change(payload: dict[str, Any]) -> bool:
+    from shared.graph.graph import COMMUNICATION_PROVENANCE, VertexType
+
+    props = payload.get("properties") if isinstance(payload.get("properties"), dict) else {}
+    return (props.get("provenance") == COMMUNICATION_PROVENANCE
+            or payload.get("provenance") == COMMUNICATION_PROVENANCE
+            or payload.get("vertex_type") == VertexType.SHARED_RESOURCE)
 
 
 __all__ = ["connection_detail", "coverage_gaps", "graph_changes", "lineage_traversal", "source_health"]

@@ -40,6 +40,11 @@ from shared.common.common import (
 )
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
+from tenancy.surfaces.assignment import (
+    propose_from_ingestion,
+    registry_for_ingestion,
+    stamp_tenant_surface,
+)
 from dependencies.providers import get_producer, get_registry
 
 from ingestion.ingestion.generated_registry import (
@@ -566,6 +571,8 @@ async def ingest_events(
     sent_at_effective = sent_at if sent_at is not None else received_at
     batch_id = str(uuid.uuid4())
     registry = get_registry()
+    # WO-15: one tenant surface registry read per batch (None when the flag is off).
+    surface_registry = await registry_for_ingestion(tenant_id)
 
     results: list[EventResult] = []
     accepted_events: list[Event] = []
@@ -634,6 +641,7 @@ async def ingest_events(
             _apply_agent_protocol_identity(normalized)
             _apply_device_integrity(normalized, tenant_id)
             namespace = _stamp_identity_namespace(normalized, tenant_id, declared_site)
+            stamp_tenant_surface(normalized, surface_registry, at=received_dt, declared_site=declared_site)
             _attach_observation_envelope(
                 normalized, batch_id=batch_id, tenant_id=tenant_id,
                 source_provider=sdk_source_provider(credential_platform),
@@ -683,6 +691,9 @@ async def ingest_events(
         from ingestion.sdk_distribution.install_verifier import schedule_install_projection
 
         schedule_install_projection(tenant_id, accepted_raw, declared_site)
+        # WO-15: a bound site key no surface has held becomes a proposal.
+        await propose_from_ingestion(tenant_id, surface_registry, declared_site=declared_site,
+                                     credential_platform=credential_platform, at=received_dt)
 
     # ── Atomic idempotency claim AFTER Bronze write, BEFORE bus publish ───
     # Build a lookup from event_id → index in results so we can update in-place.
@@ -864,6 +875,7 @@ async def _ingest_batch_v2(
 
     metrics.increment("ingestion_batch_received_total", labels={"tenant_id": tenant.tenant_id})
     metrics.increment("ingestion_v2_batch_received_total", labels={"tenant_id": tenant.tenant_id})
+    surface_registry = await registry_for_ingestion(str(tenant.tenant_id))
 
     granted_consents: frozenset[str] = frozenset(body.consents or [])
 
@@ -939,6 +951,7 @@ async def _ingest_batch_v2(
         _apply_agent_protocol_identity(normalized)
         _apply_device_integrity(normalized, str(tenant.tenant_id))
         namespace = _stamp_identity_namespace(normalized, tenant.tenant_id, declared_site)
+        stamp_tenant_surface(normalized, surface_registry, at=received_dt, declared_site=declared_site)
         # Keep the transactional path on the same additive Envelope-B adoption
         # contract as V1; the default-off flag preserves existing payloads.
         _attach_observation_envelope(
@@ -1026,6 +1039,10 @@ async def _ingest_batch_v2(
 
             schedule_install_projection(
                 tenant.tenant_id, accepted_payloads, declared_site
+            )
+            await propose_from_ingestion(
+                str(tenant.tenant_id), surface_registry, declared_site=declared_site,
+                credential_platform=getattr(tenant, "credential_platform", None), at=received_dt,
             )
 
     n_accepted = sum(1 for r in results if r.status == "accepted")

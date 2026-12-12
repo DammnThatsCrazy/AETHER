@@ -80,11 +80,11 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:e42f43f416eb136ffe0175c5b9a120d8975bc609e129546ccc3815fd58a39186"
+  "packages/shared/": "sha256:72b36507b5e7028efa3926d5c80947bb70c3a64286fcff0724cfd09af9896eec"
   "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
-  "services/api/actions/agent/agent360_provider.py": "sha256:533f044b36a33975d2a9e5e377c224f5be134ae9c54d8a9d7f810873ede7ccff"
+  "services/api/actions/agent/agent360_provider.py": "sha256:87cd182b1144e25ce44844bb28379ea2271e03804fac3500b25caab57db51a89"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:cfab337cac3edbc5bade51dd31c5b7cdcaafbffc47e355b590358922b866a8a3"
+  "services/api/actions/agent/execution360_provider.py": "sha256:142db575849246723171feba333f3f18eac956156f4566ce9d939b09beda9b8d"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -97,7 +97,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:7420c779effeb5676413922fb3f8e2bc2503192ef556b795ee2b36667166c788"
+  "services/api/config/settings.py": "sha256:c5af1b3d74d37238cdf4cfa063996cf86f92dbabec36c810fc600d4dd3dbe02d"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
@@ -105,16 +105,16 @@ source_hashes:
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/provider.py": "sha256:0cffeb81d635bf32c17af71e2050cd6cd19354f19ad30cd365a62b633b33891c"
+  "services/api/intelligence/risk360/provider.py": "sha256:bd4b6bafce84966a8945ce8f5c9c707a29f8c070590ef3e7dbbce45d6d1fa845"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
-  "services/api/journeys/communication360/provider.py": "sha256:1e236169f665fa2da54b3e76fd892699380ee7b70d939de56d8b533dbb2f4b02"
+  "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:43dc517c0c733dd980915f4308f8150cafefbfc89e3baaf68e2bf0ac2d044732"
-  "services/api/middleware/middleware.py": "sha256:0b15e9afd4be93d37db19c8ce1663eac36a9aed9699e0cc34423fc6e7b02a5d3"
+  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
+  "services/api/middleware/middleware.py": "sha256:35c6cdb2870898e705c7978f9aaa29dd36f3ce52953e5d77935b69397198c93a"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:d2ae5b8587e050b25ce2a60c433b9d610db0f8bc211f2a8da36d4eb0ab35b201"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
@@ -224,6 +224,11 @@ brings gets exactly four named reads (`attribution.timeline`,
 existing agent correlation `GET` routes. The kit offers no write to that graph,
 so CLI- or MCP-marked calls to open or review a finding, register a task or
 report an observation are refused (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+For WO-15 agent communication it gets seven metadata reads
+(`communications.observations`, `.observation`, `.message`, `.contacts`,
+`.run`, `.analysis`, `.interpretations`). No body, translation, ingest,
+analysis run, review or retention is offered, and those calls are refused the
+same way.
 Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,
 `0` disables) beneath the tenant burst limit; a capped call returns 429 and is
@@ -643,6 +648,29 @@ Canonical contract plane (single source of truth, codegen twins via
 | Spine registry | `packages/shared/contracts/spine-registry.json` | `packages/shared/spine-registry.ts` (exported from `packages/shared/index.ts` beside the ADR-011 D3 envelope); `shared/spine/generated_spine_registry.py`; `docs/_generated/spine-registry-table.md`. Each spine row carries a 14-item conformance vocabulary that lives in-registry ([ADR-011](decisions/ADR-011-spine-composition-kernel.md)) |
 | Semantic core (Semantic Spine 1) | `packages/shared/contracts/semantic-core-registry.json` | `packages/shared/semantic-core.ts` (exported from `packages/shared/index.ts`); `shared/semantic/generated_registry.py`; `docs/_generated/semantic-core-table.md`. Entity kinds, actor kinds, actions, fields, curated source bindings and the derivation rules that expand bindings for every other active SDK event type, behind `SemanticFact` ([Semantic Core](SEMANTIC-CORE.md)) |
 
+Two WO-15 contracts are hand-bound rather than generated. A test
+(`tests/unit/test_wo15_contracts.py`) fails if a binding and its JSON source
+disagree:
+
+* `packages/shared/contracts/tenant-surface-registry.json` is bound by
+  `shared/tenant_surfaces/contracts.py`. It defines:
+  * the registry entry (kind, `live`/`test` environment, dated identifiers);
+  * the `context.tenant_surface` assignment (status, the matched rule in the
+    precedence provider source account > app ID > SDK key > page host, and the
+    mapping version);
+  * `cross_surface_allowed`, which is blocked by default, checked per pair
+    and per operation, and never transitive.
+* `packages/shared/contracts/agent-communication-vocabulary.json` is bound by
+  `shared/agent_communication/contracts.py`. It defines:
+  * the agent-to-agent observation fields (channel, transport, payload kind,
+    and `decode_state` with a required `opaque_reason`);
+  * the three rendering layers;
+  * the structural fingerprint;
+  * the activity / authority / coverage triple.
+
+Both features sit behind `FEATURE_TENANT_SURFACES` and
+`FEATURE_AGENT_COMMUNICATIONS`.
+
 ### Intelligence projection plane
 
 A **360** is an intelligence projection over canonical Aether truth — it is
@@ -662,6 +690,24 @@ for non-agent subjects; for a canonical Agent it resolves source agent refs only
 through the tenant-admin deployment identity binding and reports
 agent-selected, executed and influenced totals per currency, `reported` until a
 rail confirms them. No active binding is `unknown`, not `empty`.
+Agent 360, Execution 360 and Communication 360 add agent ↔ agent
+communication to their `interactions` section as `agentToAgent`. Agent 360
+shows peers, channels, decode states and swarms, joined through the canonical
+Agent id. Execution 360 shows the run's ordered messages and tool calls (only
+those inside the request's `timeRange` when one is set; none for an `asOf` or
+unsatisfiable window), and
+Communication 360 shows one message's detail. All three are metadata only and
+`disabled` while `FEATURE_AGENT_COMMUNICATIONS` is off. The frame runtime
+derives an `agent_communication` read authorization for each of these
+projections from the caller's `agent_behavior` permission on the same tenant
+(`RequestAccessPolicyEvaluator.evaluate_agent_communication_read`). Without it
+the view is `suppressed` with no evidence or claims, and no communication row
+is read. A view that cites
+evidence lifts an empty target section so the frame shows it (a degraded one
+stays degraded), and one observation-only `agent_communication_observed` claim
+routes its evidence to the required slots (Communication 360
+`message_inventory` / `evidence_trace`, Execution 360 `inputs_outputs` /
+`tool_calls`).
 `implementationState` is repo metadata describing
 
 how far a projection has been converged onto the plane (`in_flight` = an
@@ -1928,6 +1974,8 @@ Three additive service modules mount conditionally via `main.py` behind feature 
 | `services/api/value/flow_trace` | `FEATURE_FLOW_TRACE` | `/v1/flow-trace` |
 | `services/api/graph/risk_overlay` | `FEATURE_RISK_OVERLAYS` | `/v1/risk-overlays` |
 | `services/api/intelligence/pattern_discovery` | `AETHER_PATTERN_DISCOVERY_ENABLED` | `/v1/intelligence/patterns`, `/v1/kyber/patterns` |
+| `services/api/tenancy/surfaces` | `FEATURE_TENANT_SURFACES` | `/v1/tenant-surfaces` |
+| `services/api/actions/agent_communication` | `FEATURE_AGENT_COMMUNICATIONS` | `/v1/agent-communications` |
 
 These services are fully additive — they add no startup overhead when their flags are disabled. They share the graph client, event producer, and investigation repository with existing services. The `FraudIntelligenceConfig` dataclass in `config/settings.py` owns the fraud-intelligence flags and tuning parameters (`max_network_depth`, `max_flow_trace_hops`).
 

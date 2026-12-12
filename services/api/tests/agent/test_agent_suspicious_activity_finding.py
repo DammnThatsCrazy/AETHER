@@ -362,3 +362,91 @@ async def test_a_capped_signal_agent_set_is_disclosed(monkeypatch):
     monkeypatch.setattr(F, "MAX_ITEMS", F.MAX_AGENTS + 10)
     finding = await _open(monkeypatch, lineage=_Lineage(many), signals=[_SIGNAL])
     assert finding["source_completeness"]["risk_signals"] == "partial:agent_cap"
+
+
+_COMM_SNAPSHOT = {
+    "dark_channels": [{"sender": "a", "recipient": "b", "messages": 3, "opaque_reasons": {"encrypted": 3},
+                       "sender_agent_entity_id": AGENT, "recipient_agent_entity_id": "agent-b",
+                       "observation_ids": ["d1", "d2", "d3"]}],
+    "contacts": [],
+}
+
+
+class _CommReader:
+    def __init__(self):
+        self.calls = 0
+
+    async def latest(self, tenant_id):
+        self.calls += 1
+        return dict(_COMM_SNAPSHOT)
+
+
+@pytest.mark.asyncio
+async def test_communication_is_read_only_for_a_caller_holding_agent_behavior(monkeypatch):
+    _patch_timeline(monkeypatch, _rows())
+    kwargs = dict(opened_by="user-1", timeline_reads=object(), lineage_service=_Lineage(_lineage_read()),
+                  signal_repo=_Signals([_SIGNAL]), repo=_Repo())
+    allowed_reader, denied_reader = _CommReader(), _CommReader()
+    allowed = await F.open_finding(TENANT, PERSON, communication_reader=allowed_reader, **kwargs)
+    assert allowed_reader.calls == 1
+    assert "unexplained_opaque_exchange" in {o["kind"] for o in allowed["observations"]}
+    denied = await F.open_finding(TENANT, PERSON, communication_reader=denied_reader,
+                                  communication_allowed=False, **kwargs)
+    assert denied_reader.calls == 0
+    assert denied["source_completeness"]["agent_communication"] == "not_authorized"
+    assert not {o["kind"] for o in denied["observations"]} & F.COMMUNICATION_OBSERVATION_KINDS
+
+
+def test_stored_communication_observations_are_hidden_from_a_caller_without_agent_behavior(monkeypatch):
+    client, base = _route_client(monkeypatch, _RouteTenant(user_id="user-1"))
+    finding = F.build_finding(tenant_id=TENANT, principal_entity_id=PERSON, timeline={"rows": []}, lineage=None,
+                              signals_by_agent={AGENT: [_SIGNAL]},
+                              completeness={"agent_communication": "available"}, communication=_COMM_SNAPSHOT)
+    finding.update({"id": "asaf_comm", "finding_id": "asaf_comm", "opened_at": "2026-12-01T00:00:00Z"})
+    F.SuspiciousActivityFindingRepository().rows["asaf_comm"] = finding
+
+    seen = client.get(f"{base}/findings/asaf_comm").json()
+    assert seen["source_completeness"]["agent_communication"] == "not_authorized"
+    assert seen["communication_redacted"] is True
+    kinds = {o["kind"] for o in seen["observations"]}
+    assert kinds and not kinds & F.COMMUNICATION_OBSERVATION_KINDS
+    hidden = {o["observation_id"] for o in finding["observations"]
+              if o["kind"] in F.COMMUNICATION_OBSERVATION_KINDS}
+    assert all(not set(h["supporting_observations"]) & hidden for h in seen["competing_hypotheses"])
+    listed = client.get(f"{base}/findings").json()["items"]
+    assert all(not {o["kind"] for o in f["observations"]} & F.COMMUNICATION_OBSERVATION_KINDS for f in listed)
+
+    client, base = _route_client(monkeypatch, _RouteTenant(user_id="user-1",
+                                                           perms=("read", "write", "admin", "agent_behavior")))
+    F.SuspiciousActivityFindingRepository().rows["asaf_comm"] = finding
+    full = client.get(f"{base}/findings/asaf_comm").json()
+    assert "unexplained_opaque_exchange" in {o["kind"] for o in full["observations"]}
+
+
+async def test_agent_communication_is_listed_as_disabled_when_its_feature_is_off(monkeypatch):
+    from dataclasses import replace
+
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "tenant_surface_communication",
+                        replace(settings.tenant_surface_communication, agent_communications_enabled=False))
+    finding = await _open(monkeypatch)
+    assert finding["source_completeness"]["agent_communication"] == "disabled"
+
+
+async def test_agent_communication_is_listed_as_not_analysed_when_on_with_no_analysis(monkeypatch):
+    from dataclasses import replace
+
+    from config.settings import settings
+
+    class _NoAnalysis:
+        async def latest(self, tenant_id):
+            return None
+
+    monkeypatch.setattr(settings, "tenant_surface_communication",
+                        replace(settings.tenant_surface_communication, agent_communications_enabled=True))
+    _patch_timeline(monkeypatch, _rows())
+    finding = await F.open_finding(TENANT, PERSON, opened_by="user-1", timeline_reads=object(),
+                                   lineage_service=_Lineage(_lineage_read()), signal_repo=_Signals([]),
+                                   repo=_Repo(), communication_reader=_NoAnalysis())
+    assert finding["source_completeness"]["agent_communication"] == "not_analysed"

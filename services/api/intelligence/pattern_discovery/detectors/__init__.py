@@ -8,7 +8,9 @@ from ..contracts import (
     KIND_BEHAVIORAL_COHORT, KIND_LOCKSTEP, KIND_NOVEL_MOTIF, KIND_OUTLIER, KIND_SCHEMA_DRIFT,
     KIND_SEQUENCE, KIND_SHARED_ATTRIBUTE, KIND_TEMPORAL_BURST, KIND_SEGMENT_SHIFT, KIND_AGENT_SPAWN,
     KIND_AGENT_TOOL_SIGNATURE, KIND_AGENT_INTERACTION, KIND_TRAFFIC_ANOMALY,
+    KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT, KIND_AGENT_RESOURCE_CHAIN,
 )
+from .communications import detect_communications
 from .agents import detect_agents
 from .ml_windows import detect_traffic_anomalies, window_features
 from .segments import detect_segment_shifts
@@ -35,6 +37,8 @@ DETECTORS: dict[str, tuple[Callable[[DiscoveryFrame], DetectorOutput], frozenset
     "segments": (detect_segment_shifts, frozenset({KIND_SEGMENT_SHIFT})),
     "agents": (detect_agents, frozenset({KIND_AGENT_SPAWN, KIND_AGENT_TOOL_SIGNATURE, KIND_AGENT_INTERACTION})),
     "ml_windows": (detect_traffic_anomalies, frozenset({KIND_TRAFFIC_ANOMALY})),
+    "communications": (detect_communications, frozenset({KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER,
+                                                         KIND_AGENT_FANOUT, KIND_AGENT_RESOURCE_CHAIN})),
 }
 
 __all__ = [

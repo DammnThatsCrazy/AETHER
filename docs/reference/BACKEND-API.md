@@ -44,20 +44,20 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:3f827d4c28549711a9f61ed64d26420d8784ec8d618dd088693bf92ad4fc50af"
+  "services/api/actions/": "sha256:390cda1972236e5887bb81b3049ebd20d632d2481be1f81dfeb6d42bff6dedd2"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:9aaf66a59f79c33cd902330ebd9302dbf28121e37df598e4c8d69fe1cd128812"
-  "services/api/governance/": "sha256:42584ec839591bcddea2f70dc72e444a4c11945ea871bf268823da322f36c7bc"
-  "services/api/graph/": "sha256:b5c81897d9ea8c80fe41734582d3409242f5e82a018df1f973a9267deebcd573"
-  "services/api/identity/": "sha256:c4afc9588204f581a8a6d629d826061e2d41999cd1636f5b265dfb7f2a84b3d3"
-  "services/api/ingestion/": "sha256:7b92f0fa18c2c666b5e1a1f20da2d87fbf965faeabbe6e81a3f36029d0ad810e"
-  "services/api/intelligence/": "sha256:08f05d7b19436efdb0fb9dc5d13910ed1613c8bf9524c3e19736b3dd75a6c955"
-  "services/api/journeys/": "sha256:214d7aa53b2b19b07069fcb59526827b684fc85234c00ed73bbaed5ee4564e7c"
+  "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
+  "services/api/governance/": "sha256:13d464b70b2529962252293da8b229dc1a782f51e05d7fc5f592cc42db697865"
+  "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
+  "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
+  "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
+  "services/api/intelligence/": "sha256:0864f9ea6fec329cd2966202a4eae08b15d79b88881da114bb235da96c0edad3"
+  "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:4ec91916ba907d7b1f43764e2f630c0dce0ea3034495e94985fd0f7c478a2b33"
+  "services/api/tenancy/": "sha256:897475fb9fdc528fad116c66024ee644ca057eb44828d265fa03eaeb3ce26454"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
-  "services/api/workers/": "sha256:dd28f057aa055e60929eedfb487c0cd65001faf12d28b8d3f57d99305f4655da"
+  "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -678,7 +678,7 @@ environment.
 | `POST` | `/v1/activation/test-event` | write | Sends a canonical event (SDK envelope stamped) through `/v1/batch`; per-event `accepted \| duplicate \| rejected`. Without `anonymous_id`, the synthetic test visitor's consent receipt is recorded (`source: activation_test_event`). |
 | `GET`  | `/v1/activation/first-value` | read | `{ "state", "ready", "evidence" }` from real Bronze rows written by any tenant ingestion path (SDK and site-key events, connector syncs, imports). SDK keys are not a prerequisite. |
 | `POST` | `/v1/activation/complete` | write | `409` unless state is `first_value_ready`. |
-| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. It also returns the launch-check view the frontend reads (`checks`, `ready`, `blocking`): checks the chain measures (`api_key_issued`, `sdk_or_connector_configured`, `events_received`, `bronze_write_verified`, `identity_resolution_verified`, `graph_projection_verified`, `profile360_verified`) are decided by evidence and marked `source: measured`; every other check comes from the recorded launch snapshot. Mounted whatever `AETHER_ACTIVATION_ENABLED` says. |
+| `GET`  | `/v1/activation/readiness` | read | One readiness chain, the single contract the frontend reads. Ordered `stages` (`credentials`, `sdk_installed`, `sdk_healthy`, `first_event`, `silver_projected`, `identity`, `graph`), each `ready \| waiting \| blocked \| degraded \| unknown` with evidence and one `blocking_reason`. `apps` has one entry per installed SDK (platform, version, status, last heartbeat). `surfaces` has one state per product 360 surface: `not_configured`, `configured_not_observed`, `observed_not_projected`, `partial`, `ready` or `degraded`, plus missing required slots and the `unmeasured_authorities` it could not check. A source that fails adds `source_unavailable:<source>` to `blocking_reasons`; the response still returns. It also returns the launch-check view the frontend reads (`checks`, `ready`, `blocking`): checks the chain measures (`api_key_issued`, `sdk_or_connector_configured`, `events_received`, `bronze_write_verified`, `identity_resolution_verified`, `graph_projection_verified`, `profile360_verified`) are decided by evidence and marked `source: measured`; every other check comes from the recorded launch snapshot. With `FEATURE_TENANT_SURFACES` on, a `tenant_surfaces` block (WO-15) lists confirmed and proposed surfaces, the mapping and policy versions, the backfill `state` (`current`, `running`, `not_current` or `unknown`) and `blockers`. Each blocker has a `code` (`surface_awaiting_confirmation`, `backfill_not_current`, `no_surfaces_registered`, `backfill_status_unavailable`, `registry_unreadable`) and a `next_action`, and is also listed in `blocking_reasons` as `tenant_surfaces:<code>`. The block never changes `stages` or `overall`. Mounted whatever `AETHER_ACTIVATION_ENABLED` says. |
 
 ### Intent-driven activation (WS-3)
 
@@ -3329,7 +3329,7 @@ Macro-to-micro group intelligence. Supports segments, cohorts, clusters, communi
 | GET | `/v1/population/groups/{id}/members` | Paginated members with `min_confidence` filter (404 for a group outside the caller's tenant) |
 | POST | `/v1/population/groups/{id}/members` | Add members with basis, confidence, reason, source_tag |
 | GET | `/v1/population/groups/{id}/intelligence` | Group intelligence summary (basis distribution, `avg_confidence` over scored members only, `scored_member_count`; `avg_confidence` is null when no member is scored) |
-| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref predicates; all/any/not, depth ≤ 8, ≤ 64 predicates) for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
+| POST | `/v1/population/groups/{id}/qualify` | Evaluate the group's typed definition (semantic fact, graph, metric, attribution, population-ref and tenant-surface predicates; all/any/not, depth ≤ 8, ≤ 64 predicates). A `tenant_surface` predicate (WO-15) lists 1–8 `tenant_surface_ids` with `match` `any` (active on one) or `all` (active on each). It reads the observed activity in the resolver's per-entity surface index, with merged surfaces followed; the identity gate's policy reservations are never read as activity. `all` over more than one surface is unknown unless every pair is allowed for `aggregate_metric`. It is also unknown when the feature is off or a surface is not in the registry for up to 1000 `entity_ids`. Three-valued verdict per entity: `included`, `excluded` (with failure reasons) or `unknown` (an unknown verdict changes nothing). A population-ref predicate looks up each candidate's membership directly, so a large referenced population cannot make a member read as absent; applying the verdicts reads the group's own membership the same way, per candidate. `dry_run` (default true) only explains and needs `read`; otherwise members are added and removed through the governor and `write` is required. A definition that references its own group is rejected. |
 | GET | `/v1/population/compare` | Compare two groups: overlap, unique counts (`group_a`, `group_b` query params) |
 | GET | `/v1/population/entity/{id}/memberships` | All groups an entity belongs to (enriched with names/types) |
 | GET | `/v1/population/entity/{id}/explain/{pop_id}` | Explain why an entity is in a specific group |
@@ -4494,6 +4494,396 @@ is refused, does not hide the same place on that person's next event.
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
 | POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
 
+## Tenant surfaces (`/v1/tenant-surfaces/*`, WO-15)
+
+Mounted only when `FEATURE_TENANT_SURFACES` is on (on in staging; off in
+production until the WO-15 staging pass).
+
+A tenant surface says **where** activity happened: a web storefront, a mobile
+app, an API or MCP server, or an offline import. It never decides **who**.
+Linking identities, building journeys, aggregating, exporting or training
+across two surfaces stays `blocked` until the tenant allows that pair for that
+operation. A pair is never implied through a third surface, and a `test`
+surface never pairs with a `live` one.
+
+The registry is stored as tenant configuration (`tenant_surface_registries`,
+one row per tenant). Saves use compare-and-set on `revision`, so a stale editor
+gets `400` and reloads. An identifier claimed by another tenant (indexed in
+`tenant_surface_identifier_claims`) or by two of the tenant's own surfaces over
+overlapping dates is rejected. A save reserves each new identifier claim
+create-only before it writes the registry, so two tenants racing for one
+identifier cannot both win; the loser gets `400` and nothing of its save is
+kept. The first save of a tenant's registry is create-only too. When the
+registry write then loses its compare-and-set, the claims that save reserved
+are released, except any the stored registry of the same tenant now holds (a
+concurrent save that won adopted it); the winning save also re-asserts its
+claims after it writes. Each claim records `asserted_revision`, the revision
+of the last save that created or adopted it. Claims the new registry no longer
+holds are dropped last, by a conditional delete that skips any claim a newer
+save adopted meanwhile, so a save that re-adds a just-retired identifier keeps
+its claim.
+
+`mapping_version` and `policy_version` are content hashes, so an assignment
+or policy result cites exactly the configuration that produced it. Contract:
+`packages/shared/contracts/tenant-surface-registry.json`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/tenant-surfaces` | `read`. Returns:<ul><li>the surfaces: `tenant_surface_id`, name, kind, environment, state (`proposed`, `confirmed`, `merged` or `retired`) and dated identifiers;</li><li>the pair allowances;</li><li>`revision`, `mapping_version` and `policy_version`;</li><li>the vocabulary.</li></ul> |
+| POST | `/v1/tenant-surfaces/proposals` | `admin`. Body `{identifier_type, value, kind, environment?, display_name?}`. Proposes a surface for an observed identifier. An existing claimant wins, and no duplicate is created. Traffic matched to a proposed surface is assigned `proposed` and never dropped. |
+| POST | `/v1/tenant-surfaces/{id}/confirm` | `admin`. Confirms a proposed surface, optionally renaming it. |
+| POST | `/v1/tenant-surfaces/{id}/rename` | `admin`. |
+| POST | `/v1/tenant-surfaces/{id}/identifiers` | `admin`. Body `{identifier_type, value, effective_from?, effective_to?}`. Timestamps need a timezone. |
+| POST | `/v1/tenant-surfaces/{id}/merge` | `admin`. Body `{into}`. Moves the identifiers and pair allowances into the target. The source is kept as `merged`. |
+| POST | `/v1/tenant-surfaces/{id}/retire` | `admin`. Stops assignment to the surface, drops its pairs and releases its identifier claims. |
+| PUT | `/v1/tenant-surfaces/policy/pairs` | `admin`. Body `{surfaces: [s1, s2], operations}`. Operations are `identity_link`, `journey`, `aggregate_metric`, `export` and `model_use`. An empty list removes the pair. |
+| GET | `/v1/tenant-surfaces/policy/check?s1=&s2=&operation=` | `read`. `allowed` or `blocked`, with `policy_version`. |
+| POST | `/v1/tenant-surfaces/assign` | `read`. A dry run. Body `{identifiers: {type: value}, environment?, at?}`. Returns the `context.tenant_surface` an observation would get: `id`, `status` (`resolved`, `proposed`, `unresolved`, `conflicting` or `unknown`), the matched `rule` and `mapping_version`, plus any conflicting `candidates`. Precedence: provider source account, then app ID, then SDK key, then page host. A request origin is never used. |
+| GET | `/v1/tenant-surfaces/{id}/events` | `read`. Population scope "events on S": the count of events whose effective assignment is this surface (`resolved` or `proposed`), optionally within `start`/`end`. Surfaces merged into it, directly or through a chain of merges, are counted with it and listed in `includes_merged`. `count` is exact up to `limit` (default 1000, max 10000); above it `truncated` is true. An unknown surface is 404. |
+
+**Assignment at SDK ingestion.** With the flag on, `/v1/batch` (and its
+aliases) and `/v2/batch` add `context.tenant_surface` (`id`, `status`, `rule`,
+`mapping_version`) to every accepted event. The field reaches Bronze and the
+validated-event topic. Raw values stay as they are. The identifiers read are:
+
+- `sdk_key`: the site bound to the publishable key (`X-Aether-Site`). A secret
+  key has no site, so it contributes nothing.
+- `page_host`: the host of `context.page.url`.
+
+Each ingestion process caches the registry per tenant for 60 seconds. A save
+through these routes clears that process's cache entry; other processes pick
+up the change within the TTL. When the registry cannot be read, nothing is
+stamped and `tenant_surface_registry_unreadable_total` is incremented, so an
+event stays unassigned rather than being assigned wrongly. With the flag off,
+events carry no `tenant_surface` and the registry is never read.
+
+**Assignment on the other intake paths (step 2g).** The same contract and
+cache stamp two more paths. Each reads the registry once per call.
+
+- Provider pull and webhook records, in the provider bridge, add
+  `context.tenant_surface` to the Bronze and outbox payload. They use
+  `provider_source_account`, which is the discovered account record's
+  `shop_domain` when the record has one and belongs to the tenant. Otherwise it
+  is the provider-side account id. The environment is the source account's
+  realm (`live` or `test`, from the event or payload context), so a test-mode
+  event never lands on a live surface. Analytics rows built from these events
+  carry the stamp as SDK events do.
+- Agent correlation observations (the WO-13 records) store a `tenant_surface`
+  on their `agent_correlation_observations` row. The value comes from the
+  account bound for the observation's provider family, whether verified or
+  declared, and the binding's realm is the surface environment. A family with
+  no bound account, such as Aether MCP task registrations, is `unknown`.
+
+Mobile apps are already covered by the SDK path, because their publishable key
+is bound to a site (`X-Aether-Site`). Some paths carry none of the contract's
+identifiers and are not stamped:
+
+- agent observability reports (`/v1/observability/agent/events`);
+- x402 payment rail observations;
+- offline imports.
+
+Metrics carry a `path` label (`sdk`, `provider` or `correlation`).
+
+**Auto-proposal.** When a batch arrives on a bound site key that no surface has
+ever held, ingestion proposes a surface for it: state `proposed`, environment
+`live`, and kind `mobile_app` for an iOS, Android, React Native or Flutter key,
+otherwise `web_storefront`. The tenant then only confirms, renames or merges it.
+
+- A page host is client-reported, so it never creates a surface.
+- A retired or merged surface keeps its identifiers, so a retired key is not
+  proposed again.
+- Each process tries a key once.
+- A failed proposal (for example, the key is claimed by another tenant)
+  never fails ingestion. It is counted in
+  `tenant_surface_proposal_failed_total`, and a later batch tries again.
+
+Events in the batch that triggered the proposal stay `unresolved`. The backfill
+job corrects them.
+
+**Backfill and corrections.** `POST /v1/tenant-surfaces/backfill` (`admin`)
+enqueues the internal `tenant_surfaces.backfill` job. It re-assigns the
+tenant's stored SDK events across full retention under the current
+`mapping_version`. There is one job per mapping version, so a repeat request
+returns the same job.
+
+`GET /v1/tenant-surfaces/backfill` (`read`) returns:
+
+- the checkpoint: cursor, counts and state;
+- the current `mapping_version`;
+- `current`, which is true when the checkpoint is complete for that version.
+
+How the job runs:
+
+- It reads Bronze in keyset pages and checkpoints after every page in
+  `tenant_surface_backfills`, so a retry resumes where it stopped.
+- When the registry changes, the next run starts again from the beginning
+  under the new version.
+- It recovers identifiers from the stored payload, the same way ingestion read
+  them: the bound site from `context.identity_namespace` and the page host.
+- It never creates proposals.
+- Payloads externalized by compaction are counted, not read.
+
+Bronze stays immutable. When the current registry assigns an event
+differently from its effective assignment, the job writes a correction to
+`tenant_surface_assignment_corrections`: one row per event, with `current`
+and up to 20 earlier values in `history`. Each history entry carries its
+`recorded_at` transaction time and its source (`ingestion` or `correction`).
+An event's effective assignment is its correction when one exists, otherwise
+its ingestion stamp. An unstamped event the registry still cannot place gets
+no row.
+The job also points the event's analytics row at the corrected surface
+(`tenant_surface_source: correction`) and refreshes the tenant's analytics
+query cache, so scope filters need no join. A correction to "no surface" writes
+`tenant_surface_id: null` explicitly. When a correction already stands but its
+analytics row was never updated (the sync failed), the next run rewrites the
+row and counts it under `counts.resynced`. When the job corrects an event
+whose analytics row is not written yet, the analytics recorder applies the
+standing correction as it writes the row (the correction is stored before the
+job syncs, and the row before the recorder reads the correction, so whichever
+runs second sees the other). Bronze and the correction history are never
+changed.
+
+The identity resolver reads the same stamp. Two identities on surfaces the
+tenant has not allowed for `identity_link` stay separate, and the decision
+records the `cross_surface_restricted` reason code and a `tenant_surface`
+evidence block. The check and the surface record are one atomic
+compare-and-set per candidate, so concurrent events on mutually blocked
+surfaces cannot both join one entity. The resolver also holds a join lease on
+every candidate it checks until its merge commits, so other resolutions
+cannot add surfaces to any of them in between; a candidate held past the wait,
+or merged meanwhile, is dropped as restricted. A `restore_pre_merge_entity`
+split clears the restored entity's merge mark. IDENTITY-RESOLUTION describes
+the rule.
+
+Projections read an event's effective assignment: its correction when one
+exists, otherwise its ingestion stamp. Analytics rows keep the stamp as
+`tenant_surface_id` and `tenant_surface_status`, so a projection never reads
+Bronze. With the feature on, Profile 360:
+
+- adds a `tenant_surface_activity` dimension to `state`, counting the window's
+  events per surface, with `unplaced_events`, `corrected_events` and
+  `sample_truncated`. It is `unknown` when no event is placed and `degraded`
+  when corrections cannot be read;
+- adds `tenantSurfaceId` and `tenantSurfaceStatus` to each `timeline`
+  observation.
+
+Episode 360 adds, to each `timeline` episode, the ordered `tenantSurfaces` its
+events were on and its `surfaceTransitions` (`from`, `to`, `atEventId`,
+`journey`). A transition between a pair the tenant has not allowed for
+`journey` is `blocked`, and the episode is marked `crossSurfaceRestricted`;
+consumers must not present it as one journey. The episode keeps its recorded
+observations. Events with no placed surface are skipped, merged surfaces
+count as their target, and the section carries `tenantSurfacePolicyVersion`.
+When assignments cannot be read, these fields are null with
+`tenantSurfaceReason`.
+
+Relationship 360 `timeline` entries name the observation behind each ledger
+mutation (`sourceEventId`, when the ledger row records one) and, with the
+feature on, cite its effective `tenantSurfaceId` and `tenantSurfaceStatus`.
+
+Risk 360 `evidence` entries of type `event` cite the same effective
+`tenantSurfaceId` and `tenantSurfaceStatus`. Other evidence types are left as
+they are.
+
+The WO-13 agent timeline (`/v1/observability/agent/correlation/timeline`, and
+the Profile and Agent 360 timeline sections) adds `tenant_surface_id` and
+`tenant_surface_status` to each observation and candidate row whose
+correlation record was stored with a surface (see step 2g above). The finding
+observations built from those rows repeat it in `basis.tenant_surface_id`.
+Correlation records keep the surface assigned when they were first stored.
+
+Profile, Episode, Relationship and Risk 360 surface fields, and the WO-13 row
+fields, are absent while the feature is off.
+
+## Agent communication (`/v1/agent-communications/*`, WO-15)
+
+Mounted only when `FEATURE_AGENT_COMMUNICATIONS` is on (on in staging; off in
+production until the WO-15 staging pass). Observation only: Aether records what agents send to
+each other, to tools and through shared resources. It never blocks, relays or
+answers a message.
+
+Every message becomes one contract observation
+(`shared/agent_communication/contracts.py`, contract `1.0.0`). Capture records
+source evidence only:
+
+* **Decode state comes from the payload's shape, not from the reporter.**
+  Visible text and JSON are `decoded`. A numeric array is `vector`, `opaque`,
+  reason `vector_without_decoder`. Base64-like, hex-like or binary bytes are
+  `binary`, `opaque`, reason `unknown_encoding`. A reporter may refine visible
+  text to `code` or `math`, or mark the bytes `encrypted`; nothing else it says
+  changes the state.
+* **A missing body is `not_captured`** with reason `payload_not_supplied`.
+* **An oversize body** (over `AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES`, default
+  256 KiB) keeps its fingerprint but not its bytes, and is recorded
+  `not_captured` with reason `outside_capture_coverage`.
+* **Every stored observation carries the payload's structural fingerprint:**
+  shape, length, entropy and a recurrence hash.
+
+Sender and recipients are resolved through the deployment crosswalk (an exact,
+tenant-admin-explicit, two-way binding). The result is one of:
+
+* `resolved`, with `canonical_agent_entity_id` and `binding_ids`;
+* `unresolved`, with no guess;
+* `not_agent`, for `tool:<name>` recipients;
+* `lookup_failed`, when the crosswalk could not be read.
+
+An observation that carries `surface_identifiers` is assigned a tenant surface
+on path `agent_communication` when `FEATURE_TENANT_SURFACES` is on.
+
+Metadata and bodies are stored apart:
+
+* `agent_communication_observations` holds the metadata. The first write wins
+  per observation id; a repeat is reported as `duplicate`. When a retry
+  carries the same body (same `payload_digest`) for a row whose body write was
+  lost, the body is stored again and counted in `bodies_restored`.
+* `agent_communication_payloads` holds the bodies. How long they are kept is
+  the deployment's `AGENT_COMMUNICATIONS_RETENTION_PRESET`: `metadata_only`
+  (bodies are never stored), `bodies_7d`, `bodies_30d` (default) or
+  `bodies_90d`.
+* `agent_communication_interpretations` holds labelled interpretations from
+  structural analysis, with the review verdicts people gave them.
+* `agent_communication_analyses` holds the latest structural analysis per
+  tenant.
+
+All are erased by the `agent_communication_records` DSR component.
+
+Visible natural-language text gets a detected `language` and
+`language_confidence` at ingest (script, then a weighted stopword profile).
+Too little evidence leaves both unset rather than defaulting. The same text is
+checked for covert-text signals while the body is in hand (invisible and
+Unicode tag characters, mixed-script words, high-entropy tokens); only the
+counts are kept on the row as `covert_signals`, even under `metadata_only`.
+No word from the body is stored there.
+
+Structural analysis (`POST .../analysis`) reads the newest 5,000 stored
+observations and never opens a body. It produces:
+
+* **payload clusters**: byte-identical payloads (same fingerprint recurrence
+  hash) sent by two or more senders or in two or more runs, opaque ones
+  included;
+* **dark channels**: sender → recipient pairs with three or more messages,
+  none decodable (observed, not interpreted);
+* **swarms**: `declared_tree` from the run tree (`run_id` / `parent_run_id`
+  and delegations), and `inferred` across run trees from payload clusters,
+  lockstep timing (within 1 s, three or more times; each message is compared
+  with at most 64 neighbours and a pair keeps at most 25 sample refs) or a
+  shared resource. A payload cluster, or the agents on one shared resource,
+  pairs at most 32 of its senders with each other and links every further
+  sender to one of them, so membership stays complete while the pair count
+  stays linear; a cluster's refs and lineage are held once. A timing hit cites
+  both messages, so the lineage holds an observation of each participant. An
+  inferred swarm always names its signals and is a `swarm_inference`
+  interpretation, confidence at most 0.6;
+* **covert-text** interpretations from the ingest-time signals, confidence at
+  most 0.6;
+* **language-mix** alerts: runs with more than one detected language;
+* **contact assessments**: activity, authority and coverage kept apart for
+  each sender → recipient pair. The roster in force is the run's declared
+  tree. A message inside a run to an agent outside that tree is
+  `off_roster`, authority `denied`, cited with `roster_evidence_ref`
+  (`declared_tree:<root run>`) and `initiation_evidence_ref`. Without a run,
+  authority is `unknown`. Off-roster contacts increment
+  `agent_communication_off_roster_contacts_total` (alert
+  `AgentCommunicationOffRosterContact`, severity `info`); nothing is blocked.
+
+Every interpretation is labelled `layer: interpretation`, names its method and
+cites the observations it rests on. `evidence_refs` is a display sample of at
+most 25; `lineage_refs` lists every observation the interpretation depends on.
+A declared swarm's `lineage_refs` are every observation in its run tree. The
+analysis record's `cited_observation_ids` is the union of all lineage, and
+erasing an observation removes every interpretation whose lineage holds it. A reviewer gives a verdict (`correct`,
+`wrong` or `partly`). The next analysis scales that method's confidence by
+(correct + ½·partly + 1) / (reviews + 1), keeping the uncalibrated value in
+`detail`. A re-analysis never drops a review.
+
+Each stored observation also projects durable graph relationships. Messages
+between two resolved canonical Agents give `MESSAGED`, or `DELEGATED_TO` when
+the message carries a delegation id. Tool calls give `AGENT_USED_TOOL_OBS`.
+Shared-resource writes and reads give `WROTE_RESOURCE` / `READ_RESOURCE`. Each
+relationship is one edge per pair, never one per message, and unresolved ends
+get none. That holds whatever the mutation gateway's rollout mode: before
+writing, the projector claims each edge's idempotency key in
+`agent_communication_graph_edges` (atomic insert-if-absent). Only the winning
+claim writes the edge, and a failed write releases it for the next message. A
+pending claim older than five minutes is treated as abandoned; taking it over
+is a conditional update on the exact stale claim read, so of two workers that
+saw it only one persists the edge. The ingest
+summary reports `edges_existing` and `already_projected` (see
+[INTELLIGENCE-GRAPH](../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)).
+
+In the 360 frames, agent communication is added to the `interactions`
+section under `agentToAgent`. It is metadata only; bodies and translations
+open only through the audited render route. With `FEATURE_AGENT_COMMUNICATIONS`
+off the view is `disabled` and nothing is read, and a failed read is
+`unavailable`, never empty. Execution 360 honours the request's `timeRange`:
+only the run's messages inside it are shown and cited (an undated message is
+left out and marks the view degraded), and an `asOf` or unsatisfiable window
+attaches none. The view is read only when the frame runtime
+derived an `agent_communication` read authorization for that projection, which
+needs the `agent_behavior` permission on the same tenant. Without it the view is
+`suppressed`, with no evidence and no claims, and no communication row is
+read.
+
+A frame shows only `available` sections, so a view that cites evidence lifts
+an `empty`, `missing` or `unknown` target section to the view's state, and a
+result with no target section gets one. A `degraded` section stays degraded.
+Communication 360 also carries the view in `message_inventory` and
+`evidence_trace`. Each view adds one `agent_communication_observed` claim
+(`observed`, up to 25 evidence refs) naming the slots it fills: Communication
+360 `message_inventory` and `evidence_trace`, and Execution 360
+`inputs_outputs` (every step) and `tool_calls` (tool-call steps only). The
+claim says what was observed, never meaning, authority or authorship.
+
+* **Agent 360** and **Communication 360** (agent subject): the Agent's peer
+  contacts, with messages sent and received per peer, channels, decode states,
+  first and last contact, up to five evidence refs and the contact assessment
+  from the latest analysis. Also the agent's channels, languages, tool calls and
+  the swarms it belongs to. Rows join only through the crosswalk's canonical
+  Agent id, which is stored on each row as `sender_agent_entity_id` and
+  `recipient_agent_entity_ids`. An unresolved runtime ref never joins.
+  Received messages are found within the newest 2,000 observations, and
+  `truncated` says when that bound was reached. A historical `timeRange` is
+  `unknown`, because only the current read is projected.
+* **Execution 360** (`execution` or `workflow_run` subject): the run's
+  messages and tool calls by exact `run_id`, in event-time order.
+* **Communication 360** (`message` subject, the observation id): source
+  evidence metadata, the resolution, whether a body is stored, the cached
+  translation languages and the labelled interpretations with their review
+  state. `layers.decoded_content` points at the render route.
+
+In aether-web, Agent 360 has an "Agent communication" panel with peers and a
+swarm graph (declared trees solid, inferred swarms dashed), and the run evidence
+panel lists the run's agent messages. Message detail shows metadata first.
+"Show original" and "Show translation" are explicit actions that call the
+audited render route. "Translate" spends model budget. A refusal (no
+`agent_payload`, no stored body, budget exhausted) is explained, not hidden.
+
+Relationship 360 shows the five communication edges as registered predicates
+`AGENT_MESSAGED`, `AGENT_DELEGATED_TO`, `AGENT_WROTE_RESOURCE`,
+`AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL` (family `AGENTIC`, layer A2A).
+
+| Method | Path | Permission and behaviour |
+|---|---|---|
+| POST | `/v1/agent-communications/observations` | `write`. Body `{reports: [...]}` (1–500). Each report has `observation_id`, `occurred_at` (with a timezone), `sender`, `recipients`, `channel` and `transport`. Optional: `recipient_scope` (default `direct` for one recipient, `group` for more); `run_id`, `parent_run_id`, `delegation_id`, `task_id`; one of `payload_text`, `payload_json` or `payload_base64`; `payload_kind`, `encrypted`; `declared_runtime` / `declared_model` with `declared_source` (validated, but every reported declaration is stored as `runtime_self_report`: a caller cannot claim a stronger source); `resource_ref`, `resource_revision` and `resource_operation` (`write` or `read`; all three required for `shared_resource`); `surface_identifiers`, `environment`. Unknown fields reject the report. Covers MCP and Access Kit reports, an A2A gateway tap and shared-resource reads and writes. Returns `stored`, `duplicate`, `rejected` (`{index, reason}`) and `graph` (per stored observation: `status`, `edges`, `skipped_recipients`). |
+| POST | `/v1/agent-communications/otel` | `write`. OpenTelemetry GenAI spans, as an OTLP/JSON `resourceSpans` body or `{spans: [...]}`. An `invoke_agent` span is a direct message to `gen_ai.agent.id`. An `execute_tool` span is a tool call to `tool:<gen_ai.tool.name>`. The sender is the nearest ancestor span in the same batch and the same trace that names an agent; parent lookups are keyed by trace id and span id, because span ids are unique only within a trace. A span without such an ancestor is rejected, not guessed. `run_id` is the trace id. Content is taken only from `gen_ai.input.messages` or `gen_ai.tool.call.arguments` when present. The runtime and model are `runtime_self_report` (`reported_unverified`). Other operations are ignored. |
+| POST | `/v1/agent-communications/a2a` | `write`. Body `{envelope, sender, recipient, occurred_at}` with one A2A JSON-RPC `message/send` or `message/stream`. The id is `a2a:<messageId>`, `contextId` becomes `run_id` and `taskId` becomes `task_id`. Text parts are the body. |
+| GET | `/v1/agent-communications/observations?run_id=&sender=&channel=&transport=&limit=&offset=` | `agent_behavior`. Newest first by event time (`occurred_at`), not by when the row was stored, on every backend. Caller's tenant only. Returns metadata, fingerprint, resolution and tenant surface, never the body. |
+| GET | `/v1/agent-communications/observations/{observation_id}` | `agent_behavior`. One observation, 404 when unknown. |
+| GET | `/v1/agent-communications/observations/{observation_id}/payload` | `agent_payload`. The captured body as `payload_base64`, plus `payload_text` for decoded text, labelled `layer: source_evidence`. Every attempt is written to the security audit ledger (`agent_payload_open`) before anything is returned: `allowed`, `blocked` (missing permission, then 403) or `failed` (no body, then 404). A failed audit write fails the open. |
+| GET | `/v1/agent-communications/observations/{observation_id}/render?target_language=` | `agent_payload`, audited as `render`. Returns three separate layers. `source_evidence` has the digest, kind, decode state, reason, fingerprint and language, never the bytes. `decoded_content` has the deterministic `decoder_chain` (`base64`, `hex`, `url` (escapes decode to raw bytes, so binary content reaches the next step intact), `gzip` (every member of a multi-member stream, under one shared size cap; trailing bytes that are not a gzip member stop the decode), `deflate`, `jwt_unverified`), `extracted_from` (`mcp_jsonrpc`, `a2a_task` or `otel_genai_span` envelopes), `text`, its detected language and `language_mix`, and `stop_reason` when nothing decodes. It also has the cached `translation` for `target_language` when one exists; render never calls a model. Showing a cached translation records this observation among the translation's `observation_ids` (an atomic set union, so concurrent uses all survive), so erasing this observation's subject also erases the translation. `interpretation` holds labelled interpretations. |
+| GET | `/v1/agent-communications/agents/{agent_entity_id}/contacts?limit=` | `agent_behavior`. The Agent 360 view for one canonical Agent: peers, channels, decode states, languages, tool calls, contact assessments and swarms (the same object as `interactions.agentToAgent`). Each peer's `evidenceRefs` (up to 5) are newest first by event time across both directions, so the first is the message behind `lastAt`. `disabled`, `unknown`, `missing`, `degraded` or `available`; never a body. |
+| GET | `/v1/agent-communications/runs/{run_id}?limit=` | `agent_behavior`. The Execution 360 view: the run's messages and tool calls by exact `run_id`, in event-time order. |
+| GET | `/v1/agent-communications/observations/{observation_id}/detail` | `agent_behavior`. The Communication 360 message view: source evidence metadata, resolution, `bodyStored`, cached translation languages and labelled interpretations. 404 for an unknown or another tenant's id. Never the body. |
+| POST | `/v1/agent-communications/analysis` | `agent_behavior`. Runs structural analysis over the newest 5,000 observations, stores the interpretations and replaces the tenant's snapshot. Returns `analysis_run_id`, `swarms`, `dark_channels`, `language_mix`, `contacts`, `stats`, `interpretation_ids`, `cited_observation_ids`, `truncated` and `interpretations_saved`. |
+| GET | `/v1/agent-communications/analysis` | `agent_behavior`. The latest snapshot; 404 before the first run. |
+| GET | `/v1/agent-communications/interpretations?method=&review_state=&limit=` | `agent_behavior`. Interpretations by confidence. `method` is one of the contract's interpretation methods; `review_state` is `unreviewed`, `correct`, `wrong` or `partly`. |
+| POST | `/v1/agent-communications/interpretations/{interpretation_id}/review` | `agent_behavior`. Body `{verdict, note?}` with `verdict` `correct`, `wrong` or `partly`. Appends a review (reviewer, time, note) and sets `review_state`. 404 for another tenant's or an unknown id; 422 for another verdict. |
+| POST | `/v1/agent-communications/retention/apply` | `admin`. Deletes bodies older than the retention preset allows, with every cached translation of the same digest, and marks each row `payload_stored: false`, `payload_retention: expired_by_preset`. Honours active legal holds: a hold on `agent_communication_payloads`, or a tenant-wide hold, keeps the body and leaves the row marked as holding it; a hold on `agent_communication_translations` keeps the cached translations. A subject-scoped hold covers every row that names the subject anywhere. Translations are shared by payload digest, so a translation hold covering any observation with that digest (or in the translation's lineage) keeps the translations for all of them. A row whose body expired while its translations were held is marked `translations_pending: true`; every sweep revisits those rows and deletes the translations once no hold covers them. Returns `preset`, `cutoff`, `scanned`, `bodies_deleted`, `translations_deleted`, `bodies_held`, `translations_held`, `legal_holds` (the ids of the holds that kept something) and `complete`. Takes `cursor` and `translation_cursor` (both default 0); an incomplete run returns both, to resume the body pass and the held-translation pass, and a complete
+one returns `cursor: null` and `translation_cursor: null`. |
+| POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
+
+The Access Kit (CLI and MCP) names seven of these routes as query capabilities, all metadata `GET`s: `GET /observations` (`communications.observations.list`), `GET /observations/{observation_id}` (`communications.observation.read`), `GET /observations/{observation_id}/detail` (`communications.message.read`), `GET /agents/{agent_entity_id}/contacts` (`communications.contacts.read`), `GET /runs/{run_id}` (`communications.run.read`), `GET /analysis` (`communications.analysis.read`) and `GET /interpretations` (`communications.interpretations.list`). They count against the per-credential Access Kit cap, are audited as Access Kit interactions and are valid for delegated MCP OAuth tokens. The body routes (`/payload`, `/render`, `/translate`), ingest, analysis runs, interpretation review and retention are refused with `403 ACCESS_KIT_CAPABILITY_UNAVAILABLE` when the call is marked as coming from the CLI or MCP.
+
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 
 Operators holding `kyber.graph.entities.cross_tenant.read` (D3, no tenant scope)
@@ -4522,7 +4912,7 @@ list.
 | GET | `/v1/governed-reads/sources/{connection_id}` | One provider connection and its health report. Credential references and configuration values are never returned (`config_keys` only). `404` for another tenant's connection |
 | GET | `/v1/governed-reads/coverage` | Per product 360 surface that is not ready: missing required slots, unmeasured authorities, blocking reason; readiness stages that are not ready |
 | GET | `/v1/governed-reads/lineage/agents/{agent_id}` | The agent's lineage node, ancestors and direct children (sub-agents, `orchestrator/child`) from the lineage fold, with its disclosure; `unknown` for an agent outside the fold |
-| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject: its own node mutations and every edge write or revocation with it at either endpoint (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200) |
+| GET | `/v1/governed-reads/graph/changes?subject_id=&since_offset=&limit=` | Mutation ledger rows for one graph subject: its own node mutations and every edge write or revocation with it at either endpoint (offset, operation, actor kind, times, structural keys such as edge type and endpoints), never fact properties; `next_since_offset` pages forward (`limit` at most 200). Without `agent_behavior`, rows for agent communication edges and `SharedResource` vertices are withheld and `limitations` carries `agent_communication_withheld` |
 
 ## Kyber graph history (`/v1/kyber/graph-history/*`)
 
@@ -4800,7 +5190,9 @@ Handoff rows hold both anonymous IDs: they are retained 90 days (`journey_handof
 
 ### Pattern discovery (flag `AETHER_PATTERN_DISCOVERY_ENABLED`)
 
-Discovers patterns nobody defined in advance from raw and semi-structured evidence. Patterns that clear the confidence and novelty bar are `surfaced` to users automatically (no human step); every pattern stays `inferred`, with capped confidence and competing explanations, and stays reviewable through curation (hide / unhide / pin / unpin / rename) and optional verdicts. Only a deliberate promotion writes risk signals or graph edges. Kinds: `sequence`, `shared_attribute_cluster`, `behavioral_cohort`, `temporal_burst`, `lockstep`, `behavioral_outlier`, `novel_motif`, `schema_drift`, `segment_shift`, `agent_spawn_anomaly`, `agent_tool_signature`, `agent_interaction_cluster`, `traffic_anomaly`, `cross_domain`. See `docs/architecture/PATTERN-DISCOVERY.md`.
+Patterns derived from agent communication metadata (the `agent_*` communication kinds) need `agent_behavior` as well as the route's permission. Without it, every route below leaves them out, a call naming one answers `404`, and a run neither reads communication observations nor creates them (coverage `communications.store: not_authorized`).
+
+Discovers patterns nobody defined in advance from raw and semi-structured evidence. Patterns that clear the confidence and novelty bar are `surfaced` to users automatically (no human step); every pattern stays `inferred`, with capped confidence and competing explanations, and stays reviewable through curation (hide / unhide / pin / unpin / rename) and optional verdicts. Only a deliberate promotion writes risk signals or graph edges. Kinds: `sequence`, `shared_attribute_cluster`, `behavioral_cohort`, `temporal_burst`, `lockstep`, `behavioral_outlier`, `novel_motif`, `schema_drift`, `segment_shift`, `agent_spawn_anomaly`, `agent_tool_signature`, `agent_interaction_cluster`, `agent_opaque_exchange`, `agent_new_peer_contact`, `agent_message_fanout`, `agent_shared_resource_chain`, `traffic_anomaly`, `cross_domain`. See `docs/architecture/PATTERN-DISCOVERY.md`.
 
 - `GET /v1/intelligence/patterns` — `read`. Filters `status`, `feed=true` (the visible statuses: surfaced, unresolved, confirmed_valid, confirmed_malicious, promoted; `queue=true` is a deprecated alias), `kind`, `min_confidence`, `limit`, `offset`; pinned first, then priority, severity, confidence.
 - `GET /v1/intelligence/patterns/whats-new` — `read`. `scope` (`feed`, `<surface>:<entity key>`, `lens:<lens>:<subject>`), optional `since`. New (surfaced after the caller last looked), changed (new evidence version) and retired patterns with digests; defaults to a 7-day lookback when the caller has never marked the scope seen. Entity scopes are consent-gated.
@@ -4849,7 +5241,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `GET /account-bindings` lists each family's effective binding and what backs it (`binding_source`: `verified_connection`, `wallet_proof` for a Hyperliquid or Polymarket wallet-signature proof, or `tenant_declared`).
 - `GET /tasks/{task_ref}/chain` and `GET /observations/{observation_id}/chain` return the evidence-graded chain with explicit gaps.
 - `GET /timeline?principal_entity_id=…` or `?agent_entity_id=…` returns the WO-13 agent timeline described below (read permission; `422` without a subject).
-- `POST /findings` (write permission) opens a WO-13 suspicious-activity finding for `principal_entity_id`; `GET /findings?principal_entity_id=…` and `GET /findings/{finding_id}` read them (read permission; `404` for another tenant's finding).
+- `POST /findings` (write permission) opens a WO-13 suspicious-activity finding for `principal_entity_id`; `GET /findings?principal_entity_id=…` and `GET /findings/{finding_id}` read them (read permission; `404` for another tenant's finding). Agent communication observations (`unexplained_opaque_exchange`, `contact_outside_recorded_roster`) need `agent_behavior`, as the communication routes do: without it the communication analysis is not read when a finding is opened, and every finding route (review included) returns findings with those observations and the hypotheses they alone support removed, `source_completeness.agent_communication: not_authorized` and `communication_redacted: true`.
 - `POST /findings/{finding_id}/review` records a reviewer's conclusion (`malicious`, `benign`, `needs_more_evidence` or `dismissed`). It needs `admin` and an authenticated user (`403` for an API key); `malicious` and `benign` need at least one evidence reference (`422` otherwise).
 - `GET /catalog` lists the mapped providers and roles, with each kind's sandbox certification status from `config/agent_correlation_certification.json`.
 - `POST /mcp` is an MCP endpoint (JSON-RPC 2.0) with the `aether_register_task`, `aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain` tools.

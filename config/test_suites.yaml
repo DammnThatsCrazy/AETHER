@@ -1048,6 +1048,7 @@ suites:
       "tests/unit/test_intelligence_projection_order_resilience.py",
       "tests/unit/test_intelligence_projection_registry_schema.py",
       "tests/unit/test_projection_engine_generation.py",
+      "tests/unit/test_product_360_surface_catalog.py",
       "tests/unit/test_semantic_boundary.py",
       "tests/unit/test_semantic_observability_assets.py",
       "tests/unit/test_signal_use_matrix.py",

@@ -27,6 +27,10 @@ export const PATTERN_KINDS = [
   'agent_spawn_anomaly',
   'agent_tool_signature',
   'agent_interaction_cluster',
+  'agent_opaque_exchange',
+  'agent_new_peer_contact',
+  'agent_message_fanout',
+  'agent_shared_resource_chain',
   'traffic_anomaly',
   'cross_domain',
 ] as const satisfies readonly PatternKind[];

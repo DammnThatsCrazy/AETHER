@@ -262,6 +262,7 @@ def _append_task_rows(
             "source_role": role,
             "provider_family": node.get("provider_family"),
             "wallets": _wallet_usage(node.get("actor_refs") or [], wallets),
+            **_surface_fields(node),
         })
 
     # One row per outside record, from its strongest link: an object-reference
@@ -293,10 +294,19 @@ def _append_task_rows(
             "evidence_class": link.get("evidence_class"),
             "reason": link.get("reason"),
             "gap": NEAR_IN_TIME_GAP if near else "candidate only: evidence is weaker than an exact reference",
+            **_surface_fields(node),
         })
 
     for message in chain.get("gaps") or []:
         timeline.gaps.append({"kind": "chain_role_missing", "task_ref": task_ref, "reason": message})
+
+
+def _surface_fields(node: dict[str, Any]) -> dict[str, Any]:
+    """The WO-15 tenant surface a row's observation was assigned, when it was stamped."""
+    if "tenant_surface_status" not in node:
+        return {}
+    return {"tenant_surface_id": node.get("tenant_surface_id"),
+            "tenant_surface_status": node.get("tenant_surface_status")}
 
 
 def _kind_for_role(role: Optional[str]) -> str:

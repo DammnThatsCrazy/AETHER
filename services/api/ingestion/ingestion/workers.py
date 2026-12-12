@@ -355,6 +355,10 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     ):
         if value:
             record[key] = str(value)
+    # WO-15: keep the ingestion surface stamp so projections need no Bronze read.
+    from tenancy.surfaces.projection import analytics_surface_fields
+
+    record.update(analytics_surface_fields(payload))
     return record
 
 
@@ -416,6 +420,15 @@ async def analytics_event_recorder(event: Event) -> None:
             "analytics_event_recorder failed for event %s: %s", event_id, exc, exc_info=True
         )
         raise  # triggers retry / DLQ in EventConsumer
+    # WO-15: a surface backfill may have corrected this event before its row
+    # existed; apply that correction now (a failure retries the message, and
+    # the row write above is idempotent).
+    from tenancy.surfaces.assignment import surfaces_enabled
+
+    if surfaces_enabled():
+        from tenancy.surfaces.backfill import apply_existing_correction
+
+        await apply_existing_correction(tenant_id, str(event_id))
     metrics.increment(
         "analytics_events_recorded_total" if inserted else "analytics_events_duplicate_total",
         labels={"tenant_id": tenant_id},

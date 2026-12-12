@@ -40,10 +40,10 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:b22e0b14ff495c69747e972a782df4c311712d616e43a8bfe7272b9b3aa71f78"
+  "services/api/identity/identity/": "sha256:f9d769fc8569386732cbe4a96a8870cebb46c1f8a12b68e15c59d4909e6b6eae"
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
-  "services/api/ingestion/ingestion/batch.py": "sha256:f5db887433b44583a684a9a8fab207946bebd798fe0f8d4440bc57ce9dd816e4"
+  "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"
@@ -283,6 +283,75 @@ identity by default. The batch model also accepts the registry-declared
 `actor_context`, `authority_context`, `execution_context` and `protocol_context`
 blocks on agent events. They are source claims and do not change identity
 binding.
+
+When `FEATURE_TENANT_SURFACES` is on, the same path also stamps
+`context.tenant_surface` (WO-15; see BACKEND-API "Tenant surfaces"). That
+stamp records only where an event happened. It does not change the identity
+namespace. Under the WO-15 rule, linking identities across two surfaces needs
+the tenant to allow that pair for `identity_link`.
+
+The resolver checks that rule (WO-15 step 2e) after it finds candidate
+entities and before it checks for conflicting strong aliases:
+
+- It is active only when the feature is on, the tenant's registry is readable
+  and the event carries a `context.tenant_surface.id`. Otherwise resolution is
+  unchanged.
+- Each candidate's surfaces come from `identity_entity_surfaces`, keyed by
+  tenant and canonical entity. A row holds two sets. `tenant_surface_ids` is
+  observed activity: the resolver adds the event's surface after each
+  decision. `reserved_surface_ids` holds the gate's policy reservations
+  (below). Writes are atomic unions (no read-modify-write, so concurrent
+  decisions never drop a surface), with no cap. When entities merge,
+  automatically or by an operator, the source's activity is folded into the
+  target's activity and its reservations into the target's reservations. The
+  gate checks both sets. `tenant_surface` population predicates read only
+  activity, so a reservation never makes an entity qualify for a surface it
+  was not active on.
+- A candidate is kept only when every pair in the joined set is allowed:
+  the event's surface, the candidate's surfaces and those of the other kept
+  candidates. Merged surfaces are followed to their target. A link through a
+  third surface is never implied. A candidate with no recorded surface is
+  kept.
+- The check and the record are one step. After checking a snapshot, the gate
+  reserves, on each kept candidate, every surface the joined identity will
+  span, as a reservation rather than activity. Each reservation is a
+  compare-and-set against both of the entity's sets as they stand at the
+  write. If a concurrent event recorded a surface blocked with
+  any of them, the reservation fails and that candidate is dropped like any
+  other. So two events on mutually blocked surfaces (A–B and A–C allowed,
+  B–C not) cannot both join an entity on A. A contended reservation fails
+  closed after eight tries. A reservation stays when the resolution then does
+  not join that candidate. Only surfaces the policy already allowed together
+  are reserved, and the gate errs toward keeping identities apart.
+- The check, the reservations and the merge are serialized across the whole
+  candidate set. Before reserving, the gate takes a join lease (`join_lease`
+  on the entity's row) on every candidate its snapshot keeps, in sorted
+  order, then re-reads both sets and checks again under the leases. The
+  resolver holds the leases until its merge commits, then releases them.
+  While a lease is held, another resolution's reservation on that entity
+  waits (up to about two seconds) and then fails closed. So when an event
+  joins two candidates on A, concurrent events cannot add B to one and C to
+  the other (A–B and A–C allowed, B–C not) before the merge. A candidate
+  whose lease stays held, or that was merged into another entity meanwhile
+  (`merged_into`, set when a merge folds it), is dropped with the outcome
+  `restricted` and the reason that a concurrent resolution held or merged
+  it. A lease left by a resolution that died expires after 30 seconds and is
+  taken over. A merge repair that restores the pre-merge entity
+  (`fragment_split`, `restore_pre_merge_entity`) clears its `merged_into`
+  mark along with the subject's, so the restored identity resolves again.
+- Dropped candidates leave the match. Matching types, the surviving canonical
+  entity and the source entity are recomputed from the kept ones, so the event
+  can start a new entity. The decision gains the reason code
+  `cross_surface_restricted`, and `identity_cross_surface_restricted_total`
+  is incremented.
+- The decision evidence row gains a `tenant_surface` block when the gate is
+  active: `tenant_surface_ids`, `policy_result` (`allowed` or `blocked`),
+  `policy_version`, `supersedes_decision_id`, `restricted_reason`, `outcome`
+  and `dropped_entity_ids`. Rows without the gate keep their earlier shape.
+
+An allowed pair only lets the resolver see the candidate. The existing rules,
+including the strong-alias veto, still decide the outcome. The index is
+erased with the entity's other identity rows by the DSR identity plane.
 
 Identity confidence is server-derived or unknown. A cluster with no score is
 unknown (`None`), not 1.0. When no cluster is scored, the profile's

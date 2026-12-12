@@ -32,6 +32,11 @@ KIND_AGENT_SPAWN = "agent_spawn_anomaly"
 KIND_AGENT_TOOL_SIGNATURE = "agent_tool_signature"
 KIND_AGENT_INTERACTION = "agent_interaction_cluster"
 KIND_TRAFFIC_ANOMALY = "traffic_anomaly"
+# Agent communication (WO-15 3.6), read from stored observations, never bodies.
+KIND_AGENT_OPAQUE_EXCHANGE = "agent_opaque_exchange"
+KIND_AGENT_NEW_PEER = "agent_new_peer_contact"
+KIND_AGENT_FANOUT = "agent_message_fanout"
+KIND_AGENT_RESOURCE_CHAIN = "agent_shared_resource_chain"
 
 PATTERN_KINDS: tuple[str, ...] = (
     KIND_SEQUENCE,
@@ -46,6 +51,10 @@ PATTERN_KINDS: tuple[str, ...] = (
     KIND_AGENT_SPAWN,
     KIND_AGENT_TOOL_SIGNATURE,
     KIND_AGENT_INTERACTION,
+    KIND_AGENT_OPAQUE_EXCHANGE,
+    KIND_AGENT_NEW_PEER,
+    KIND_AGENT_FANOUT,
+    KIND_AGENT_RESOURCE_CHAIN,
     KIND_TRAFFIC_ANOMALY,
     KIND_CROSS_DOMAIN,
 )
@@ -54,6 +63,19 @@ PATTERN_KINDS: tuple[str, ...] = (
 #: circumstantial evidence; only the cross-domain composite (independent
 #: detectors agreeing on the same entities) and schema drift (a structural fact
 #: about the payloads themselves) are allowed higher.
+#: Kinds the communications detector emits (read from stored observations).
+COMMUNICATION_KINDS: frozenset[str] = frozenset({
+    KIND_AGENT_OPAQUE_EXCHANGE, KIND_AGENT_NEW_PEER, KIND_AGENT_FANOUT, KIND_AGENT_RESOURCE_CHAIN,
+})
+
+
+
+def is_communication_derived(row: dict[str, Any]) -> bool:
+    """Whether a stored pattern carries agent communication metadata: a
+    communication kind, or a composite with a communication-derived member."""
+    return row.get("kind") in COMMUNICATION_KINDS or bool(row.get("communication_derived"))
+
+
 CONFIDENCE_CAPS: dict[str, float] = {
     KIND_SEQUENCE: 0.75,
     KIND_SHARED_ATTRIBUTE: 0.75,
@@ -67,6 +89,10 @@ CONFIDENCE_CAPS: dict[str, float] = {
     KIND_AGENT_SPAWN: 0.7,
     KIND_AGENT_TOOL_SIGNATURE: 0.75,
     KIND_AGENT_INTERACTION: 0.75,
+    KIND_AGENT_OPAQUE_EXCHANGE: 0.6,
+    KIND_AGENT_NEW_PEER: 0.55,
+    KIND_AGENT_FANOUT: 0.6,
+    KIND_AGENT_RESOURCE_CHAIN: 0.65,
     KIND_TRAFFIC_ANOMALY: 0.6,
     KIND_CROSS_DOMAIN: 0.85,
 }
@@ -212,6 +238,9 @@ class RawPattern:
     detector: str = ""
     #: Member pattern ids (cross-domain composites only).
     member_pattern_ids: list[str] = field(default_factory=list)
+    #: Built from agent communication metadata, directly or through a member
+    #: pattern (WO-15): reads need ``agent_behavior``.
+    communication_derived: bool = False
 
     @property
     def signature_hash(self) -> str:

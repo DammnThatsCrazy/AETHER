@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:7da3a05f5810d75d73ba770b3c773b54bf9ec0e9cdd8a5d8d2a1de33d0ad9c04"
+  "services/api/intelligence/pattern_discovery/": "sha256:420e9c0d9bf472dd6fcb85c8a1523bbcf4d9afa8f364b535fc01270709832420"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -132,6 +132,10 @@ normal flow.
 | `agent_spawn_anomaly` | Sub-agent fan-out extreme against the agent population, or spawn bursts | Robust z on child counts; children per 2-minute window |
 | `agent_tool_signature` | One tool-call sequence run by agents of different principals | Identical per-session tool sets across ≥2 principals |
 | `agent_interaction_cluster` | Agents transacting with, targeting or messaging each other across principals | Connected components of agent-to-agent links |
+| `agent_opaque_exchange` | Undecodable messages to an agent followed by that agent calling the same tool, across several sender → recipient pairs (WO-15) | Same fingerprint shape → same tool within 5 minutes, at least 3 times over at least 2 pairs; cap 0.6 |
+| `agent_new_peer_contact` | A sender messaging agents it was never seen messaging (WO-15) | Sender → recipient pairs against the learned `agent_peer_pairs` baseline; silent until a baseline exists and for senders new as a whole; cap 0.55 |
+| `agent_message_fanout` | One sender reaching many distinct agents at once (WO-15) | At least 8 distinct recipients inside 60 seconds; cap 0.6 |
+| `agent_shared_resource_chain` | One agent writes a shared resource and another reads it soon after, repeatedly (WO-15) | Write → read by a different agent within 30 minutes, at least 3 hand-offs; cap 0.65 |
 | `novel_motif` | Typed triangles and directed 3–4 cycles not in `relationship-motif-registry.json`, over extraction edges **and the tenant's canonical graph** | Closure rate relative to the graph average |
 | `schema_drift` | New event groups, new, dropped or retyped fields, new identifier fields | Field presence against the baseline profile |
 | `traffic_anomaly` | Hourly windows the ML `anomaly_detection` model flags | Model score > 0.5 on contract-shaped window features; requests carry `X-Service-Token` from `ML_SERVICE_TOKEN` for standalone serving |
@@ -148,6 +152,49 @@ unique visitors and revenue. Inputs the evidence cannot supply are sent as zero
 and listed in `unobserved_features` on the pattern. Scoring goes through the
 existing ML serving client (`/v1/predict/batch`) with a 10-second timeout and
 never fails a run. Flag: `PATTERN_DISCOVERY_ML_ENABLED`.
+
+**Agent communication.** The four `agent_*` communication kinds read stored
+agent communication observations (`detectors/communications.py`; metadata
+only, never a body), not the event store. The service reads the newest
+`max_events` rows by event time (`occurred_at`, not insertion time) inside the
+run's `window_hours`. The window is applied inside that bounded read, so
+recently imported history cannot crowd out current messages. It does this
+when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes the rows inline as
+`communications`. Fan-out uses a sliding 60-second window with rolling
+recipient counts, linear in each sender's messages. New-peer detection indexes
+the learned baseline once per run (known peers per sender), so many senders
+never rescan it. An opaque message finds the
+recipient's first tool call at or after it by binary search over that
+recipient's sorted calls, so a long call history is never rescanned. A shared-resource hand-off pairs a read
+with the latest write of the same `resource_revision`; a read without a
+revision pairs with the latest write of any revision. Agents are `agent:<canonical id>` when the
+crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is
+disabled or fails, these kinds are unmeasured: their patterns are not aged on
+that run's absence, and the learned `agent_peer_pairs` baseline is kept as is.
+When the read succeeds, newly learned peer pairs are saved even on a run that
+did not otherwise update the baseline (coverage reports
+`baseline_peer_pairs`). Only the pairs a run learned are folded into the pairs
+stored at write time, so a pair removed while the run was going (subject
+erasure) is never written back.
+Agent 360 lists them under `communication_patterns`.
+
+Communication patterns carry agent identities and contact details, so they
+follow the agent communication routes' permission. A tenant caller without
+`agent_behavior` gets no communication pattern from any pattern read: list,
+detail, graph, entity context, lenses, overlay, stats, "what's new" and the
+three 360 sections. The same holds for `cross_domain` composites with a
+communication member, whether from this run or an earlier one: the composite
+repeats its members' titles, entities and references, so it is stored with
+`communication_derived` and hidden the same way. A pattern that a
+communication-derived duplicate was merged into inherits the flag while that
+duplicate's members show through it, across re-detection, and drops it again
+when the duplicate is withdrawn. Its review, curate, promote
+and deprecate calls on one answer `404`. The daily pattern notification goes
+to the ordinary inbox, which needs only `read`, so it counts
+communication-derived patterns without naming them. A run it starts neither reads communication observations nor
+creates these patterns. Coverage reports `communications.store` as
+`not_authorized`, and the kinds are left unmeasured. Workers and Kyber
+operators keep full visibility.
 
 ## Scoring and analyst feedback
 
@@ -281,8 +328,10 @@ PostgreSQL when `PATTERN_DISCOVERY_TEST_DSN` is set. Storage policies are in
   are deleted, because one remaining entity would re-identify the erased one
   by difference. Run records listing a redacted pattern are deleted too, as
   are the subject's own `pattern_viewer_state` rows. A legal hold on
-  `discovered_patterns` skips the plane. Baselines and feedback carry no
-  subject keys.
+  `discovered_patterns` skips the plane. The baseline's learned agent contact
+  pairs (`agent_peer_pairs`) name agents, so every pair with the subject at
+  either end (`agent:` or `agent_ref:` form) is removed. The rest of the
+  baseline and the feedback rows carry no subject keys.
 - **Consent.** Per-entity reads (entity context, the three 360 sections, the
   Journey 360 lens and "what's new" for an entity scope) and promotion require an affirmative `analytics` consent receipt from the
   authoritative server store, the same rule Agent 360 applies before reading

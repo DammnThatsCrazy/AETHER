@@ -423,6 +423,11 @@ class Relationship360Provider:
             ),
         ]
         claims = [*_claims(request, edge_events, event_refs), *_lineage_child_claims(request, lineage)]
+        # WO-15: each ledger timeline entry cites the surface of the observation behind it.
+        from tenancy.surfaces.projection import cite_item_surfaces
+
+        sections = await cite_item_surfaces(sections, request.tenantId, section_id="timeline",
+                                            list_key="events", event_key="sourceEventId")
         if identity_binding_refs:
             section_authorities = {
                 "evidence": ["graph", "identity", "relationship_facts"],
@@ -1122,6 +1127,7 @@ def _timeline_section(
             "validFrom": event.valid_from,
             "mutationId": event.mutation_id,
             "aggregateId": event.aggregate_id,
+            "sourceEventId": event.source_event_id,
             # Free-form revocation reasons are not copied into the projection.
         }
         for event in events

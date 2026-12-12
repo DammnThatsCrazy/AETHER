@@ -60,12 +60,19 @@ class CorrelationObservationRepository(BaseRepository):
     def row_id(tenant_id: str, observation_id: str) -> str:
         return "aco_" + _digest(tenant_id, observation_id)
 
-    async def save(self, obs: CorrelationObservation, *, provider: str, kind: str) -> bool:
-        """Store ``obs``; returns False when this observation was already stored."""
+    async def save(
+        self, obs: CorrelationObservation, *, provider: str, kind: str,
+        tenant_surface: Optional[dict[str, Any]] = None,
+    ) -> bool:
+        """Store ``obs``; returns False when this observation was already stored.
+
+        ``tenant_surface`` is the WO-15 assignment for the observation's source
+        account (absent when the feature is off).
+        """
         row_id = self.row_id(obs.tenant_id, obs.observation_id)
         if await self.find_by_id(row_id):
             return False
-        await self.insert(row_id, {
+        row = {
             "tenant_id": obs.tenant_id,
             "observation_id": obs.observation_id,
             "provider": provider,
@@ -73,7 +80,10 @@ class CorrelationObservationRepository(BaseRepository):
             "source_role": obs.source_role,
             "occurred_at": _iso(obs.occurred_at),
             "observation": obs.model_dump(mode="json"),
-        })
+        }
+        if tenant_surface is not None:
+            row["tenant_surface"] = dict(tenant_surface)
+        await self.insert(row_id, row)
         return True
 
     async def get(self, tenant_id: str, observation_id: str) -> Optional[dict[str, Any]]:

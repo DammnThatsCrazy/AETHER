@@ -49,6 +49,13 @@ Usage:
   aether attribution chain TASK_REF [--json]
   aether attribution findings [--person ENTITY_ID] [--json]
   aether attribution finding FINDING_ID [--json]
+  aether communications list [--run RUN_ID] [--sender REF] [--channel CHANNEL] [--transport TRANSPORT] [--limit N] [--offset N] [--json]
+  aether communications get OBSERVATION_ID [--json]
+  aether communications message OBSERVATION_ID [--json]
+  aether communications contacts AGENT_ENTITY_ID [--limit N] [--json]
+  aether communications run RUN_ID [--limit N] [--json]
+  aether communications analysis [--json]
+  aether communications interpretations [--method METHOD] [--review-state STATE] [--limit N] [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -256,6 +263,7 @@ async function main() {
     || area === 'records'
     || area === 'governed'
     || area === 'attribution'
+    || area === 'communications'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -406,6 +414,68 @@ async function main() {
         operationId = 'profile360.evidence.get';
         input = { ...base, ...(options.slots ? { slots: options.slots.split(',') } : {}) };
       }
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'communications') {
+    const USAGE = `Usage: aether communications list [--run ID] [--sender REF] [--channel C] [--transport T] [--limit N] [--offset N] | get ID | message ID | contacts AGENT_ID [--limit N] | run RUN_ID [--limit N] | analysis | interpretations [--method M] [--review-state S] [--limit N] (see aether --help)\n\n${HELP}`;
+    const optionKeys = Object.keys(options);
+    const allow = (keys) => {
+      if (optionKeys.some((k) => !keys.includes(k)) || Object.values(options).some((v) => typeof v !== 'string')) {
+        throw new Error(USAGE);
+      }
+    };
+    const count = (name) => {
+      if (options[name] === undefined) return {};
+      if (!/^\d+$/.test(options[name])) throw new Error(USAGE);
+      return { [name]: Number(options[name]) };
+    };
+    let operationId;
+    let input = {};
+    if (command === 'list') {
+      if (positionals.length !== 2) throw new Error(USAGE);
+      allow(['run', 'sender', 'channel', 'transport', 'limit', 'offset']);
+      operationId = 'communications.observations';
+      input = {
+        ...(options.run ? { run_id: options.run } : {}),
+        ...(options.sender ? { sender: options.sender } : {}),
+        ...(options.channel ? { channel: options.channel } : {}),
+        ...(options.transport ? { transport: options.transport } : {}),
+        ...count('limit'), ...count('offset'),
+      };
+    } else if (command === 'get' || command === 'message') {
+      if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
+      operationId = command === 'get' ? 'communications.observation' : 'communications.message';
+      input = { observation_id: subcommand };
+    } else if (command === 'contacts' || command === 'run') {
+      if (positionals.length !== 3) throw new Error(USAGE);
+      allow(['limit']);
+      operationId = command === 'contacts' ? 'communications.contacts' : 'communications.run';
+      input = { ...(command === 'contacts' ? { agent_entity_id: subcommand } : { run_id: subcommand }), ...count('limit') };
+    } else if (command === 'analysis') {
+      if (positionals.length !== 2 || optionKeys.length) throw new Error(USAGE);
+      operationId = 'communications.analysis';
+    } else if (command === 'interpretations') {
+      if (positionals.length !== 2) throw new Error(USAGE);
+      allow(['method', 'review-state', 'limit']);
+      operationId = 'communications.interpretations';
+      input = {
+        ...(options.method ? { method: options.method } : {}),
+        ...(options['review-state'] ? { review_state: options['review-state'] } : {}),
+        ...count('limit'),
+      };
+    } else {
+      throw new Error(USAGE);
     }
     const result = await invokeAccessOperation(operationId, input, process.env);
     const output = { operation_id: operationId, data: result.data,

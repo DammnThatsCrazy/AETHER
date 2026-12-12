@@ -20,8 +20,11 @@ plane:
   whole plane is skipped, never half-applied).
 
 The subject's own "last seen" rows (``pattern_viewer_state``, when the
-subject is a viewer) are deleted. Baselines and feedback rows carry no subject key (aggregate rates and
-pattern-id verdicts) and are untouched. Erased entities can re-enter a
+subject is a viewer) are deleted. The baseline's learned agent contact pairs
+(``agent_peer_pairs``, ``<sender>|<recipient>`` in canonical ``agent:`` or
+runtime ``agent_ref:`` form) name agents, so every pair with the subject at
+either end is removed. The rest of the baseline and the feedback rows carry no
+subject key (aggregate rates and pattern-id verdicts) and are untouched. Erased entities can re-enter a
 pattern only through new evidence, which the ingestion erasure fence already
 blocks.
 """
@@ -36,7 +39,7 @@ logger = get_logger("aether.pattern_discovery.erasure")
 COMPONENT = "pattern_discovery"
 ERASED = "[erased]"
 _PAGE = 500
-_ENTITY_KINDS = ("user", "anon", "entity", "agent", "session")
+_ENTITY_KINDS = ("user", "anon", "entity", "agent", "agent_ref", "session")
 
 
 def subject_keys(refs: frozenset[str] | set[str]) -> set[str]:
@@ -173,6 +176,38 @@ def redact(row: dict[str, Any], keys: set[str]) -> dict[str, Any]:
     return out
 
 
+def drop_peer_pairs(pairs: Any, keys: set[str]) -> list[str]:
+    """``agent_peer_pairs`` without any pair that has a subject key at either end."""
+    out = []
+    for pair in pairs or []:
+        sender, _, recipient = str(pair).partition("|")
+        if sender in keys or recipient in keys:
+            continue
+        out.append(pair)
+    return out
+
+
+async def _erase_peer_pairs(tenant_id: str, keys: set[str]) -> int:
+    from .baselines import PatternBaselineRepository
+
+    repo = PatternBaselineRepository()
+    current = await repo.get(tenant_id)
+    before = list(current.get("agent_peer_pairs") or [])
+    if len(drop_peer_pairs(before, keys)) == len(before):
+        return 0
+    removed = 0
+
+    def updater(baseline: dict[str, Any]) -> dict[str, Any]:
+        nonlocal removed
+        pairs = list(baseline.get("agent_peer_pairs") or [])
+        kept = drop_peer_pairs(pairs, keys)
+        removed = len(pairs) - len(kept)
+        return {**baseline, "agent_peer_pairs": kept}
+
+    await repo.save(tenant_id, updater)
+    return removed
+
+
 async def erase_pattern_discovery(tenant_id: str, refs: frozenset[str]) -> dict[str, Any]:
     """Returns ``{"status", "records_impacted", "detail", "hold"}``."""
     from shared.storage.lifecycle import StorageLifecycle
@@ -219,6 +254,7 @@ async def erase_pattern_discovery(tenant_id: str, refs: frozenset[str]) -> dict[
             offset += _PAGE
         if stale:
             runs_deleted = await runs.delete_for_tenant_where(tenant_id, "run_id", stale)
+    pairs_removed = await _erase_peer_pairs(tenant_id, keys)
     from .feed import PatternViewerStateRepository
 
     viewers_deleted = await PatternViewerStateRepository().delete_viewers(tenant_id, sorted(refs))
@@ -226,8 +262,8 @@ async def erase_pattern_discovery(tenant_id: str, refs: frozenset[str]) -> dict[
                                                      "deleted": deleted, "runs_deleted": runs_deleted})
     return {
         "status": "completed",
-        "records_impacted": redacted + deleted + runs_deleted + viewers_deleted,
+        "records_impacted": redacted + deleted + runs_deleted + viewers_deleted + pairs_removed,
         "detail": {"patterns_redacted": redacted, "patterns_deleted": deleted, "runs_deleted": runs_deleted,
-                   "viewer_state_deleted": viewers_deleted},
+                   "viewer_state_deleted": viewers_deleted, "baseline_peer_pairs_removed": pairs_removed},
         "hold": None,
     }

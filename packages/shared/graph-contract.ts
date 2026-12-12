@@ -121,6 +121,10 @@ export const EDGE_LAYER_MAP: Record<string, GraphEdgeLayer> = {
   REFERENCES_DELEGATION_RECORD: 'EXCLUDED',
   CORRELATED_WITH_ECONOMIC_RECORD: 'EXCLUDED',
   CORRELATED_ACROSS_SOURCES: 'EXCLUDED',
+  // WO-15 agent communication: one durable edge per pair, never per message.
+  MESSAGED: 'A2A',
+  WROTE_RESOURCE: 'A2A',
+  READ_RESOURCE: 'A2A',
   EXECUTED_AS: 'A2A',
   PRODUCED: 'A2A',
   UPDATES_CONFIDENCE_FOR: 'A2A',

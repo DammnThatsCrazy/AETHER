@@ -31,9 +31,9 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:f21b9ab6e012e3fff3fa42169763f6c95c35b7a233d3a105a7b67ceaca2327b7"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:cfeb0f134d6e56f2e4b28c037f62afa3f3f9d4711650f7f241cb9442cf3ab932"
+  "services/api/actions/agent/": "sha256:13e61a8cea5ad218ad3e62795cae094b8eaaeb0295c7fa52e4ecddb15e036312"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -52,12 +52,12 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:8ac77f857ff76ef98318f7dd961b5d8f02db690164317092e0b7ef67c155623f"
+  "services/api/intelligence/risk360/": "sha256:16f73207730275f0e74e2977b5ca3da68b26e8927d037b306000b59f040ff1e6"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
-  "services/api/journeys/communication360/": "sha256:e5b560528ffc27f57354ecdcbd40466eb70926bdbb8b643e15d2df2e37d5c8f0"
+  "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:f4c7e767d391ae059fdd95be9587f9b0193a538ed90656db5f6c7d67ca090305"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:d2ae5b8587e050b25ce2a60c433b9d610db0f8bc211f2a8da36d4eb0ab35b201"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -308,6 +308,17 @@ ids never join. The run-state claim also fills Agent360 `execution_history`. A s
 journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
 paths through public routes with the staging flag set and fails if they stop
 presenting.
+With `FEATURE_AGENT_COMMUNICATIONS` on, the run's observed agent ↔ agent
+messages add one `agent_communication_observed` claim (`observed`, at most 25
+evidence refs; with a `timeRange`, only messages inside it) to `inputs_outputs`, and the run's tool-call messages add one to
+`tool_calls`. Communication 360 gets the same claim for `message_inventory` and
+`evidence_trace`. The claim records only that the messages were observed:
+meaning, authority and authorship are not established, and it never merges
+with `server_recorded_*` or source-reported run claims. A seeded journey
+(`tests/unit/experience360/test_seeded_agent_communication_journey.py`) checks
+that the claims' evidence ids equal those of the agent-communication routes,
+and that a caller without the `agent_behavior` permission gets a suppressed
+communication view, with no evidence, in every frame.
 
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.

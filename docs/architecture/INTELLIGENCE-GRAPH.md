@@ -59,7 +59,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/graph/": "sha256:343cce5e66542b3ba3325a133009cc732d972ef981d3dcc32e664f2169285387"
+  "services/api/shared/graph/": "sha256:c79feeb4f96c2385a347361b034894df351b79ca6f0f4dac708dcdba30876cef"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -973,6 +973,51 @@ Candidates (timing, provider-reported actor, or infrastructure matches) and
 conflicting tokens stay in the verdict store and the chain view; they never
 become graph edges. See the
 [agent source roles blueprint](blueprints/universal-connector-runtime/agent-source-roles.md).
+
+### Agent communication edges (WO-15)
+
+Agent communication (`services/api/actions/agent_communication/`, behind
+`FEATURE_AGENT_COMMUNICATIONS`) never graphs messages one by one. They stay in
+`agent_communication_observations`. Each relationship gets one durable `A2A`
+edge per (sender, target, edge type). The edge is keyed by an idempotency key
+over that triple. Its `source_event_id` is the first observation that
+supported it, and its `resolution_method` is `source_reported`. The edges are:
+
+* `MESSAGED` (Agent → Agent) for direct and group messages;
+* `DELEGATED_TO` (Agent → Agent) when the message carries a delegation id;
+* `AGENT_USED_TOOL_OBS` for tool calls, to the same per-tenant tool vertex the
+  Silver projector writes;
+* `WROTE_RESOURCE` / `READ_RESOURCE` (Agent → `SharedResource`) for observed
+  shared-resource writes and reads.
+
+Both ends must be canonical Agents resolved through an exact two-way
+deployment binding. An unresolved sender or recipient gets no vertex and no
+edge. Writes go through the mutation gateway. No backend upserts edges by
+key, and the gateway's `off` mode projects every edge. So the projector first
+claims each edge's idempotency key in `agent_communication_graph_edges` with
+an atomic insert-if-absent, and only the winning claim writes the edge. A
+failed write releases its claims. A claim still pending after five minutes is
+treated as abandoned and taken over. Claim rows hold the tenant, the hashed
+key and the claim state, never an agent id.
+
+Each of these edge types is a registered relationship predicate in
+`relationship-predicate-registry.json` (family `AGENTIC`, source kind
+`AGENT`, `EVENT_INSTANT`, existence only): `AGENT_MESSAGED`,
+`AGENT_DELEGATED_TO` (non-reciprocal), `AGENT_WROTE_RESOURCE`,
+`AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL`. Relationship 360 therefore
+labels them as registered, not as `unmapped_graph_edge_type`. An edge records
+that contact happened. It never asserts authority; that is the contact
+assessment's job.
+
+Communication edges are communication metadata, so graph reads gate them on
+the same `agent_behavior` permission as the communication routes. The auth
+middleware sets a per-request flag (`set_communication_graph_access` in
+`shared/graph/graph.py`) from the caller's permissions; it starts denied before
+authentication. When denied, `GraphClient` vertex, edge, neighbor and k-hop
+reads drop edges whose `provenance` is `agent_communication` and hide
+`SharedResource` vertices, and the k-hop path skips the backend traversal so
+it cannot route around the filter. Governed graph change reads withhold the
+same rows. Background jobs outside a request keep full access.
 
 Spawn and delegation facts from agents without a validated deployment also
 project bounded `SPAWNED_SUBAGENT` / `DELEGATED_TO` edges per (parent, child)

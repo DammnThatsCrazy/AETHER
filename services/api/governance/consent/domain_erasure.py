@@ -212,6 +212,19 @@ AGENT_CORRELATION_SPECS: tuple[TableSpec, ...] = (
               children=((TableSpec("agent_correlation_keys", ("observation_id",)), "observation_id"),)),
 )
 
+# Agent communication: observations name the subject as sender, recipient or
+# resolved canonical Agent anywhere in the stored row; each observation's
+# captured body goes with it, and so does every cached translation any of
+# them used (decoded content inherits the body's erasure).
+AGENT_COMMUNICATION_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("agent_communication_observations", ("observation_id",), nested=True,
+              children=((TableSpec("agent_communication_payloads", ("observation_id",)), "observation_id"),
+                        (TableSpec("agent_communication_translations", ("translation_id",)), "observation_ids"),
+                        (TableSpec("agent_communication_interpretations", ("interpretation_id",)), "lineage_refs"),
+                        (TableSpec("agent_communication_analyses", ("analysis_run_id",)),
+                         "cited_observation_ids"))),
+)
+
 # Intelligence findings about the subject.
 # Feedback rows carry no key of their own; they hang off a recommendation and
 # the outcome it produced.
@@ -249,6 +262,7 @@ async def erase_component(specs: Iterable[TableSpec], tenant_id: str, refs: Iter
 
 __all__ = [
     "AGENTIC_OBSERVABILITY_SPECS",
+    "AGENT_COMMUNICATION_SPECS",
     "AGENT_CORRELATION_SPECS",
     "EVIDENCE_ANCHOR_SPEC",
     "FINANCIAL_HOLDINGS_SPECS",

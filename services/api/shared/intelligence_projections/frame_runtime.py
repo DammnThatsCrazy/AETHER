@@ -196,6 +196,17 @@ async def build_experience360_frame(
             )
         except Exception:  # noqa: BLE001 - missing authority fails closed
             agent_behavior_policy = None
+    agent_communication_policy = None
+    communication_evaluator = getattr(evaluator, "evaluate_agent_communication_read", None)
+    from shared.intelligence_projections.policy import AGENT_COMMUNICATION_READ_SCOPES
+
+    if (request.surfaceId, request.subject.kind) in AGENT_COMMUNICATION_READ_SCOPES and callable(
+            communication_evaluator):
+        try:
+            agent_communication_policy = Experience360PolicyDisposition.model_validate(
+                await communication_evaluator(request))
+        except Exception:  # noqa: BLE001 - missing authority fails closed
+            agent_communication_policy = None
     profile_outcome_policy = None
     risk_dispatch_evaluator = getattr(evaluator, "evaluate_risk_dispatch_read", None)
     if (request.surfaceId == "risk360" and "interventions" in readable_slot_ids
@@ -497,6 +508,21 @@ async def build_experience360_frame(
                 capabilityKey="agent_behavior", policyState="allowed",
                 policyIds=list(agent_behavior_policy.policyIds),
                 policyEvaluatedAt=agent_behavior_policy.evaluatedAt,
+            ))
+        if (
+            agent_communication_policy is not None
+            and agent_communication_policy.state == "allowed"
+            and agent_communication_policy.policyIds and agent_communication_policy.evaluatedAt
+        ):
+            # Agent-to-agent communication (WO-15) attaches only under an
+            # explicit server-derived decision with REST read parity.
+            read_authorizations.append(ProjectionReadAuthorization(
+                tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
+                sourceSubject=request.subject, sourceSlotId="agent_communication",
+                consumerProjectionId=projection_id, targetProjectionId=projection_id,
+                capabilityKey="agent_communication", policyState="allowed",
+                policyIds=list(agent_communication_policy.policyIds),
+                policyEvaluatedAt=agent_communication_policy.evaluatedAt,
             ))
         if request.surfaceId == "agent360" and projection_id == "agent360":
             # Agent360 can make a nested current Risk360 read while assembling

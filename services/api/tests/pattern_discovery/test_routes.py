@@ -160,3 +160,35 @@ def test_routes_are_classified_by_the_route_registry():
     for route in pd_routes.kyber_router.routes:
         policy = classify(route.path)
         assert policy.kyber_operator_required, route.path
+
+
+def test_communication_patterns_need_agent_behavior_on_every_read():
+    # Codex review on PR 918: pattern routes must not bypass the agent
+    # communication routes' metadata permission.
+    import asyncio
+
+    from intelligence.pattern_discovery.contracts import KIND_AGENT_FANOUT
+    from intelligence.pattern_discovery.registry import PatternRegistryRepository
+    from intelligence.pattern_discovery.service import get_service
+    from shared.agent_communication.contracts import METADATA_PERMISSION
+
+    async def seed():
+        await get_service().run(T)  # the ordinary patterns
+        rec = dict((await PatternRegistryRepository().scan(T))[0])
+        rec.update(pattern_id="pat_comm_fanout", kind=KIND_AGENT_FANOUT, status="surfaced",
+                   affected_entity_keys=["agent:hub", "agent:w1"], revision=1)
+        await PatternRegistryRepository().insert_if_absent(rec["pattern_id"], rec, T)
+
+    asyncio.run(seed())
+    viewer = _client(_tenant(permissions=(Permissions.READ,)))
+    allowed = _client(_tenant(permissions=(Permissions.READ, METADATA_PERMISSION)))
+
+    assert viewer.get("/v1/intelligence/patterns/pat_comm_fanout").status_code == 404
+    assert allowed.get("/v1/intelligence/patterns/pat_comm_fanout").status_code == 200
+    listed = viewer.get("/v1/intelligence/patterns", params={"limit": 200}).json()["data"]["items"]
+    assert listed and "pat_comm_fanout" not in {p["pattern_id"] for p in listed}
+    assert "pat_comm_fanout" in {p["pattern_id"] for p in
+                                 allowed.get("/v1/intelligence/patterns", params={"limit": 200}).json()["data"]["items"]}
+    hidden = viewer.get("/v1/intelligence/patterns/entities/agent:hub").json()["data"]
+    assert "pat_comm_fanout" not in str(hidden)
+    assert "pat_comm_fanout" in str(allowed.get("/v1/intelligence/patterns/entities/agent:hub").json()["data"])
