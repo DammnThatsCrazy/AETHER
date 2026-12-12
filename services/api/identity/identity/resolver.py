@@ -395,8 +395,12 @@ class IdentityResolutionService:
                 blocked_reason="identity_resolution_disabled",
                 policy_version=policy_version,
             )
+        from tenancy.surfaces.identity_gate import join_lease_scope
+
         try:
-            return await self._resolve_event_inner(event, tenant_id, policy_version)
+            # The surface gate's join leases are held until the merge commits.
+            async with join_lease_scope():
+                return await self._resolve_event_inner(event, tenant_id, policy_version)
         except CrossTenantError:
             self._metrics.record_blocked("cross_tenant")
             raise

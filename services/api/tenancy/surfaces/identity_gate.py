@@ -40,12 +40,28 @@ two events on mutually blocked surfaces never both join one entity. Contended
 reservations fail closed. A reservation is not released when the resolution
 then does not join that candidate: the gate errs toward keeping identities
 apart, and only surfaces the policy already allowed together are reserved.
+
+The check, the reservations and the merge are serialized across the whole
+candidate set, not per entity. The gate takes a join lease on every candidate
+its snapshot keeps (in sorted order) and re-reads and re-checks under it; the
+resolver holds the leases (``join_lease_scope``) until its merge commits.
+While a lease is held, any other resolution's reservation on that entity waits
+and, past ``LEASE_WAIT_ATTEMPTS``, fails closed, so two resolutions cannot each
+add a surface to a different candidate that one merge then joins. A candidate
+whose lease stays held, or that was merged into another entity meanwhile
+(``merged_into``), is dropped with the outcome ``restricted``. A lease left by
+a resolution that died expires after ``LEASE_TTL_SECONDS`` and is taken over.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import time
+import uuid
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, AsyncIterator, Callable, Optional
 
 from repositories.repos import BaseRepository
 from shared.logger.logger import get_logger, metrics
@@ -63,6 +79,33 @@ RESERVE_ATTEMPTS = 8
 ACTIVITY_FIELD = "tenant_surface_ids"
 RESERVED_FIELD = "reserved_surface_ids"
 _FIELDS = (ACTIVITY_FIELD, RESERVED_FIELD)
+# The join lease: while a resolution checks, reserves and merges a candidate
+# set, it holds this lease on every candidate in it, and no other resolution
+# can reserve a surface on them. A lease left by a crashed resolution is taken
+# over once it expires.
+LEASE_FIELD = "join_lease"
+# Set on an entity merged into another, so a resolution that picked it as a
+# candidate before the merge committed does not join the stale fragment.
+MERGED_FIELD = "merged_into"
+LEASE_TTL_SECONDS = 30.0
+# Waits (doubling, capped) for another resolution's lease before failing closed.
+LEASE_WAIT_ATTEMPTS = 12
+_LEASE_WAIT_FIRST, _LEASE_WAIT_CAP = 0.01, 0.25
+
+
+def _lease_wait(attempt: int) -> float:
+    return min(_LEASE_WAIT_FIRST * (2 ** attempt), _LEASE_WAIT_CAP)
+
+
+def _held_by_other(row: Optional[dict[str, Any]], holder: Optional[str], now: float) -> bool:
+    lease = (row or {}).get(LEASE_FIELD)
+    if not isinstance(lease, dict) or not lease.get("holder"):
+        return False
+    try:
+        expires_at = float(lease.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    return lease["holder"] != holder and expires_at > now
 
 
 def _union(*lists: Any) -> list[str]:
@@ -158,9 +201,101 @@ class EntitySurfaceRepository(BaseRepository):
             key, json.dumps(seed), tenant_id, additions,
         )
 
+    async def mark_merged(self, tenant_id: str, entity_id: str, survivor_id: str) -> None:
+        """Record that ``entity_id`` was merged into ``survivor_id``."""
+        key = self.key(tenant_id, entity_id)
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if row is not None and row.get("tenant_id") != tenant_id:
+                return
+            self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
+                                "canonical_entity_id": entity_id, MERGED_FIELD: survivor_id}
+            return
+        await self._ensure_table()
+        table = self.table_name
+        seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id, MERGED_FIELD: survivor_id}
+        await pool.execute(
+            f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
+                VALUES ($1, $2::jsonb, $3, NOW(), NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                  data = jsonb_set({table}.data, '{{{MERGED_FIELD}}}', to_jsonb($4::text)), updated_at = NOW()
+                WHERE {table}.tenant_id = EXCLUDED.tenant_id""",
+            key, json.dumps(seed), tenant_id, survivor_id)
+
+    async def merged_into_for(self, tenant_id: str, entity_ids: list[str]) -> dict[str, str]:
+        """The entities among ``entity_ids`` already merged into another, with their survivor."""
+        ids = [self.key(tenant_id, e) for e in entity_ids]
+        if not ids:
+            return {}
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = {i: self._store[i] for i in ids if i in self._store}
+        else:
+            await self._ensure_table()
+            fetched = await pool.fetch(f"SELECT id, data FROM {self.table_name} WHERE id = ANY($1::text[])", ids)
+            rows = {r["id"]: (json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]))
+                    for r in fetched}
+        out: dict[str, str] = {}
+        for entity_id in entity_ids:
+            row = rows.get(self.key(tenant_id, entity_id))
+            if row and row.get("tenant_id") == tenant_id and isinstance(row.get(MERGED_FIELD), str):
+                out[entity_id] = row[MERGED_FIELD]
+        return out
+
+    async def acquire_lease(self, tenant_id: str, entity_id: str, holder: str, *,
+                            ttl: float = LEASE_TTL_SECONDS) -> bool:
+        """Take the entity's join lease for ``holder`` in one atomic write, when it is
+        free, already ``holder``'s, or expired. False while another resolution holds it."""
+        key = self.key(tenant_id, entity_id)
+        now = time.time()
+        lease = {"holder": holder, "expires_at": now + ttl}
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            if row is not None and row.get("tenant_id") != tenant_id:
+                return False
+            if _held_by_other(row, holder, now):
+                return False
+            self._store[key] = {**(row or {}), "id": key, "tenant_id": tenant_id,
+                                "canonical_entity_id": entity_id, LEASE_FIELD: lease}
+            return True
+        await self._ensure_table()
+        table = self.table_name
+        seed = {"id": key, "tenant_id": tenant_id, "canonical_entity_id": entity_id, LEASE_FIELD: lease}
+        taken = await pool.fetchval(
+            f"""INSERT INTO {table} (id, data, tenant_id, created_at, updated_at)
+                VALUES ($1, $2::jsonb, $3, NOW(), NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                  data = jsonb_set({table}.data, '{{{LEASE_FIELD}}}', $4::jsonb), updated_at = NOW()
+                WHERE {table}.tenant_id = EXCLUDED.tenant_id
+                  AND ({table}.data->'{LEASE_FIELD}'->>'holder' IS NULL
+                       OR {table}.data->'{LEASE_FIELD}'->>'holder' = $5
+                       OR COALESCE(({table}.data->'{LEASE_FIELD}'->>'expires_at')::float8, 0) <= $6)
+                RETURNING id""",
+            key, json.dumps(seed), tenant_id, json.dumps(lease), holder, now)
+        return bool(taken)
+
+    async def release_lease(self, tenant_id: str, entity_id: str, holder: str) -> None:
+        """Clear the entity's join lease if ``holder`` still holds it."""
+        key = self.key(tenant_id, entity_id)
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(key)
+            lease = (row or {}).get(LEASE_FIELD)
+            if row is not None and row.get("tenant_id") == tenant_id and \
+                    isinstance(lease, dict) and lease.get("holder") == holder:
+                self._store[key] = {k: v for k, v in row.items() if k != LEASE_FIELD}
+            return
+        await self._ensure_table()
+        await pool.execute(
+            f"""UPDATE {self.table_name} SET data = data - '{LEASE_FIELD}', updated_at = NOW()
+                WHERE id = $1 AND tenant_id = $2 AND data->'{LEASE_FIELD}'->>'holder' = $3""",
+            key, tenant_id, holder)
 
     async def reserve_if_compatible(self, tenant_id: str, entity_id: str, tenant_surface_ids: list[str],
-                                    compatible: Callable[[list[str]], bool]) -> bool:
+                                    compatible: Callable[[list[str]], bool], *,
+                                    holder: Optional[str] = None) -> bool:
         """Union ``tenant_surface_ids`` into the entity's policy reservations only
         if ``compatible`` accepts its activity and reservations as they stand at
         the moment of the write.
@@ -170,6 +305,10 @@ class EntitySurfaceRepository(BaseRepository):
         on mutually blocked surfaces cannot both join the same entity. The
         activity set is never written here. Fails closed (False) after
         ``RESERVE_ATTEMPTS`` contended tries.
+
+        While another resolution holds the entity's join lease (``holder`` is
+        this resolution's), the reservation waits for it, and fails closed if
+        the lease is not released or expired in time.
         """
         wanted = {s for s in tenant_surface_ids if isinstance(s, str) and s}
         if not wanted or not entity_id:
@@ -177,6 +316,14 @@ class EntitySurfaceRepository(BaseRepository):
         key = self.key(tenant_id, entity_id)
         pool = await self._ensure_pool()
         if pool is None:
+            for attempt in range(LEASE_WAIT_ATTEMPTS + 1):
+                if not _held_by_other(self._store.get(key), holder, time.time()):
+                    break
+                if attempt == LEASE_WAIT_ATTEMPTS:
+                    logger.warning("tenant surface reservation waited out a join lease; failing closed",
+                                   extra={"tenant_id": tenant_id, "entity_id": entity_id})
+                    return False
+                await asyncio.sleep(_lease_wait(attempt))
             row = self._store.get(key)
             if row is not None and row.get("tenant_id") != tenant_id:
                 return False
@@ -192,7 +339,9 @@ class EntitySurfaceRepository(BaseRepository):
             return True
         await self._ensure_table()
         table = self.table_name
-        for _ in range(RESERVE_ATTEMPTS):
+        attempts = waits = 0
+        while attempts < RESERVE_ATTEMPTS:
+            attempts += 1
             found = await pool.fetchrow(f"SELECT data, tenant_id FROM {table} WHERE id = $1", key)
             if found is None:
                 if not compatible([]):
@@ -209,6 +358,16 @@ class EntitySurfaceRepository(BaseRepository):
             if found["tenant_id"] != tenant_id:
                 return False
             data = json.loads(found["data"]) if isinstance(found["data"], str) else dict(found["data"])
+            now = time.time()
+            if _held_by_other(data, holder, now):
+                if waits == LEASE_WAIT_ATTEMPTS:
+                    logger.warning("tenant surface reservation waited out a join lease; failing closed",
+                                   extra={"tenant_id": tenant_id, "entity_id": entity_id})
+                    return False
+                await asyncio.sleep(_lease_wait(waits))
+                waits += 1
+                attempts -= 1  # waiting for a lease is not a compare-and-set contention
+                continue
             raw_activity, raw_reserved = data.get(ACTIVITY_FIELD), data.get(RESERVED_FIELD)
             current = _union(raw_activity, raw_reserved)
             if not compatible(current):
@@ -221,9 +380,12 @@ class EntitySurfaceRepository(BaseRepository):
                     WHERE id = $1 AND tenant_id = $4
                       AND COALESCE(data->'{ACTIVITY_FIELD}', 'null'::jsonb) = $3::jsonb
                       AND COALESCE(data->'{RESERVED_FIELD}', 'null'::jsonb) = $5::jsonb
+                      AND (data->'{LEASE_FIELD}'->>'holder' IS NULL
+                           OR data->'{LEASE_FIELD}'->>'holder' = $6
+                           OR COALESCE((data->'{LEASE_FIELD}'->>'expires_at')::float8, 0) <= $7)
                     RETURNING id""",
                 key, json.dumps(sorted(set(raw_reserved or []) | (wanted - set(current)))),
-                json.dumps(raw_activity), tenant_id, json.dumps(raw_reserved))
+                json.dumps(raw_activity), tenant_id, json.dumps(raw_reserved), holder or "", now)
             if updated:
                 return True
         logger.warning("tenant surface reservation contended; failing closed",
@@ -249,10 +411,28 @@ class SurfaceGateResult:
     event_surface_id: Optional[str] = None
     policy_version: Optional[str] = None
     blocked_pairs: list[tuple[str, str]] = field(default_factory=list)
+    # Candidates dropped because another resolution held them past the wait.
+    contended: list[str] = field(default_factory=list)
+    lease_holder: Optional[str] = None
+    leased: list[str] = field(default_factory=list)
+    lease_repo: Optional["EntitySurfaceRepository"] = field(default=None, repr=False, compare=False)
+    tenant_id: Optional[str] = None
 
     @property
     def restricted(self) -> bool:
         return bool(self.dropped)
+
+    async def release(self) -> None:
+        """Release the join leases this resolution holds (idempotent)."""
+        leased, self.leased = list(self.leased), []
+        if not leased or self.lease_repo is None or not self.lease_holder:
+            return
+        for entity_id in leased:
+            try:
+                await self.lease_repo.release_lease(self.tenant_id or "", entity_id, self.lease_holder)
+            except Exception:  # an unreleased lease expires; never fail the resolution over it
+                logger.warning("tenant surface join lease release failed; it will expire",
+                               extra={"tenant_id": self.tenant_id, "entity_id": entity_id})
 
     def ledger(self, *, supersedes_decision_id: Optional[str] = None) -> Optional[dict[str, Any]]:
         """``tenant_surface_ids``, ``policy_result``, ``policy_version``, ``supersedes_decision_id``,
@@ -260,18 +440,39 @@ class SurfaceGateResult:
         if not self.active:
             return None
         surfaces = sorted({self.event_surface_id, *(s for pair in self.blocked_pairs for s in pair)} - {None})
+        reasons = []
+        if self.blocked_pairs:
+            reasons.append("identity_link not allowed between "
+                           + "; ".join(f"{a} and {b}" for a, b in self.blocked_pairs))
+        if self.contended:
+            reasons.append("a concurrent resolution held or merged " + ", ".join(self.contended))
         return {
             "tenant_surface_ids": surfaces,
             "policy_result": "blocked" if self.restricted else "allowed",
             "policy_version": self.policy_version,
             "supersedes_decision_id": supersedes_decision_id,
-            "restricted_reason": (
-                "identity_link not allowed between "
-                + "; ".join(f"{a} and {b}" for a, b in self.blocked_pairs)
-            ) if self.restricted else None,
+            "restricted_reason": "; ".join(reasons) if self.restricted else None,
             "outcome": "restricted" if self.restricted else None,
             "dropped_entity_ids": list(self.dropped),
         }
+
+
+# The gate results whose join leases the enclosing resolution releases.
+_HELD: ContextVar[Optional[list[SurfaceGateResult]]] = ContextVar("tenant_surface_join_leases", default=None)
+
+
+@asynccontextmanager
+async def join_lease_scope() -> AsyncIterator[None]:
+    """Hold the join leases any gate check in this block takes until the block
+    ends (the resolution's merge is committed), then release them."""
+    token = _HELD.set([])
+    try:
+        yield
+    finally:
+        held = _HELD.get() or []
+        _HELD.reset(token)
+        for result in held:
+            await result.release()
 
 
 def _current(registry: SurfaceRegistry, tenant_surface_id: str):
@@ -341,15 +542,62 @@ async def gate_candidates(tenant_id: str, event: dict[str, Any], candidates: lis
                                  policy_version=registry.policy.policy_version)
     repo = entity_surfaces or EntitySurfaceRepository()
     snapshot = await repo.surfaces_for(tenant_id, list(candidates), include_reserved=True)
-    result = apply_gate(registry, surface, list(candidates), snapshot)
-    # The check above read a snapshot of activity and reservations. Reserve
-    # (as policy, never as activity), on each kept candidate, every surface the
-    # joined identity will span (the event's and the kept
+    first = apply_gate(registry, surface, list(candidates), snapshot)
+    # Serialize the check, the reservation and the merge across the whole
+    # candidate set: take the join lease on every candidate the snapshot keeps
+    # (in a fixed order, so two resolutions never wait on each other in a
+    # cycle) and hold it until the resolution's merge is committed. While it is
+    # held no other resolution can reserve a surface on any of them, so the set
+    # this check approves is the set the merge joins. A candidate whose lease
+    # another resolution holds past the wait is dropped (fail closed).
+    holder = uuid.uuid4().hex
+    leased: list[str] = []
+    contended: list[str] = []
+    for entity_id in sorted(set(first.kept)):
+        for attempt in range(LEASE_WAIT_ATTEMPTS + 1):
+            if await repo.acquire_lease(tenant_id, entity_id, holder):
+                leased.append(entity_id)
+                break
+            if attempt == LEASE_WAIT_ATTEMPTS:
+                contended.append(entity_id)
+                break
+            await asyncio.sleep(_lease_wait(attempt))
+    # A candidate merged into another entity while this resolution waited is a
+    # stale fragment: joining it would bypass the survivor's surfaces.
+    merged = await repo.merged_into_for(tenant_id, leased) if leased else {}
+    for entity_id in merged:
+        leased.remove(entity_id)
+        contended.append(entity_id)
+        await repo.release_lease(tenant_id, entity_id, holder)
+    order = [e for e in candidates if e in leased]
+    # Re-read under the leases and check again: the snapshot may predate a
+    # surface another resolution reserved before the lease was taken.
+    if leased:
+        snapshot = await repo.surfaces_for(tenant_id, order, include_reserved=True)
+    result = apply_gate(registry, surface, order, snapshot)
+    for entity_id in candidates:
+        if entity_id in first.dropped and entity_id not in result.dropped:
+            result.dropped.append(entity_id)
+    result.blocked_pairs.extend(p for p in first.blocked_pairs if p not in result.blocked_pairs)
+    result.dropped.extend(e for e in contended if e not in result.dropped)
+    result.contended = contended
+    result.tenant_id, result.lease_holder, result.lease_repo = tenant_id, holder, repo
+    result.leased = list(leased)
+    held = _HELD.get()
+    if held is not None:
+        held.append(result)
+    for entity_id in leased:
+        if entity_id not in result.kept:
+            await repo.release_lease(tenant_id, entity_id, holder)
+            result.leased.remove(entity_id)
+    # Reserve (as policy, never as activity), on each kept candidate, every
+    # surface the joined identity will span (the event's and the kept
     # candidates'), atomically against the entity's set as it is at write
-    # time. A concurrent event that added a surface blocked with any of them
-    # makes the reservation fail, and that candidate is dropped. Surfaces
-    # already reserved on an earlier candidate stay reserved when a later one
-    # is dropped: the gate errs toward keeping identities apart.
+    # time. Under the lease this cannot be contended by another resolution;
+    # the compare-and-set still guards writers that take no lease. A failed
+    # reservation drops that candidate. Surfaces already reserved on an
+    # earlier candidate stay reserved when a later one is dropped: the gate
+    # errs toward keeping identities apart.
     joined = {surface}
     for entity_id in result.kept:
         joined.update(snapshot.get(entity_id, []))
@@ -362,11 +610,15 @@ async def gate_candidates(tenant_id: str, event: dict[str, Any], candidates: lis
             return all(_allowed(registry, x, y)
                        for x in have - joined for y in joined - have)
 
-        if await repo.reserve_if_compatible(tenant_id, entity_id, sorted(joined), compatible):
+        if await repo.reserve_if_compatible(tenant_id, entity_id, sorted(joined), compatible,
+                                            holder=holder):
             joined.update(seen)
             continue
         result.kept.remove(entity_id)
         result.dropped.append(entity_id)
+        if entity_id in result.leased:
+            await repo.release_lease(tenant_id, entity_id, holder)
+            result.leased.remove(entity_id)
         for x in set(seen) - joined:
             for y in joined - set(seen):
                 pair = tuple(sorted((x, y)))
@@ -408,9 +660,12 @@ async def merge_entity_surfaces(tenant_id: str, survivor_id: str, merged_ids: li
     held = sorted({s for surfaces in reserved.values() for s in surfaces})
     if held:
         await repo.add_many(tenant_id, survivor_id, held, field=RESERVED_FIELD)
+    for entity_id in others:
+        await repo.mark_merged(tenant_id, entity_id, survivor_id)
 
 
 __all__ = [
     "EntitySurfaceRepository", "RESTRICTED_REASON_CODE", "SurfaceGateResult", "apply_gate",
-    "event_surface_id", "gate_candidates", "merge_entity_surfaces", "record_entity_surface",
+    "event_surface_id", "gate_candidates", "join_lease_scope", "merge_entity_surfaces",
+    "record_entity_surface",
 ]

@@ -272,6 +272,7 @@ async def test_two_events_on_blocked_surfaces_cannot_both_join_one_entity():
     eu = await identity_gate.gate_candidates(TENANT, _event(EU), ["e_us"], entity_surfaces=repo,
                                              registry=registry)
     assert eu.kept == ["e_us"]
+    await eu.release()  # the EU resolution committed; its join lease ends
     # The APP event read its snapshot before the EU event recorded EU.
     app = await identity_gate.gate_candidates(TENANT, _event(APP), ["e_us"],
                                               entity_surfaces=_StaleSnapshot({"e_us": [US]}),
@@ -428,6 +429,150 @@ async def test_on_postgres_the_losing_reservation_rereads_and_fails_closed():
         await winner.add(tenant, "e_three", APP)
         assert sorted((await winner.surfaces_for(tenant, ["e_three"], include_reserved=True))["e_three"]) == sorted(
             [EU, APP])
+    finally:
+        await pool.execute("DELETE FROM identity_entity_surfaces WHERE tenant_id = $1", tenant)
+        await pool.close()
+
+
+# -- The whole candidate set is serialized through the merge ---------------
+
+
+@pytest.mark.asyncio
+async def test_concurrent_additions_to_two_candidates_cannot_meet_in_one_merge(monkeypatch):
+    # US-EU and US-APP are allowed, EU-APP is not. Two candidates are on US
+    # alone. While the US event that joins both has not committed its merge,
+    # an EU event resolving to the first and an APP event resolving to the
+    # second must not land, or the merge would put EU and APP in one identity.
+    monkeypatch.setattr(identity_gate, "LEASE_WAIT_ATTEMPTS", 2)
+    registry = _registry().allow_pair(US, EU, ["identity_link"]).allow_pair(US, APP, ["identity_link"])
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "c1", US)
+    await repo.add(TENANT, "c2", US)
+
+    joining = await identity_gate.gate_candidates(TENANT, _event(US), ["c1", "c2"], entity_surfaces=repo,
+                                                  registry=registry)
+    assert joining.kept == ["c1", "c2"]
+    eu = await identity_gate.gate_candidates(TENANT, _event(EU), ["c1"], entity_surfaces=repo,
+                                             registry=registry)
+    app = await identity_gate.gate_candidates(TENANT, _event(APP), ["c2"], entity_surfaces=repo,
+                                              registry=registry)
+    assert eu.kept == [] and eu.dropped == ["c1"] and eu.contended == ["c1"]
+    assert app.kept == [] and app.dropped == ["c2"] and app.contended == ["c2"]
+    assert app.ledger()["outcome"] == "restricted"
+    assert "concurrent resolution" in app.ledger()["restricted_reason"]
+    spans = await repo.surfaces_for(TENANT, ["c1", "c2"], include_reserved=True)
+    assert spans == {"c1": [US], "c2": [US]}
+
+    # The merge commits and the leases end; the merged identity is checked as one.
+    await identity_gate.merge_entity_surfaces(TENANT, "c1", ["c1", "c2"], entity_surfaces=repo)
+    await joining.release()
+    eu = await identity_gate.gate_candidates(TENANT, _event(EU), ["c1"], entity_surfaces=repo,
+                                             registry=registry)
+    await eu.release()
+    assert eu.kept == ["c1"]
+    app = await identity_gate.gate_candidates(TENANT, _event(APP), ["c1"], entity_surfaces=repo,
+                                              registry=registry)
+    assert app.kept == [] and app.blocked_pairs == [tuple(sorted((APP, EU)))]
+    # A resolution that still names the merged fragment does not join it.
+    stale = await identity_gate.gate_candidates(TENANT, _event(APP), ["c2"], entity_surfaces=repo,
+                                                registry=registry)
+    assert stale.kept == [] and stale.contended == ["c2"]
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_resolution_proceeds_once_the_merge_commits():
+    import asyncio
+
+    registry = _registry().allow_pair(US, EU, ["identity_link"]).allow_pair(US, APP, ["identity_link"])
+    repo = identity_gate.EntitySurfaceRepository()
+    await repo.add(TENANT, "w1", US)
+    await repo.add(TENANT, "w2", US)
+    await repo.add(TENANT, "w3", US)
+    leased = asyncio.Event()
+
+    async def joining():
+        async with identity_gate.join_lease_scope():
+            result = await identity_gate.gate_candidates(TENANT, _event(US), ["w1", "w2"],
+                                                         entity_surfaces=repo, registry=registry)
+            assert result.kept == ["w1", "w2"]
+            leased.set()
+            await asyncio.sleep(0.05)
+            await identity_gate.merge_entity_surfaces(TENANT, "w1", ["w1", "w2"], entity_surfaces=repo)
+
+    async def eu_event():
+        await leased.wait()
+        return await identity_gate.gate_candidates(TENANT, _event(EU), ["w1", "w3"],
+                                                   entity_surfaces=repo, registry=registry)
+
+    _, eu = await asyncio.gather(joining(), eu_event())
+    await eu.release()
+    assert eu.kept == ["w1", "w3"]  # waited for the lease, then joined the merged identity
+    assert sorted((await repo.surfaces_for(TENANT, ["w1"], include_reserved=True))["w1"]) == sorted([US, EU])
+    # The scope released every lease it held.
+    assert all(identity_gate.LEASE_FIELD not in (repo._store.get(repo.key(TENANT, e)) or {})
+               for e in ("w1", "w2", "w3"))
+
+
+@pytest.mark.asyncio
+async def test_an_expired_lease_is_taken_over():
+    repo = identity_gate.EntitySurfaceRepository()
+    assert await repo.acquire_lease(TENANT, "x1", "dead", ttl=-1)
+    assert await repo.acquire_lease(TENANT, "x1", "alive")
+    assert not await repo.acquire_lease(TENANT, "x1", "third")
+    await repo.release_lease(TENANT, "x1", "third")  # not the holder: no effect
+    assert not await repo.acquire_lease(TENANT, "x1", "third")
+    await repo.release_lease(TENANT, "x1", "alive")
+    assert await repo.acquire_lease(TENANT, "x1", "third")
+
+
+@pytest.mark.asyncio
+async def test_on_postgres_a_held_lease_blocks_other_reservations_until_released(monkeypatch):
+    if not PG_URL:
+        pytest.skip("IDENTITY_GATE_TEST_DATABASE_URL not set")
+    asyncpg = pytest.importorskip("asyncpg")
+    try:
+        pool = await asyncpg.create_pool(PG_URL, min_size=1, max_size=3)
+    except Exception as exc:  # pragma: no cover - environment
+        pytest.skip(f"postgres unavailable: {exc}")
+    monkeypatch.setattr(identity_gate, "LEASE_WAIT_ATTEMPTS", 2)
+    tenant = f"{TENANT}_pg_{__import__('uuid').uuid4().hex[:8]}"
+    registry = _registry(tenant).allow_pair(US, EU, ["identity_link"]).allow_pair(US, APP, ["identity_link"])
+    try:
+        repo = identity_gate.EntitySurfaceRepository()
+        repo._pool = pool
+        await repo.add(tenant, "c1", US)
+        await repo.add(tenant, "c2", US)
+        joining = await identity_gate.gate_candidates(tenant, _event(US), ["c1", "c2"], entity_surfaces=repo,
+                                                      registry=registry)
+        assert joining.kept == ["c1", "c2"]
+        other = identity_gate.EntitySurfaceRepository()
+        other._pool = pool
+        eu = await identity_gate.gate_candidates(tenant, _event(EU), ["c1"], entity_surfaces=other,
+                                                 registry=registry)
+        app = await identity_gate.gate_candidates(tenant, _event(APP), ["c2"], entity_surfaces=other,
+                                                  registry=registry)
+        assert eu.contended == ["c1"] and app.contended == ["c2"]
+        # A reservation that bypasses the gate is refused by the lease condition too.
+        assert not await other.reserve_if_compatible(tenant, "c1", [EU], lambda cur: True, holder="someone")
+        assert await repo.surfaces_for(tenant, ["c1", "c2"], include_reserved=True) == {"c1": [US], "c2": [US]}
+        await identity_gate.merge_entity_surfaces(tenant, "c1", ["c1", "c2"], entity_surfaces=repo)
+        await joining.release()
+        eu = await identity_gate.gate_candidates(tenant, _event(EU), ["c1"], entity_surfaces=other,
+                                                 registry=registry)
+        await eu.release()
+        assert eu.kept == ["c1"]
+        app = await identity_gate.gate_candidates(tenant, _event(APP), ["c1"], entity_surfaces=other,
+                                                  registry=registry)
+        assert app.kept == [] and app.blocked_pairs == [tuple(sorted((APP, EU)))]
+        stale = await identity_gate.gate_candidates(tenant, _event(APP), ["c2"], entity_surfaces=other,
+                                                    registry=registry)
+        assert stale.contended == ["c2"]
+        # An expired lease is taken over; a live one is not.
+        assert await repo.acquire_lease(tenant, "c3", "dead", ttl=-1)
+        assert await other.acquire_lease(tenant, "c3", "alive")
+        assert not await repo.acquire_lease(tenant, "c3", "third")
+        await repo.release_lease(tenant, "c3", "alive")
+        assert await repo.acquire_lease(tenant, "c3", "third")
     finally:
         await pool.execute("DELETE FROM identity_entity_surfaces WHERE tenant_id = $1", tenant)
         await pool.close()
