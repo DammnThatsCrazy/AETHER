@@ -525,3 +525,56 @@ def test_a_superseded_harness_failure_is_no_longer_a_gap(world):
     assert harness_gaps() == []
     overview = c.get("/v1/ai-visibility/overview").json()
     assert not any(g["kind"] == "agent_install_failure" for g in (overview["gaps"]["data"] or []))
+
+
+def test_a_refused_scheduled_run_is_retried_once_the_cause_is_fixed(world):
+    from intelligence.ai_visibility.store import ProbeRunRepository
+
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    world.entitled = False
+    original = world.service.start
+
+    async def start(*args, **kwargs):  # the scheduled journey uses the fixture engine
+        return await original(*args, **{**kwargs, "allow_fixtures": True})
+
+    world.service.start = start
+    refused = asyncio.run(world.service.admit_due(TENANT))
+    assert [r.get("refused") for r in refused] == ["not_entitled"]
+    # Still not entitled: the refusal is reported again, not hidden as already admitted.
+    assert [r.get("refused") for r in asyncio.run(world.service.admit_due(TENANT))] == ["not_entitled"]
+
+    world.entitled = True
+
+    async def two_replicas():
+        return await asyncio.gather(world.service.admit_due(TENANT), world.service.admit_due(TENANT))
+
+    first, second = asyncio.run(two_replicas())
+    admitted = [r for r in first + second if r.get("state") == "queued"]
+    assert len(admitted) == 1 and admitted[0]["run_id"] == refused[0]["run_id"]
+    runs = asyncio.run(ProbeRunRepository().list(TENANT, set_id=qs["set_id"]))
+    assert [(r["state"], r.get("retried_refusal")) for r in runs] == [("queued", "not_entitled")]
+    assert asyncio.run(world.service.budget(TENANT))["answers_used"] == runs[0]["estimate"]["answers"]
+    assert asyncio.run(world.service.admit_due(TENANT)) == []  # now admitted: no longer due
+
+
+def test_score_gaps_survive_a_second_question_set(world):
+    set_id, run1 = _seeded_run(world, seed.FIXTURE_RUN_1)
+    second = {**seed.question_set(TENANT), "set_id": "qs_second", "name": "Second set"}
+    asyncio.run(QuestionSetRepository().save(TENANT, second, expected_revision=None))
+    gaps = _client().get("/v1/ai-visibility/overview").json()["gaps"]["data"]
+    assert any(g["fix_kind"] == "fact_correction" for g in gaps)
+
+
+def test_default_generate_saves_variants_of_regenerated_comparisons(world):
+    c = _client()
+    created = c.post("/v1/ai-visibility/question-sets", json={
+        "name": "CDP", "category": "customer data tool", "glossary": {"CDP": "customer data tool"},
+        "brands": [{"name": "Aether", "own": True, "domains": ["aether.dev"]},
+                   {"name": "Segment", "domains": ["segment.com"]}],
+        "engines": ["deterministic"]})
+    assert created.status_code == 200, created.text
+    gen = c.post(f"/v1/ai-visibility/question-sets/{created.json()['set_id']}/generate", json={})
+    assert gen.status_code == 200, gen.text
+    texts = [q["text"].lower() for q in gen.json()["set"]["questions"]]
+    assert gen.json()["added"] >= 1 and len(texts) == len(set(texts))

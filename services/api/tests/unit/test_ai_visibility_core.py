@@ -621,3 +621,17 @@ def test_duplicate_engines_and_countries_plan_each_cell_once():
     assert {e for _q, e, _c, _r in cells} == {"openai", "perplexity"} and {c for *_x, c, _r in cells} == {"US"}
     assert estimate(cells)["answers"] == len(cells) == 2 * len(qs.questions)
     assert len(plan_cells(qs, repeats=1)) == sum(len(set(q.countries)) for q in qs.questions)
+
+
+def test_a_section_heading_is_not_a_ranked_product():
+    from intelligence.ai_visibility.contracts import Brand
+
+    aether = Brand.from_dict({"name": "Aether", "own": True, "domains": ["aether.dev"]})
+    plain = "1. **Aether** — agent analytics.\n2. **Segment** — data pipes."
+    headed = "## Top tools\n" + plain
+    for text in (plain, headed):
+        m = extraction.classify_brand(text, aether, set())
+        assert (m.rank, m.kind) == (1, "recommended"), text
+    # A heading per product is still a ranked entry.
+    per_product = "### Segment\nData pipes.\n### Aether\nAgent analytics."
+    assert extraction.classify_brand(per_product, aether, set()).rank == 2

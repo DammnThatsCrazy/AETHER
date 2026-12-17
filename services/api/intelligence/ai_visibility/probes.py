@@ -260,8 +260,20 @@ class ProbeService:
                else {**doc, "state": "queued", "reservation": reservation})
         if trigger == "schedule":
             if not await self.runs.insert_if_absent(run_id, {**row, "tenant_id": tenant_id}, tenant_id):
-                await self._release(tenant_id, reservation)
-                raise ProbeRefused("already_admitted", {"run_id": run_id})
+                # The period already has a row. A refused one (no entitlement,
+                # engine not configured, cap reached) is retried once the cause
+                # is fixed: swap it for this admission atomically, so only one
+                # scheduler wins. An admitted run is never admitted twice.
+                existing = await self.runs.get(tenant_id, run_id) or {}
+                retried = (refusal is None and existing.get("state") == "refused"
+                           and await self.runs.replace_if_matches(
+                               run_id, {**row, "tenant_id": tenant_id, "retried_refusal": existing.get("refusal")},
+                               tenant_id, {"state": "refused"}))
+                if not retried:
+                    await self._release(tenant_id, reservation)
+                    if refusal and existing.get("state") == "refused":
+                        raise ProbeRefused(refusal, {"run_id": run_id, "estimate": est, "budget": budget})
+                    raise ProbeRefused("already_admitted", {"run_id": run_id})
             stored = await self.runs.get(tenant_id, run_id) or row
         else:
             stored = await self.runs.put(tenant_id, run_id, row)

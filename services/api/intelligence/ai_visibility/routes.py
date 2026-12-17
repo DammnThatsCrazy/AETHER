@@ -225,7 +225,11 @@ async def replace_set(request: Request, set_id: str, body: QuestionSetBody) -> d
 
 async def _append(tenant_id: str, qs: QuestionSet, new: list) -> dict[str, Any]:
     seen = {q.text.lower() for q in qs.questions}
-    added = [q for q in new if q.text.lower() not in seen]
+    added = []
+    for q in new:  # the new batch can repeat itself, too
+        if q.text.lower() not in seen:
+            seen.add(q.text.lower())
+            added.append(q)
     qs.questions = [*qs.questions, *added]
     try:
         qs.validate()

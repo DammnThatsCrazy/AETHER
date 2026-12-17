@@ -63,14 +63,19 @@ def _entries_with_lead_in(text: str) -> list[tuple[str, str]]:
     """Each ranked entry with the line that introduces its list ("Tools to avoid:")."""
     entries: list[tuple[str, str]] = []
     lead_in = ""
-    for ln in _lines(text):
+    lines = _lines(text)
+    for i, ln in enumerate(lines):
         m = _LIST_ITEM.match(ln)
         if m:
             entries.append((m.group(2), lead_in))
             continue
         h = _HEADING.match(ln)
         if h:
-            entries.append((h.group(1), lead_in))
+            # A heading that opens a list ("## Top tools") is that list's
+            # context, not a ranked product; a heading per product is an entry.
+            opens_list = i + 1 < len(lines) and bool(_LIST_ITEM.match(lines[i + 1]))
+            if not opens_list:
+                entries.append((h.group(1), lead_in))
             lead_in = h.group(1)
             continue
         lead_in = ln.strip()

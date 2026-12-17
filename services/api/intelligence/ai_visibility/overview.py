@@ -26,6 +26,7 @@ from .engines import readiness as engine_readiness
 from .fixes import find_gaps
 from .harness import HarnessService
 from .questions import QuestionSet
+from .scoring import score_run
 from .store import (
     AnswerRepository,
     FixRepository,
@@ -79,7 +80,11 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
     authority = await sources.authority(tenant_id) if sources is not None else {}
     landscape = source_landscape(all_rows, own_domains, competitor_domains, authority=authority)
     listicles = listicle_targets(all_rows, own) if own else []
-    merged_scores = per_set[0]["scores"] if len(per_set) == 1 else None
+    # With several sets, score the latest runs' answers together so score-based
+    # gaps (wrong claims, cited-but-not-recommended pages) are not dropped.
+    merged_scores = (per_set[0]["scores"] if len(per_set) == 1 else
+                     score_run(all_rows, own_domains=own_domains, competitor_domains=competitor_domains,
+                               include_fixtures=True) if all_rows else None)
     gaps = find_gaps(all_rows, own=own, scores=merged_scores, site=(site or {}).get("report"),
                      harness_runs=latest_harness, listicles=listicles,
                      value_per_visitor_usd=(referrals or {}).get("value_per_visitor_usd")) if own else []
