@@ -752,6 +752,66 @@ class TouchpointRepository:
         return {"since": since.isoformat(), "totals": totals, "by_engine": rows[:limit],
                 "landing_pages": landing[:limit], "truncated": len(rows) > limit}
 
+    async def ai_referred_visitors(
+        self,
+        tenant_id: str,
+        *,
+        since: datetime,
+        limit: int = 2000,
+    ) -> list[dict[str, Any]]:
+        """One row per person who arrived from an AI answer since ``since``.
+
+        Each row has the visitor's profile and cluster ids, their first AI
+        arrival (time, provider, product) and the conversions flagged on their
+        touchpoints, so callers can read the canonical conversions recorded
+        for that person after they arrived.
+        """
+        pool = await self._pool()
+        if pool is None:
+            since_iso = since.isoformat()
+            visitors: dict[str, dict[str, Any]] = {}
+            for r in sorted(_local_store.values(), key=lambda r: str(r.get("occurred_at") or "")):
+                if (r.get("tenant_id") != tenant_id or r.get("privacy_class") == "deleted"
+                        or r.get("source_class") != "ai_referral"):
+                    continue
+                occurred = str(r.get("occurred_at") or "")
+                if occurred and occurred < since_iso:
+                    continue
+                key = r.get("profile_id") or r.get("cluster_id") or r.get("anonymous_id")
+                if not key:
+                    continue
+                v = visitors.setdefault(key, {"visitor": key, "profile_id": None, "cluster_id": None,
+                                              "first_at": occurred or None, "ai_provider": r.get("ai_provider"),
+                                              "ai_product": r.get("ai_product"), "conversions": 0,
+                                              "revenue_usd": 0.0})
+                v["profile_id"] = v["profile_id"] or r.get("profile_id")
+                v["cluster_id"] = v["cluster_id"] or r.get("cluster_id")
+                if r.get("is_conversion"):
+                    v["conversions"] += 1
+                    v["revenue_usd"] += float(r.get("revenue_usd") or 0)
+            return sorted(visitors.values(), key=lambda v: (v["first_at"] or "", v["visitor"]))[:limit]
+        sql = """
+            SELECT COALESCE(profile_id, cluster_id, anonymous_id) AS visitor,
+                   MAX(profile_id) AS profile_id, MAX(cluster_id) AS cluster_id,
+                   MIN(occurred_at) AS first_at,
+                   (ARRAY_AGG(ai_provider ORDER BY occurred_at))[1] AS ai_provider,
+                   (ARRAY_AGG(ai_product ORDER BY occurred_at))[1] AS ai_product,
+                   COUNT(*) FILTER (WHERE is_conversion) AS conversions,
+                   COALESCE(SUM(revenue_usd) FILTER (WHERE is_conversion), 0) AS revenue_usd
+            FROM silver_campaign_touchpoint_facts
+            WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+              AND source_class = 'ai_referral'
+              AND COALESCE(profile_id, cluster_id, anonymous_id) IS NOT NULL
+            GROUP BY 1 ORDER BY first_at, 1 LIMIT $3
+        """
+        async with pool.acquire() as conn:
+            found = await conn.fetch(sql, tenant_id, since, int(limit))
+        return [{"visitor": r["visitor"], "profile_id": r["profile_id"], "cluster_id": r["cluster_id"],
+                 "first_at": r["first_at"].isoformat() if r["first_at"] else None,
+                 "ai_provider": r["ai_provider"], "ai_product": r["ai_product"],
+                 "conversions": int(r["conversions"] or 0), "revenue_usd": float(r["revenue_usd"] or 0)}
+                for r in found]
+
     async def get(self, tenant_id: str, touchpoint_id: str) -> Optional[dict[str, Any]]:
         pool = await self._pool()
         if pool is None:

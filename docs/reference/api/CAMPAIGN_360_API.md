@@ -14,7 +14,7 @@ source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:fe4e878967c0f6d98786d0c4ae89b05195bfdaf7b8813fa4b16bd9208521c7ea"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
 # Campaign 360 API Reference
@@ -194,8 +194,11 @@ labels.
 `TouchpointRepository.ai_referrals(tenant_id, since=, limit=)` is a second
 internal read, used by `GET /v1/ai-visibility/referrals`: touchpoints already
 classified `source_class='ai_referral'`, grouped by engine and landing page;
-overall visitors and converters count each person once across engines. It
-adds no Campaign 360 route.
+overall visitors and converters count each person once across engines.
+`TouchpointRepository.ai_referred_visitors` lists each referred person with
+their first AI arrival, so the AI visibility read can take conversions and
+revenue from `canonical_conversions` recorded after that arrival. It adds no
+Campaign 360 route.
 
 **Query parameters:**
 

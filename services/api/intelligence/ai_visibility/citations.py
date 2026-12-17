@@ -95,14 +95,18 @@ def listicle_targets(rows: list[dict[str, Any]], own: Brand, *, limit: int = 30)
             if not _LISTICLE.search(f"{url} {c.get('title') or ''}"):
                 continue
             p = pages.setdefault(url, {"url": url, "domain": c.get("domain"), "title": c.get("title"),
-                                       "answers": 0, "engines": set(), "recommends": Counter(), "questions": set()})
+                                       "answers": 0, "engines": set(), "recommends": Counter(), "questions": set(),
+                                       "question_ids": set()})
             p["answers"] += 1
             p["engines"].add(r.get("engine"))
             p["recommends"].update(recommended)
             p["questions"].add((r.get("question") or {}).get("text"))
+            # Which questions contributed, so erasing one finds every copy of its text.
+            p["question_ids"].add((r.get("question") or {}).get("question_id"))
     ranked = sorted(pages.values(), key=lambda p: (-p["answers"], -len(p["engines"])))[:limit]
     return [{**p, "engines": sorted(p["engines"]), "recommends": [b for b, _ in p["recommends"].most_common(5)],
-             "questions": sorted(q for q in p["questions"] if q)[:5]} for p in ranked]
+             "questions": sorted(q for q in p["questions"] if q)[:5],
+             "question_ids": sorted(q for q in p["question_ids"] if q)} for p in ranked]
 
 
 def community_sources(rows: list[dict[str, Any]], *, kinds: Iterable[str] = ("community", "video"),

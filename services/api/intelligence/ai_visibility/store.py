@@ -248,10 +248,41 @@ def _scrub_run(run: dict[str, Any], qids: set[str]) -> Optional[dict[str, Any]]:
             **({"changes": changes} if run.get("changes") else {})}
 
 
-def _scrub_fix(fix: dict[str, Any]) -> dict[str, Any]:
-    """A fix drafted from an erased question keeps its state and history, not the question's text."""
-    evidence = {**(fix.get("evidence") or {}), "question": ERASED_TEXT}
-    return {**fix, "title": ERASED_TEXT, "body": ERASED_TEXT, "evidence": evidence, "question_erased": True}
+def _without(value: Any, texts: set[str]) -> Any:
+    """``value`` with every copy of ``texts`` replaced by ``[erased]`` (strings, lists, dicts)."""
+    if isinstance(value, str):
+        for t in texts:
+            if t and t in value:
+                value = value.replace(t, ERASED_TEXT)
+        return value
+    if isinstance(value, list):
+        return [_without(v, texts) for v in value]
+    if isinstance(value, dict):
+        return {k: _without(v, texts) for k, v in value.items()}
+    return value
+
+
+def _scrub_fix(fix: dict[str, Any], qids: set[str], texts: set[str]) -> Optional[dict[str, Any]]:
+    """A fix that quotes an erased question keeps its state and history, not the quoted text.
+
+    A fix drafted from one question loses its title, body and quoted question;
+    a fix that aggregates several (listicle outreach) loses every copy of the
+    erased questions' text and their ids, and keeps the rest.
+    """
+    if fix.get("question_id") in qids:
+        evidence = {**(fix.get("evidence") or {}), "question": ERASED_TEXT}
+        return {**fix, "title": ERASED_TEXT, "body": ERASED_TEXT, "evidence": evidence, "question_erased": True}
+    evidence = dict(fix.get("evidence") or {})
+    contributed = set(evidence.get("question_ids") or ())
+    scrubbed = {**fix, "title": _without(fix.get("title"), texts), "body": _without(fix.get("body"), texts),
+                "evidence": _without(evidence, texts)}
+    if contributed & qids:
+        scrubbed["evidence"]["question_ids"] = sorted(contributed - qids)
+        scrubbed["evidence"]["questions"] = [q for q in scrubbed["evidence"].get("questions") or []
+                                             if q != ERASED_TEXT]
+    if scrubbed == fix:
+        return None
+    return {**scrubbed, "question_erased": True}
 
 
 async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
@@ -269,12 +300,14 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     repo = QuestionSetRepository()
     removed = 0
     qids: set[str] = set()
+    texts: set[str] = set()
     for row in await repo.list(tenant_id, limit=10000):
         questions = row.get("questions") or []
         kept = [q for q in questions if q.get("source_ref") not in refs]
         if len(kept) == len(questions):
             continue
         qids |= {q.get("question_id") for q in questions if q.get("source_ref") in refs}
+        texts |= {q.get("text") for q in questions if q.get("source_ref") in refs and q.get("text")}
         removed += len(questions) - len(kept)
         rev = int(row.get("revision") or 0)
         await repo.replace_if_matches(row.get("record_id") or row["set_id"],
@@ -287,6 +320,8 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
         if q.get("source_ref") in refs:
             hit.append(a["id"])
             qids.add(q.get("question_id"))
+            if q.get("text"):
+                texts.add(q["text"])
     if hit:
         removed += await answers.delete_for_tenant_where(tenant_id, "id", hit)
     qids.discard(None)
@@ -299,8 +334,9 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
                 removed += 1
         fixes = FixRepository()
         for fix in await fixes.list(tenant_id, limit=10000):
-            if fix.get("question_id") in qids and not fix.get("question_erased"):
-                await fixes.put(tenant_id, fix.get("fix_id") or fix["id"], _scrub_fix(fix))
+            scrubbed = _scrub_fix(fix, qids, texts)
+            if scrubbed is not None:
+                await fixes.put(tenant_id, fix.get("fix_id") or fix["id"], scrubbed)
                 removed += 1
     return removed
 

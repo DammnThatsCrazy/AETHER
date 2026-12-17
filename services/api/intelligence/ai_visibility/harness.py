@@ -37,7 +37,7 @@ _INSTALL = {
                       r"((?:@[\w.-]+/)?[\w.-]+)(?:@([\w.^~<>=-]+))?"),
     "pypi": re.compile(r"\b(?:pip3?\s+install|uv\s+add|poetry\s+add)\s+(?:-[-\w]+\s+)*([\w.-]+)(?:==([\w.]+))?"),
 }
-_CODE = re.compile(r"```[\w-]*\n(.*?)```", re.S)
+_FENCE_INFO = re.compile(r"[\w-]*")
 _ENV_VAR = re.compile(r"\b[A-Z][A-Z0-9_]{2,}_(?:API_KEY|KEY|TOKEN|SECRET)\b")
 
 
@@ -115,7 +115,24 @@ def install_commands(text: str, ecosystem: str) -> list[tuple[str, Optional[str]
 
 
 def code_blocks(text: str) -> list[str]:
-    return _CODE.findall(text)
+    """Fenced code blocks, found with ``str.find`` so unclosed fences cannot make the scan quadratic."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        start = text.find("```", pos)
+        if start < 0:
+            return out
+        newline = text.find("\n", start + 3)
+        if newline < 0:
+            return out
+        if not _FENCE_INFO.fullmatch(text[start + 3:newline]):
+            pos = start + 3
+            continue
+        end = text.find("```", newline + 1)
+        if end < 0:
+            return out
+        out.append(text[newline + 1:end])
+        pos = end + 3
 
 
 def _major(v: Optional[str]) -> Optional[str]:

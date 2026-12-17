@@ -777,15 +777,24 @@ def test_erasing_a_mined_question_scrubs_run_summaries_and_fixes():
                "changes": {"compared": 2, "gained": [{"question_id": "q_mined", "text": secret}],
                            "lost": [{"question_id": "q_kept", "text": kept["text"]}], "moved": []}}
         await ProbeRunRepository().put(TENANT, "pr_1", run)
+        await FixRepository().put(TENANT, "fix_2", {
+            "fix_id": "fix_2", "gap_kind": "competitor_dominates", "state": "draft", "title": "Outreach to g2.com",
+            "body": f"AI assistants cite your list for: {secret}; {kept['text']}.",
+            "evidence": {"url": "https://g2.com/best", "questions": [kept["text"], secret],
+                         "question_ids": ["q_kept", "q_mined"]}})
         await FixRepository().put(TENANT, "fix_1", {"fix_id": "fix_1", "question_id": "q_mined", "state": "shipped",
                                                     "title": f"Nobody is recommended for “{secret}”",
                                                     "body": f"Answer: {secret}", "evidence": {"question": secret}})
         removed = await erase_source_refs(TENANT, ["user-42"])
-        return removed, await ProbeRunRepository().get(TENANT, "pr_1"), await FixRepository().get(TENANT, "fix_1")
+        return (removed, await ProbeRunRepository().get(TENANT, "pr_1"), await FixRepository().get(TENANT, "fix_1"),
+                await FixRepository().get(TENANT, "fix_2"))
 
-    removed, run, fix = asyncio.run(scenario())
-    assert removed == 4  # the question, its answer, the run summary, the fix
-    assert secret not in repr(run) and secret not in repr(fix)
+    removed, run, fix, outreach = asyncio.run(scenario())
+    assert removed == 5  # the question, its answer, the run summary, both fixes
+    assert secret not in repr(run) and secret not in repr(fix) and secret not in repr(outreach)
+    # The listicle outreach draft keeps everything else, including the other question.
+    assert outreach["evidence"]["questions"] == [kept["text"]] and outreach["evidence"]["question_ids"] == ["q_kept"]
+    assert kept["text"] in outreach["body"] and outreach["title"] == "Outreach to g2.com"
     assert [q["question_id"] for q in run["scores"]["nobody_recommended"]] == ["q_kept"]
     assert run["changes"]["gained"] == [] and run["changes"]["lost"][0]["question_id"] == "q_kept"
     assert run["scores"]["answers"] == 2 and run["changes"]["compared"] == 2

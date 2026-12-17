@@ -458,6 +458,8 @@ async def test_ai_referrals_count_visitors_conversions_and_revenue(monkeypatch: 
     monkeypatch.setattr(repo, "_pool", no_pool)
     store = {}
     monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    from journeys.measurement.repositories import conversion_repo
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
     now = "2099-01-01T00:00:00+00:00"
     rows = [
         {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt", "landing_url": "https://aether.dev/a"},
@@ -628,6 +630,8 @@ async def test_ai_referrals_count_a_person_once_across_engines(monkeypatch: pyte
     monkeypatch.setattr(repo, "_pool", no_pool)
     store = {}
     monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    from journeys.measurement.repositories import conversion_repo
+    monkeypatch.setattr(conversion_repo, "_local_store", {})
     now = "2099-01-01T00:00:00+00:00"
     rows = [
         {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt"},
@@ -714,3 +718,91 @@ def test_an_oversized_plan_is_refused_before_it_is_built():
     assert len(plan_cells(small, repeats=2)) == plan_size(small, repeats=2)
     with pytest.raises(ContractError):
         Question(question_id="q", text="too many countries?", countries=tuple(countries) + ("ZZ",))
+
+
+@pytest.mark.asyncio
+async def test_ai_referred_purchases_come_from_canonical_conversions(monkeypatch: pytest.MonkeyPatch):
+    """A purchase projected to canonical_conversions counts for the referred person (not only flagged touchpoints)."""
+    from journeys.measurement.repositories import conversion_repo, touchpoint_repo
+    from intelligence.ai_visibility.referrals import ai_referrals
+
+    repo = touchpoint_repo.TouchpointRepository()
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repo, "_pool", no_pool)
+    store, conversions = {}, {}
+    monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    monkeypatch.setattr(conversion_repo, "_local_store", conversions)
+    arrival = "2099-01-01T00:00:00+00:00"
+    for i, r in enumerate([
+        {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt"},
+        # Flagged on a touchpoint and also recorded canonically: counted once.
+        {"profile_id": "p2", "ai_provider": "perplexity", "ai_product": "perplexity", "is_conversion": True,
+         "revenue_usd": 50.0},
+        {"anonymous_id": "a3", "ai_provider": "openai", "ai_product": "chatgpt", "is_conversion": True,
+         "revenue_usd": 20.0},
+    ]):
+        store[f"t{i}"] = {"tenant_id": "t", "source_class": "ai_referral", "occurred_at": arrival, **r}
+    for cid, profile, value, at, status in [
+        ("c1", "p1", "499", "2099-01-02T00:00:00+00:00", "confirmed"),
+        ("c0", "p1", "999", "2098-12-01T00:00:00+00:00", "confirmed"),   # before the AI arrival
+        ("c9", "p1", "10", "2099-01-03T00:00:00+00:00", "reversed"),     # not a confirmed conversion
+        ("c2", "p2", "50", "2099-01-02T00:00:00+00:00", "confirmed"),
+    ]:
+        conversions[cid] = {"tenant_id": "t", "conversion_id": cid, "profile_id": profile, "gross_value": value,
+                            "currency": "USD", "occurred_at": at, "conversion_status": status}
+    out = await ai_referrals("t", days=7, touchpoints=repo)
+    totals = out["first_party"]["totals"]
+    assert totals["converters"] == 3 and totals["conversions"] == 3 and totals["revenue_usd"] == 569.0
+    by = {(r["provider"], r["product"]): r for r in out["first_party"]["by_engine"]}
+    assert by[("openai", "chatgpt")]["revenue_usd"] == 519.0 and by[("perplexity", "perplexity")]["conversions"] == 1
+    sources = out["first_party"]["conversion_sources"]
+    assert sources["canonical_conversions"] == 2 and sources["touchpoint_flagged_conversions"] == 1
+    assert out["conversion_rate"] == 1.0
+
+
+def test_html_scanning_is_linear_on_malformed_pages():
+    import time
+
+    started = time.perf_counter()
+    for page in ("<" * 60000, "<script" * 20000, "<link rel" * 20000, "<script type='application/ld+json'" * 10000):
+        site_health.visible_text(page)
+        site_health.json_ld(page)
+        site_health.canonical_of(page)
+    from intelligence.ai_visibility.harness import code_blocks
+    code_blocks("```" * 30000)
+    code_blocks("```x" * 20000 + "\n")
+    assert time.perf_counter() - started < 2.0
+    page = ('<html><head><link href="https://a.dev/p" rel="canonical"><script>var x = "<b>";</script>'
+            '<script type="application/ld+json">{"@type": "Offer", "price": "1"}</script></head>'
+            '<body><p>Hello <b>world</b></p><style>p{}</style><script>unclosed')
+    assert site_health.visible_text(page) == "Hello world"
+    assert site_health.json_ld(page) == [{"@type": "Offer", "price": "1"}]
+    assert site_health.canonical_of(page) == "https://a.dev/p"
+    assert code_blocks("text\n```bash\nnpm i aether\n```\nmore ```py\nx\n```") == ["npm i aether\n", "x\n"]
+
+
+@pytest.mark.asyncio
+async def test_public_fetch_stops_reading_at_the_body_limit():
+    import httpx
+
+    from shared.security.ssrf import send_public_request
+
+    sent = {"bytes": 0}
+
+    async def body():
+        for _ in range(64):  # 8 MB in 128 KB chunks
+            sent["bytes"] += 131072
+            yield b"x" * 131072
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+    resp = await send_public_request("GET", "https://93.184.216.34/page", transport=transport,
+                                     max_body_bytes=1_000_000)
+    assert len(resp.content) == 1_000_000 and resp.extensions["truncated"] is True
+    assert sent["bytes"] < 2_000_000
+    small = await send_public_request("GET", "https://93.184.216.34/page",
+                                      transport=httpx.MockTransport(lambda r: httpx.Response(200, text="ok")),
+                                      max_body_bytes=1_000_000)
+    assert small.text == "ok" and small.extensions["truncated"] is False

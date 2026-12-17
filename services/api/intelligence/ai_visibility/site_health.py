@@ -56,7 +56,8 @@ async def public_fetch(url: str, headers: dict[str, str]) -> Fetched:
     current = url
     for _ in range(MAX_HOPS + 1):
         try:
-            resp = await send_public_request("GET", current, headers=headers, timeout=15.0, max_redirects=0)
+            resp = await send_public_request("GET", current, headers={"Accept-Encoding": "identity", **headers},
+                                             timeout=15.0, max_redirects=0, max_body_bytes=MAX_BODY)
         except UnsafeDestinationError as exc:
             return Fetched(current, 0, {}, "", hops, error=f"unsafe_destination:{type(exc).__name__}")
         except Exception as exc:  # network errors are findings, not crashes
@@ -149,11 +150,14 @@ def robots_allows(groups: dict[str, list[tuple[str, str]]], token: str, path: st
 
 # --------------------------------------------------------------------- HTML
 
-_SCRIPT = re.compile(r"<(script|style|noscript|template)\b.*?</\1>", re.S | re.I)
-_TAG = re.compile(r"<[^>]+>")
+# Every HTML pattern stops at the next ``<``, so a match attempt never crosses
+# into the next tag: on malformed pages (thousands of unclosed ``<``) each
+# character is scanned a bounded number of times, never once per ``<``.
+_RAW_OPEN = re.compile(r"<(script|style|noscript|template)\b[^<>]*>", re.I)
+_TAG = re.compile(r"<[^<>]*>")
 _WS = re.compile(r"\s+")
-_LDJSON = re.compile(r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.S | re.I)
-_CANONICAL = re.compile(r"<link[^>]+rel=[\"']canonical[\"'][^>]*>", re.I)
+_LDJSON_OPEN = re.compile(r"<script\b[^<>]*\btype\s*=\s*[\"']application/ld\+json[\"'][^<>]*>", re.I)
+_CANONICAL = re.compile(r"<link\b[^<>]*\brel\s*=\s*[\"']canonical[\"'][^<>]*>", re.I)
 _HREF = re.compile(r"href=[\"']([^\"']+)[\"']", re.I)
 # Bounded tag length: a page full of unterminated ``<meta`` cannot make the scan quadratic.
 _META = re.compile(r"<meta\b([^<>]{0,2000})>", re.I)
@@ -162,15 +166,45 @@ _ROBOTS_META_NAMES = {"robots", "googlebot"}
 _CHALLENGE = re.compile(r"(cf-chl|challenge-platform|just a moment\.\.\.|attention required|captcha)", re.I)
 
 
+def _raw_elements(html: str, opener: re.Pattern[str]) -> Iterable[tuple[int, int, int, int]]:
+    """``(start, content_start, content_end, end)`` of each raw-text element, in one pass.
+
+    The closing tag is found with ``str.find``; an element left open runs to
+    the end of the page (as a browser reads it), which also ends the scan.
+    """
+    lower: Optional[str] = None
+    pos = 0
+    while True:
+        m = opener.search(html, pos)
+        if not m:
+            return
+        name = (m.group(1) if opener.groups else "script").lower()
+        if lower is None:
+            lower = html.lower()
+        close = lower.find("</" + name, m.end())
+        if close < 0:
+            yield m.start(), m.end(), len(html), len(html)
+            return
+        gt = html.find(">", close)
+        end = len(html) if gt < 0 else gt + 1
+        yield m.start(), m.end(), close, end
+        pos = end
+
+
 def visible_text(html: str) -> str:
-    return _WS.sub(" ", _TAG.sub(" ", _SCRIPT.sub(" ", html))).strip()
+    parts, pos = [], 0
+    for start, _cs, _ce, end in _raw_elements(html, _RAW_OPEN):
+        parts.append(html[pos:start])
+        pos = end
+    parts.append(html[pos:])
+    return _WS.sub(" ", _TAG.sub(" ", " ".join(parts))).strip()
 
 
 def json_ld(html: str) -> list[Any]:
     out: list[Any] = []
-    for block in _LDJSON.findall(html):
+    for _start, content_start, content_end, _end in _raw_elements(html, _LDJSON_OPEN):
         try:
-            out.append(json.loads(block.strip()))
+            out.append(json.loads(html[content_start:content_end].strip()))
         except ValueError:
             continue
     return out

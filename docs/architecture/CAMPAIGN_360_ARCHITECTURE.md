@@ -16,7 +16,7 @@ source_hashes:
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:fe4e878967c0f6d98786d0c4ae89b05195bfdaf7b8813fa4b16bd9208521c7ea"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -140,8 +140,14 @@ AI visibility (WO-16) reads AI-referred traffic through
 `TouchpointRepository.ai_referrals(tenant_id, since=, limit=)`: the tenant's
 touchpoints already classified `source_class='ai_referral'`, grouped by engine
 and landing page with visitor, converter, conversion and revenue totals (the
-overall visitor and converter totals count each person once across engines). It
-reads the existing classification only and adds no Campaign 360 endpoint.
+overall visitor and converter totals count each person once across engines).
+`TouchpointRepository.ai_referred_visitors(tenant_id, since=, limit=)` returns
+one row per referred person (profile and cluster ids, first AI arrival, and
+touchpoint-flagged conversions). Conversions and revenue are then read from
+`canonical_conversions` for that person after their first AI arrival and
+credited to that arrival's engine; touchpoint flags count only for people with
+no canonical conversion. It reads the existing classification only and adds no
+Campaign 360 endpoint.
 
 Source classification is evidence carried through the canonical touchpoint,
 journey step, attribution credit, and Campaign 360 read models. Campaign 360
