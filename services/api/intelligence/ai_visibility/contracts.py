@@ -107,75 +107,124 @@ class Brand:
 
 
 MAX_FACT_PATTERN_CHARS = 200
-MAX_FACT_SCAN_CHARS = 50_000
-_MAX_UNBOUNDED_REPEATS = 3
+MAX_FACT_PATTERNS = 10
+MAX_FACT_SCAN_CHARS = 20_000
+FACT_SCAN_WINDOW = 500
+_FACT_WINDOW_OVERLAP = 120
+_MAX_REPEATS = 3
+_MAX_BRANCH_PATHS = 8
 
 
-def _pattern_risk(parsed: Any, inside_repeat: bool = False) -> int:
-    """Count unbounded repeats; raise on shapes that backtrack exponentially."""
+def _unsafe(reason: str) -> ContractError:
+    return ContractError(f"fact_pattern_unsafe: {reason}")
+
+
+def _vet(parsed: Any, inside_repeat: bool = False) -> tuple[int, int]:
+    """``(repeats, branch paths)`` of a parsed fact pattern; raise on unsafe shapes.
+
+    Repeats are made possessive (they never give characters back), so a
+    pattern may not nest a repeat or an alternation inside a repeat, repeat
+    ``.``, use lazy repeats, backreferences or lookarounds.
+    """
     from re import _constants as C  # type: ignore[attr-defined]
 
-    unbounded = 0
+    repeats, paths = 0, 1
     for op, av in parsed:
-        if op in (C.MAX_REPEAT, C.MIN_REPEAT, getattr(C, "POSSESSIVE_REPEAT", None)):
-            lo, hi, body = av
-            repeats = hi is C.MAXREPEAT or hi > 20
-            inner = _pattern_risk(body, inside_repeat or repeats)
-            if repeats and (inner or any(o in (C.BRANCH, C.MAX_REPEAT, C.MIN_REPEAT) for o, _ in body)
-                            or any(o == C.SUBPATTERN and _has_repeat_or_branch(a[-1]) for o, a in body)):
-                raise ContractError("fact_pattern_unsafe: nested or alternated repeat")
-            unbounded += inner + (1 if repeats else 0)
-        elif op == C.SUBPATTERN:
-            unbounded += _pattern_risk(av[-1], inside_repeat)
-        elif op == C.BRANCH:
-            unbounded += sum(_pattern_risk(b, inside_repeat) for b in av[1])
-        elif op in (C.GROUPREF, getattr(C, "GROUPREF_EXISTS", None), C.ASSERT, C.ASSERT_NOT):
-            raise ContractError("fact_pattern_unsafe: backreferences and lookarounds are not allowed")
-    return unbounded
+        if op is C.MIN_REPEAT:
+            raise _unsafe("lazy repeats are not allowed")
+        if op in (C.MAX_REPEAT, C.POSSESSIVE_REPEAT):
+            _lo, hi, body = av
+            many = hi is C.MAXREPEAT or hi > 1
+            if many and inside_repeat:
+                raise _unsafe("a repeat may not contain another repeat")
+            if many and any(o is C.ANY for o, _ in body):
+                raise _unsafe("'.' cannot repeat; describe the gap with a class such as [^$]{0,40}")
+            inner_repeats, inner_paths = _vet(body, inside_repeat or many)
+            if many and inner_paths > 1:
+                raise _unsafe("a repeat may not contain an alternation")
+            repeats += inner_repeats + (1 if many else 0)
+            paths *= inner_paths
+        elif op is C.SUBPATTERN:
+            r, p = _vet(av[-1], inside_repeat)
+            repeats, paths = repeats + r, paths * p
+        elif op is C.ATOMIC_GROUP:
+            r, p = _vet(av, inside_repeat)
+            repeats, paths = repeats + r, paths * p
+        elif op is C.BRANCH:
+            branch_paths = 0
+            for b in av[1]:
+                r, p = _vet(b, inside_repeat)
+                repeats, branch_paths = repeats + r, branch_paths + p
+            paths *= max(1, branch_paths)
+        elif op in (C.GROUPREF, C.GROUPREF_EXISTS, C.ASSERT, C.ASSERT_NOT):
+            raise _unsafe("backreferences and lookarounds are not allowed")
+    return repeats, paths
 
 
-def _has_repeat_or_branch(parsed: Any) -> bool:
+def _make_possessive(parsed: Any) -> None:
     from re import _constants as C  # type: ignore[attr-defined]
 
-    for op, av in parsed:
-        if op in (C.MAX_REPEAT, C.MIN_REPEAT, C.BRANCH):
-            return True
-        if op == C.SUBPATTERN and _has_repeat_or_branch(av[-1]):
-            return True
-    return False
+    data = parsed.data
+    for i, (op, av) in enumerate(data):
+        if op is C.MAX_REPEAT:
+            _make_possessive(av[2])
+            data[i] = (C.POSSESSIVE_REPEAT, av)
+        elif op is C.SUBPATTERN:
+            _make_possessive(av[-1])
+        elif op is C.ATOMIC_GROUP:
+            _make_possessive(av)
+        elif op is C.BRANCH:
+            for b in av[1]:
+                _make_possessive(b)
 
 
 @lru_cache(maxsize=2048)
 def fact_pattern(pattern: str) -> re.Pattern[str]:
-    """Compile a tenant-supplied fact regex after checking it cannot backtrack catastrophically.
+    """Compile a tenant-supplied fact regex into a form whose matching time is bounded.
 
     Tenants write these patterns and they run on the API worker against
-    engine answers and fetched pages, so only a linear-ish subset is
-    accepted: no nested or alternated unbounded repeats, no backreferences
-    or lookarounds, at most three unbounded repeats, and a length cap.
-    Callers also cap the text they scan at ``MAX_FACT_SCAN_CHARS``.
+    engine answers and fetched pages. Only a small subset is accepted (at most
+    200 characters, three repeats and eight alternative paths; no nested
+    repeats or alternations inside repeats, no repeated ``.``, no lazy
+    repeats, backreferences or lookarounds), and every repeat is compiled
+    possessive, so the engine never backtracks into it. ``fact_search`` scans
+    at most ``MAX_FACT_SCAN_CHARS`` in windows of ``FACT_SCAN_WINDOW``.
     """
     if len(pattern) > MAX_FACT_PATTERN_CHARS:
-        raise ContractError(f"fact_pattern_unsafe: longer than {MAX_FACT_PATTERN_CHARS} characters")
+        raise _unsafe(f"longer than {MAX_FACT_PATTERN_CHARS} characters")
     try:
-        from re import _parser  # type: ignore[attr-defined]
+        from re import _compiler, _parser  # type: ignore[attr-defined]
 
         parsed = _parser.parse(pattern, re.I)
-        compiled = re.compile(pattern, re.I)
     except re.error as exc:
         raise ContractError(f"invalid fact pattern {pattern!r}: {exc}") from exc
-    if _pattern_risk(parsed) > _MAX_UNBOUNDED_REPEATS:
-        raise ContractError("fact_pattern_unsafe: too many unbounded repeats")
-    return compiled
+    repeats, paths = _vet(parsed)
+    if repeats > _MAX_REPEATS:
+        raise _unsafe(f"more than {_MAX_REPEATS} repeats")
+    if paths > _MAX_BRANCH_PATHS:
+        raise _unsafe(f"more than {_MAX_BRANCH_PATHS} alternative paths")
+    _make_possessive(parsed)
+    return _compiler.compile(parsed, re.I)
 
 
 def fact_search(pattern: str, text: str) -> Optional[re.Match[str]]:
-    """Search ``text`` with a vetted fact pattern; an unsafe stored pattern never runs."""
+    """Search ``text`` with a vetted fact pattern; an unsafe stored pattern never runs.
+
+    The text is scanned in overlapping windows, so each search is bounded by
+    the window size rather than the page size. Match offsets are absolute.
+    """
     try:
         compiled = fact_pattern(pattern)
     except ContractError:
         return None
-    return compiled.search(text[:MAX_FACT_SCAN_CHARS])
+    text = text[:MAX_FACT_SCAN_CHARS]
+    step = FACT_SCAN_WINDOW - _FACT_WINDOW_OVERLAP
+    offset = 0
+    while True:
+        m = compiled.search(text, offset, min(len(text), offset + FACT_SCAN_WINDOW))
+        if m or offset + FACT_SCAN_WINDOW >= len(text):
+            return m
+        offset += step
 
 
 @dataclass(frozen=True)
@@ -199,6 +248,8 @@ class BrandFact:
     def __post_init__(self) -> None:
         if self.kind not in CLAIM_KINDS:
             raise ContractError(f"unknown fact kind {self.kind!r}")
+        if len(self.patterns) > MAX_FACT_PATTERNS or len(self.wrong_patterns) > MAX_FACT_PATTERNS:
+            raise _unsafe(f"at most {MAX_FACT_PATTERNS} patterns and {MAX_FACT_PATTERNS} wrong patterns per fact")
         for p in (*self.patterns, *self.wrong_patterns):
             fact_pattern(p)
 

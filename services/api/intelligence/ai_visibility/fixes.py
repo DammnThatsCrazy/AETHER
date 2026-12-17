@@ -16,6 +16,7 @@ and metered like every other model call.
 from __future__ import annotations
 
 import os
+import urllib.parse
 from collections import defaultdict
 from typing import Any, Awaitable, Callable, Iterable, Optional
 from uuid import uuid4
@@ -232,6 +233,31 @@ async def model_draft(tenant_id: str, model_id: str, prompt: str) -> str:
     return text
 
 
+_SITE_WIDE_CHECKS = ("robots_blocks_ai_crawler", "missing_sitemap", "missing_llms_txt")
+
+
+def _site_check_covers(report: dict[str, Any], check: str, url: Optional[str], evidence: dict[str, Any]) -> bool:
+    """Whether a site check collected the evidence a fix's finding came from.
+
+    Robots, sitemap and llms.txt are checked on every run. An edge block is
+    checked only when the crawler was probed; a page finding only when that
+    page was fetched (and, except for a dead URL, answered).
+    """
+    if check in _SITE_WIDE_CHECKS:
+        return True
+    if check == "edge_blocks_ai_crawler":
+        crawler = evidence.get("crawler")
+        return bool(crawler) and ((report.get("crawlers") or {}).get(crawler) or {}).get("edge") is not None
+    if not url:
+        return False
+    path = urllib.parse.urlsplit(url).path or "/"
+    page = (report.get("pages") or {}).get(path)
+    if page is None:
+        return False
+    status = int(page.get("status") or 0)
+    return check == "dead_url" or 0 < status < 400
+
+
 class FixService:
     def __init__(self, *, repo: Optional[FixRepository] = None, drafter: Optional[DraftModel] = None,
                  model_id: Optional[str] = None) -> None:
@@ -345,6 +371,8 @@ class FixService:
             url = fix.get("target_url") or (fix.get("evidence") or {}).get("url")
             if url and normalize_domain(url) != host:
                 continue
+            if not _site_check_covers(report, check, url, fix.get("evidence") or {}):
+                continue  # this check did not look where the finding was
             still = (check, url) in present if url else check in kinds
             if (done := await self._settle(tenant_id, fix, not still, "the latest site check")):
                 changed.append(done)

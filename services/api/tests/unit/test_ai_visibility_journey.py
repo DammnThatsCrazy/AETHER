@@ -597,7 +597,8 @@ def test_a_shipped_site_fix_is_verified_by_the_next_site_check(world, monkeypatc
     set_id, _run = _seeded_run(world, seed.FIXTURE_RUN_1)
     blocked = {"kind": "noindex", "severity": "high", "url": "https://aether.dev/pricing",
                "detail": "the page asks not to be indexed"}
-    reports = [{"site": "https://aether.dev", "findings": [blocked]}]
+    pages = {"/": {"status": 200}, "/pricing": {"status": 200}}
+    reports = [{"site": "https://aether.dev", "pages": pages, "findings": [blocked]}]
 
     async def check_site(site, **kwargs):
         return reports[-1]
@@ -610,13 +611,19 @@ def test_a_shipped_site_fix_is_verified_by_the_next_site_check(world, monkeypatc
     fix = _ship(c, set_id, gap)
     assert fix["check"] == "noindex"
     # A check of another host leaves the fix alone; the fixed page verifies it.
-    reports.append({"site": "https://docs.aether.dev", "findings": []})
+    reports.append({"site": "https://docs.aether.dev", "pages": pages, "findings": []})
     assert c.post("/v1/ai-visibility/site-checks", json={"site": "https://docs.aether.dev"}).status_code == 200
     assert _fix_state(c, fix["fix_id"]) == "shipped"
-    reports.append({"site": "https://aether.dev", "findings": []})
+    # A check that never fetched /pricing (or got no answer from it) proves nothing about the fix.
+    reports.append({"site": "https://aether.dev", "pages": {"/": {"status": 200}}, "findings": []})
+    c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
+    reports.append({"site": "https://aether.dev", "pages": {"/pricing": {"status": 0}}, "findings": []})
+    c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
+    assert _fix_state(c, fix["fix_id"]) == "shipped"
+    reports.append({"site": "https://aether.dev", "pages": pages, "findings": []})
     c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
     assert _fix_state(c, fix["fix_id"]) == "verified"
-    reports.append({"site": "https://aether.dev", "findings": [blocked]})
+    reports.append({"site": "https://aether.dev", "pages": pages, "findings": [blocked]})
     c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
     assert _fix_state(c, fix["fix_id"]) == "regressed"
 
@@ -686,8 +693,26 @@ def test_fact_patterns_that_backtrack_catastrophically_are_refused(world):
     fact = {"kind": "price", "subject": "Growth plan", "value": "$499 per month", "patterns": [r"(a+)+$"]}
     r = c.put("/v1/ai-visibility/facts", json={"facts": [fact]})
     assert r.status_code == 422 and "fact_pattern_unsafe" in r.text
+    for unsafe in (r"(a{1,20}){1,20}$", r".*499", r"a*?b"):
+        fact["patterns"] = [unsafe]
+        assert c.put("/v1/ai-visibility/facts", json={"facts": [fact]}).status_code == 422, unsafe
     fact["patterns"] = [r"\$499\s*(?:/|per)\s*month"]
     assert c.put("/v1/ai-visibility/facts", json={"facts": [fact]}).status_code == 200
+
+
+def test_accepted_fact_patterns_match_in_bounded_time():
+    import time
+
+    from intelligence.ai_visibility.contracts import fact_search
+
+    hostile = [r"\w*\w*\w*!", r"[a-z]{0,1000}[a-z]{0,1000}[a-z]{0,1000}!",
+               r"(?:a|aa|aaa|aaaa|aaaaa|aaaaaa|aaaaaaa|aaaaaaaa)\w*!"]
+    for pattern in hostile:
+        for text in ("a" * 100_000, ("a" * 499 + " ") * 200):
+            started = time.perf_counter()
+            assert fact_search(pattern, text) is None
+            assert time.perf_counter() - started < 1.0, pattern
+    assert fact_search(r"\$499", "x" * 10_000 + " Aether costs $499.").start() == 10_014
 
 
 def test_model_drafts_use_a_drafting_system_prompt(world, monkeypatch: pytest.MonkeyPatch):
