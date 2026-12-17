@@ -17,6 +17,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
+from .agenc import AgencError, SourceBatch, Verifier, check_solana_transfer, corroborate, normalize_task, owned
 from .assess import assess_scope, evaluate, handling_time
 from .contracts import (
     ENTITLEMENT,
@@ -41,6 +42,7 @@ from .store import (
     CostRepository,
     DisclosureRepository,
     GrantRepository,
+    MarketplaceTaskRepository,
     VerdictRepository,
     now_iso,
 )
@@ -102,8 +104,11 @@ class WorkEvidenceService:
                  chain: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = correlation_chain,
                  entitled: Callable[[str], Awaitable[bool]] = is_entitled,
                  meter: Callable[[str, str, dict[str, Any]], Awaitable[None]] = record_usage,
-                 allowance: Optional[int] = None) -> None:
+                 allowance: Optional[int] = None,
+                 verify: Optional[Verifier] = check_solana_transfer) -> None:
         self.ledger, self.chain, self.entitled, self.meter = ledger, chain, entitled, meter
+        self.verify = verify
+        self.marketplace = MarketplaceTaskRepository()
         self.allowance = monthly_allowance() if allowance is None else allowance
         self.cases, self.grants, self.attempts = CaseRepository(), GrantRepository(), AttemptRepository()
         self.verdicts, self.events, self.costs = VerdictRepository(), CaseEventRepository(), CostRepository()
@@ -298,6 +303,45 @@ class WorkEvidenceService:
                                                    {"row_version": version}):
                 break
         return {**result, "metered": newly}
+
+    # ------------------------------------------------------------ marketplace (read-only)
+
+    async def sync_agenc(self, tenant_id: str, batch: SourceBatch, *, wallets: list[str],
+                         chain_checks: bool) -> dict[str, Any]:
+        """Store the tenant's own AgenC tasks from one read, deduplicated, receipts graded.
+
+        Only tasks created by one of ``wallets`` are kept. A task already stored in
+        the same state is a duplicate and is not rewritten, except that a receipt
+        still ``claimed`` is re-checked against the chain.
+        """
+        if not wallets:
+            raise Refused("wallets_required")
+        mine, foreign = owned(batch.tasks, wallets)
+        stored = duplicates = invalid = 0
+        for raw in mine:
+            try:
+                record = normalize_task(raw, fetched_at=batch.fetched_at, label=batch.label, fixture=batch.fixture)
+            except AgencError:
+                invalid += 1
+                continue
+            current = await self.marketplace.get(tenant_id, record["task_ref"])
+            if current and current.get("event_key") == record["event_key"] and \
+                    (current.get("receipt") or {}).get("verification") != "claimed":
+                duplicates += 1
+                continue
+            record = await corroborate(tenant_id, record, chain_checks=chain_checks, verify=self.verify)
+            if current and current.get("event_key") == record["event_key"] and current.get("receipt") == record["receipt"]:
+                duplicates += 1
+                continue
+            await self.marketplace.put(tenant_id, record["task_ref"], {**record, "recorded_at": now_iso()})
+            stored += 1
+        return {"source": "agenc", "fixture": batch.fixture, "stored": stored, "duplicates": duplicates,
+                "skipped_other_creators": foreign, "invalid": invalid}
+
+    async def marketplace_tasks(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
+        rows = await self.marketplace.list(tenant_id, limit=limit)
+        rows.sort(key=lambda r: (r.get("source_updated_at") or "", r.get("task_ref") or ""), reverse=True)
+        return [{k: v for k, v in r.items() if k not in ("tenant_id", "id")} for r in rows]
 
     # ------------------------------------------------------------ scorecard and exports
 

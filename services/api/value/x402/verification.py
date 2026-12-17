@@ -310,6 +310,27 @@ class VerificationEngine:
         )
         return receipt
 
+    async def check_transfer(
+        self, authorization: PaymentAuthorization, tx_hash: str
+    ) -> tuple[str, Optional[str]]:
+        """Check one reported transfer on-chain without recording anything.
+
+        For corroborating receipts that are not x402 payments (WO-17 work
+        evidence): no receipt is stored, no event is emitted and no
+        facilitator is asked. Returns ``(verdict, error)`` with the same verdict
+        tokens as ``verify``, plus ``unverifiable`` for an asset or chain Aether
+        cannot check. The local-environment stub never counts: without a real
+        RPC check the verdict is ``verification_unavailable``.
+        """
+        if not _validate_tx_hash(authorization.chain, tx_hash):
+            return "malformed", "malformed tx_hash for chain"
+        if not is_verifiable(authorization.asset_symbol, authorization.chain):
+            return "unverifiable", f"{authorization.asset_symbol} on {authorization.chain} cannot be checked"
+        if _is_local_env():
+            return "verification_unavailable", "verification_unavailable: no chain check in a local environment"
+        verified, error = await self._verify_locally(authorization, tx_hash)
+        return ("verified", None) if verified else (_verdict_token(error), error)
+
     async def _verify_via_facilitator(
         self,
         tenant_id: str,

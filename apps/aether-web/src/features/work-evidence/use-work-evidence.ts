@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useCapabilities, useQuery } from '@aether/ui';
 import { z } from 'zod';
+import { useGraphContext } from '@aether/ui/exploration';
 import { restClient } from '@aether-app/lib/api/rest/client';
 
 /** Case Evidence (WO-17, ADR-014): what an agent did on a payment-exception
@@ -203,5 +204,54 @@ export function useDownloadReport() {
     const body = await restClient.get(`${PREFIX}/report.csv`, z.string(), { responseType: 'text' });
     saveFile('work-evidence-cases.csv', 'text/csv', body);
     return true;
+  });
+}
+
+/** Agent 360 / Execution 360 view (services/api/intelligence/work_evidence/projection.py). */
+const attemptViewSchema = z.object({
+  state: z.string(),
+  reason: z.string().optional(),
+  attempts: z.array(z.object({
+    attemptId: z.string(),
+    caseId: z.string(),
+    caseRevision: z.number().nullable().optional(),
+    state: z.string().nullable().optional(),
+    startedAt: z.string().nullable().optional(),
+    finishedAt: z.string().nullable().optional(),
+    actions: z.number().optional(),
+    artifactDigest: z.string().nullable().optional(),
+    verdict: z.object({ verdict: z.string(), source: z.string().nullable().optional(),
+      at: z.string().nullable().optional() }).nullable().optional(),
+  }).passthrough()),
+  tally: z.record(z.number()).optional(),
+  acceptedShare: z.number().nullable().optional(),
+  truncated: z.boolean().optional(),
+}).passthrough();
+export type AttemptView = z.infer<typeof attemptViewSchema>;
+
+function useTenantKey(): string {
+  const { scope } = useGraphContext();
+  return scope.tenant_id;
+}
+
+export function useAgentWorkAttempts(agentRef: string) {
+  const tenant = useTenantKey();
+  const enabled = useWorkEvidenceEnabled() && Boolean(tenant && agentRef);
+  return useQuery({
+    key: `work-evidence-agent:${encodeURIComponent(tenant)}:${encodeURIComponent(agentRef)}`,
+    fetcher: () => restClient.get(`${PREFIX}/agents/${encodeURIComponent(agentRef)}/attempts`, attemptViewSchema),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useRunWorkAttempts(runId: string) {
+  const tenant = useTenantKey();
+  const enabled = useWorkEvidenceEnabled() && Boolean(tenant && runId);
+  return useQuery({
+    key: `work-evidence-run:${encodeURIComponent(tenant)}:${encodeURIComponent(runId)}`,
+    fetcher: () => restClient.get(`${PREFIX}/runs/${encodeURIComponent(runId)}/attempts`, attemptViewSchema),
+    enabled,
+    staleTime: 30_000,
   });
 }

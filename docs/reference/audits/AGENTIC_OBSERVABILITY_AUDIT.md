@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:13e61a8cea5ad218ad3e62795cae094b8eaaeb0295c7fa52e4ecddb15e036312"
+  "services/api/actions/agent/": "sha256:10cc47e46e81d0ff7f5512670916bf9c7c128f4c2abd17bfe9068c1aeffe8042"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -57,7 +57,7 @@ source_hashes:
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:d2ae5b8587e050b25ce2a60c433b9d610db0f8bc211f2a8da36d4eb0ab35b201"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -65,7 +65,7 @@ source_hashes:
   "services/api/value/economic/economic360_provider.py": "sha256:7fc964f1a13ebefe1e1d71e8b328f0a61067f553c1b2c8ac72d31fdf0c1a1b64"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
-  "services/api/value/x402/": "sha256:ee57b396af08dd128a1fad054736d6c366ef211797538623bf7b5f2acc73be2d"
+  "services/api/value/x402/": "sha256:4cd3b8c9b93865ae75dec21d750a8516b0a9e39b8908eb5bdd05ee82d6f7dcbc"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 
@@ -319,6 +319,13 @@ with `server_recorded_*` or source-reported run claims. A seeded journey
 that the claims' evidence ids equal those of the agent-communication routes,
 and that a caller without the `agent_behavior` permission gets a suppressed
 communication view, with no evidence, in every frame.
+With `FEATURE_WORK_EVIDENCE` on, Agent 360 and Execution 360 attach the
+recorded work attempts (WO-17) under `interactions.workEvidence`, joined only
+by exact `agent_ref`, `task_ref` or `trace_id`, with reviewer verdicts from the
+case tool ranked above Aether annotations. It needs a `work_evidence` read
+authorization (the caller's `analytics` permission); otherwise the view is
+`suppressed` and nothing is read. It adds no claim: acceptance is what the
+tenant's reviewers said, not an Aether assessment.
 
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.

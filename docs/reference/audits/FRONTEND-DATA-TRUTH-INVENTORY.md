@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:c1b8efd1a56c621207b0c9ad60eeec844f9b9b78d5476d0fd4767af1ccaae9c6"
+  "apps/aether-web/": "sha256:890abe46d23d25e055b27b6f04617927d76b30247f8de18488fdf52561cf3abf"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -88,6 +88,13 @@ original and a translation open only on an explicit click through the audited
 render route, and a translation is labelled as an interpretation. The message
 detail is keyed by observation id, so opened content is dropped when another
 message is selected.
+
+The Agent 360 work evidence panel and the run's work evidence section
+(`features/work-evidence/work-attempts-panel.tsx`) read
+`/v1/work-evidence/agents/{ref}/attempts` and `/runs/{id}/attempts` and show the
+server's state, verdicts, tally and accepted share as returned. The client
+computes no rates and treats an unreviewed attempt as unreviewed, not rejected.
+Nothing is read while `work_evidence_enabled` is off.
 
 Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and

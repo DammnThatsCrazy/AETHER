@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState,
 } from '@aether/ui';
@@ -157,7 +158,8 @@ export function WorkEvidencePage() {
   const cases = useWorkCases();
   const scorecard = useWorkScorecard();
   const report = useDownloadReport();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(params.get('case'));
   const rows = cases.data?.cases ?? [];
   const caseId = selected ?? rows[0]?.case_id ?? null;
   const evidence = useCaseEvidence(caseId);

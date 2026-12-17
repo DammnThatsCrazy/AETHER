@@ -3425,6 +3425,14 @@ class Agent360Provider:
                 tenant_id, delegation_agent_id, historical=request.timeRange is not None))
         else:
             attach(sections, not_authorized())
+        # WO-17: the agent's recorded attempts and review verdicts, exact agent_ref join.
+        from intelligence.work_evidence import projection as work_evidence
+
+        if work_evidence.work_evidence_authorized(context, tenant_id, self.projection_id, request.subject):
+            work_evidence.attach(sections, await work_evidence.agent_view(
+                tenant_id, delegation_agent_id, historical=request.timeRange is not None))
+        else:
+            work_evidence.attach(sections, work_evidence.not_authorized())
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,

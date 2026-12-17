@@ -162,6 +162,7 @@ _PERSON_FIELDS = {
     CaseEventRepository: ("actor_ref",),
     GrantRepository: ("grantor_ref",),
     DisclosureRepository: ("authorized_by",),
+    MarketplaceTaskRepository: ("task_creator", "signing_wallet", "payout_wallet"),
 }
 
 
@@ -187,12 +188,16 @@ async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
         repo = repo_cls()
         for row in await repo.list(tenant_id, limit=100000):
             ref_fields = [f for f in fields if f != "note"]
-            if not any(row.get(f) in refs for f in ref_fields):
+            settlement = row.get("settlement") if isinstance(row.get("settlement"), dict) else None
+            nested = settlement is not None and settlement.get("payer") in refs
+            if not nested and not any(row.get(f) in refs for f in ref_fields):
                 continue
             scrubbed = dict(row)
             for f in ref_fields:
                 if scrubbed.get(f) in refs:
                     scrubbed[f] = ERASED_REF
+            if nested:
+                scrubbed["settlement"] = {**settlement, "payer": ERASED_REF}
             if "note" in fields and scrubbed.get("note"):
                 scrubbed["note"] = None
             scrubbed["subject_erased"] = True

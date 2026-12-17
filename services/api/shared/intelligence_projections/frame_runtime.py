@@ -207,6 +207,17 @@ async def build_experience360_frame(
                 await communication_evaluator(request))
         except Exception:  # noqa: BLE001 - missing authority fails closed
             agent_communication_policy = None
+    work_evidence_policy = None
+    work_evidence_evaluator = getattr(evaluator, "evaluate_work_evidence_read", None)
+    from shared.intelligence_projections.policy import WORK_EVIDENCE_READ_SCOPES
+
+    if (request.surfaceId, request.subject.kind) in WORK_EVIDENCE_READ_SCOPES and callable(
+            work_evidence_evaluator):
+        try:
+            work_evidence_policy = Experience360PolicyDisposition.model_validate(
+                await work_evidence_evaluator(request))
+        except Exception:  # noqa: BLE001 - missing authority fails closed
+            work_evidence_policy = None
     profile_outcome_policy = None
     risk_dispatch_evaluator = getattr(evaluator, "evaluate_risk_dispatch_read", None)
     if (request.surfaceId == "risk360" and "interventions" in readable_slot_ids
@@ -523,6 +534,20 @@ async def build_experience360_frame(
                 capabilityKey="agent_communication", policyState="allowed",
                 policyIds=list(agent_communication_policy.policyIds),
                 policyEvaluatedAt=agent_communication_policy.evaluatedAt,
+            ))
+        if (
+            work_evidence_policy is not None
+            and work_evidence_policy.state == "allowed"
+            and work_evidence_policy.policyIds and work_evidence_policy.evaluatedAt
+        ):
+            # Work evidence (WO-17) attaches only with REST read parity.
+            read_authorizations.append(ProjectionReadAuthorization(
+                tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
+                sourceSubject=request.subject, sourceSlotId="work_evidence",
+                consumerProjectionId=projection_id, targetProjectionId=projection_id,
+                capabilityKey="work_evidence", policyState="allowed",
+                policyIds=list(work_evidence_policy.policyIds),
+                policyEvaluatedAt=work_evidence_policy.evaluatedAt,
             ))
         if request.surfaceId == "agent360" and projection_id == "agent360":
             # Agent360 can make a nested current Risk360 read while assembling

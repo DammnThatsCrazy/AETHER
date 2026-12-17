@@ -82,9 +82,9 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:9c89e2d83de74676476563712e8c4885822da8419d6a0e721e9a7f7ebea92c6d"
   "scripts/generate_feature_surface_manifest.py": "sha256:14334adc1228bf081e67ec1328f7f812c28582056d9d4fda7d08c6750b1fc10d"
-  "services/api/actions/agent/agent360_provider.py": "sha256:87cd182b1144e25ce44844bb28379ea2271e03804fac3500b25caab57db51a89"
+  "services/api/actions/agent/agent360_provider.py": "sha256:bb8df18d25db74363f5aefdf5ccb16f0eb2128f3c219653336c7740aa0d0ef22"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/execution360_provider.py": "sha256:142db575849246723171feba333f3f18eac956156f4566ce9d939b09beda9b8d"
+  "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -114,7 +114,7 @@ source_hashes:
   "services/api/middleware/middleware.py": "sha256:35c6cdb2870898e705c7978f9aaa29dd36f3ce52953e5d77935b69397198c93a"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:d2ae5b8587e050b25ce2a60c433b9d610db0f8bc211f2a8da36d4eb0ab35b201"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
@@ -708,6 +708,17 @@ stays degraded), and one observation-only `agent_communication_observed` claim
 routes its evidence to the required slots (Communication 360
 `message_inventory` / `evidence_trace`, Execution 360 `inputs_outputs` /
 `tool_calls`).
+Agent 360 and Execution 360 also add work evidence (WO-17, ADR-014) to
+`interactions` as `workEvidence`: the agent's recorded attempts on
+payment-exception cases (exact `agent_ref` join) or the run's attempts (exact
+`task_ref` / `trace_id`), each with the case tool's review verdict and a tally
+of what reviewers said. Artifacts appear as digests. The frame runtime derives
+a `work_evidence` read authorization from the caller's `analytics` permission,
+the same as the `/v1/work-evidence` reads
+(`RequestAccessPolicyEvaluator.evaluate_work_evidence_read`); without it the
+view is `suppressed` and nothing is read. `FEATURE_WORK_EVIDENCE` off is
+`disabled`; a historical window is `unknown` (attempts are current state). The
+view claims no slot.
 `implementationState` is repo metadata describing
 
 how far a projection has been converged onto the plane (`in_flight` = an
@@ -1976,6 +1987,7 @@ Three additive service modules mount conditionally via `main.py` behind feature 
 | `services/api/intelligence/pattern_discovery` | `AETHER_PATTERN_DISCOVERY_ENABLED` | `/v1/intelligence/patterns`, `/v1/kyber/patterns` |
 | `services/api/tenancy/surfaces` | `FEATURE_TENANT_SURFACES` | `/v1/tenant-surfaces` |
 | `services/api/actions/agent_communication` | `FEATURE_AGENT_COMMUNICATIONS` | `/v1/agent-communications` |
+| `services/api/intelligence/work_evidence` | `FEATURE_WORK_EVIDENCE` (`FEATURE_WORK_EVIDENCE_MARKETPLACE`, `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`) | `/v1/work-evidence` |
 
 These services are fully additive — they add no startup overhead when their flags are disabled. They share the graph client, event producer, and investigation repository with existing services. The `FraudIntelligenceConfig` dataclass in `config/settings.py` owns the fraud-intelligence flags and tuning parameters (`max_network_depth`, `max_flow_trace_hops`).
 

@@ -1,0 +1,110 @@
+"""WO-17 interface adapters: map only, graded, content dropped by default."""
+from __future__ import annotations
+
+import base64
+import json
+
+import pytest
+
+from intelligence.work_evidence import interfaces
+from intelligence.work_evidence.interfaces import a2a, erc8004, otel_genai, x402_v2
+
+
+def _b64(obj: dict) -> str:
+    return base64.b64encode(json.dumps(obj).encode()).decode()
+
+
+def _attr(key, value):
+    kind = "intValue" if isinstance(value, int) else "stringValue"
+    return {"key": key, "value": {kind: str(value) if kind == "intValue" else value}}
+
+
+def test_otel_genai_maps_agent_tools_and_tokens_and_drops_content():
+    batch = {"resourceSpans": [{"scopeSpans": [{"spans": [
+        {"traceId": "t1", "spanId": "s1", "startTimeUnixNano": "1765972800000000000",
+         "endTimeUnixNano": "1765973040000000000", "attributes": [
+             _attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.id", "recon-1"),
+             _attr("gen_ai.provider.name", "anthropic"), _attr("aether.case_id", "case-1"),
+             _attr("gen_ai.input.messages", "customer card ending 4242"),
+             _attr("gen_ai.usage.input_tokens", 1200), _attr("gen_ai.usage.output_tokens", 300)]},
+        {"traceId": "t1", "spanId": "s2", "startTimeUnixNano": "1765972860000000000", "attributes": [
+            _attr("gen_ai.operation.name", "execute_tool"), _attr("gen_ai.tool.name", "stripe.refunds.read"),
+            _attr("aether.resource", "stripe:charge:ch_1"), _attr("gen_ai.tool.call.arguments", "{...}")]},
+    ]}]}]}
+    out = otel_genai.map_spans(batch)
+    attempt = out["attempt"]
+    assert attempt["agent_ref"] == "otel:agent:recon-1" and attempt["case_id"] == "case-1"
+    assert attempt["state"] == "finished" and attempt["started_at"].endswith("Z")
+    assert out["actions"] == [{"action": "tool:stripe.refunds.read", "resource": "stripe:charge:ch_1",
+                               "at": out["actions"][0]["at"], "call_id": None, "failed": False}]
+    assert out["costs"][0]["amount"] == "1500" and out["costs"][0]["verification"] == "provider_reported"
+    assert out["dropped_content_attributes"] == 2 and "content" not in out
+    assert "4242" not in json.dumps(out)
+    opted = otel_genai.map_spans(batch, include_content=True)
+    assert opted["dropped_content_attributes"] == 0 and len(opted["content"]) == 2
+
+
+def test_x402_v2_headers_grade_by_what_the_response_says():
+    required = {"x402Version": 2, "accepts": [{"scheme": "exact", "network": "eip155:8453", "amount": "10000",
+                                               "asset": "0xusdc", "payTo": "0xmerchant", "resource": "/r"}]}
+    signature = {"x402Version": 2, "accepted": required["accepts"][0],
+                 "payload": {"signature": "0xsig", "authorization": {"from": "0xagent", "to": "0xmerchant",
+                                                                     "value": "10000"}}}
+    claimed = x402_v2.map_headers({"PAYMENT-REQUIRED": _b64(required), "PAYMENT-SIGNATURE": _b64(signature)})
+    assert claimed["cost"]["verification"] == "claimed" and claimed["grade"] == "declared"
+    assert claimed["payment"]["payer"] == "0xagent" and claimed["payment"]["signature_present"] is True
+    assert "0xsig" not in json.dumps(claimed)
+    settled = x402_v2.map_headers({"headers": {"payment-signature": _b64(signature), "payment-response": _b64(
+        {"success": True, "transaction": "0xtx", "network": "eip155:8453", "payer": "0xagent"})}})
+    assert settled["cost"]["verification"] == "provider_reported" and settled["payment"]["transaction"] == "0xtx"
+    failed = x402_v2.map_headers({"PAYMENT-SIGNATURE": _b64(signature),
+                                  "PAYMENT-RESPONSE": _b64({"success": False, "errorReason": "insufficient_funds"})})
+    assert failed["cost"]["verification"] == "failed" and failed["payment"]["error_reason"] == "insufficient_funds"
+    legacy = x402_v2.map_headers({"X-PAYMENT": json.dumps({"x402Version": 1, "scheme": "exact", "payload": {
+        "authorization": {"from": "0xa", "to": "0xb", "value": "5"}}})})
+    assert legacy["payment"]["x402_version"] == 1 and legacy["cost"]["amount_atomic"] == "5"
+    with pytest.raises(ValueError):
+        x402_v2.map_headers({"Content-Type": "application/json"})
+
+
+def test_a2a_card_is_declared_and_task_is_transport_refs_with_digested_artifacts():
+    out = a2a.map_record({
+        "agentCard": {"name": "Reconciler", "url": "https://agents.example.com/a2a", "protocolVersion": "0.3.0",
+                      "provider": {"organization": "Example"}, "skills": [{"id": "match"}, {"id": "refund"}]},
+        "task": {"id": "task-9", "contextId": "ctx-1", "status": {"state": "completed",
+                                                                  "timestamp": "2026-12-17T12:00:00Z"},
+                 "artifacts": [{"artifactId": "a1", "name": "match", "parts": [{"kind": "text", "text": "PII"}]}]},
+    })
+    assert out["identity"]["agent_ref"] == "a2a:agent:https://agents.example.com/Reconciler"
+    assert out["identity"]["grade"] == "declared" and out["identity"]["skills"] == ["match", "refund"]
+    attempt = out["attempt"]
+    assert attempt["state"] == "finished" and attempt["finished_at"] == "2026-12-17T12:00:00Z"
+    assert attempt["transport_refs"] == ["a2a:task:task-9", "a2a:context:ctx-1"]
+    assert "PII" not in json.dumps(out) and attempt["artifacts"][0]["digest"].startswith("sha256:")
+    assert a2a.map_record({"task": {"id": "t", "status": {"state": "rejected"}}})["attempt"]["state"] == "failed"
+    with pytest.raises(ValueError):
+        a2a.map_card({"name": "x", "url": "ftp://nope"})
+
+
+def test_erc8004_is_an_external_reference_and_reputation_is_never_an_aether_score():
+    reg = {"chainId": 8453, "identityRegistry": "0x" + "A" * 40, "agentId": 42, "owner": "0x" + "b" * 40,
+           "name": "Reconciler", "endpoints": [{"name": "A2A"}, {"name": "MCP"}]}
+    out = erc8004.map_record({"registration": reg, "reputationRegistry": "0x" + "c" * 40, "feedback": [
+        {"client": "0x" + "1" * 40, "score": 90}, {"client": "0x" + "1" * 40, "score": 70},
+        {"client": "0x" + "2" * 40, "score": 50}], "validations": [{"validator": "0x" + "3" * 40, "response": 100}]})
+    assert out["identity"]["ref"] == f"erc8004:eip155:8453:0x{'a' * 40}:42"
+    assert out["identity"]["kind"] == "external_identity_reference"
+    rep = out["reputation"]
+    assert rep["feedback_count"] == 3 and rep["clients"] == 2 and rep["mean_score_as_reported"] == 70.0
+    assert rep["aether_score"] is None and rep["source"].startswith("erc8004:eip155:8453:0x" + "c" * 40)
+    assert out["validations"][0]["kind"] == "validator_claim"
+    with pytest.raises(ValueError):
+        erc8004.map_record({"registration": {**reg, "owner": "not-an-address"}})
+
+
+def test_registry_wraps_errors_and_rejects_unknown_interfaces():
+    with pytest.raises(interfaces.InterfaceError):
+        interfaces.map_record("smtp", {})
+    with pytest.raises(interfaces.InterfaceError):
+        interfaces.map_record("erc8004", {"registration": {"chainId": 1}})
+    assert interfaces.map_record("a2a_agent_card", {"task": {"id": "t"}})["interface"] == "a2a_agent_card"

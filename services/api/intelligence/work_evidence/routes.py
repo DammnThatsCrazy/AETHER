@@ -9,6 +9,9 @@ Read (``analytics``):
 * ``GET  /v1/work-evidence/report.csv`` — one row per case.
 * ``GET  /v1/work-evidence/scorecard`` — pilot gates over a window, denominators shown.
 * ``POST /v1/work-evidence/cases/{case_id}/evaluate/estimate`` — whether evaluating would meter.
+* ``GET  /v1/work-evidence/agents/{agent_ref}/attempts`` and ``.../runs/{run_id}/attempts`` — the Agent 360
+  and Execution 360 views: attempts joined by exact ``agent_ref`` (or ``task_ref`` / ``trace_id``) with
+  the case tool's verdicts. Artifacts appear as digests.
 
 Write (``write``) — each records what the tenant's own systems reported:
 * ``POST /v1/work-evidence/cases`` — open a case, or a new revision of one.
@@ -18,6 +21,17 @@ Write (``write``) — each records what the tenant's own systems reported:
 * ``POST /v1/work-evidence/verdicts`` — a verdict observed in the case tool.
 * ``POST /v1/work-evidence/costs`` — a reported cost.
 * ``POST /v1/work-evidence/cases/{case_id}/evaluate`` — assess and store; entitled, metered once per revision.
+
+Marketplace (``FEATURE_WORK_EVIDENCE_MARKETPLACE``; read-only):
+* ``GET  /v1/work-evidence/marketplace/tasks`` (``analytics``) — stored AgenC tasks, receipts graded.
+* ``POST /v1/work-evidence/marketplace/agenc/sync`` (``write``) — read the tenant's own tasks from the
+  recorded fixtures or, for demo tenants, the operator's AgenC indexer; Solana receipts are checked
+  only with ``FEATURE_WORK_EVIDENCE_CHAIN_CHECKS``.
+
+Interfaces (map only; nothing is stored):
+* ``POST /v1/work-evidence/interfaces/{interface}/map`` (``analytics``) — map an OTel GenAI span batch,
+  x402 V2 headers, an A2A Agent Card/task or an ERC-8004 registration into work-evidence shaped records
+  graded by what they prove; the tenant decides what to post.
 
 Annotation and disclosure (``admin`` and a named user):
 * ``POST /v1/work-evidence/verdicts/annotate`` — the calling user's own verdict, kept as a
@@ -38,6 +52,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
 
+from . import agenc, interfaces, projection
 from .contracts import CONTRACT_VERSION, ContractError, vocabulary
 from .service import Refused, WorkEvidenceService
 
@@ -109,6 +124,18 @@ class VerdictBody(_Body):
     verdict: str = Field(min_length=1, max_length=32)
 
 
+class AgencSyncBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    wallets: list[str] = Field(min_length=1, max_length=20)
+    source: str = Field(default="fixture", pattern="^(fixture|live)$")
+
+
+class InterfaceMapBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    record: dict[str, Any]
+    include_content: bool = False
+
+
 class DisclosureBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     audience: str = Field(min_length=1, max_length=256)
@@ -172,6 +199,35 @@ async def get_scorecard(request: Request, since: Optional[str] = Query(default=N
     _enabled()
     require_permission(request, "analytics")
     return await _call(service().scorecard(active_tenant_id(request), since=since, until=until))
+
+
+@router.get(f"{PREFIX}/agents/{{agent_ref:path}}/attempts")
+async def agent_attempts(request: Request, agent_ref: str) -> dict[str, Any]:
+    """The Agent 360 work-evidence view for one agent (exact ``agent_ref``)."""
+    _enabled()
+    require_permission(request, "analytics")
+    return await projection.agent_view(active_tenant_id(request), agent_ref)
+
+
+@router.get(f"{PREFIX}/runs/{{run_id}}/attempts")
+async def run_attempts(request: Request, run_id: str) -> dict[str, Any]:
+    """The Execution 360 work-evidence view for one run (``task_ref`` or ``trace_id``)."""
+    _enabled()
+    require_permission(request, "analytics")
+    return await projection.run_view(active_tenant_id(request), run_id)
+
+
+@router.post(f"{PREFIX}/interfaces/{{interface}}/map")
+async def map_interface(request: Request, interface: str, body: InterfaceMapBody) -> dict[str, Any]:
+    """Map one external record into work-evidence shape. Reads and writes nothing."""
+    _enabled()
+    require_permission(request, "analytics")
+    try:
+        return interfaces.map_record(interface, body.record, include_content=body.include_content)
+    except interfaces.InterfaceError as exc:
+        code = "unknown_interface" if interface not in interfaces.MAPPERS else "unreadable_record"
+        raise HTTPException(status_code=404 if code == "unknown_interface" else 422,
+                            detail={"code": code, "error": str(exc)}) from exc
 
 
 @router.post(f"{PREFIX}/cases/{{case_id}}/evaluate/estimate")
@@ -238,6 +294,40 @@ async def evaluate_case(request: Request, case_id: str) -> dict[str, Any]:
     result = await _call(service().evaluate_case(active_tenant_id(request), case_id))
     result["case"] = {k: v for k, v in result["case"].items() if k not in ("tenant_id", "id")}
     return result
+
+
+# ------------------------------------------------------------------ marketplace (read-only)
+
+def _marketplace_enabled() -> None:
+    _enabled()
+    if not settings.work_evidence.marketplace_enabled:
+        raise HTTPException(status_code=404, detail="marketplace reads are not enabled (FEATURE_WORK_EVIDENCE_MARKETPLACE)")
+
+
+@router.get(f"{PREFIX}/marketplace/tasks")
+async def marketplace_tasks(request: Request, limit: int = Query(default=200, ge=1, le=500)) -> dict[str, Any]:
+    _marketplace_enabled()
+    require_permission(request, "analytics")
+    return {"tasks": await service().marketplace_tasks(active_tenant_id(request), limit=limit)}
+
+
+@router.post(f"{PREFIX}/marketplace/agenc/sync")
+async def sync_agenc(request: Request, body: AgencSyncBody) -> dict[str, Any]:
+    """Read the tenant's own AgenC tasks (created by ``wallets``). Live reads are for demo tenants only."""
+    _marketplace_enabled()
+    require_permission(request, "write")
+    tenant_id = active_tenant_id(request)
+    try:
+        if body.source == "live":
+            if tenant_id not in agenc.demo_tenants():
+                raise HTTPException(status_code=403, detail={"code": "live_reads_demo_only"})
+            batch = await agenc.live_source()
+        else:
+            batch = agenc.fixture_source()
+    except agenc.AgencError as exc:
+        raise HTTPException(status_code=503, detail={"code": str(exc).split(":")[0], "error": str(exc)}) from exc
+    return await _call(service().sync_agenc(tenant_id, batch, wallets=body.wallets,
+                                            chain_checks=settings.work_evidence.chain_checks_enabled))
 
 
 # ------------------------------------------------------------------ annotation and disclosure

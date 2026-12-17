@@ -148,10 +148,25 @@ deduplicated by a durable key, and records with no signature are labelled
 
 | Module | What it does |
 |---|---|
-| `mappers/otel_genai.py` | Maps allowlisted `gen_ai.*` agent span attributes onto canonical observations. Prompt and response content is dropped unless the tenant opts in. |
-| x402 V2 fixtures | Parses `PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE` and `PAYMENT-RESPONSE` (base64 JSON, V2) alongside the legacy `X-PAYMENT` headers. Observation only. |
-| A2A Agent Card adapter | Agent Cards, tasks and artifacts become provider claims. Protocol identifiers are kept as transport references, and graph semantics use Aether's A2A relationship class. |
-| ERC-8004 references | A registration is an external identity reference, and reputation is a source-qualified signal, never a score Aether owns. |
+| `interfaces/otel_genai.py` | Maps OTLP/JSON GenAI spans: `invoke_agent` → the attempt, `execute_tool` → actions (resource from `aether.resource` when stamped), token usage → a `provider_reported` model cost. Only allowlisted `gen_ai.*` / `aether.*` attributes are kept; prompt, response, instruction and tool-argument content is dropped and counted unless the tenant opts in. |
+| `interfaces/x402_v2.py` | Parses V2 `PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE` and `PAYMENT-RESPONSE` (base64 JSON; the chosen `accepted` requirement wins) and the legacy `X-PAYMENT` headers into a payment observation and a settlement cost: `claimed` without a response, `provider_reported` on success, `failed` otherwise. Signatures are never returned. Observation only. |
+| `interfaces/a2a.py` | An Agent Card is a `declared` identity claim (`observed` only when the caller verified its signature); a task becomes attempt fields with `a2a:task` / `a2a:context` transport references and digested artifacts (parts only on opt-in). Graph semantics use Aether's A2A relationship class. |
+| `interfaces/erc8004.py` | A registration is an external identity reference (`erc8004:eip155:<chain>:<registry>:<agentId>`); feedback is a source-qualified signal (count, clients, mean as reported, `aether_score: null`); validations stay validator claims. |
+
+All four are map-only: `POST /v1/work-evidence/interfaces/{interface}/map`
+returns work-evidence-shaped records and stores nothing, so a tenant decides
+what to post to the write routes or keep in its own graph.
+
+## Status (2026-12-17)
+
+Phases 1–6 are built on `development-next`: contracts, cases and evidence, the
+Case Evidence page, Agent 360 and Execution 360 views (`interactions.workEvidence`,
+gated by a `work_evidence` read authorization with `analytics` parity) with
+their Agent 360 panel and run section, the seeded journey, AgenC with Solana
+corroboration, and the four interface adapters. Value 360 has no native
+provider to attach to yet; its work-evidence slot (cost per accepted case)
+follows when that provider lands. Phase 7 (review and fixes) is next; phase 8
+waits for approval.
 
 ## Phases
 

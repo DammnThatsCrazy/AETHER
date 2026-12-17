@@ -3820,6 +3820,15 @@ class Execution360Provider:
                 claims = [*claims, *slot_claims(sequence, request.subject, ("inputs_outputs",)),
                           *slot_claims(sequence, request.subject, ("tool_calls",),
                                        channels=frozenset({"tool_call"}))]
+            # WO-17: attempts whose task_ref or trace_id is this run (current state only).
+            from intelligence.work_evidence import projection as work_evidence
+
+            if not work_evidence.work_evidence_authorized(context, tenant_id, self.projection_id, request.subject):
+                work_evidence.attach(sections, work_evidence.not_authorized())
+            elif not temporal_unavailable and request.timeRange is None:
+                worked = await work_evidence.run_view(tenant_id, request.subject.id)
+                if worked.get("state") not in ("empty", "disabled"):
+                    work_evidence.attach(sections, worked)
 
         return ProjectionResult(
             projectionId=self.projection_id,
