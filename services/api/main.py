@@ -1396,6 +1396,13 @@ def create_app() -> FastAPI:
     else:
         logger.info("AI visibility: disabled (set FEATURE_AI_VISIBILITY=true to enable)")
 
+    if settings.work_evidence.enabled:
+        from intelligence.work_evidence.routes import router as work_evidence_router
+        app.include_router(work_evidence_router)
+        logger.info("Work evidence: routes mounted (/v1/work-evidence)")
+    else:
+        logger.info("Work evidence: disabled (set FEATURE_WORK_EVIDENCE=true to enable)")
+
     # ── Risk360 / Fraud360 intelligence-projection convergence (flag-gated) ──
     # Read-only projection planes over the shipped fraud/risk subsystems
     # (services/api/intelligence/risk360, services/api/intelligence/fraud360). Each plane's provider is registered

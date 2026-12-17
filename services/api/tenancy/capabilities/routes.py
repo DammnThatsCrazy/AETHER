@@ -74,6 +74,8 @@ def _feature_flags(settings) -> dict[str, bool]:
         "pattern_discovery_enabled": settings.pattern_discovery.enabled,
         "ai_visibility_enabled": settings.ai_visibility.enabled,
         "ai_visibility_probes_enabled": settings.ai_visibility.enabled and settings.ai_visibility.probes_enabled,
+        "work_evidence_enabled": settings.work_evidence.enabled,
+        "work_evidence_marketplace_enabled": settings.work_evidence.enabled and settings.work_evidence.marketplace_enabled,
     }
 
 # Profile360 sub-resources that Aether can surface per tenant.

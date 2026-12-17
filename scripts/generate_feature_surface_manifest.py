@@ -157,6 +157,12 @@ NON_SURFACE: dict[str, str] = {
         "tenant-mirror store reader for them and no operator page yet, so it is not "
         "a byte-parity Tenant Mirror surface (same class as /compare)"
     ),
+    "/work-evidence": (
+        "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: "
+        "cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* "
+        "stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator "
+        "page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)"
+    ),
     "/agents/:agentId": (
         "Agent 360 combines a tenant-scoped profile with deployment run evidence "
         "and a public marketplace snapshot; that composite view has no tenant "

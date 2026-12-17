@@ -1,0 +1,207 @@
+"""Tenant-owned storage for work evidence (JSONB tables, Postgres or in-memory).
+
+* ``work_evidence_cases`` — payment-exception cases and their revisions.
+* ``work_evidence_grants`` — authority granted elsewhere, as observed.
+* ``work_evidence_attempts`` — agent attempts with artifact digests and observed actions.
+* ``work_evidence_verdicts`` — reviewer verdicts (case tool or tenant annotation).
+* ``work_evidence_case_events`` — case-tool timestamps.
+* ``work_evidence_costs`` — estimated, incurred and settled costs.
+* ``work_evidence_disclosures`` — tenant authorizations to release a signed summary.
+* ``work_evidence_marketplace_tasks`` — tasks read from marketplace connectors (AgenC).
+* ``work_evidence_case_meter`` — cases metered per tenant per month.
+
+Every table is erased by the ``work_evidence_records`` DSR component; person
+references (reviewer, requester, sponsor, case-tool actor) are scrubbed by
+``erase_subject_refs``.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from repositories.repos import BaseRepository, tenant_record_id
+
+TABLES = (
+    "work_evidence_cases",
+    "work_evidence_grants",
+    "work_evidence_attempts",
+    "work_evidence_verdicts",
+    "work_evidence_case_events",
+    "work_evidence_costs",
+    "work_evidence_disclosures",
+    "work_evidence_marketplace_tasks",
+    "work_evidence_case_meter",
+)
+ERASED_REF = "[erased]"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class _TenantRepo(BaseRepository):
+    """Rows keyed by a natural id unique only inside one tenant (see ``ai_visibility.store``)."""
+
+    async def get(self, tenant_id: str, record_id: str) -> Optional[dict[str, Any]]:
+        row = await self.find_by_id(tenant_record_id(tenant_id, record_id))
+        if not row or row.get("tenant_id") != tenant_id:
+            return None
+        return row
+
+    async def put(self, tenant_id: str, record_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        data = {**data, "tenant_id": tenant_id, "record_id": record_id}
+        return await self.insert_tenant_scoped(tenant_record_id(tenant_id, record_id), data, tenant_id)
+
+    async def insert_if_absent(self, record_id: str, data: dict, tenant_id: str) -> bool:
+        return await super().insert_if_absent(tenant_record_id(tenant_id, record_id),
+                                              {**data, "tenant_id": tenant_id, "record_id": record_id}, tenant_id)
+
+    async def replace_if_matches(self, record_id: str, data: dict, tenant_id: str,
+                                 expected: dict[str, Any]) -> bool:
+        return await super().replace_if_matches(tenant_record_id(tenant_id, record_id),
+                                                {**data, "tenant_id": tenant_id, "record_id": record_id},
+                                                tenant_id, expected)
+
+    async def list(self, tenant_id: str, *, limit: int = 500, **filters: Any) -> list[dict[str, Any]]:
+        return await self.find_many({"tenant_id": tenant_id, **filters}, limit=limit)
+
+    async def purge_tenant(self, tenant_id: str) -> int:
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=100000)
+        if not rows:
+            return 0
+        return await self.delete_for_tenant_where(tenant_id, "id", [r["id"] for r in rows])
+
+
+class CaseRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_cases")
+
+
+class GrantRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_grants")
+
+
+class AttemptRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_attempts")
+
+
+class VerdictRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_verdicts")
+
+
+class CaseEventRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_case_events")
+
+
+class CostRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_costs")
+
+
+class DisclosureRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_disclosures")
+
+
+class MarketplaceTaskRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("work_evidence_marketplace_tasks")
+
+
+class CaseAllowanceExceeded(Exception):
+    pass
+
+
+class CaseMeterRepository(_TenantRepo):
+    """One row per tenant per month: the case revisions metered so far.
+
+    Metering a key is idempotent, and every change is a compare-and-swap on
+    ``revision``, so concurrent evaluations never meter a case twice or pass
+    the monthly allowance between them.
+    """
+
+    ATTEMPTS = 50
+
+    def __init__(self) -> None:
+        super().__init__("work_evidence_case_meter")
+
+    async def used(self, tenant_id: str, month: str) -> int:
+        row = await self.get(tenant_id, month)
+        return len((row or {}).get("keys") or [])
+
+    async def meter(self, tenant_id: str, month: str, key: str, *, allowance: int) -> bool:
+        """Count ``key`` once this month. True if newly counted. Raises ``CaseAllowanceExceeded``."""
+        for _ in range(self.ATTEMPTS):
+            row = await self.get(tenant_id, month)
+            if row is None:
+                await self.insert_if_absent(month, {"month": month, "keys": [], "revision": 0}, tenant_id)
+                continue
+            keys = list(row.get("keys") or [])
+            if key in keys:
+                return False
+            if len(keys) + 1 > allowance:
+                raise CaseAllowanceExceeded(month)
+            rev = int(row.get("revision") or 0)
+            if await self.replace_if_matches(month, {**row, "keys": [*keys, key], "revision": rev + 1,
+                                                     "updated_at": now_iso()}, tenant_id, {"revision": rev}):
+                return True
+        raise RuntimeError("work evidence case meter is contended; retry")
+
+
+REPOSITORIES = (CaseRepository, GrantRepository, AttemptRepository, VerdictRepository, CaseEventRepository,
+                CostRepository, DisclosureRepository, MarketplaceTaskRepository, CaseMeterRepository)
+
+# Fields that hold a person reference, per repository.
+_PERSON_FIELDS = {
+    CaseRepository: ("sponsor_ref", "requester_ref"),
+    VerdictRepository: ("reviewer_ref", "note"),
+    CaseEventRepository: ("actor_ref",),
+    GrantRepository: ("grantor_ref",),
+    DisclosureRepository: ("authorized_by",),
+}
+
+
+async def erase_tenant(tenant_id: str) -> dict[str, int]:
+    """Delete every work evidence row the tenant owns (tenant offboarding / DSR component)."""
+    if not tenant_id:
+        raise ValueError("tenant_id is required")
+    return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in REPOSITORIES}
+
+
+async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
+    """Replace a data subject's references (reviewer, requester, sponsor, actor) with ``[erased]``.
+
+    Verdicts, events and grants keep their place in the case record (the
+    evidence stays countable); who made them does not survive. A verdict's
+    free-text note goes with its reviewer.
+    """
+    if not tenant_id or not subject_refs:
+        return 0
+    refs = set(subject_refs)
+    changed = 0
+    for repo_cls, fields in _PERSON_FIELDS.items():
+        repo = repo_cls()
+        for row in await repo.list(tenant_id, limit=100000):
+            ref_fields = [f for f in fields if f != "note"]
+            if not any(row.get(f) in refs for f in ref_fields):
+                continue
+            scrubbed = dict(row)
+            for f in ref_fields:
+                if scrubbed.get(f) in refs:
+                    scrubbed[f] = ERASED_REF
+            if "note" in fields and scrubbed.get("note"):
+                scrubbed["note"] = None
+            scrubbed["subject_erased"] = True
+            await repo.put(tenant_id, row.get("record_id") or row["id"], scrubbed)
+            changed += 1
+    return changed
+
+
+__all__ = ["AttemptRepository", "CaseAllowanceExceeded", "CaseEventRepository", "CaseMeterRepository",
+           "CaseRepository", "CostRepository", "DisclosureRepository", "ERASED_REF", "GrantRepository",
+           "MarketplaceTaskRepository", "REPOSITORIES", "TABLES", "VerdictRepository", "erase_subject_refs",
+           "erase_tenant", "now_iso"]

@@ -1,0 +1,50 @@
+{
+  "_comment": "WO-17 work evidence (the agent labor market). Closed vocabularies shared by the API (services/api/intelligence/work_evidence) and the web app. Adding a value is additive; renaming or removing one is a breaking change. ADR-014: the tenant's systems and marketplaces execute, approve and pay; Aether observes, verifies and assesses against the recorded grant.",
+  "schemaVersion": 1,
+  "contractVersion": "2026-12-17",
+  "entitlement": "work_evidence.enabled",
+  "usage_event_types": ["work_evidence_case"],
+  "exception_classes": {
+    "amount_mismatch": "The order and its completed payment disagree on amount or currency.",
+    "missing_reference": "An order has no completed payment, or a payment names no order.",
+    "duplicate_charge": "One order has more than one completed payment."
+  },
+  "reason_codes": {
+    "amount_differs": "A completed payment's amount differs from the order total.",
+    "currency_differs": "A completed payment's currency differs from the order currency.",
+    "no_payment_for_order": "The order has no completed payment.",
+    "no_order_for_payment": "A payment names an order reference that has no order.",
+    "two_charges_one_order": "More than one completed payment names the order.",
+    "refund_links_charge": "A refund explicitly reverses one of the order's payments.",
+    "pending_payment_only": "The order's only payments are not completed.",
+    "ledger_conflict": "The provider records conflict (one reference, several orders, or a reused revision)."
+  },
+  "case_states": ["open", "investigating", "awaiting_review", "resolved", "reopened", "closed"],
+  "case_event_kinds": ["opened", "assigned", "first_touch", "paused", "resumed", "resolved", "reopened", "closed"],
+  "case_event_sources": ["case_tool", "aether"],
+  "grant_states": ["active", "expired", "revoked", "unknown"],
+  "scope_verdicts": ["in_scope", "out_of_scope", "grant_expired", "grant_revoked", "no_grant"],
+  "attempt_states": ["started", "finished", "failed", "timed_out"],
+  "evaluator_verdicts": ["pass", "fail", "insufficient"],
+  "evaluator_checks": ["references_exact", "class_matches", "reasons_match", "arithmetic", "currency", "provenance"],
+  "review_verdicts": ["accepted", "returned", "escalated"],
+  "verdict_sources": {
+    "case_tool": "Observed from the tenant's case tool.",
+    "aether_annotation": "Recorded in Aether by a named tenant user. A tenant annotation Aether never acts on."
+  },
+  "cost_kinds": ["model", "tool", "retry", "reviewer", "marketplace_fee", "settlement"],
+  "cost_verification": ["claimed", "provider_reported", "verified", "failed"],
+  "evidence_grades": ["verified", "provider_reported", "observed", "declared", "missing"],
+  "export_formats": ["json", "csv", "signed_summary"],
+  "scorecard_min_sample": 20,
+  "marketplace_sources": [
+    {"id": "agenc", "label": "AgenC (Solana agent marketplace)", "network": "solana", "settlement_assets": ["USDC"], "credential_env": ["AGENC_API_BASE"]}
+  ],
+  "marketplace_roles": ["task_creator", "worker_agent", "signing_wallet", "payout_wallet"],
+  "interfaces": {
+    "otel_genai": "OpenTelemetry GenAI agent spans mapped onto canonical observations (allowlisted attributes; content dropped unless the tenant opts in).",
+    "x402_v2": "x402 V2 PAYMENT-REQUIRED / PAYMENT-SIGNATURE / PAYMENT-RESPONSE headers parsed alongside legacy X-PAYMENT. Observation only.",
+    "a2a_agent_card": "A2A Agent Cards, tasks and artifacts as provider claims.",
+    "erc8004": "ERC-8004 registrations as external identity references; reputation as a source-qualified signal."
+  }
+}

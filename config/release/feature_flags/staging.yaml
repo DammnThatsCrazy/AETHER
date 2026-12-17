@@ -159,6 +159,12 @@ runtime:
       - FEATURE_AI_VISIBILITY_PROBES
       - FEATURE_AI_VISIBILITY_SCHEDULER
       - FEATURE_AI_VISIBILITY_HARNESS
+      # WO-17 work evidence for AI-agent work. Staging only; production stays
+      # off. Observes and assesses against recorded grants; never executes,
+      # approves or pays (ADR-012, ADR-014). Case evaluations are metered.
+      - FEATURE_WORK_EVIDENCE
+      - FEATURE_WORK_EVIDENCE_MARKETPLACE
+      - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED
@@ -289,6 +295,12 @@ runtime:
       - FEATURE_AI_VISIBILITY_PROBES
       - FEATURE_AI_VISIBILITY_SCHEDULER
       - FEATURE_AI_VISIBILITY_HARNESS
+      # WO-17 work evidence for AI-agent work. Staging only; production stays
+      # off. Observes and assesses against recorded grants; never executes,
+      # approves or pays (ADR-012, ADR-014). Case evaluations are metered.
+      - FEATURE_WORK_EVIDENCE
+      - FEATURE_WORK_EVIDENCE_MARKETPLACE
+      - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED

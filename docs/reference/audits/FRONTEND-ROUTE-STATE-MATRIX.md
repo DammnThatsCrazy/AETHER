@@ -62,6 +62,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/risk` | agent capability findings, investigations, data quality | no | A | A | A | A | I | `risk-page.test.tsx` |
 | `/patterns` | `/v1/intelligence/patterns*` | no | A | A | A | A | A | `pattern-discovery-surfaces.test.tsx` |
 | `/ai-visibility` | `/v1/ai-visibility/*` | no | I | A | A | A | A | `ai-visibility-page.test.tsx` |
+| `/work-evidence` | `/v1/work-evidence/*` | no | I | A | A | A | A | `work-evidence-page.test.tsx` |
 | `/syndicates` | population groups and discovered graph clusters | no | A | A | A | A | I | `syndicates-page.test.tsx` |
 | `/syndicates/:syndicateId` | population group, rules and members | no | I | A | A | A | I | `syndicates-page.test.tsx` |
 | `/relationships` | graph traverse and path reads | no | A | A | A | A | I | `relationships-page.test.tsx` |

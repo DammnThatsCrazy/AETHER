@@ -46,16 +46,16 @@ reviewed_source_commits:
 source_hashes:
   "services/api/actions/": "sha256:69d1d1a2f5b5531dd3fc282cda23925885683099b9682b75569bc5a4a7676923"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
-  "services/api/billing/": "sha256:d44236efa7cbaf43a32b0f569d3f829475234f61fab1794a8a9f6d7fb8fcf462"
+  "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
-  "services/api/governance/": "sha256:4bf0f483a6288b25b1de36212fa2b456f628c86686770a15059ed706bae0cb0a"
+  "services/api/governance/": "sha256:007e8a040af0d4f93a21575089513aac003204c2fc4ce2902e857a4dd54ac67b"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:035a3ee26743f4cbc42571d9c7ad17b28fdb6a2de486dc8bb00e423dc42fc52c"
+  "services/api/intelligence/": "sha256:0a2538b5acc1b770a3968e28067926f56c48c43cbf8aa1e4ae384a21220d6d53"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:57ce7a4d806575300ca8bb8dfb335ab6c77414bdfe34fbc843a105bd71edb2b1"
+  "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4954,6 +4954,61 @@ and are never returned.
 | GET | `/v1/ai-visibility/fixes?state=` | `analytics` |
 | POST, GET | `/v1/ai-visibility/harness/runs` | `write` and `FEATURE_AI_VISIBILITY_HARNESS` / `analytics`. Coding-agent certification from a recorded transcript, a docs probe or the deterministic agent. `certified` needs every step through `real_task` and `verify` to pass (a failed `recommend` is reported in `failures` but does not block `certified` or `docs_ready`); each saved run records one `ai_visibility_harness_run` usage event keyed by its `run_id`; the deterministic agent only checks the docs steps, so it reports `docs_ready` and `missing_steps` but never certifies |
 | POST | `/v1/ai-visibility/schedule/run-due` | `admin`. Runs the caller's due question sets now. One scheduled run per set and cadence period; a period whose run was refused (no entitlement, engine not configured, cap reached) is retried once the cause is fixed, atomically across schedulers. Runs admitted earlier but never claimed (for example after a restart) are executed first and listed in `resumed`; the background scheduler does the same |
+
+## Work evidence (`/v1/work-evidence/*`, WO-17)
+
+The evidence and accountability record for agent work on the tenant's commerce
+payment exceptions (plan:
+[WORK_EVIDENCE_PHASES](../architecture/plans/WORK_EVIDENCE_PHASES.md); roles:
+[ADR-014](../architecture/decisions/ADR-014-work-evidence.md)). The tenant's
+systems execute, approve and pay; Aether records what they report, checks it
+against the tenant's own order and payment ledger, and judges scope after the
+fact. Grants are recorded, never issued. Nothing here runs an agent, approves a
+result, pays, or writes to a tenant system.
+
+Mounted when `FEATURE_WORK_EVIDENCE` is on. Marketplace reads also need
+`FEATURE_WORK_EVIDENCE_MARKETPLACE`, and chain checks through the tenant's or
+operator's RPC need `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`. All three are on in
+staging and off in production. `GET /v1/capabilities` reports
+`work_evidence_enabled` and `work_evidence_marketplace_enabled`. The vocabulary
+(exception classes, reason codes, evaluator, scope and review verdicts, verdict
+sources, cost grades) is `packages/shared/contracts/work-evidence-vocabulary.json`.
+
+Evaluating a case needs the tenant's `work_evidence.enabled` entitlement and is
+metered once per case revision (`work_evidence_case`, source type
+`work_evidence_case`), within a monthly allowance (`WORK_EVIDENCE_MONTHLY_CASES`,
+500); re-evaluating the same revision is free. Handling time comes only from
+case-tool timestamps and is `unknown` without them. A cost without a verified
+receipt is graded `claimed`. The export is canonical JSON with a SHA-256 digest
+anyone can recompute; a signed summary (HMAC, `WORK_EVIDENCE_SIGNING_KEY`) is
+made only when an admin authorizes it for a named audience and purpose
+(`signing_unavailable` without a key).
+
+Storage: nine `work_evidence_*` tables (cases, grants, attempts, verdicts, case
+events, costs, disclosures, marketplace tasks, case meter). The
+`work_evidence_records` DSR component replaces a subject's references
+(sponsor, requester, reviewer, actor, grantor, authorizer) with `[erased]` and
+drops a verdict's note; the case record stays countable. Tenant offboarding
+deletes every table.
+
+| Method | Path | Permission and behaviour |
+|---|---|---|
+| GET | `/v1/work-evidence/vocabulary` | `analytics`. Contract version and vocabulary |
+| GET | `/v1/work-evidence/cases?limit=`, `.../cases/{case_id}` | `analytics`. Cases as recorded, newest first |
+| GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only) and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
+| GET | `/v1/work-evidence/cases/{case_id}/export` | `analytics`. Canonical JSON export with digest |
+| GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case |
+| GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case, accuracy interval, with denominators; `insufficient_evidence` below the minimum sample |
+| POST | `/v1/work-evidence/cases/{case_id}/evaluate/estimate` | `analytics`. Whether evaluating would meter (`would_meter`, and a `reason` when not: `no_attempts`, `already_metered`, `monthly_case_allowance_exceeded`), the month's usage and allowance |
+| POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`) |
+| POST | `/v1/work-evidence/cases/{case_id}/events` | `write`. Case-tool timestamps (1–200 events) |
+| POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay) |
+| POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector |
+| POST | `/v1/work-evidence/verdicts` | `write`. A verdict observed in the case tool (`accepted`, `returned`, `escalated`) |
+| POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`) |
+| POST | `/v1/work-evidence/cases/{case_id}/evaluate` | `write`. Assess and store; `not_entitled`, `no_attempts`, `monthly_case_allowance_exceeded` |
+| POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them |
+| POST | `/v1/work-evidence/cases/{case_id}/disclosures` | `admin` and a named user. Authorize and sign a minimal summary for one audience and purpose |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

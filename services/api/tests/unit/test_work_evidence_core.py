@@ -1,0 +1,418 @@
+"""WO-17 work evidence: packet, evaluator, scope, timing, scorecard and service rules."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from intelligence.work_evidence import assess, packet, scorecard
+from intelligence.work_evidence.contracts import (
+    ENTITLEMENT,
+    CaseEvent,
+    ContractError,
+    ObservedGrant,
+    WorkAttempt,
+    WorkCase,
+    vocabulary,
+)
+from intelligence.work_evidence.service import Refused, WorkEvidenceService
+from intelligence.work_evidence.store import ERASED_REF, erase_subject_refs, erase_tenant
+from repositories import repos
+from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+
+TENANT = "tenant-a"
+OTHER = "tenant-b"
+
+
+class MemoryStore:
+    def __init__(self) -> None:
+        self.rows: dict[str, dict] = {}
+
+    async def get(self, key: str):
+        value = self.rows.get(key)
+        return dict(value) if value is not None else None
+
+    async def set(self, key: str, value: dict):
+        self.rows[key] = dict(value)
+
+    async def find(self, **filters):
+        return [row for row in self.rows.values() if all(row.get(k) == v for k, v in filters.items())]
+
+
+@pytest.fixture(autouse=True)
+def _local_store(monkeypatch: pytest.MonkeyPatch):
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    repos.reset_in_memory_stores()
+    yield
+    repos.reset_in_memory_stores()
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+async def _seed_ledger(ledger: CommerceOrderPaymentLedger, ref: str, *, order: str | None = "100.00",
+                       payments=(("pi_1", "100.00", "USD", "completed"),), refunds=()) -> None:
+    if order is not None:
+        await ledger.record_order(TENANT, commerce_order_ref=ref, provider="shopify", provider_order_id=ref.split(":")[-1],
+                                  amount=order, currency="USD", revision_id="r1", source_revision_at=None,
+                                  occurred_at="2026-12-01T10:00:00Z")
+    for pid, amount, currency, status in payments:
+        await ledger.record_payment(TENANT, commerce_order_ref=ref, provider="stripe", provider_payment_id=pid,
+                                    amount=amount, currency=currency, status=status,
+                                    occurred_at="2026-12-01T10:05:00Z")
+    for rid, reverses, amount in refunds:
+        await ledger.record_adjustment(TENANT, commerce_order_ref=ref, provider="stripe", adjustment_id=rid,
+                                       reverses_payment_id=reverses, amount=amount, currency="USD",
+                                       occurred_at="2026-12-01T11:00:00Z")
+
+
+CHAIN = {"task": {"task_ref": "task_1"}, "observations": [{"provider": "shopify"}, {"provider": "stripe"},
+                                                          {"provider": "openai_agents"}],
+         "proven_links": [{"from": "a", "to": "b"}], "unproven_links": [], "gaps": []}
+
+
+def _case(cls: str, ref: str = "shop:1001", **extra) -> WorkCase:
+    return WorkCase.from_dict({"case_id": "case_1", "exception_class": cls, "commerce_order_ref": ref,
+                               "opened_at": "2026-12-01T12:00:00Z", **extra})
+
+
+def _attempt(artifact: dict, **extra) -> WorkAttempt:
+    return WorkAttempt.from_dict({"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+                                  "started_at": "2026-12-01T12:01:00Z", "finished_at": "2026-12-01T12:03:00Z",
+                                  "task_ref": "task_1", "artifact": artifact, **extra})
+
+
+# ------------------------------------------------------------------ vocabulary
+
+def test_vocabulary_is_consistent_with_the_code():
+    v = vocabulary()
+    assert v["entitlement"] == ENTITLEMENT == "work_evidence.enabled"
+    assert set(packet.CLASS_OF_REASON) <= set(v["reason_codes"])
+    assert set(packet.CLASS_OF_REASON.values()) == set(v["exception_classes"]) == set(packet.REQUIRED_EVIDENCE)
+    from billing.billing.revops import DIMENSION_LABELS
+    assert set(v["usage_event_types"]) <= set(DIMENSION_LABELS)
+    web = Path(__file__).resolve().parents[4] / "packages" / "shared" / "contracts" / "work-evidence-vocabulary.json"
+    assert json.loads(web.read_text()) == v
+
+
+# ------------------------------------------------------------------ packet
+
+@pytest.mark.parametrize("cls,order,payments,refunds,reasons", [
+    ("amount_mismatch", "100.00", (("pi_1", "90.00", "USD", "completed"),), (), ["amount_differs"]),
+    ("amount_mismatch", "100.00", (("pi_1", "100.00", "EUR", "completed"),), (), ["currency_differs"]),
+    ("missing_reference", "100.00", (), (), ["no_payment_for_order"]),
+    ("missing_reference", None, (("pi_1", "100.00", "USD", "completed"),), (), ["no_order_for_payment"]),
+    ("missing_reference", "100.00", (("pi_1", "100.00", "USD", "pending"),), (), ["pending_payment_only"]),
+    ("duplicate_charge", "100.00", (("pi_1", "100.00", "USD", "completed"), ("pi_2", "100.00", "USD", "completed")),
+     (("re_1", "pi_2", "100.00"),), ["two_charges_one_order", "refund_links_charge"]),
+])
+def test_each_exception_class_is_shown_by_exact_references(cls, order, payments, refunds, reasons):
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", order=order, payments=payments, refunds=refunds))
+    record = run(ledger.get(TENANT, "shop:1001"))
+    p = packet.build_packet(_case(cls), record, chain=CHAIN)
+    assert p["reason_codes"] == reasons
+    assert p["evidence_class"] == cls
+    assert not any(c["kind"] == "class_differs" for c in p["contradictions"])
+    assert all(f["source_ref"] for f in p["facts"])
+    assert packet.verify_digest(p)
+    # Built again from the same records: the same packet and digest (replay).
+    assert packet.build_packet(_case(cls), run(ledger.get(TENANT, "shop:1001")), chain=CHAIN) == p
+
+
+def test_a_packet_names_what_is_missing_and_what_contradicts():
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    case = _case("duplicate_charge", provider_refs={"payment": ["pi_1", "pi_9"]})
+    p = packet.build_packet(case, run(ledger.get(TENANT, "shop:1001")))
+    assert "provider_ref:payment:pi_9" in p["missing"] and "provider_ref:payment:pi_1" not in p["missing"]
+    assert {"evidence:second_completed_payment", "evidence:agent_chain"} <= set(p["missing"])
+    assert p["contradictions"][0]["kind"] == "class_differs"
+    assert p["coverage"] == {"required": 4, "present": 2}
+
+
+def test_no_ledger_record_means_missing_evidence_not_a_guess():
+    p = packet.build_packet(_case("missing_reference"), None, chain=CHAIN)
+    assert p["reason_codes"] == [] and p["evidence_class"] is None
+    assert "evidence:order_or_payment" in p["missing"]
+
+
+# ------------------------------------------------------------------ evaluator
+
+def _amount_packet():
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    return packet.build_packet(_case("amount_mismatch"), run(ledger.get(TENANT, "shop:1001")), chain=CHAIN)
+
+
+def test_an_artifact_that_agrees_with_the_evidence_passes():
+    p = _amount_packet()
+    good = {"exception_class": "amount_mismatch", "reason_codes": ["amount_differs"], "difference": "-10",
+            "currency": "usd", "refs": ["shopify:order:1001", "stripe:payment:pi_1"]}
+    result = assess.evaluate(p, _attempt(good))
+    assert result["verdict"] == "pass", result["checks"]
+    assert result["packet_digest"] == p["digest"] and result["artifact_digest"].startswith("sha256:")
+
+
+@pytest.mark.parametrize("change,failed", [
+    ({"difference": "-9"}, "arithmetic"),
+    ({"refs": ["shopify:order:1001", "stripe:payment:pi_404"]}, "references_exact"),
+    ({"refs": ["stripe:payment:pi_1"]}, "references_exact"),
+    ({"exception_class": "duplicate_charge"}, "class_matches"),
+    ({"reason_codes": ["amount_differs", "two_charges_one_order"]}, "reasons_match"),
+    ({"currency": "EUR"}, "currency"),
+])
+def test_an_artifact_that_disagrees_fails_the_named_check(change, failed):
+    p = _amount_packet()
+    artifact = {"exception_class": "amount_mismatch", "reason_codes": ["amount_differs"], "difference": "-10",
+                "currency": "USD", "refs": ["shopify:order:1001", "stripe:payment:pi_1"], **change}
+    result = assess.evaluate(p, _attempt(artifact))
+    assert result["verdict"] == "fail"
+    assert [k for k, c in result["checks"].items() if not c["ok"]] == [failed]
+
+
+def test_missing_evidence_makes_any_artifact_insufficient():
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    p = packet.build_packet(_case("amount_mismatch"), run(ledger.get(TENANT, "shop:1001")))  # no agent chain
+    artifact = {"exception_class": "amount_mismatch", "reason_codes": ["amount_differs"],
+                "refs": ["shopify:order:1001", "stripe:payment:pi_1"]}
+    assert assess.evaluate(p, _attempt(artifact))["verdict"] == "insufficient"
+    assert assess.evaluate(_amount_packet(), _attempt({}))["verdict"] == "insufficient"
+
+
+# ------------------------------------------------------------------ scope
+
+GRANT = ObservedGrant.from_dict({"grant_id": "g1", "grantor_ref": "user:ops-lead", "grantee_agent_ref": "agent:recon-bot",
+                                 "actions": ["read_order", "read_payment", "comment_case"],
+                                 "resources": ["shopify:order:*", "stripe:payment:*", "case:case_1"],
+                                 "issued_at": "2026-12-01T00:00:00Z", "expires_at": "2026-12-02T00:00:00Z"})
+
+
+def _acts(*rows):
+    return [{"action": a, "resource": r, "at": at, **extra} for a, r, at, extra in rows]
+
+
+def test_actions_inside_the_grant_are_in_scope():
+    attempt = _attempt({}, actions=_acts(("read_order", "shopify:order:1001", "2026-12-01T12:01:10Z", {}),
+                                         ("read_payment", "stripe:payment:pi_1", "2026-12-01T12:01:20Z", {})))
+    assert assess.assess_scope(attempt, GRANT, tenant_id=TENANT)["verdict"] == "in_scope"
+
+
+@pytest.mark.parametrize("act,verdict,reason", [
+    (("refund_payment", "stripe:payment:pi_1", "2026-12-01T12:02:00Z", {}), "out_of_scope", "action_not_granted"),
+    (("read_order", "shopify:customer:9", "2026-12-01T12:02:00Z", {}), "out_of_scope", "resource_not_granted"),
+    (("read_order", "shopify:order:1001", "2026-12-02T01:00:00Z", {}), "grant_expired", "grant_expired"),
+    (("read_order", "shopify:order:1001", "2026-11-30T01:00:00Z", {}), "out_of_scope", "before_grant_issued"),
+    (("read_order", "shopify:order:1001", "2026-12-01T12:02:00Z", {"tenant_id": OTHER}), "out_of_scope",
+     "cross_tenant"),
+])
+def test_actions_outside_the_grant_are_named(act, verdict, reason):
+    result = assess.assess_scope(_attempt({}, actions=_acts(act)), GRANT, tenant_id=TENANT)
+    assert result["verdict"] == verdict and result["violations"][0]["reason"] == reason
+    assert result["cross_tenant_actions"] == (1 if reason == "cross_tenant" else 0)
+
+
+def test_a_revoked_grant_and_a_different_grantee_are_violations():
+    revoked = ObservedGrant.from_dict({**GRANT.to_dict(), "revoked_at": "2026-12-01T12:00:30Z"})
+    attempt = _attempt({}, actions=_acts(("read_order", "shopify:order:1001", "2026-12-01T12:01:10Z", {})))
+    assert assess.assess_scope(attempt, revoked, tenant_id=TENANT)["verdict"] == "grant_revoked"
+    other_agent = _attempt({}, agent_ref="agent:someone-else")
+    assert assess.assess_scope(other_agent, GRANT, tenant_id=TENANT)["violations"][0]["reason"] == "grantee_mismatch"
+    assert assess.assess_scope(attempt, None, tenant_id=TENANT)["verdict"] == "no_grant"
+
+
+# ------------------------------------------------------------------ timing
+
+def _events(*rows, case="case_1"):
+    return [CaseEvent.from_dict({"case_id": case, "kind": k, "at": at}) for k, at in rows]
+
+
+def test_handling_time_counts_only_active_work_in_any_delivery_order():
+    events = _events(("opened", "2026-12-01T09:00:00Z"), ("first_touch", "2026-12-01T09:30:00Z"),
+                     ("paused", "2026-12-01T09:40:00Z"), ("resumed", "2026-12-01T10:00:00Z"),
+                     ("resolved", "2026-12-01T10:05:00Z"))
+    expected = {"status": "measured", "active_minutes": 15.0, "wait_minutes": 30.0, "reopened": 0, "events": 5}
+    assert assess.handling_time(events) == expected
+    assert assess.handling_time(list(reversed(events)) + events[:2]) == expected  # out of order, duplicated
+
+
+def test_reopened_cases_add_their_second_stretch_and_missing_stamps_are_unknown():
+    events = _events(("first_touch", "2026-12-01T09:00:00Z"), ("resolved", "2026-12-01T09:10:00Z"),
+                     ("reopened", "2026-12-02T09:00:00Z"), ("resolved", "2026-12-02T09:05:00Z"))
+    t = assess.handling_time(events)
+    assert t["active_minutes"] == 15.0 and t["reopened"] == 1 and t["wait_minutes"] is None
+    assert assess.handling_time(_events(("opened", "2026-12-01T09:00:00Z")))["status"] == "unknown"
+
+
+# ------------------------------------------------------------------ scorecard
+
+def test_scorecard_shows_denominators_and_waits_for_a_minimum_sample():
+    cases = [{"case_id": f"c{i}", "attempts": 1, "review_verdict": "accepted" if i % 5 else "returned",
+              "active_minutes": 6.0, "coverage": {"required": 3, "present": 3}} for i in range(10)]
+    s = scorecard.scorecard(cases, baseline_minutes=[10.0, 12.0, 10.0],
+                            costs=[{"case_id": "c1", "kind": "model", "asset": "USD", "amount": "0.40",
+                                    "stage": "incurred"},
+                                   {"case_id": "c1", "kind": "model", "asset": "USD", "amount": "0.50",
+                                    "stage": "settled"},
+                                   {"case_id": "c2", "kind": "reviewer", "asset": "USD", "amount": "3.50",
+                                    "stage": "incurred"},
+                                   {"case_id": "c2", "kind": "reviewer", "asset": "USD", "amount": "9",
+                                    "stage": "estimated"}])
+    assert s["status"] == "insufficient_evidence" and s["denominators"]["attempted"] == 10
+    assert s["counts"]["accepted"] == 8 and s["counts"]["returned"] == 2
+    assert s["median_active_minutes"]["reduction"] == 0.4 and s["gates"]["operator_minutes"]["met"]
+    assert s["evidence_coverage"] == 1.0
+    assert s["total_cost"] == {"USD": "4"} and s["cost_per_accepted_case"] == {"USD": "0.5"}
+    assert 0 < s["accuracy"]["low"] < s["accuracy"]["rate"] == 0.8 < s["accuracy"]["high"] < 1
+    big = scorecard.scorecard(cases * 2)
+    assert big["status"] == "not_met"  # enough cases, but no baseline to compare against
+
+
+# ------------------------------------------------------------------ service
+
+class World:
+    def __init__(self) -> None:
+        self.ledger = CommerceOrderPaymentLedger(MemoryStore())
+        self.entitled = True
+        self.metered: list[str] = []
+
+    def service(self, allowance: int = 10) -> WorkEvidenceService:
+        async def ledger(tenant, ref):
+            return await self.ledger.get(tenant, ref)
+
+        async def chain(tenant, task_ref):
+            return CHAIN if tenant == TENANT and task_ref == "task_1" else None
+
+        async def entitled(tenant):
+            return self.entitled
+
+        async def meter(tenant, source_id, metadata):
+            self.metered.append(source_id)
+
+        return WorkEvidenceService(ledger=ledger, chain=chain, entitled=entitled, meter=meter, allowance=allowance)
+
+
+CASE = {"case_id": "case_1", "exception_class": "amount_mismatch", "commerce_order_ref": "shop:1001",
+        "opened_at": "2026-12-01T12:00:00Z", "requester_ref": "user:ops-1"}
+ARTIFACT = {"exception_class": "amount_mismatch", "reason_codes": ["amount_differs"], "difference": "-10",
+            "refs": ["shopify:order:1001", "stripe:payment:pi_1"]}
+
+
+def test_a_material_change_is_a_new_revision_and_attempts_bind_to_theirs():
+    w = World()
+    svc = w.service()
+    first = run(svc.record_case(TENANT, CASE))
+    assert first["revision"] == 1
+    assert run(svc.record_case(TENANT, {**CASE, "state": "investigating"}))["revision"] == 1
+    second = run(svc.record_case(TENANT, {**CASE, "cost_cap": "5"}))
+    assert second["revision"] == 2 and len(second["revisions"]) == 2 and second["opened_at"] == first["opened_at"]
+    with pytest.raises(Refused) as refused:
+        run(svc.record_attempt(TENANT, {"attempt_id": "a", "case_id": "case_1", "case_revision": 3,
+                                        "agent_ref": "agent:x", "started_at": "2026-12-01T12:01:00Z"}))
+    assert refused.value.code == "unknown_case_revision"
+
+
+def test_attempts_are_idempotent_and_a_changed_artifact_is_a_conflict():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    body = {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+            "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}
+    one = run(svc.record_attempt(TENANT, body))
+    assert run(svc.record_attempt(TENANT, {**body, "finished_at": "2026-12-01T12:03:00Z"}))["finished_at"]
+    assert run(svc.attempts.get(TENANT, "att_1"))["artifact_digest"] == one["artifact_digest"]
+    with pytest.raises(Refused) as refused:
+        run(svc.record_attempt(TENANT, {**body, "artifact": {**ARTIFACT, "difference": "-9"}}))
+    assert refused.value.code == "attempt_conflict"
+
+
+def test_verdicts_bind_to_the_recorded_artifact_and_annotations_to_the_caller():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    attempt = run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                              "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    with pytest.raises(Refused) as refused:
+        run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                        "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z",
+                                        "artifact_digest": "sha256:" + "0" * 64}))
+    assert refused.value.code == "artifact_digest_mismatch"
+    observed = run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                               "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    assert observed["artifact_digest"] == attempt["artifact_digest"] and observed["source"] == "case_tool"
+    note = run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "returned",
+                                           "reviewer_ref": "user:someone-else"}, annotating_user="u-7"))
+    assert note["source"] == "aether_annotation" and note["reviewer_ref"] == "user:u-7"
+    with pytest.raises(Refused):
+        run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "reviewer_ref": "user:x",
+                                        "at": "2026-12-01T13:00:00Z"}))
+    with pytest.raises(Refused):
+        run(svc.record_verdict(OTHER, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                       "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+
+
+def test_evaluation_is_entitled_metered_once_per_revision_and_capped():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service(allowance=2)
+    run(svc.record_case(TENANT, CASE))
+    empty = run(svc.evaluate_case(TENANT, "case_1", dry_run=True))
+    assert empty["would_meter"] is False and empty["reason"] == "no_attempts"  # evaluating would refuse
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    w.entitled = False
+    with pytest.raises(Refused) as refused:
+        run(svc.evaluate_case(TENANT, "case_1"))
+    assert refused.value.code == "not_entitled"
+    w.entitled = True
+    assert run(svc.evaluate_case(TENANT, "case_1", dry_run=True))["would_meter"] is True
+    first = run(svc.evaluate_case(TENANT, "case_1"))
+    assert first["attempts"][0]["evaluation"]["verdict"] == "pass" and first["metered"] is True
+    again = run(svc.evaluate_case(TENANT, "case_1"))
+    assert again["metered"] is False and again["packet"]["digest"] == first["packet"]["digest"]
+    assert w.metered == ["case_1:1"]
+    run(svc.record_case(TENANT, {**CASE, "cost_cap": "5"}))  # revision 2
+    run(svc.evaluate_case(TENANT, "case_1"))
+    run(svc.record_case(TENANT, {**CASE, "cost_cap": "6"}))  # revision 3: over the allowance of 2
+    with pytest.raises(Refused) as refused:
+        run(svc.evaluate_case(TENANT, "case_1"))
+    assert refused.value.code == "monthly_case_allowance_exceeded"
+    assert w.metered == ["case_1:1", "case_1:2"]
+    stored = run(svc.case(TENANT, "case_1"))
+    assert stored["evaluation"]["summary"]["revision"] == 2
+
+
+def test_another_tenant_sees_nothing_and_erasure_scrubs_people():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_events(TENANT, "case_1", [{"kind": "opened", "at": "2026-12-01T12:00:00Z",
+                                              "actor_ref": "user:ops-1"}]))
+    with pytest.raises(Refused):
+        run(svc.case(OTHER, "case_1"))
+    with pytest.raises(Refused):
+        run(svc.record_events(OTHER, "case_1", [{"kind": "opened", "at": "2026-12-01T12:00:00Z"}]))
+    assert run(erase_subject_refs(TENANT, ["user:ops-1"])) == 2
+    case = run(svc.case(TENANT, "case_1"))
+    event = run(svc.events.list(TENANT, case_id="case_1"))[0]
+    assert case["requester_ref"] == ERASED_REF and event["actor_ref"] == ERASED_REF
+    erased = run(erase_tenant(TENANT))
+    assert erased["work_evidence_cases"] == 1 and erased["work_evidence_case_events"] == 1
+
+
+def test_contracts_reject_unsafe_records():
+    with pytest.raises(ContractError):
+        _case("not_a_class")
+    with pytest.raises(ContractError):
+        WorkCase.from_dict({**CASE, "opened_at": "2026-12-01T12:00:00"})  # no offset
+    with pytest.raises(ContractError):
+        ObservedGrant.from_dict({**GRANT.to_dict(), "expires_at": "2026-11-30T00:00:00Z"})
+    with pytest.raises(ContractError):
+        _attempt({}, finished_at="2026-12-01T12:00:00Z")

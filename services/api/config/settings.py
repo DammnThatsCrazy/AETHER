@@ -1464,6 +1464,23 @@ class TenantSurfaceCommunicationConfig:
 
 
 @dataclass(frozen=True)
+class WorkEvidenceConfig:
+    """Work evidence and accountability for AI-agent work (intelligence/work_evidence, ADR-014).
+
+    ``enabled`` mounts ``/v1/work-evidence``: cases, observed grants, attempts,
+    verdicts, costs, evidence packets, scorecards and exports. Aether observes,
+    verifies and assesses; it never executes, approves or pays (ADR-012).
+    ``marketplace_enabled`` turns on the read-only marketplace connectors
+    (AgenC), ``chain_checks_enabled`` the Solana corroboration through the
+    tenant's or operator's RPC.
+    """
+
+    enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE", False)
+    marketplace_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_MARKETPLACE", False)
+    chain_checks_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_CHAIN_CHECKS", False)
+
+
+@dataclass(frozen=True)
 class AIVisibilityConfig:
     """AI visibility / answer engine optimisation (intelligence/ai_visibility, ADR-013).
 
@@ -2323,6 +2340,7 @@ class Settings:
     # Fraud Network Intelligence + Flow-of-Funds (disabled by default)
     fraud_intelligence: FraudIntelligenceConfig = field(default_factory=FraudIntelligenceConfig)
     ai_visibility: AIVisibilityConfig = field(default_factory=AIVisibilityConfig)
+    work_evidence: WorkEvidenceConfig = field(default_factory=WorkEvidenceConfig)
     tenant_surface_communication: TenantSurfaceCommunicationConfig = field(
         default_factory=TenantSurfaceCommunicationConfig)
     pattern_discovery: PatternDiscoveryConfig = field(default_factory=PatternDiscoveryConfig)

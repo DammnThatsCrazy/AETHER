@@ -1,0 +1,415 @@
+"""Work evidence service: record what the tenant's systems report, then assess it.
+
+Every write records an observation (a case, a grant, an attempt, a verdict, a
+case-tool timestamp, a cost). ``evaluate`` builds the evidence packet from the
+exact-reference commerce ledger and the agent's correlation chain, checks each
+attempt against the packet and against its recorded grant, stores the result
+and meters the case once per revision. Nothing here executes, approves, pays
+or writes to a tenant's systems (ADR-014).
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import hmac
+import io
+import os
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Iterable, Optional
+
+from .assess import assess_scope, evaluate, handling_time
+from .contracts import (
+    ENTITLEMENT,
+    CaseEvent,
+    CostRecord,
+    ObservedGrant,
+    ReviewVerdict,
+    WorkAttempt,
+    WorkCase,
+    canonical_json,
+    parse_time,
+    sha256_digest,
+)
+from .packet import build_packet
+from .scorecard import scorecard
+from .store import (
+    AttemptRepository,
+    CaseAllowanceExceeded,
+    CaseEventRepository,
+    CaseMeterRepository,
+    CaseRepository,
+    CostRepository,
+    DisclosureRepository,
+    GrantRepository,
+    VerdictRepository,
+    now_iso,
+)
+
+USAGE_EVENT = "work_evidence_case"
+DEFAULT_MONTHLY_CASES = 500
+MAX_CASES_PER_SCORECARD = 5000
+
+
+class Refused(Exception):
+    """A request the service will not record (``code`` is the API error code)."""
+
+    def __init__(self, code: str, detail: Optional[dict[str, Any]] = None) -> None:
+        super().__init__(code)
+        self.code, self.detail = code, detail or {}
+
+
+def monthly_allowance() -> int:
+    try:
+        return max(0, int(os.getenv("WORK_EVIDENCE_MONTHLY_CASES", "") or DEFAULT_MONTHLY_CASES))
+    except ValueError:
+        return DEFAULT_MONTHLY_CASES
+
+
+async def is_entitled(tenant_id: str) -> bool:
+    from billing.billing.revops import TenantEntitlementRepository
+
+    rows = await TenantEntitlementRepository().list_for_tenant(tenant_id)
+    return any(str(r.get("feature_key")) == ENTITLEMENT and r.get("enabled") is True for r in rows)
+
+
+async def record_usage(tenant_id: str, source_id: str, metadata: dict[str, Any]) -> None:
+    from billing.billing.revops import MeteringService, UsageMeteringEvent
+
+    await MeteringService().record_event(UsageMeteringEvent(
+        tenant_id=tenant_id, event_type=USAGE_EVENT, quantity=1, source_type="work_evidence_case",
+        source_id=source_id, metadata=metadata))
+
+
+async def ledger_record(tenant_id: str, commerce_order_ref: str) -> Optional[dict[str, Any]]:
+    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+
+    return await CommerceOrderPaymentLedger().get(tenant_id, commerce_order_ref)
+
+
+async def correlation_chain(tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+    from actions.agent_correlation.service import CorrelationService
+
+    return await CorrelationService(keyring=None).chain_for_task(tenant_id, task_ref)
+
+
+def _month(at: Optional[datetime] = None) -> str:
+    return (at or datetime.now(timezone.utc)).strftime("%Y-%m")
+
+
+class WorkEvidenceService:
+    def __init__(self, *,
+                 ledger: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record,
+                 chain: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = correlation_chain,
+                 entitled: Callable[[str], Awaitable[bool]] = is_entitled,
+                 meter: Callable[[str, str, dict[str, Any]], Awaitable[None]] = record_usage,
+                 allowance: Optional[int] = None) -> None:
+        self.ledger, self.chain, self.entitled, self.meter = ledger, chain, entitled, meter
+        self.allowance = monthly_allowance() if allowance is None else allowance
+        self.cases, self.grants, self.attempts = CaseRepository(), GrantRepository(), AttemptRepository()
+        self.verdicts, self.events, self.costs = VerdictRepository(), CaseEventRepository(), CostRepository()
+        self.disclosures, self.metered = DisclosureRepository(), CaseMeterRepository()
+
+    # ------------------------------------------------------------ cases
+
+    async def record_case(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Open a case, or record a new revision when its material scope changed."""
+        case = WorkCase.from_dict({**payload, "revision": 1})
+        for _ in range(20):
+            current = await self.cases.get(tenant_id, case.case_id)
+            if current is None:
+                row = {**case.to_dict(), "revisions": [case.material()], "recorded_at": now_iso(), "row_version": 1}
+                if await self.cases.insert_if_absent(case.case_id, row, tenant_id):
+                    return row
+                continue
+            prior = WorkCase.from_dict(current)
+            revisions = list(current.get("revisions") or [prior.material()])
+            revision = prior.revision
+            if case.material() != prior.material():
+                revision, revisions = prior.revision + 1, [*revisions, case.material()]
+            version = int(current.get("row_version") or 0)
+            row = {**current, **case.to_dict(), "revision": revision, "revisions": revisions,
+                   "opened_at": prior.opened_at, "updated_at": now_iso(), "row_version": version + 1}
+            if await self.cases.replace_if_matches(case.case_id, row, tenant_id, {"row_version": version}):
+                return row
+        raise Refused("case_contended")
+
+    async def case(self, tenant_id: str, case_id: str) -> dict[str, Any]:
+        row = await self.cases.get(tenant_id, case_id)
+        if row is None:
+            raise Refused("case_not_found")
+        return row
+
+    async def record_events(self, tenant_id: str, case_id: str, events: Iterable[dict[str, Any]]) -> dict[str, int]:
+        await self.case(tenant_id, case_id)
+        added = duplicate = 0
+        for raw in events:
+            event = CaseEvent.from_dict({**raw, "case_id": case_id})
+            if await self.events.insert_if_absent(event.event_id, {**event.to_dict(), "recorded_at": now_iso()},
+                                                  tenant_id):
+                added += 1
+            else:
+                duplicate += 1
+        return {"added": added, "duplicate": duplicate}
+
+    # ------------------------------------------------------------ grants, attempts, verdicts, costs
+
+    async def record_grant(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        grant = ObservedGrant.from_dict(payload)
+        existing = await self.grants.get(tenant_id, grant.grant_id)
+        if existing is not None:
+            # A grant is immutable once observed, except that a later revocation can arrive.
+            same = {k: v for k, v in existing.items() if k in grant.to_dict() and k != "revoked_at"}
+            if same != {k: v for k, v in grant.to_dict().items() if k != "revoked_at"}:
+                raise Refused("grant_conflict", {"grant_id": grant.grant_id})
+            if existing.get("revoked_at") or not grant.revoked_at:
+                return existing
+        row = {**grant.to_dict(), "recorded_at": now_iso()}
+        await self.grants.put(tenant_id, grant.grant_id, row)
+        return row
+
+    async def record_attempt(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        attempt = WorkAttempt.from_dict(payload)
+        case = await self.case(tenant_id, attempt.case_id)
+        if attempt.case_revision > int(case.get("revision") or 1):
+            raise Refused("unknown_case_revision", {"revision": attempt.case_revision})
+        if attempt.grant_id and await self.grants.get(tenant_id, attempt.grant_id) is None:
+            raise Refused("grant_not_found", {"grant_id": attempt.grant_id})
+        row = {**attempt.to_dict(), "recorded_at": now_iso()}
+        if await self.attempts.insert_if_absent(attempt.attempt_id, row, tenant_id):
+            return row
+        existing = await self.attempts.get(tenant_id, attempt.attempt_id) or {}
+        if existing.get("artifact_digest") != attempt.artifact_digest or existing.get("case_id") != attempt.case_id:
+            raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id})
+        # The same attempt reported again (an executor retry): one attempt; later fields fill in.
+        merged = {**existing, **{k: v for k, v in row.items() if v not in (None, [], {})},
+                  "recorded_at": existing.get("recorded_at")}
+        await self.attempts.put(tenant_id, attempt.attempt_id, merged)
+        return merged
+
+    async def record_verdict(self, tenant_id: str, payload: dict[str, Any], *,
+                             annotating_user: Optional[str] = None) -> dict[str, Any]:
+        """A reviewer verdict. An annotation is always made by, and attributed to, the calling user."""
+        if annotating_user is not None:
+            payload = {**payload, "source": "aether_annotation", "reviewer_ref": f"user:{annotating_user}",
+                       "at": payload.get("at") or now_iso()}
+        elif payload.get("source") != "case_tool":
+            raise Refused("annotation_needs_named_user")
+        attempt_id = str(payload.get("attempt_id") or "")
+        attempt = await self.attempts.get(tenant_id, attempt_id)
+        if attempt is None:
+            raise Refused("attempt_not_found")
+        payload = {"artifact_digest": attempt["artifact_digest"], **payload}
+        payload["verdict_id"] = payload.get("verdict_id") or "rv_" + sha256_digest(
+            [attempt_id, payload.get("source"), payload.get("reviewer_ref"), payload.get("at"),
+             payload.get("external_ref")])[7:31]
+        verdict = ReviewVerdict.from_dict(payload)
+        if verdict.artifact_digest != attempt["artifact_digest"]:
+            # The reviewer judged a different artifact than the one recorded for this attempt.
+            raise Refused("artifact_digest_mismatch", {"recorded": attempt["artifact_digest"]})
+        row = {**verdict.to_dict(), "case_id": attempt["case_id"], "recorded_at": now_iso()}
+        if not await self.verdicts.insert_if_absent(verdict.verdict_id, row, tenant_id):
+            return await self.verdicts.get(tenant_id, verdict.verdict_id) or row
+        return row
+
+    async def record_cost(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        cost = CostRecord.from_dict(payload)
+        await self.case(tenant_id, cost.case_id)
+        row = {**cost.to_dict(), "recorded_at": now_iso()}
+        if not await self.costs.insert_if_absent(cost.cost_id, row, tenant_id):
+            existing = await self.costs.get(tenant_id, cost.cost_id) or {}
+            if {k: existing.get(k) for k in cost.to_dict()} != cost.to_dict():
+                raise Refused("cost_conflict", {"cost_id": cost.cost_id})
+            return existing
+        return row
+
+    # ------------------------------------------------------------ evaluation
+
+    async def _case_rows(self, tenant_id: str, case_id: str) -> dict[str, list[dict[str, Any]]]:
+        return {
+            "attempts": sorted(await self.attempts.list(tenant_id, case_id=case_id),
+                               key=lambda r: (r.get("started_at") or "", r.get("attempt_id") or "")),
+            "verdicts": sorted(await self.verdicts.list(tenant_id, case_id=case_id),
+                               key=lambda r: (r.get("at") or "", r.get("verdict_id") or "")),
+            "events": await self.events.list(tenant_id, case_id=case_id),
+            "costs": sorted(await self.costs.list(tenant_id, case_id=case_id),
+                            key=lambda r: (r.get("at") or "", r.get("cost_id") or "")),
+        }
+
+    async def assess(self, tenant_id: str, case_id: str) -> dict[str, Any]:
+        """Packet, evaluator results and scope checks for the case as recorded now (no writes)."""
+        row = await self.case(tenant_id, case_id)
+        case = WorkCase.from_dict(row)
+        rows = await self._case_rows(tenant_id, case_id)
+        ledger = await self.ledger(tenant_id, case.commerce_order_ref)
+        task_refs = [a["task_ref"] for a in rows["attempts"] if a.get("task_ref")]
+        chain = await self.chain(tenant_id, task_refs[-1]) if task_refs else None
+        packet = build_packet(case, ledger, chain=chain)
+        results = []
+        for raw in rows["attempts"]:
+            attempt = WorkAttempt.from_dict(raw)
+            grant_row = await self.grants.get(tenant_id, attempt.grant_id) if attempt.grant_id else None
+            grant = ObservedGrant.from_dict(grant_row) if grant_row else None
+            current = attempt.case_revision == case.revision
+            results.append({
+                "attempt_id": attempt.attempt_id, "agent_ref": attempt.agent_ref,
+                "case_revision": attempt.case_revision, "current_revision": current,
+                "state": attempt.state, "artifact_digest": attempt.artifact_digest,
+                "evaluation": evaluate(packet, attempt) if current else None,
+                "scope": assess_scope(attempt, grant, tenant_id=tenant_id),
+                "verdicts": [v for v in rows["verdicts"] if v.get("attempt_id") == attempt.attempt_id],
+            })
+        timing = handling_time(CaseEvent.from_dict(e) for e in rows["events"])
+        return {"case": row, "packet": packet, "attempts": results, "timing": timing, "costs": rows["costs"]}
+
+    async def evaluate_case(self, tenant_id: str, case_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Assess, store the result on the case, and meter the case revision once (entitled, capped)."""
+        if not await self.entitled(tenant_id):
+            raise Refused("not_entitled")
+        result = await self.assess(tenant_id, case_id)
+        case = result["case"]
+        key = f"{case_id}:{case['revision']}"
+        month = _month()
+        used = await self.metered.used(tenant_id, month)
+        if dry_run:
+            already = key in ((await self.metered.get(tenant_id, month)) or {}).get("keys", [])
+            reason = ("no_attempts" if not result["attempts"] else "already_metered" if already
+                      else "monthly_case_allowance_exceeded" if used >= self.allowance else None)
+            return {"case_id": case_id, "revision": case["revision"], "would_meter": reason is None,
+                    "reason": reason, "used": used, "allowance": self.allowance,
+                    "packet_digest": result["packet"]["digest"]}
+        if not result["attempts"]:
+            raise Refused("no_attempts")
+        try:
+            newly = await self.metered.meter(tenant_id, month, key, allowance=self.allowance)
+        except CaseAllowanceExceeded:
+            raise Refused("monthly_case_allowance_exceeded", {"allowance": self.allowance, "used": used}) from None
+        if newly:
+            await self.meter(tenant_id, key, {"case_id": case_id, "revision": case["revision"],
+                                              "exception_class": case["exception_class"]})
+        stored = {"packet_digest": result["packet"]["digest"], "evaluated_at": now_iso(),
+                  "summary": case_summary(result)}
+        for _ in range(20):
+            current = await self.case(tenant_id, case_id)
+            if current.get("revision") != case["revision"]:
+                break  # a newer revision arrived meanwhile; its own evaluation will be stored
+            version = int(current.get("row_version") or 0)
+            if await self.cases.replace_if_matches(case_id, {**current, "evaluation": stored,
+                                                             "row_version": version + 1}, tenant_id,
+                                                   {"row_version": version}):
+                break
+        return {**result, "metered": newly}
+
+    # ------------------------------------------------------------ scorecard and exports
+
+    async def scorecard(self, tenant_id: str, *, since: Optional[str] = None,
+                        until: Optional[str] = None) -> dict[str, Any]:
+        start = parse_time(since, "since") if since else None
+        end = parse_time(until, "until") if until else None
+        rows = await self.cases.list(tenant_id, limit=MAX_CASES_PER_SCORECARD)
+        in_window = [r for r in rows if (start is None or parse_time(r["opened_at"], "opened_at") >= start)
+                     and (end is None or parse_time(r["opened_at"], "opened_at") < end)]
+        agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
+        baseline = [r for r in in_window if r.get("cohort") == "baseline"]
+        summaries = [(r.get("evaluation") or {}).get("summary") or {"case_id": r["case_id"], "attempts": 0}
+                     for r in agent]
+        base_minutes = []
+        for r in baseline:
+            events = await self.events.list(tenant_id, case_id=r["case_id"])
+            minutes = handling_time(CaseEvent.from_dict(e) for e in events)["active_minutes"]
+            if minutes is not None:
+                base_minutes.append(minutes)
+        costs = await self.costs.list(tenant_id, limit=100000)
+        return scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
+                         window={"since": since, "until": until} if since or until else None)
+
+    async def export_json(self, tenant_id: str, case_id: str) -> dict[str, Any]:
+        result = await self.assess(tenant_id, case_id)
+        body = {"export_version": 1, "case": _public_case(result["case"]), "packet": result["packet"],
+                "attempts": result["attempts"], "timing": result["timing"], "costs": result["costs"]}
+        return {**body, "digest": sha256_digest(body)}
+
+    async def export_csv(self, tenant_id: str) -> str:
+        rows = await self.cases.list(tenant_id, limit=MAX_CASES_PER_SCORECARD)
+        out = io.StringIO()
+        fields = ["case_id", "revision", "cohort", "exception_class", "evidence_class", "opened_at", "attempts",
+                  "evaluator_verdict", "review_verdict", "scope_verdict", "active_minutes", "coverage_present",
+                  "coverage_required", "out_of_scope_actions", "cross_tenant_actions", "packet_digest"]
+        writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
+        writer.writeheader()
+        for r in sorted(rows, key=lambda r: (r.get("opened_at") or "", r.get("case_id") or "")):
+            s = (r.get("evaluation") or {}).get("summary") or {}
+            writer.writerow({k: _csv_safe(v) for k, v in {
+                "case_id": r["case_id"], "revision": r.get("revision"), "cohort": r.get("cohort", "agent"),
+                "exception_class": r.get("exception_class"), "evidence_class": s.get("evidence_class"),
+                "opened_at": r.get("opened_at"), "attempts": s.get("attempts", 0),
+                "evaluator_verdict": s.get("evaluator_verdict"), "review_verdict": s.get("review_verdict"),
+                "scope_verdict": s.get("scope_verdict"), "active_minutes": s.get("active_minutes"),
+                "coverage_present": (s.get("coverage") or {}).get("present"),
+                "coverage_required": (s.get("coverage") or {}).get("required"),
+                "out_of_scope_actions": s.get("out_of_scope_actions"),
+                "cross_tenant_actions": s.get("cross_tenant_actions"),
+                "packet_digest": (r.get("evaluation") or {}).get("packet_digest")}.items()})
+        return out.getvalue()
+
+    async def authorize_disclosure(self, tenant_id: str, case_id: str, *, authorized_by: str,
+                                   audience: str, purpose: str) -> dict[str, Any]:
+        """Record the tenant's authorization to release a signed summary, then sign it."""
+        key = os.getenv("WORK_EVIDENCE_SIGNING_KEY", "")
+        if not key:
+            raise Refused("signing_unavailable")
+        exported = await self.export_json(tenant_id, case_id)
+        summary = signed_summary_body(exported, audience=audience)
+        disclosure_id = "wd_" + sha256_digest([case_id, audience, purpose, exported["digest"]])[7:31]
+        row = {"disclosure_id": disclosure_id, "case_id": case_id, "audience": audience, "purpose": purpose,
+               "authorized_by": authorized_by, "authorized_at": now_iso(), "summary_digest": sha256_digest(summary)}
+        await self.disclosures.put(tenant_id, disclosure_id, row)
+        signature = hmac.new(key.encode("utf-8"), canonical_json(summary).encode("utf-8"), hashlib.sha256).hexdigest()
+        return {"disclosure_id": disclosure_id, "summary": summary,
+                "signature": {"alg": "HS256", "key_id": os.getenv("WORK_EVIDENCE_SIGNING_KEY_ID", "default"),
+                              "value": signature}}
+
+
+def signed_summary_body(exported: dict[str, Any], *, audience: str) -> dict[str, Any]:
+    """The minimal evidence summary: digests and verdicts, no amounts, references or people."""
+    case = exported["case"]
+    attempts = exported["attempts"]
+    last = attempts[-1] if attempts else {}
+    review = next((v["verdict"] for v in reversed(last.get("verdicts") or [])), None)
+    return {"summary_version": 1, "audience": audience, "case_id": case["case_id"], "revision": case["revision"],
+            "exception_class": case["exception_class"], "evidence_class": exported["packet"].get("evidence_class"),
+            "packet_digest": exported["packet"]["digest"], "export_digest": exported["digest"],
+            "evaluator_verdict": (last.get("evaluation") or {}).get("verdict"), "review_verdict": review,
+            "scope_verdict": (last.get("scope") or {}).get("verdict"),
+            "active_minutes": exported["timing"].get("active_minutes")}
+
+
+def case_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """One row for the scorecard and the CSV report, from ``assess`` output."""
+    case, packet, attempts = result["case"], result["packet"], result["attempts"]
+    last = attempts[-1] if attempts else {}
+    review = next((v["verdict"] for v in reversed(last.get("verdicts") or [])), None)
+    return {
+        "case_id": case["case_id"], "revision": case["revision"], "exception_class": case["exception_class"],
+        "evidence_class": packet.get("evidence_class"), "attempts": len(attempts),
+        "evaluator_verdict": (last.get("evaluation") or {}).get("verdict"), "review_verdict": review,
+        "scope_verdict": (last.get("scope") or {}).get("verdict"),
+        "out_of_scope_actions": sum(int(a["scope"]["out_of_scope_actions"]) for a in attempts),
+        "cross_tenant_actions": sum(int(a["scope"]["cross_tenant_actions"]) for a in attempts),
+        "timed_out": any(a.get("state") == "timed_out" for a in attempts),
+        "active_minutes": result["timing"].get("active_minutes"), "reopened": result["timing"].get("reopened"),
+        "coverage": packet.get("coverage"), "packet_digest": packet.get("digest"),
+    }
+
+
+def _public_case(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row.get(k) for k in WorkCase.from_dict(row).to_dict()}
+
+
+def _csv_safe(value: Any) -> str:
+    """Spreadsheet-safe: a cell never starts with a formula character."""
+    text_value = "" if value is None else str(value)
+    return "'" + text_value if text_value[:1] in ("=", "+", "-", "@", "\t", "\r") else text_value
+
+
+__all__ = ["DEFAULT_MONTHLY_CASES", "Refused", "USAGE_EVENT", "WorkEvidenceService", "case_summary",
+           "is_entitled", "monthly_allowance", "record_usage", "signed_summary_body"]
