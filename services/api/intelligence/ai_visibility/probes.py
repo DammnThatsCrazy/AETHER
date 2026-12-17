@@ -469,9 +469,19 @@ class ProbeService:
             out.append({"set_id": set_id, "run_id": run["run_id"], "state": run["state"]})
         return out
 
+    async def queued_run_ids(self, tenant_id: str) -> list[str]:
+        """Admitted runs no worker has claimed yet (oldest first)."""
+        rows = await self.runs.list(tenant_id, state="queued", limit=200)
+        rows.sort(key=lambda r: str(r.get("requested_at") or r.get("created_at") or ""))
+        return [str(r.get("run_id")) for r in rows if r.get("run_id")]
+
     async def run_due(self, tenant_id: str, now: Optional[datetime] = None) -> list[dict[str, Any]]:
-        """Admit and execute every due question set (scheduler flag)."""
-        out = []
+        """Execute runs left queued (e.g. by a restart), then admit and execute every due set.
+
+        ``execute`` claims a queued run atomically, so draining a run another
+        worker is already executing is a no-op.
+        """
+        out = [await self.execute(tenant_id, run_id) for run_id in await self.queued_run_ids(tenant_id)]
         for item in await self.admit_due(tenant_id, now):
             out.append(await self.execute(tenant_id, item["run_id"]) if "state" in item else item)
         return out

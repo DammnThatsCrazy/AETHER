@@ -694,13 +694,15 @@ async def run_due(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="probe runs are disabled (FEATURE_AI_VISIBILITY_PROBES)")
     tenant_id = active_tenant_id(request)
     service = probe_service()
+    # Runs admitted earlier but never claimed (e.g. the API restarted) go first;
+    # execution claims atomically, so a run already executing is left alone.
+    resumed = await service.queued_run_ids(tenant_id)
     admitted = await service.admit_due(tenant_id)
-    for item in admitted:
-        if "state" in item:
-            task = asyncio.create_task(_execute(service, tenant_id, item["run_id"]))
-            _background.add(task)
-            task.add_done_callback(_background.discard)
-    return {"due": admitted}
+    for run_id in [*resumed, *(item["run_id"] for item in admitted if "state" in item)]:
+        task = asyncio.create_task(_execute(service, tenant_id, run_id))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    return {"due": admitted, "resumed": resumed}
 
 
 __all__ = ["PREFIX", "router"]

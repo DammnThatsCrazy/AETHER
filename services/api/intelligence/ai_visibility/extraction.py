@@ -88,6 +88,27 @@ def _positive(text: str) -> bool:
     return bool(_RECOMMEND.search(_NEGATIVE.sub(" ", text)))
 
 
+# A clause boundary, and words just before a brand that point a recommendation away from it.
+_CLAUSE = re.compile(r"[;,]|\b(?:while|whereas|but|although|though)\b", re.I)
+_DEMOTED = re.compile(r"\b(?:over|than|instead of|rather than|unlike|versus|vs\.?|compared (?:to|with)|"
+                      r"alternative to|not|never)\W+(?:\w+\W+){0,2}$", re.I)
+
+
+def _recommends(sentence: str, patterns: Iterable[re.Pattern[str]]) -> bool:
+    """Recommendation wording in a clause that names the brand as its target.
+
+    "I recommend Segment over Aether" recommends Segment, not Aether.
+    """
+    patterns = list(patterns)
+    for clause in _CLAUSE.split(sentence):
+        if not clause or not _positive(clause):
+            continue
+        for p in patterns:
+            if any(not _DEMOTED.search(clause[:m.start()]) for m in p.finditer(clause)):
+                return True
+    return False
+
+
 def _first_match(patterns: Iterable[re.Pattern[str]], text: str) -> Optional[re.Match[str]]:
     hits = [m for p in patterns if (m := p.search(text))]
     return min(hits, key=lambda m: m.start()) if hits else None
@@ -122,7 +143,7 @@ def classify_brand(text: str, brand: Brand, cited_domains: set[str]) -> BrandMen
     sentences = [s for s in _SENTENCE.split(text) if _first_match(patterns, s)]
     joined = " ".join(sentences)
     negative_here = ranked_negative or bool(_NEGATIVE.search(sentence))
-    if not negative_here and (rank == 1 or _positive(joined)):
+    if not negative_here and (rank == 1 or any(_recommends(s, patterns) for s in sentences)):
         kind = "recommended"
     elif ranked_negative or (_NEGATIVE.search(joined) and not _positive(joined)):
         kind = "negative"
@@ -141,18 +162,33 @@ def classify_brand(text: str, brand: Brand, cited_domains: set[str]) -> BrandMen
     return BrandMention(brand.name, brand.own, kind, position, rank, sentence)
 
 
-def check_facts(text: str, facts: Iterable[BrandFact], own: Brand, citation_texts: Optional[dict[str, str]] = None
-                ) -> list[ClaimCheck]:
+_CONTRAST = re.compile(r";|\b(?:while|whereas|but|unlike|compared (?:to|with)|versus|vs\.?)\b", re.I)
+
+
+def check_facts(text: str, facts: Iterable[BrandFact], own: Brand, citation_texts: Optional[dict[str, str]] = None,
+                others: Iterable[Brand] = ()) -> list[ClaimCheck]:
     """Compare what the answer says about the tenant's product with the tenant's facts.
 
-    Only sentences that name the tenant's brand are read, so a competitor's
-    price is never judged against the tenant's.
+    Only sentences that name the tenant's brand are read, and within them a
+    clause about another tracked brand is dropped, so a competitor's price is
+    never judged against the tenant's. Each sentence is judged on its own: a
+    correct statement elsewhere does not clear a wrong one.
     """
     own_patterns = [_name_pattern(n) for n in own.names()]
+    other_patterns = [_name_pattern(n) for b in others if not b.own for n in b.names()]
     own_sentences = [s for s in _SENTENCE.split(text) if _first_match(own_patterns, s)]
     if not own_sentences:
         return []
-    scope = " ".join(own_sentences)
+
+    def own_part(sentence: str) -> str:
+        if not other_patterns:
+            return sentence
+        clauses = [c for c in _CONTRAST.split(sentence) if c and c.strip()]
+        return " ".join(c for c in clauses
+                        if _first_match(own_patterns, c) or not _first_match(other_patterns, c)).strip()
+
+    units = [u for u in (own_part(s) for s in own_sentences) if u]
+    scope = " ".join(units)
     out: list[ClaimCheck] = []
     for fact in facts:
         subject = re.compile(re.escape(fact.subject), re.I)
@@ -160,11 +196,12 @@ def check_facts(text: str, facts: Iterable[BrandFact], own: Brand, citation_text
         # judged on any sentence naming the brand; other facts need their subject.
         if fact.kind not in ("identity", "price") and not subject.search(scope):
             continue
-        wrong = next((m for p in fact.wrong_patterns if (m := fact_search(p, scope))), None)
+        wrong = next(((u, m) for u in units for p in fact.wrong_patterns if (m := fact_search(p, u))
+                      and not any(fact_search(q, u) for q in fact.patterns)), None)
         right = next((m for p in fact.patterns if (m := fact_search(p, scope))), None)
-        if wrong and not right:
+        if wrong:
             verdict = "confused_identity" if fact.kind == "identity" else ("outdated" if fact.kind in ("price", "limit") else "wrong")
-            statement = _sentence_around(scope, wrong.start())
+            statement = _sentence_around(wrong[0], wrong[1].start())
             traced = tuple(sorted(url for url, body in (citation_texts or {}).items()
                                   if any(fact_search(p, body) for p in fact.wrong_patterns)))
             out.append(ClaimCheck(fact.fact_id, fact.kind, verdict, statement, fact.value, traced))
@@ -208,7 +245,7 @@ def analyse(answer: EngineAnswer, brands: Iterable[Brand], facts: Iterable[Brand
     cited = {c.domain for c in answer.citations}
     mentions = [classify_brand(answer.text, b, cited) for b in brands]
     own = next((b for b in brands if b.own), None)
-    claims = check_facts(answer.text, facts, own, citation_texts) if own else []
+    claims = check_facts(answer.text, facts, own, citation_texts, others=brands) if own else []
     # Identity confusion: the answer describes the tenant with a confusable company's words.
     if own is not None and own.confusable_with:
         for other in own.confusable_with:

@@ -704,3 +704,32 @@ def test_model_drafts_use_a_drafting_system_prompt(world, monkeypatch: pytest.Mo
     assert asyncio.run(fixes.model_draft(TENANT, "m", "<draft>x</draft>")) == "Improved draft"
     assert seen["purpose"] == "ai_visibility_fix_draft"
     assert "translat" not in seen["system_prompt"].lower() and "draft" in seen["system_prompt"]
+
+
+def test_a_run_left_queued_by_a_restart_is_executed_by_the_next_sweep(world, monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility.store import ProbeRunRepository
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    qs = {**seed.question_set(TENANT), "engines": ["openai"]}  # weekly cadence
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    admitted = asyncio.run(world.service.admit_due(TENANT))
+    assert admitted and admitted[0]["state"] == "queued"
+    # The API restarts before executing it; the next sweep finds the set not due.
+    assert asyncio.run(world.service.admit_due(TENANT)) == []
+    done = asyncio.run(world.service.run_due(TENANT))
+    assert [r["run_id"] for r in done] == [admitted[0]["run_id"]]
+    assert asyncio.run(ProbeRunRepository().get(TENANT, admitted[0]["run_id"]))["state"] in ("completed", "partial")
+
+
+def test_two_tasks_failing_the_same_step_are_two_draftable_gaps(world):
+    c = _client()
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    for task_id, package in (("t-npm", "@olympuslabs/aether-access-kit"), ("t-py", "aether-access-kit")):
+        task = {"task_id": task_id, "product": "Aether", "ecosystem": "npm", "package": package,
+                "docs_url": "https://docs.aether.dev/llms.txt", "real_task": "send a signup event"}
+        c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+            {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]})
+    gaps = [g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": qs["set_id"]}).json()["gaps"]
+            if g["kind"] == "agent_install_failure"]
+    assert len({g["gap_id"] for g in gaps}) == 2 and {g["task_id"] for g in gaps} == {"t-npm", "t-py"}

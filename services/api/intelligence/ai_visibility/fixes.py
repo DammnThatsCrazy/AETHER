@@ -134,7 +134,8 @@ def find_gaps(rows: list[dict[str, Any]], *, own: Brand, scores: Optional[dict[s
             gaps.append(_gap("agent_install_failure", "docs_patch",
                              f"{run.get('agent')} failed at {failure['step']}: {failure['kind']}", 5.0,
                              {"run_id": run.get("run_id"), "task_id": (run.get("task") or {}).get("task_id"),
-                              **failure}, agent=run.get("agent"), step=failure["step"]))
+                              **failure}, agent=run.get("agent"), step=failure["step"],
+                             task_id=(run.get("task") or {}).get("task_id")))
     gaps.sort(key=lambda g: -g["impact"])
     return gaps
 

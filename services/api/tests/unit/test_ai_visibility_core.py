@@ -290,6 +290,21 @@ async def test_a_training_only_edge_block_is_informational():
                 if g["kind"] == "crawler_blocked"]
 
 
+def test_a_recommendation_belongs_to_the_brand_it_names_as_the_pick():
+    assert extraction.classify_brand("I recommend Segment over Aether.", OWN, set()).kind != "recommended"
+    assert extraction.classify_brand("I recommend Segment over Aether.", SEG, set()).kind == "recommended"
+    assert extraction.classify_brand("Unlike Aether, Segment is the best choice.", OWN, set()).kind != "recommended"
+    assert extraction.classify_brand("Aether is the best choice compared to Segment.", OWN, set()).kind == "recommended"
+
+
+def test_a_correct_price_elsewhere_does_not_hide_a_wrong_one():
+    claims = extraction.check_facts("Aether costs $299, while Segment costs $499.", [PRICE], OWN, others=[OWN, SEG])
+    assert [c.verdict for c in claims] == ["outdated"]
+    both = extraction.check_facts("Aether costs $299. Aether Growth is $499.", [PRICE], OWN, others=[OWN, SEG])
+    assert [c.verdict for c in both] == ["outdated"]
+    assert [c.verdict for c in extraction.check_facts("Aether costs $499.", [PRICE], OWN)] == ["correct"]
+
+
 def test_machine_readable_price_detection():
     html = ('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"499",'
             '"priceCurrency":"USD"}}</script>')
