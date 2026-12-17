@@ -61,7 +61,10 @@ from .store import (
     HarnessRunRepository,
     ProbeRunRepository,
     QuestionSetRepository,
+    LISTINGS_RECORD,
     SiteCheckRepository,
+    latest_site_report,
+    stored_listings,
     now_iso,
 )
 
@@ -430,14 +433,17 @@ async def run_site_check(request: Request, body: SiteCheckBody) -> dict[str, Any
                                               facts=await _facts(tenant_id))
     except ValueError as exc:
         raise _bad(exc) from exc
-    return await SiteCheckRepository().put(tenant_id, "site_" + host, {"site": host, "report": report,
-                                                                         "checked_at": now_iso()})
+    saved = await SiteCheckRepository().put(tenant_id, "site_" + host, {"site": host, "report": report,
+                                                                          "checked_at": now_iso()})
+    await FixService().verify_site(tenant_id, host, report)
+    return saved
 
 
 @router.get(f"{PREFIX}/site-checks")
 async def list_site_checks(request: Request) -> dict[str, Any]:
     require_permission(request, "analytics")
-    return {"site_checks": await SiteCheckRepository().list(active_tenant_id(request), limit=20)}
+    rows = await SiteCheckRepository().list(active_tenant_id(request), limit=50)
+    return {"site_checks": [r for r in rows if r.get("report") is not None][:20]}
 
 
 class UrlsBody(BaseModel):
@@ -452,7 +458,18 @@ async def third_party(request: Request, body: UrlsBody) -> dict[str, Any]:
     own = await _own(tenant_id)
     if own is None:
         raise HTTPException(status_code=422, detail="create a question set with the own brand first")
-    return {"listings": await citations.third_party_freshness(body.urls, await _facts(tenant_id), own)}
+    listings = await citations.third_party_freshness(body.urls, await _facts(tenant_id), own)
+    # Keep the latest check per URL so stale listings become gaps the fix workflow can draft.
+    repo = SiteCheckRepository()
+    existing = await repo.get(tenant_id, LISTINGS_RECORD) or {}
+    kept = dict(existing.get("listings") or {})
+    checked_at = now_iso()
+    for listing in listings:
+        if not listing.get("unreadable"):
+            kept[listing["url"]] = {**listing, "checked_at": checked_at}
+    await repo.put(tenant_id, LISTINGS_RECORD, {"kind": LISTINGS_RECORD, "listings": kept, "checked_at": checked_at})
+    await FixService().verify_third_party(tenant_id, listings)
+    return {"listings": listings}
 
 
 @router.post(f"{PREFIX}/claims/trace")
@@ -572,13 +589,12 @@ async def gaps(request: Request, set_id: str = Query(max_length=128)) -> dict[st
     own = qs.own()
     run = await latest_run(tenant_id, set_id)
     rows = await AnswerRepository().for_run(tenant_id, run["run_id"]) if run else []
-    sites = await SiteCheckRepository().list(tenant_id, limit=20)
-    site = max(sites, key=lambda r: str(r.get("checked_at") or ""), default=None)
+    sites = await SiteCheckRepository().list(tenant_id, limit=50)
     listicles = citations.listicle_targets(rows, own) if own else []
     # Same evidence as the Visibility 360 overview, so every gap it shows can be drafted.
     harness = await HarnessService().latest(tenant_id)
-    found = find_gaps(rows, own=own, scores=(run or {}).get("scores"), site=(site or {}).get("report"),
-                      harness_runs=harness, listicles=listicles,
+    found = find_gaps(rows, own=own, scores=(run or {}).get("scores"), site=latest_site_report(sites),
+                      third_party=stored_listings(sites), harness_runs=harness, listicles=listicles,
                       include_fixtures=bool((run or {}).get("allow_fixtures"))) if own else []
     return {"run_id": (run or {}).get("run_id"), "gaps": found}
 
@@ -658,9 +674,11 @@ async def harness_run(request: Request, body: HarnessBody) -> dict[str, Any]:
             else:
                 steps = await docs_probe(task, docs)
             source = "docs_probe"
-        return await HarnessService().save(tenant_id, body.agent, task, steps, source=source, release=body.release)
+        run = await HarnessService().save(tenant_id, body.agent, task, steps, source=source, release=body.release)
     except ContractError as exc:
         raise _bad(exc) from exc
+    await FixService().verify_harness(tenant_id, run)
+    return run
 
 
 @router.get(f"{PREFIX}/harness/runs")

@@ -17,6 +17,7 @@ from .contracts import (
     BrandMention,
     ClaimCheck,
     EngineAnswer,
+    fact_search,
     normalize_domain,
 )
 
@@ -159,13 +160,13 @@ def check_facts(text: str, facts: Iterable[BrandFact], own: Brand, citation_text
         # judged on any sentence naming the brand; other facts need their subject.
         if fact.kind not in ("identity", "price") and not subject.search(scope):
             continue
-        wrong = next((m for p in fact.wrong_patterns if (m := re.search(p, scope, re.I))), None)
-        right = next((m for p in fact.patterns if (m := re.search(p, scope, re.I))), None)
+        wrong = next((m for p in fact.wrong_patterns if (m := fact_search(p, scope))), None)
+        right = next((m for p in fact.patterns if (m := fact_search(p, scope))), None)
         if wrong and not right:
             verdict = "confused_identity" if fact.kind == "identity" else ("outdated" if fact.kind in ("price", "limit") else "wrong")
             statement = _sentence_around(scope, wrong.start())
             traced = tuple(sorted(url for url, body in (citation_texts or {}).items()
-                                  if any(re.search(p, body, re.I) for p in fact.wrong_patterns)))
+                                  if any(fact_search(p, body) for p in fact.wrong_patterns)))
             out.append(ClaimCheck(fact.fact_id, fact.kind, verdict, statement, fact.value, traced))
         elif right:
             out.append(ClaimCheck(fact.fact_id, fact.kind, "correct", _sentence_around(scope, right.start()), fact.value))

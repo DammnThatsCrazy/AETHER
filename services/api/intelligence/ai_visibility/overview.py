@@ -34,6 +34,8 @@ from .store import (
     ProbeRunRepository,
     QuestionSetRepository,
     SiteCheckRepository,
+    latest_site_report,
+    stored_listings,
 )
 
 
@@ -70,8 +72,8 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
                                                                "spend_usd", "errors", "trigger")} if run else None,
                         "scores": (run or {}).get("scores"), "changes": (run or {}).get("changes")})
     own_domains = {normalize_domain(d) for d in (own.domains if own else ())}
-    site_rows = await SiteCheckRepository().list(tenant_id, limit=20)
-    site = max(site_rows, key=lambda r: str(r.get("checked_at") or ""), default=None)
+    site_rows = await SiteCheckRepository().list(tenant_id, limit=50)
+    site_report = latest_site_report(site_rows)
     harness = await HarnessRunRepository().list(tenant_id, limit=200)
     # Gaps come from each agent and task's latest run: a later certified run
     # supersedes an earlier failure.
@@ -85,8 +87,8 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
     merged_scores = (per_set[0]["scores"] if len(per_set) == 1 else
                      score_run(all_rows, own_domains=own_domains, competitor_domains=competitor_domains,
                                include_fixtures=True) if all_rows else None)
-    gaps = find_gaps(all_rows, own=own, scores=merged_scores, site=(site or {}).get("report"),
-                     harness_runs=latest_harness, listicles=listicles,
+    gaps = find_gaps(all_rows, own=own, scores=merged_scores, site=site_report,
+                     third_party=stored_listings(site_rows), harness_runs=latest_harness, listicles=listicles,
                      value_per_visitor_usd=(referrals or {}).get("value_per_visitor_usd")) if own else []
     drafted = {f.get("gap_id"): f for f in fixes}
     claims = [s["scores"]["claims"] for s in per_set if s.get("scores")]
@@ -104,7 +106,7 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
         "sources_cited": _section({"domains": landscape, "listicles": listicles,
                                    "community": community_sources(all_rows)}, empty=not all_rows),
         "claims": _section(claims, empty=not claims),
-        "site": _section((site or {}).get("report"), empty=site is None),
+        "site": _section(site_report, empty=site_report is None),
         "referrals": _section(referrals, empty=not referrals or not (referrals.get("first_party") or {})
                               .get("totals", {}).get("visitors")),
         "agents": _section(harness, empty=not harness),

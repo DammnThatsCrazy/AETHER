@@ -24,7 +24,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
-from .contracts import AI_CRAWLERS, BrandFact, normalize_domain
+from .contracts import AI_CRAWLERS, BrandFact, fact_search, normalize_domain
 
 BROWSER_UA = "Mozilla/5.0 (compatible; AetherSiteCheck/1.0; +https://aether.dev/site-check)"
 MAX_HOPS = 5
@@ -255,7 +255,7 @@ async def check_site(base_url: str, *, fetch: Fetch = public_fetch, key_paths: I
             findings.append(_finding("content_requires_javascript", "high", url,
                                      f"only {len(text)} characters of text without JavaScript"))
         missing = [f.fact_id for f in fact_list
-                   if f.patterns and not any(re.search(p, text, re.I) for p in f.patterns)]
+                   if f.patterns and not any(fact_search(p, text) for p in f.patterns)]
         if missing and (path == pricing_path or path == "/"):
             findings.append(_finding("facts_missing_without_javascript", "medium", url,
                                      "facts not present in the server-rendered HTML", facts=missing))
@@ -272,9 +272,12 @@ async def check_site(base_url: str, *, fetch: Fetch = public_fetch, key_paths: I
                 if token in crawlers:
                     crawlers[token]["edge"] = {"status": as_bot.status, "blocked": blocked}
                 if blocked:
-                    findings.append(_finding("edge_blocks_ai_crawler", "high", url,
-                                             f"{token} gets {as_bot.status or as_bot.error} where a browser gets 200",
-                                             crawler=token, cdn=_cdn(as_bot.headers)))
+                    # A training-only crawler blocked at the edge is usually an
+                    # intentional opt-out, as in robots.txt: informational.
+                    purpose = (crawlers.get(token) or {}).get("purpose")
+                    findings.append(_finding("edge_blocks_ai_crawler", "info" if purpose == "training" else "high",
+                                             url, f"{token} gets {as_bot.status or as_bot.error} where a browser gets 200",
+                                             crawler=token, cdn=_cdn(as_bot.headers), purpose=purpose))
 
     if not sitemaps:
         sm = await fetch(origin + "/sitemap.xml", {"User-Agent": BROWSER_UA})

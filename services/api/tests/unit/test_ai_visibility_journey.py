@@ -578,3 +578,129 @@ def test_default_generate_saves_variants_of_regenerated_comparisons(world):
     assert gen.status_code == 200, gen.text
     texts = [q["text"].lower() for q in gen.json()["set"]["questions"]]
     assert gen.json()["added"] >= 1 and len(texts) == len(set(texts))
+
+
+def _ship(c, set_id: str, gap: dict) -> dict:
+    fix = c.post("/v1/ai-visibility/fixes", json={"set_id": set_id, "gap_id": gap["gap_id"]})
+    assert fix.status_code == 200, fix.text
+    for state in ("approved", "shipped"):
+        assert c.post(f"/v1/ai-visibility/fixes/{fix.json()['fix_id']}/transition",
+                      json={"to_state": state}).status_code == 200
+    return fix.json()
+
+
+def _fix_state(c, fix_id: str) -> str:
+    return {f["fix_id"]: f["state"] for f in c.get("/v1/ai-visibility/fixes").json()["fixes"]}[fix_id]
+
+
+def test_a_shipped_site_fix_is_verified_by_the_next_site_check(world, monkeypatch: pytest.MonkeyPatch):
+    set_id, _run = _seeded_run(world, seed.FIXTURE_RUN_1)
+    blocked = {"kind": "noindex", "severity": "high", "url": "https://aether.dev/pricing",
+               "detail": "the page asks not to be indexed"}
+    reports = [{"site": "https://aether.dev", "findings": [blocked]}]
+
+    async def check_site(site, **kwargs):
+        return reports[-1]
+
+    monkeypatch.setattr(routes.site_health, "check_site", check_site)
+    c = _client()
+    assert c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"}).status_code == 200
+    gap = next(g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"]
+               if g["kind"] == "site_health")
+    fix = _ship(c, set_id, gap)
+    assert fix["check"] == "noindex"
+    # A check of another host leaves the fix alone; the fixed page verifies it.
+    reports.append({"site": "https://docs.aether.dev", "findings": []})
+    assert c.post("/v1/ai-visibility/site-checks", json={"site": "https://docs.aether.dev"}).status_code == 200
+    assert _fix_state(c, fix["fix_id"]) == "shipped"
+    reports.append({"site": "https://aether.dev", "findings": []})
+    c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
+    assert _fix_state(c, fix["fix_id"]) == "verified"
+    reports.append({"site": "https://aether.dev", "findings": [blocked]})
+    c.post("/v1/ai-visibility/site-checks", json={"site": "https://aether.dev"})
+    assert _fix_state(c, fix["fix_id"]) == "regressed"
+
+
+def test_a_shipped_agent_install_fix_is_verified_by_the_next_harness_run(world):
+    c = _client()
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    task = {"task_id": "t-install", "product": "Aether", "ecosystem": "npm",
+            "package": "@olympuslabs/aether-access-kit", "docs_url": "https://docs.aether.dev/llms.txt",
+            "real_task": "send a signup event"}
+    failing = [{"step": "recommend", "ok": True}, {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]
+    c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": failing})
+    gap = next(g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": qs["set_id"]}).json()["gaps"]
+               if g["kind"] == "agent_install_failure")
+    fix = _ship(c, qs["set_id"], gap)
+    assert (fix["agent"], fix["step"]) == ("claude_code", "install")
+    # Another agent, or a run that never reaches the step, settles nothing.
+    c.post("/v1/ai-visibility/harness/runs", json={"agent": "cursor", "task": task,
+                                                   "steps": [{"step": "install", "ok": True}]})
+    c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task,
+                                                   "steps": [{"step": "recommend", "ok": True}]})
+    assert _fix_state(c, fix["fix_id"]) == "shipped"
+    c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task,
+                                                   "steps": [{"step": "recommend", "ok": True},
+                                                             {"step": "install", "ok": True}]})
+    assert _fix_state(c, fix["fix_id"]) == "verified"
+    c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": failing})
+    assert _fix_state(c, fix["fix_id"]) == "regressed"
+
+
+def test_a_stale_listing_check_becomes_a_draftable_gap_and_verifies(world, monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility.site_health import Fetched
+
+    set_id, _run = _seeded_run(world, seed.FIXTURE_RUN_2)
+    pages = {"https://www.g2.com/products/aether": "Aether Growth plan: $299 per month."}
+
+    async def fetch(url, headers):
+        return Fetched(url, 200, {}, f"<html><body><p>{pages[url]}</p></body></html>")
+
+    original = routes.citations.third_party_freshness
+
+    async def freshness(urls, facts, own):
+        return await original(urls, facts, own, fetch=fetch)
+
+    monkeypatch.setattr(routes.citations, "third_party_freshness", freshness)
+    c = _client()
+    out = c.post("/v1/ai-visibility/third-party/check", json={"urls": list(pages)}).json()
+    assert out["listings"][0]["stale"]
+    gap = next(g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"]
+               if g["kind"] == "third_party_outdated")
+    assert any(g["gap_id"] == gap["gap_id"] for g in c.get("/v1/ai-visibility/overview").json()["gaps"]["data"])
+    # The site-check list shows site reports only.
+    assert c.get("/v1/ai-visibility/site-checks").json()["site_checks"] == []
+    fix = _ship(c, set_id, gap)
+    pages["https://www.g2.com/products/aether"] = "Aether Growth plan: $499 per month."
+    assert not c.post("/v1/ai-visibility/third-party/check", json={"urls": list(pages)}).json()["listings"][0]["stale"]
+    assert _fix_state(c, fix["fix_id"]) == "verified"
+    assert not any(g["kind"] == "third_party_outdated"
+                   for g in c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"])
+
+
+def test_fact_patterns_that_backtrack_catastrophically_are_refused(world):
+    c = _client()
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    fact = {"kind": "price", "subject": "Growth plan", "value": "$499 per month", "patterns": [r"(a+)+$"]}
+    r = c.put("/v1/ai-visibility/facts", json={"facts": [fact]})
+    assert r.status_code == 422 and "fact_pattern_unsafe" in r.text
+    fact["patterns"] = [r"\$499\s*(?:/|per)\s*month"]
+    assert c.put("/v1/ai-visibility/facts", json={"facts": [fact]}).status_code == 200
+
+
+def test_model_drafts_use_a_drafting_system_prompt(world, monkeypatch: pytest.MonkeyPatch):
+    from actions.agent_communication import translation
+    from intelligence.ai_visibility import fixes
+
+    seen = {}
+
+    async def runtime_call(tenant_id, model_id, prompt, **kwargs):
+        seen.update(kwargs)
+        return "Improved draft", model_id, 1, 1
+
+    monkeypatch.setattr(translation, "runtime_call", runtime_call)
+    assert asyncio.run(fixes.model_draft(TENANT, "m", "<draft>x</draft>")) == "Improved draft"
+    assert seen["purpose"] == "ai_visibility_fix_draft"
+    assert "translat" not in seen["system_prompt"].lower() and "draft" in seen["system_prompt"]

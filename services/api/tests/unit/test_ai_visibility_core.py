@@ -272,6 +272,24 @@ async def test_site_check_finds_crawler_blocks_js_shell_and_pricing():
     assert "missing_sitemap" not in found
 
 
+@pytest.mark.asyncio
+async def test_a_training_only_edge_block_is_informational():
+    body = "<html><body>" + "Aether observes customers and agents. " * 20 + "</body></html>"
+
+    async def fetch(url, headers):
+        if "GPTBot" in headers.get("User-Agent", ""):
+            return site_health.Fetched(url, 403, {"server": "cloudflare"}, "Forbidden")
+        if url.endswith(("/robots.txt", "/llms.txt", "/sitemap.xml")):
+            return site_health.Fetched(url, 404, {}, "")
+        return site_health.Fetched(url, 200, {}, body)
+
+    report = await site_health.check_site("https://aether.dev", fetch=fetch, pricing_path=None)
+    edge = [f for f in report["findings"] if f["kind"] == "edge_blocks_ai_crawler"]
+    assert [(f["crawler"], f["severity"], f["purpose"]) for f in edge] == [("GPTBot", "info", "training")]
+    assert not [g for g in find_gaps([], own=OWN, site=report)
+                if g["kind"] == "crawler_blocked"]
+
+
 def test_machine_readable_price_detection():
     html = ('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"499",'
             '"priceCurrency":"USD"}}</script>')

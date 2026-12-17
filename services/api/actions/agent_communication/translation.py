@@ -123,8 +123,13 @@ async def _entitled(tenant_id: str, model_id: str) -> bool:
     return "model_runtime.enabled" in enabled and f"model_runtime.model:{model_id}" in enabled
 
 
-async def runtime_call(tenant_id: str, model_id: str, prompt: str) -> tuple[str, str, int, int]:
-    """``(text, model_version, input_tokens, output_tokens)`` through the model runtime, budgeted and metered."""
+async def runtime_call(tenant_id: str, model_id: str, prompt: str, *, system_prompt: str = _SYSTEM,
+                       purpose: str = PURPOSE) -> tuple[str, str, int, int]:
+    """``(text, model_version, input_tokens, output_tokens)`` through the model runtime, budgeted and metered.
+
+    ``system_prompt`` and ``purpose`` default to translation; other governed
+    callers (AI visibility fix drafts) pass their own.
+    """
     from billing.billing.revops import MeteringService, UsageMeteringEvent
     from intelligence.model_runtime.models import ModelRequest
     from intelligence.model_runtime.providers import get_runtime
@@ -144,8 +149,8 @@ async def runtime_call(tenant_id: str, model_id: str, prompt: str) -> tuple[str,
         result = await get_runtime().complete(
             tenant_id,
             ModelRequest(model=model_id, messages=[{"role": "user", "content": prompt}],
-                         system_prompt=_SYSTEM, max_tokens=max_tokens, temperature=0.0,
-                         metadata={"purpose": PURPOSE}),
+                         system_prompt=system_prompt, max_tokens=max_tokens, temperature=0.0,
+                         metadata={"purpose": purpose}),
             provider=str(entry["provider"]),
         )
     except Exception as exc:
@@ -156,7 +161,7 @@ async def runtime_call(tenant_id: str, model_id: str, prompt: str) -> tuple[str,
         await MeteringService().record_event(UsageMeteringEvent(
             tenant_id=tenant_id, event_type="model_runtime_token_usage", quantity=used_in + used_out,
             source_type="model_runtime_invocation", source_id=f"{tenant_id}:{request_id}",
-            metadata={"model_id": model_id, "provider": str(entry["provider"]), "purpose": PURPOSE,
+            metadata={"model_id": model_id, "provider": str(entry["provider"]), "purpose": purpose,
                       "input_tokens": used_in, "output_tokens": used_out, "total_tokens": used_in + used_out},
         ))
     except Exception as exc:

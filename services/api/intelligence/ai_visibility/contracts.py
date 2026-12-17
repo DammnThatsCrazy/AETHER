@@ -106,6 +106,78 @@ class Brand:
                      own=bool(d.get("own")), confusable_with=tuple(str(c) for c in d.get("confusable_with") or ()))
 
 
+MAX_FACT_PATTERN_CHARS = 200
+MAX_FACT_SCAN_CHARS = 50_000
+_MAX_UNBOUNDED_REPEATS = 3
+
+
+def _pattern_risk(parsed: Any, inside_repeat: bool = False) -> int:
+    """Count unbounded repeats; raise on shapes that backtrack exponentially."""
+    from re import _constants as C  # type: ignore[attr-defined]
+
+    unbounded = 0
+    for op, av in parsed:
+        if op in (C.MAX_REPEAT, C.MIN_REPEAT, getattr(C, "POSSESSIVE_REPEAT", None)):
+            lo, hi, body = av
+            repeats = hi is C.MAXREPEAT or hi > 20
+            inner = _pattern_risk(body, inside_repeat or repeats)
+            if repeats and (inner or any(o in (C.BRANCH, C.MAX_REPEAT, C.MIN_REPEAT) for o, _ in body)
+                            or any(o == C.SUBPATTERN and _has_repeat_or_branch(a[-1]) for o, a in body)):
+                raise ContractError("fact_pattern_unsafe: nested or alternated repeat")
+            unbounded += inner + (1 if repeats else 0)
+        elif op == C.SUBPATTERN:
+            unbounded += _pattern_risk(av[-1], inside_repeat)
+        elif op == C.BRANCH:
+            unbounded += sum(_pattern_risk(b, inside_repeat) for b in av[1])
+        elif op in (C.GROUPREF, getattr(C, "GROUPREF_EXISTS", None), C.ASSERT, C.ASSERT_NOT):
+            raise ContractError("fact_pattern_unsafe: backreferences and lookarounds are not allowed")
+    return unbounded
+
+
+def _has_repeat_or_branch(parsed: Any) -> bool:
+    from re import _constants as C  # type: ignore[attr-defined]
+
+    for op, av in parsed:
+        if op in (C.MAX_REPEAT, C.MIN_REPEAT, C.BRANCH):
+            return True
+        if op == C.SUBPATTERN and _has_repeat_or_branch(av[-1]):
+            return True
+    return False
+
+
+@lru_cache(maxsize=2048)
+def fact_pattern(pattern: str) -> re.Pattern[str]:
+    """Compile a tenant-supplied fact regex after checking it cannot backtrack catastrophically.
+
+    Tenants write these patterns and they run on the API worker against
+    engine answers and fetched pages, so only a linear-ish subset is
+    accepted: no nested or alternated unbounded repeats, no backreferences
+    or lookarounds, at most three unbounded repeats, and a length cap.
+    Callers also cap the text they scan at ``MAX_FACT_SCAN_CHARS``.
+    """
+    if len(pattern) > MAX_FACT_PATTERN_CHARS:
+        raise ContractError(f"fact_pattern_unsafe: longer than {MAX_FACT_PATTERN_CHARS} characters")
+    try:
+        from re import _parser  # type: ignore[attr-defined]
+
+        parsed = _parser.parse(pattern, re.I)
+        compiled = re.compile(pattern, re.I)
+    except re.error as exc:
+        raise ContractError(f"invalid fact pattern {pattern!r}: {exc}") from exc
+    if _pattern_risk(parsed) > _MAX_UNBOUNDED_REPEATS:
+        raise ContractError("fact_pattern_unsafe: too many unbounded repeats")
+    return compiled
+
+
+def fact_search(pattern: str, text: str) -> Optional[re.Match[str]]:
+    """Search ``text`` with a vetted fact pattern; an unsafe stored pattern never runs."""
+    try:
+        compiled = fact_pattern(pattern)
+    except ContractError:
+        return None
+    return compiled.search(text[:MAX_FACT_SCAN_CHARS])
+
+
 @dataclass(frozen=True)
 class BrandFact:
     """A fact the tenant asserts about its own product (price, feature, limit...).
@@ -128,10 +200,7 @@ class BrandFact:
         if self.kind not in CLAIM_KINDS:
             raise ContractError(f"unknown fact kind {self.kind!r}")
         for p in (*self.patterns, *self.wrong_patterns):
-            try:
-                re.compile(p)
-            except re.error as exc:
-                raise ContractError(f"invalid fact pattern {p!r}: {exc}") from exc
+            fact_pattern(p)
 
     def to_dict(self) -> dict[str, Any]:
         return {"fact_id": self.fact_id, "kind": self.kind, "subject": self.subject, "value": self.value,

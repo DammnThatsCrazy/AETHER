@@ -124,6 +124,22 @@ class SiteCheckRepository(_TenantRepo):
         super().__init__("ai_visibility_site_checks")
 
 
+LISTINGS_RECORD = "third_party_listings"
+
+
+def latest_site_report(rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The newest site-check report among ``ai_visibility_site_checks`` rows."""
+    sites = [r for r in rows if r.get("report") is not None]
+    row = max(sites, key=lambda r: str(r.get("checked_at") or ""), default=None)
+    return (row or {}).get("report")
+
+
+def stored_listings(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The latest third-party listing check per URL (kept beside site checks)."""
+    row = next((r for r in rows if r.get("kind") == LISTINGS_RECORD), None)
+    return list(((row or {}).get("listings") or {}).values())
+
+
 class SourceSnapshotRepository(_TenantRepo):
     def __init__(self) -> None:
         super().__init__("ai_visibility_source_snapshots")
@@ -235,5 +251,6 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
 
 
 __all__ = ["AnswerRepository", "BrandFactRepository", "BudgetCapExceeded", "BudgetLedgerRepository", "FixRepository", "HarnessRunRepository",
-           "ProbeRunRepository", "QuestionSetRepository", "REPOSITORIES", "SiteCheckRepository",
+           "LISTINGS_RECORD", "ProbeRunRepository", "QuestionSetRepository", "REPOSITORIES", "SiteCheckRepository",
+           "latest_site_report", "stored_listings",
            "SourceSnapshotRepository", "TABLES", "erase_source_refs", "erase_tenant", "now_iso"]
