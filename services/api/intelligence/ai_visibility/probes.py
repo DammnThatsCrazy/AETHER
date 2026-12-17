@@ -77,12 +77,38 @@ class ProbeRefused(RuntimeError):
 Cell = tuple[Question, str, str, int]  # question, engine, country, repeat
 
 
+class PlanTooLarge(ValueError):
+    """A plan would hold more cells than the limit; raised before any cell is built."""
+
+    def __init__(self, answers: int, limit: int) -> None:
+        super().__init__(f"the plan has {answers} answers; the limit is {limit}")
+        self.answers, self.limit = answers, limit
+
+
+def plan_size(qs: QuestionSet, *, engines: Optional[Iterable[str]] = None,
+              countries: Optional[Iterable[str]] = None, repeats: Optional[int] = None,
+              question_ids: Optional[Iterable[str]] = None) -> int:
+    """How many cells ``plan_cells`` would build, counted without building them."""
+    engines = tuple(dict.fromkeys(engines or qs.engines))
+    repeats = int(repeats or qs.repeats)
+    wanted = set(question_ids or ())
+    override = len(dict.fromkeys(c.upper() for c in countries)) if countries else 0
+    per_question = sum(override or len(dict.fromkeys(q.countries))
+                       for q in qs.questions if not wanted or q.question_id in wanted)
+    return per_question * len(engines) * max(repeats, 0)
+
+
 def plan_cells(qs: QuestionSet, *, engines: Optional[Iterable[str]] = None,
                countries: Optional[Iterable[str]] = None, repeats: Optional[int] = None,
-               question_ids: Optional[Iterable[str]] = None) -> list[Cell]:
+               question_ids: Optional[Iterable[str]] = None, limit: int = MAX_ANSWERS_PER_RUN) -> list[Cell]:
     # Each engine and country is one dimension; a duplicate would plan the same
     # cell twice, pay twice and store one answer. Repeated samples use ``repeats``.
+    # The size is checked first, so an oversized plan is refused before it is built.
     engines = tuple(dict.fromkeys(engines or qs.engines))
+    countries = tuple(countries) if countries else None
+    size = plan_size(qs, engines=engines, countries=countries, repeats=repeats, question_ids=question_ids)
+    if size > limit:
+        raise PlanTooLarge(size, limit)
     repeats = int(repeats or qs.repeats)
     wanted = set(question_ids or ())
     override = tuple(dict.fromkeys(c.upper() for c in countries)) if countries else None
@@ -214,7 +240,10 @@ class ProbeService:
         if not allow_fixtures and any(e not in LIVE_ENGINES for e in chosen):
             raise ProbeRefused("fixture_engine_not_allowed")
         try:
-            cells = plan_cells(qs, engines=chosen, countries=countries, repeats=repeats, question_ids=question_ids)
+            cells = plan_cells(qs, engines=chosen, countries=countries, repeats=repeats, question_ids=question_ids,
+                               limit=self.caps.per_run_answers)
+        except PlanTooLarge as exc:
+            raise ProbeRefused("run_answer_cap_exceeded", {"answers": exc.answers, "cap": exc.limit}) from exc
         except (ContractError, ValueError) as exc:
             raise ProbeRefused("invalid_plan", {"error": str(exc)}) from exc
         if not cells:
@@ -486,5 +515,5 @@ class ProbeService:
             out.append(await self.execute(tenant_id, item["run_id"]) if "state" in item else item)
         return out
 
-__all__ = ["OPERATOR_SOURCE_EVENT", "Caps", "MAX_ANSWERS_PER_RUN", "operator_calls", "source_cost_for", "ProbeRefused", "ProbeService", "estimate", "is_entitled",
-           "plan_cells", "record_usage"]
+__all__ = ["OPERATOR_SOURCE_EVENT", "Caps", "MAX_ANSWERS_PER_RUN", "PlanTooLarge", "operator_calls", "source_cost_for", "ProbeRefused", "ProbeService", "estimate", "is_entitled",
+           "plan_cells", "plan_size", "record_usage"]

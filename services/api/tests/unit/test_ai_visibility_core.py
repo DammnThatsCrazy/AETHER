@@ -668,3 +668,49 @@ def test_a_section_heading_is_not_a_ranked_product():
     # A heading per product is still a ranked entry.
     per_product = "### Segment\nData pipes.\n### Aether\nAgent analytics."
     assert extraction.classify_brand(per_product, aether, set()).rank == 2
+
+
+def test_robots_wildcards_match_in_linear_time():
+    import time
+
+    match = site_health._rule_matches
+    assert match("/*.pdf$", "/docs/a.pdf") and not match("/*.pdf$", "/docs/a.pdf?x=1")
+    assert match("/a*b*c", "/a-x-b-y-c-z") and not match("/a*b*c", "/a-x-c-y-b")
+    assert match("/fish*", "/fish.html") and match("/*", "/") and match("/$", "/") and not match("/$", "/x")
+    assert match("/a*a$", "/aa") and not match("/a*a$", "/a")
+    # A pattern built to backtrack: many wildcards, then a suffix the path never has.
+    pattern, path = "/" + "*a" * 60 + "b", "/" + "a" * 20000
+    started = time.perf_counter()
+    groups, _ = site_health.parse_robots(f"User-agent: *\nDisallow: {pattern}\n")
+    assert site_health.robots_allows(groups, "GPTBot", path)
+    assert time.perf_counter() - started < 1.0
+
+
+def test_meta_robots_is_read_whatever_the_attribute_order():
+    assert site_health.is_noindex('<meta content="noindex, nofollow" name="robots">', {})
+    assert site_health.is_noindex("<meta name='googlebot' content='noindex'>", {})
+    assert site_health.is_noindex('<META CONTENT=noindex NAME=robots>', {})
+    assert not site_health.is_noindex('<meta content="noindex" name="description">', {})
+    assert not site_health.is_noindex('<meta name="robots" content="index, follow">', {})
+    assert not site_health.is_noindex("<meta " + "x" * 50000, {})
+
+
+def test_an_oversized_plan_is_refused_before_it_is_built():
+    from intelligence.ai_visibility import seed
+    from intelligence.ai_visibility.contracts import MAX_QUESTION_COUNTRIES, ContractError, Question
+    from intelligence.ai_visibility.probes import PlanTooLarge, plan_cells, plan_size
+    from intelligence.ai_visibility.questions import QuestionSet
+
+    base = seed.question_set("t")
+    countries = [a + b for a in "ABCDEF" for b in "ABCDE"][:MAX_QUESTION_COUNTRIES]
+    many = [{"text": f"which analytics tool is best for team {i}?", "countries": countries} for i in range(2000)]
+    qs = QuestionSet.from_dict({**base, "questions": many})
+    engines_ = ["openai", "perplexity", "gemini"]
+    assert plan_size(qs, engines=engines_, repeats=5) == 2000 * MAX_QUESTION_COUNTRIES * 3 * 5
+    with pytest.raises(PlanTooLarge) as refused:
+        plan_cells(qs, engines=engines_, repeats=5, limit=5000)
+    assert refused.value.answers == 2000 * MAX_QUESTION_COUNTRIES * 3 * 5 and refused.value.limit == 5000
+    small = QuestionSet.from_dict(base)
+    assert len(plan_cells(small, repeats=2)) == plan_size(small, repeats=2)
+    with pytest.raises(ContractError):
+        Question(question_id="q", text="too many countries?", countries=tuple(countries) + ("ZZ",))

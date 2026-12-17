@@ -101,12 +101,34 @@ def parse_robots(text: str) -> tuple[dict[str, list[tuple[str, str]]], list[str]
 
 
 def _rule_matches(pattern: str, path: str) -> bool:
+    """RFC 9309 path match: ``*`` is any run of characters, a trailing ``$`` anchors the end.
+
+    Matched greedily left to right with ``str.find`` (linear in the path for
+    each pattern piece), never with a regular expression, so a site's
+    ``robots.txt`` cannot make the check backtrack.
+    """
     if not pattern:
         return False
-    regex = re.escape(pattern).replace(r"\*", ".*")
-    if regex.endswith(r"\$"):
-        regex = regex[:-2] + "$"
-    return re.match(regex, path) is not None
+    anchored = pattern.endswith("$")
+    if anchored:
+        pattern = pattern[:-1]
+    parts = pattern.split("*")
+    if len(parts) == 1:
+        return path == pattern if anchored else path.startswith(pattern)
+    first, *middle, last = parts
+    if not path.startswith(first):
+        return False
+    pos = len(first)
+    for part in middle:
+        if not part:
+            continue
+        found = path.find(part, pos)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    if anchored:
+        return path.endswith(last) and len(path) - len(last) >= pos
+    return path.find(last, pos) >= 0
 
 
 def robots_allows(groups: dict[str, list[tuple[str, str]]], token: str, path: str) -> bool:
@@ -133,7 +155,10 @@ _WS = re.compile(r"\s+")
 _LDJSON = re.compile(r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>", re.S | re.I)
 _CANONICAL = re.compile(r"<link[^>]+rel=[\"']canonical[\"'][^>]*>", re.I)
 _HREF = re.compile(r"href=[\"']([^\"']+)[\"']", re.I)
-_META_ROBOTS = re.compile(r"<meta[^>]+name=[\"'](?:robots|googlebot)[\"'][^>]*content=[\"']([^\"']+)[\"']", re.I)
+# Bounded tag length: a page full of unterminated ``<meta`` cannot make the scan quadratic.
+_META = re.compile(r"<meta\b([^<>]{0,2000})>", re.I)
+_ATTR = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+_ROBOTS_META_NAMES = {"robots", "googlebot"}
 _CHALLENGE = re.compile(r"(cf-chl|challenge-platform|just a moment\.\.\.|attention required|captcha)", re.I)
 
 
@@ -179,8 +204,18 @@ def canonical_of(html: str) -> Optional[str]:
     return href.group(1) if href else None
 
 
+def robots_meta(html: str) -> list[str]:
+    """The ``content`` of every robots / googlebot ``<meta>`` tag, whatever the attribute order."""
+    out = []
+    for tag in _META.findall(html):
+        attrs = {m.group(1).lower(): next(v for v in m.group(2, 3, 4) if v is not None) for m in _ATTR.finditer(tag)}
+        if attrs.get("name", "").strip().lower() in _ROBOTS_META_NAMES and attrs.get("content"):
+            out.append(attrs["content"])
+    return out
+
+
 def is_noindex(html: str, headers: dict[str, str]) -> bool:
-    meta = " ".join(_META_ROBOTS.findall(html)).lower()
+    meta = " ".join(robots_meta(html)).lower()
     return "noindex" in meta or "noindex" in headers.get("x-robots-tag", "").lower()
 
 

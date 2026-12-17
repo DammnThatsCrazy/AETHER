@@ -220,33 +220,88 @@ async def erase_tenant(tenant_id: str) -> dict[str, int]:
     return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in REPOSITORIES}
 
 
+ERASED_TEXT = "[erased]"
+
+
+def _scrub_run(run: dict[str, Any], qids: set[str]) -> Optional[dict[str, Any]]:
+    """The run with every copy of the erased questions' text removed, or ``None`` if it held none.
+
+    A run summary copies question text into ``scores.nobody_recommended`` and
+    into ``changes`` (gained, lost, moved). Those entries are dropped; the
+    aggregate counts and rates carry no text and stay as they were measured.
+    """
+    changed = False
+    scores = dict(run.get("scores") or {})
+    if scores.get("nobody_recommended"):
+        kept = [q for q in scores["nobody_recommended"] if q.get("question_id") not in qids]
+        if len(kept) != len(scores["nobody_recommended"]):
+            scores["nobody_recommended"], changed = kept, True
+    changes = dict(run.get("changes") or {})
+    for key in ("gained", "lost", "moved"):
+        if changes.get(key):
+            kept = [c for c in changes[key] if c.get("question_id") not in qids]
+            if len(kept) != len(changes[key]):
+                changes[key], changed = kept, True
+    if not changed:
+        return None
+    return {**run, **({"scores": scores} if run.get("scores") else {}),
+            **({"changes": changes} if run.get("changes") else {})}
+
+
+def _scrub_fix(fix: dict[str, Any]) -> dict[str, Any]:
+    """A fix drafted from an erased question keeps its state and history, not the question's text."""
+    evidence = {**(fix.get("evidence") or {}), "question": ERASED_TEXT}
+    return {**fix, "title": ERASED_TEXT, "body": ERASED_TEXT, "evidence": evidence, "question_erased": True}
+
+
 async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     """Erase every copy of questions mined from an erased source document (a ticket, a call).
 
-    Mined questions are dropped from their question sets, and every stored
-    answer that copied such a question is deleted, so neither the question
-    text nor its ``source_ref`` survives in run history. Returns the number of
-    rows changed or removed.
+    Mined questions are dropped from their question sets; every stored answer
+    that copied such a question is deleted; run summaries drop the entries
+    that quote it; and fixes drafted from it keep their lifecycle but lose the
+    quoted text. Neither the question text nor its ``source_ref`` survives.
+    Returns the number of rows changed or removed.
     """
     if not tenant_id or not source_refs:
         return 0
     refs = set(source_refs)
     repo = QuestionSetRepository()
     removed = 0
+    qids: set[str] = set()
     for row in await repo.list(tenant_id, limit=10000):
-        kept = [q for q in row.get("questions") or [] if q.get("source_ref") not in refs]
-        if len(kept) == len(row.get("questions") or []):
+        questions = row.get("questions") or []
+        kept = [q for q in questions if q.get("source_ref") not in refs]
+        if len(kept) == len(questions):
             continue
-        removed += len(row["questions"]) - len(kept)
+        qids |= {q.get("question_id") for q in questions if q.get("source_ref") in refs}
+        removed += len(questions) - len(kept)
         rev = int(row.get("revision") or 0)
         await repo.replace_if_matches(row.get("record_id") or row["set_id"],
                                       {**row, "questions": kept, "revision": rev + 1}, tenant_id,
                                       {"revision": rev})
     answers = AnswerRepository()
-    hit = [a["id"] for a in await answers.list(tenant_id, limit=100000)
-           if (a.get("question") or {}).get("source_ref") in refs]
+    hit = []
+    for a in await answers.list(tenant_id, limit=100000):
+        q = a.get("question") or {}
+        if q.get("source_ref") in refs:
+            hit.append(a["id"])
+            qids.add(q.get("question_id"))
     if hit:
         removed += await answers.delete_for_tenant_where(tenant_id, "id", hit)
+    qids.discard(None)
+    if qids:
+        runs = ProbeRunRepository()
+        for run in await runs.list(tenant_id, limit=10000):
+            scrubbed = _scrub_run(run, qids)
+            if scrubbed is not None:
+                await runs.put(tenant_id, run.get("run_id") or run["id"], scrubbed)
+                removed += 1
+        fixes = FixRepository()
+        for fix in await fixes.list(tenant_id, limit=10000):
+            if fix.get("question_id") in qids and not fix.get("question_erased"):
+                await fixes.put(tenant_id, fix.get("fix_id") or fix["id"], _scrub_fix(fix))
+                removed += 1
     return removed
 
 

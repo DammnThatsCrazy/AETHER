@@ -758,3 +758,37 @@ def test_two_tasks_failing_the_same_step_are_two_draftable_gaps(world):
     gaps = [g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": qs["set_id"]}).json()["gaps"]
             if g["kind"] == "agent_install_failure"]
     assert len({g["gap_id"] for g in gaps}) == 2 and {g["task_id"] for g in gaps} == {"t-npm", "t-py"}
+
+
+def test_erasing_a_mined_question_scrubs_run_summaries_and_fixes():
+    from intelligence.ai_visibility.store import ERASED_TEXT, FixRepository, ProbeRunRepository
+
+    secret = "Can Aether show which agents visited Dana's pricing page?"
+    mined = {"question_id": "q_mined", "text": secret, "source_ref": "user-42", "origin": "support_ticket"}
+    kept = {"question_id": "q_kept", "text": "Best agent analytics tool?"}
+
+    async def scenario():
+        await QuestionSetRepository().put(TENANT, "qs_1", {"set_id": "qs_1", "revision": 1,
+                                                           "questions": [mined, kept]})
+        await AnswerRepository().put(TENANT, "aa_1", {"id": "aa_1", "run_id": "pr_1", "question": mined})
+        run = {"run_id": "pr_1", "state": "completed",
+               "scores": {"answers": 2, "nobody_recommended": [
+                   {"question_id": "q_mined", "text": secret}, {"question_id": "q_kept", "text": kept["text"]}]},
+               "changes": {"compared": 2, "gained": [{"question_id": "q_mined", "text": secret}],
+                           "lost": [{"question_id": "q_kept", "text": kept["text"]}], "moved": []}}
+        await ProbeRunRepository().put(TENANT, "pr_1", run)
+        await FixRepository().put(TENANT, "fix_1", {"fix_id": "fix_1", "question_id": "q_mined", "state": "shipped",
+                                                    "title": f"Nobody is recommended for “{secret}”",
+                                                    "body": f"Answer: {secret}", "evidence": {"question": secret}})
+        removed = await erase_source_refs(TENANT, ["user-42"])
+        return removed, await ProbeRunRepository().get(TENANT, "pr_1"), await FixRepository().get(TENANT, "fix_1")
+
+    removed, run, fix = asyncio.run(scenario())
+    assert removed == 4  # the question, its answer, the run summary, the fix
+    assert secret not in repr(run) and secret not in repr(fix)
+    assert [q["question_id"] for q in run["scores"]["nobody_recommended"]] == ["q_kept"]
+    assert run["changes"]["gained"] == [] and run["changes"]["lost"][0]["question_id"] == "q_kept"
+    assert run["scores"]["answers"] == 2 and run["changes"]["compared"] == 2
+    assert fix["state"] == "shipped" and fix["title"] == ERASED_TEXT and fix["question_erased"] is True
+    # Erasing again changes nothing more.
+    assert asyncio.run(erase_source_refs(TENANT, ["user-42"])) == 0

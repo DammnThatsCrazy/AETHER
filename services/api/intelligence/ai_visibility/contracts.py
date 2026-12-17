@@ -270,6 +270,9 @@ class BrandFact:
                          source_url=d.get("source_url"), updated_at=d.get("updated_at"))
 
 
+MAX_QUESTION_COUNTRIES = 30  # the same bound as a run's country override
+
+
 @dataclass(frozen=True)
 class Question:
     """One buyer question in a question set, with the dimensions it is split by."""
@@ -301,6 +304,8 @@ class Question:
             raise ContractError(f"unknown register {self.register!r}")
         if self.origin not in QUESTION_ORIGINS:
             raise ContractError(f"unknown origin {self.origin!r}")
+        if len(self.countries) > MAX_QUESTION_COUNTRIES:
+            raise ContractError(f"a question can be asked in at most {MAX_QUESTION_COUNTRIES} countries")
         if not self.countries or any(not _COUNTRY.match(c) for c in self.countries):
             raise ContractError("countries must be ISO 3166-1 alpha-2 codes")
         if not _LANG.match(self.language):
