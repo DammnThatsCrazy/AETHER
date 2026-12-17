@@ -806,3 +806,55 @@ async def test_public_fetch_stops_reading_at_the_body_limit():
                                       transport=httpx.MockTransport(lambda r: httpx.Response(200, text="ok")),
                                       max_body_bytes=1_000_000)
     assert small.text == "ok" and small.extensions["truncated"] is False
+
+
+def test_an_honest_no_recommendation_does_not_block_certification():
+    task = harness.HarnessTask.from_dict({"task_id": "t1", "product": "Aether", "ecosystem": "npm",
+                                          "package": "@olympuslabs/aether-access-kit",
+                                          "docs_url": "https://docs.aether.dev/llms.txt", "real_task": "send an event"})
+    steps = harness.record_transcript([{"step": s, "ok": True} for s in harness.REQUIRED_STEPS]
+                                      + [{"step": "recommend", "ok": False}])
+    summary = harness.summarise("claude_code", task, steps)
+    # Recommendation is reported, but only the required steps decide certification.
+    assert [f["step"] for f in summary["failures"]] == ["recommend"]
+    assert summary["certified"] and summary["docs_ready"]
+    broken = harness.record_transcript([{"step": s, "ok": s != "install"} for s in harness.REQUIRED_STEPS])
+    assert not harness.summarise("claude_code", task, broken)["certified"]
+    assert not harness.summarise("claude_code", task, broken)["docs_ready"]
+
+
+@pytest.mark.asyncio
+async def test_site_fix_verification_is_per_crawler():
+    from intelligence.ai_visibility.store import FixRepository
+
+    robots = "https://a.dev/robots.txt"
+    repo = FixRepository()
+    for fix_id, crawler, state in [("fix_oai", "OAI-SearchBot", "shipped"), ("fix_gpt", "GPTBot", "verified")]:
+        await repo.put("t", fix_id, {"fix_id": fix_id, "state": state, "check": "robots_blocks_ai_crawler",
+                                     "target_url": robots, "evidence": {"url": robots, "crawler": crawler},
+                                     "history": []})
+    # OAI-SearchBot is now allowed; only ChatGPT-User is still blocked at the same URL.
+    report = {"findings": [{"kind": "robots_blocks_ai_crawler", "severity": "high", "url": robots,
+                            "crawler": "ChatGPT-User"}], "crawlers": {}, "pages": {}}
+    await FixService(repo=repo, model_id="").verify_site("t", "a.dev", report)
+    assert (await repo.get("t", "fix_oai"))["state"] == "verified"
+    assert (await repo.get("t", "fix_gpt"))["state"] == "verified"  # another crawler's block is not a regression
+    report["findings"].append({"kind": "robots_blocks_ai_crawler", "severity": "high", "url": robots,
+                               "crawler": "GPTBot"})
+    await FixService(repo=repo, model_id="").verify_site("t", "a.dev", report)
+    assert (await repo.get("t", "fix_gpt"))["state"] == "regressed"
+
+
+def test_legacy_unpriced_foreign_conversions_are_not_counted_at_parity():
+    from decimal import Decimal
+
+    from intelligence.ai_visibility.referrals import _usd
+
+    legacy = {"gross_value": "10000", "currency": "JPY", "normalized_currency": "USD", "exchange_rate": 1.0,
+              "provenance": {"fx_conversion": {"priced": False}}}
+    assert _usd(legacy) is None
+    priced = {"gross_value": "10000", "currency": "JPY", "normalized_currency": "USD", "exchange_rate": "0.0065"}
+    assert _usd(priced) == Decimal("65.0000")
+    assert _usd({"gross_value": "49", "currency": "USD"}) == Decimal("49")
+    assert _usd({"currency": "USD"}) == Decimal("0")
+    assert _usd({"gross_value": "49", "currency": "EUR", "normalized_currency": "EUR"}) is None

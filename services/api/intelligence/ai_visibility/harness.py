@@ -255,10 +255,13 @@ def summarise(agent: str, task: HarnessTask, steps: list[StepResult]) -> dict[st
     passed = {s.step for s in steps if s.ok}
     missing = [s for s in REQUIRED_STEPS if s not in {x.step for x in steps}]
     first_gap = next((s for s in REQUIRED_STEPS if s not in passed), None)
+    # ``failures`` reports every failed step, ``recommend`` included; only the
+    # required (or docs) steps decide certification and docs readiness.
+    failed = {f["step"] for f in failures}
     return {"agent": agent, "task": task.to_dict(), "steps": [s.to_dict() for s in steps], "failures": failures,
             "missing_steps": missing,
-            "certified": not failures and not missing,
-            "docs_ready": not failures and all(s in passed for s in DOCS_STEPS),
+            "certified": not failed.intersection(REQUIRED_STEPS) and not missing,
+            "docs_ready": not failed.intersection(DOCS_STEPS) and all(s in passed for s in DOCS_STEPS),
             "furthest_step": first_gap or "verify"}
 
 

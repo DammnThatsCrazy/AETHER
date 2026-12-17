@@ -361,8 +361,12 @@ class FixService:
         A fix is verified when its finding (same check, same page) is gone and
         regressed when it returns. Fixes for another domain are left alone.
         """
-        present = {(f.get("kind"), f.get("url")) for f in report.get("findings") or [] if f.get("severity") != "info"}
-        kinds = {k for k, _ in present}
+        # A crawler-specific finding (robots or edge block) is keyed by its
+        # crawler too, so another crawler's block neither hides nor revives it.
+        found = [f for f in report.get("findings") or [] if f.get("severity") != "info"]
+        present = {(f.get("kind"), f.get("url"), f.get("crawler")) for f in found}
+        present |= {(k, u, None) for k, u, _ in present}
+        kinds = {(f.get("kind"), f.get("crawler")) for f in found} | {(f.get("kind"), None) for f in found}
         changed = []
         for fix in await self.repo.list(tenant_id, limit=1000):
             check = fix.get("check")
@@ -373,7 +377,8 @@ class FixService:
                 continue
             if not _site_check_covers(report, check, url, fix.get("evidence") or {}):
                 continue  # this check did not look where the finding was
-            still = (check, url) in present if url else check in kinds
+            crawler = (fix.get("evidence") or {}).get("crawler")
+            still = (check, url, crawler) in present if url else (check, crawler) in kinds
             if (done := await self._settle(tenant_id, fix, not still, "the latest site check")):
                 changed.append(done)
         return changed

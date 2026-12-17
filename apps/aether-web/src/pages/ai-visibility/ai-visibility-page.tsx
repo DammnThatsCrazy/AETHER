@@ -254,6 +254,11 @@ export function AiVisibilityPage() {
   const enabled = useAiVisibilityEnabled();
   const probesEnabled = useAiVisibilityProbesEnabled();
   const overview = useVisibility360();
+  // A refetch clears the cached overview; keep the last one on screen so the
+  // body (and any run a Scores card is polling) stays mounted meanwhile.
+  const [shown, setShown] = useState<Visibility360 | null>(null);
+  useEffect(() => { if (overview.data) setShown(overview.data); }, [overview.data]);
+  const data = overview.data ?? shown;
   if (!enabled) {
     return <EmptyState title="AI visibility is not enabled" description="Ask your administrator to enable AI visibility for this workspace." />;
   }
@@ -262,13 +267,13 @@ export function AiVisibilityPage() {
       <div>
         <h1 className="text-lg font-semibold">Visibility 360</h1>
         <p className="text-xs text-text-secondary">
-          How answer engines see you{overview.data?.own_brand ? ` (${overview.data.own_brand.name})` : ''}: who they recommend,
+          How answer engines see you{data?.own_brand ? ` (${data.own_brand.name})` : ''}: who they recommend,
           what they cite, what they get wrong, and the fixes that would move it.
         </p>
       </div>
-      {overview.isLoading && !overview.data && <LoadingState lines={6} />}
+      {overview.isLoading && !data && <LoadingState lines={6} />}
       {overview.error && <ErrorState title="Visibility 360 is unavailable" message={overview.error} onRetry={overview.refetch} />}
-      {overview.data && <Body data={overview.data} refetch={overview.refetch} probesEnabled={probesEnabled} />}
+      {data && <Body data={data} refetch={overview.refetch} probesEnabled={probesEnabled} />}
     </div>
   );
 }

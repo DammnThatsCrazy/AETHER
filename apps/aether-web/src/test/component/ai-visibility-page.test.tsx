@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   flags: { ai_visibility_enabled: true, ai_visibility_probes_enabled: false } as Record<string, boolean>,
   runState: 'running',
   overviewCalls: 0,
+  slowRefresh: false,
 }));
 
 vi.mock('@aether/ui', async () => {
@@ -67,8 +68,9 @@ const OVERVIEW = {
 const calls: { path: string; body: unknown }[] = [];
 
 const server = setupServer(
-  http.get(`${API}/v1/ai-visibility/overview`, () => {
+  http.get(`${API}/v1/ai-visibility/overview`, async () => {
     state.overviewCalls += 1;
+    if (state.slowRefresh && state.overviewCalls > 1) await delay(200); // a real network round trip
     return HttpResponse.json(OVERVIEW);
   }),
   http.get(`${API}/v1/ai-visibility/runs/:id`, ({ params }) =>
@@ -102,6 +104,7 @@ beforeEach(() => {
   state.flags = { ai_visibility_enabled: true, ai_visibility_probes_enabled: false };
   state.runState = 'running';
   state.overviewCalls = 0;
+  state.slowRefresh = false;
   calls.length = 0;
 });
 
@@ -158,6 +161,23 @@ describe('Visibility 360 page', () => {
     await waitFor(() => expect(screen.queryByTestId('ai-visibility-run-progress')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled();
   });
+
+  it('keeps following a started run while the overview refreshes', async () => {
+    state.flags = { ai_visibility_enabled: true, ai_visibility_probes_enabled: true };
+    state.slowRefresh = true;
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Estimate a run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
+    // Starting refetches the overview; the card must not unmount and lose the run.
+    await waitFor(() => expect(state.overviewCalls).toBeGreaterThanOrEqual(2));
+    await new Promise(resolve => setTimeout(resolve, 400)); // let the refreshed overview land
+    await screen.findByTestId('ai-visibility-overall');
+    expect(screen.getByTestId('ai-visibility-run-progress')).toHaveTextContent('run running');
+    expect(screen.getByRole('button', { name: 'Start run' })).toBeDisabled();
+    state.runState = 'completed';
+    await waitFor(() => expect(screen.queryByTestId('ai-visibility-run-progress')).not.toBeInTheDocument(), { timeout: 8000 });
+    await waitFor(() => expect(state.overviewCalls).toBeGreaterThanOrEqual(3));
+  }, 15_000); // the run is polled every 5 s
 
   it('says a docs check passed without claiming the agent installs end to end', async () => {
     server.use(http.get(`${API}/v1/ai-visibility/overview`, () => HttpResponse.json({

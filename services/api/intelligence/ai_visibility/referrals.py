@@ -24,16 +24,24 @@ _PER_VISITOR = 200
 
 
 def _usd(row: dict[str, Any]) -> Optional[Decimal]:
-    """The conversion's value in USD, or None when no recorded FX rate prices it."""
-    try:
-        gross = Decimal(str(row.get("gross_value") or "0"))
-        if str(row.get("currency") or "USD").upper() == "USD":
-            return gross
-        rate = row.get("exchange_rate")
-        if rate is None or str(row.get("normalized_currency") or "USD").upper() != "USD":
+    """The conversion's value in USD, or None when no recorded FX rate prices it.
+
+    Uses the canonical ledger's pricing rule (``normalized_money``), so a legacy
+    foreign row stored with ``exchange_rate = 1.0`` and
+    ``provenance.fx_conversion.priced = false`` stays unpriced, never 1:1.
+    """
+    from journeys.measurement.repositories.conversion_repo import normalized_money
+
+    if row.get("gross_value") in (None, ""):
+        return Decimal("0")  # a conversion with no value (signup) adds no revenue
+    currency = str(row.get("currency") or "USD").strip().upper()
+    if str(row.get("normalized_currency") or "USD").strip().upper() != "USD":
+        if currency != "USD":
             return None
-        return gross * Decimal(str(rate))
-    except (InvalidOperation, ValueError):
+        row = {**row, "normalized_currency": "USD"}
+    try:
+        return normalized_money(row, "gross_value")
+    except (InvalidOperation, ValueError, TypeError):
         return None
 
 
