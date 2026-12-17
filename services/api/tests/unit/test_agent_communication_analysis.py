@@ -980,15 +980,16 @@ def test_opaque_messages_after_a_long_tool_history_are_matched_in_log_time():
         rows = calls + opaque
         messages = det._messages(rows)
         best, out = None, None
-        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
+        for _ in range(5):  # best of five keeps scheduler noise out of the ratio
             start = time.perf_counter()
             out = det._opaque_exchanges(None, rows, messages)
             took = time.perf_counter() - start
             best = took if best is None else min(best, took)
         return best, out
 
-    small, out = timed(1_000)
-    large, _ = timed(8_000)
+    # Sizes large enough that the small run is not a few milliseconds of noise.
+    small, out = timed(2_000)
+    large, _ = timed(16_000)
     assert out == []
     assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
 
