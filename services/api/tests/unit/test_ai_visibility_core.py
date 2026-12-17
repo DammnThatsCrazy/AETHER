@@ -938,3 +938,101 @@ async def test_erasure_retries_a_question_set_edited_meanwhile(monkeypatch: pyte
     monkeypatch.setattr(store.QuestionSetRepository, "replace_if_matches", always_edited)
     with pytest.raises(RuntimeError, match="retry the erasure"):
         await store.erase_source_refs("t", ["user-42"])
+
+
+@pytest.mark.asyncio
+async def test_a_compressed_body_is_inflated_only_up_to_the_limit():
+    import gzip
+    import zlib
+
+    import httpx
+
+    from shared.security.ssrf import send_public_request
+
+    class Chunks(httpx.AsyncByteStream):
+        def __init__(self, data: bytes, sent: dict):
+            self.data, self.sent = data, sent
+
+        async def __aiter__(self):
+            for i in range(0, len(self.data), 16384):
+                self.sent["bytes"] += 16384
+                yield self.data[i:i + 16384]
+
+    class Streaming(httpx.AsyncBaseTransport):
+        """A real streamed body, as a network transport returns it (nothing preloaded)."""
+
+        def __init__(self, encoding: str, data: bytes):
+            self.encoding, self.data, self.sent = encoding, data, {"bytes": 0}
+
+        async def handle_async_request(self, request):
+            return httpx.Response(200, headers={"Content-Encoding": self.encoding},
+                                  stream=Chunks(self.data, self.sent))
+
+    # ~50 KB on the wire inflating to 50 MB, sent although identity was asked for.
+    import tracemalloc
+
+    bomb = Streaming("gzip", gzip.compress(b"x" * 50_000_000))
+    tracemalloc.start()
+    try:
+        resp = await send_public_request("GET", "https://93.184.216.34/page", transport=bomb,
+                                         max_body_bytes=1_000_000)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8_000_000, peak  # never the inflated chunk, only about the limit
+    assert len(resp.content) == 1_000_000 and resp.extensions["truncated"] is True
+    assert "content-encoding" not in resp.headers and bomb.sent["bytes"] < 200_000
+    small = await send_public_request("GET", "https://93.184.216.34/page",
+                                      transport=Streaming("deflate", zlib.compress(b"hello")), max_body_bytes=100)
+    assert small.text == "hello" and small.extensions["truncated"] is False
+    raw = await send_public_request("GET", "https://93.184.216.34/page",
+                                    transport=Streaming("deflate", zlib.compress(b"hi")[2:-4]), max_body_bytes=100)
+    assert raw.text == "hi"
+    with pytest.raises(httpx.DecodingError):
+        await send_public_request("GET", "https://93.184.216.34/page", transport=Streaming("br", b"\x00" * 10),
+                                  max_body_bytes=100)
+
+
+@pytest.mark.asyncio
+async def test_a_producer_purchase_is_found_through_the_sdk_user_crosswalk(monkeypatch: pytest.MonkeyPatch):
+    """Commerce-producer purchases are keyed by the canonical entity, touchpoints by the SDK user id."""
+    from journeys.measurement.repositories import conversion_repo, touchpoint_repo
+    from intelligence.ai_visibility.referrals import ai_referrals
+
+    repo = touchpoint_repo.TouchpointRepository()
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repo, "_pool", no_pool)
+    store, conversions = {}, {}
+    monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    monkeypatch.setattr(conversion_repo, "_local_store", conversions)
+    store["t0"] = {"tenant_id": "t", "source_class": "ai_referral", "occurred_at": "2099-01-01T00:00:00+00:00",
+                   "profile_id": "sdk-user-1", "ai_provider": "openai", "ai_product": "chatgpt"}
+    conversions["c1"] = {"tenant_id": "t", "conversion_id": "c1", "profile_id": "entity-1", "gross_value": "499",
+                         "currency": "USD", "occurred_at": "2099-01-02T00:00:00+00:00",
+                         "conversion_status": "confirmed"}
+
+    async def crosswalk(tenant_id, user_id):
+        return {"sdk-user-1": "entity-1"}.get(user_id) if tenant_id == "t" else None
+
+    out = await ai_referrals("t", days=7, touchpoints=repo, resolve=crosswalk)
+    totals = out["first_party"]["totals"]
+    assert totals["conversions"] == 1 and totals["revenue_usd"] == 499.0
+    assert out["first_party"]["conversion_sources"]["canonical_conversions"] == 1
+
+
+@pytest.mark.asyncio
+async def test_each_saved_harness_run_is_metered_once():
+    metered = []
+
+    async def meter(tenant_id, event_type, source_id, metadata, **kw):
+        metered.append((tenant_id, event_type, source_id, kw.get("source_type"), metadata["certified"]))
+
+    task = harness.HarnessTask.from_dict({"task_id": "t1", "product": "Aether", "ecosystem": "npm",
+                                          "package": "@olympuslabs/aether-access-kit",
+                                          "docs_url": "https://docs.aether.dev/llms.txt", "real_task": "send an event"})
+    steps = harness.record_transcript([{"step": s, "ok": True} for s in harness.REQUIRED_STEPS])
+    run = await harness.HarnessService(meter=meter).save("t", "claude_code", task, steps, source="agent_transcript")
+    assert metered == [("t", "ai_visibility_harness_run", run["run_id"], "ai_visibility_harness", True)]

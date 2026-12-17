@@ -51,8 +51,8 @@ It is offered two ways:
 | Credential broker (provider runtime) | Source secrets are stored under `provider:{tenant}:ai_visibility:{source}` and never returned |
 | Model runtime (agent communication translation) | Fix drafts use the existing entitled, budgeted, metered runtime call, and fall back to templates when it is unavailable |
 | AX harness and agent entry point | The coding-agent harness certifies that an agent can find, install and run the SDK from the docs |
-| DSR erasure planes | New `ai_visibility` plane; legal holds respected |
-| SSRF guard | Every public fetch (site, robots, llms.txt, listings, registries) goes through `send_public_request`, streamed and cut at 2 MB (`max_body_bytes`). HTML is scanned with patterns that stop at the next `<`, so malformed pages cannot make parsing quadratic |
+| DSR erasure planes | New `ai_visibility` plane; legal holds respected. A probe re-reads its set after writing an answer for a mined question and drops the answer if the question was erased meanwhile; a run that finishes after such an erasure scrubs its own summary and fixes again |
+| SSRF guard | Every public fetch (site, robots, llms.txt, listings, registries) goes through `send_public_request`, streamed and cut at 2 MB (`max_body_bytes`); gzip and deflate bodies are inflated incrementally up to that limit and other content encodings are refused, so a compression bomb cannot expand in memory. HTML is scanned with patterns that stop at the next `<`, so malformed pages cannot make parsing quadratic |
 | Pattern discovery / findings | Gaps are ranked findings with evidence, the same shape tenants already review |
 
 ## The checklist, mapped

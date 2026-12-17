@@ -141,11 +141,12 @@ async def is_entitled(tenant_id: str) -> bool:
     return any(str(r.get("feature_key")) == ENTITLEMENT and r.get("enabled") is True for r in rows)
 
 
-async def record_usage(tenant_id: str, event_type: str, source_id: str, metadata: dict[str, Any]) -> None:
+async def record_usage(tenant_id: str, event_type: str, source_id: str, metadata: dict[str, Any], *,
+                       source_type: str = "ai_visibility_probe") -> None:
     from billing.billing.revops import MeteringService, UsageMeteringEvent
 
     await MeteringService().record_event(UsageMeteringEvent(
-        tenant_id=tenant_id, event_type=event_type, quantity=1, source_type="ai_visibility_probe",
+        tenant_id=tenant_id, event_type=event_type, quantity=1, source_type=source_type,
         source_id=source_id, metadata=metadata))
 
 
@@ -424,12 +425,14 @@ class ProbeService:
                             tally["spend"] -= cost
                     await self.answers.put(tenant_id, answer_id, {**row, "status": "error", "error": code,
                                                                    "retryable": retryable})
+                    await self._unless_erased(tenant_id, qs.set_id, q, answer_id)
                     return
             analysis = analyse(ans, brands, facts)
             await self.answers.put(tenant_id, answer_id, {
                 **row, "status": "answered", "model": ans.model, "text": ans.text,
                 "citations": [c.to_dict() for c in ans.citations], "analysis": analysis.to_dict(),
                 "latency_ms": round(ans.latency_ms, 1), "cost_usd": cost, "people_also_ask": paa})
+            await self._unless_erased(tenant_id, qs.set_id, q, answer_id)
             if live:
                 event = "ai_visibility_serp_lookup" if engine in SERP_ENGINES else "ai_visibility_probe_answer"
                 await self.meter(tenant_id, event, answer_id,
@@ -460,7 +463,42 @@ class ProbeService:
         # verified fixes against its answers.
         if answered:
             await self.verifier(tenant_id, rows)
+        # A mined question erased while this run was in flight: its answers,
+        # this run's summary and any fix drafted from it are scrubbed again,
+        # since they were written after the erasure's own pass.
+        erased = await self._erased_refs(tenant_id, qs)
+        if erased:
+            from .store import erase_source_refs
+
+            await erase_source_refs(tenant_id, sorted(erased))
+            finished = await self.runs.get(tenant_id, run_id) or finished
         return finished
+
+    async def _erased_refs(self, tenant_id: str, qs: QuestionSet) -> set[str]:
+        """Source refs of this set's mined questions that are no longer in the stored set."""
+        mined = {q.source_ref for q in qs.questions if getattr(q, "source_ref", None)}
+        if not mined:
+            return set()
+        current = await self.sets.get(tenant_id, qs.set_id)
+        if current is None:
+            return set()  # the set itself is gone; nothing to reconcile against
+        kept = {q.get("source_ref") for q in current.get("questions") or []}
+        return mined - kept
+
+    async def _unless_erased(self, tenant_id: str, set_id: str, q: Question, answer_id: str) -> None:
+        """Check after write: drop an answer whose mined question was erased meanwhile.
+
+        Erasure removes the question from its set, then deletes its answers. A
+        probe writes the answer, then re-reads the set. Whatever the
+        interleaving, one of the two sees the other and the answer is removed.
+        """
+        ref = getattr(q, "source_ref", None)
+        if not ref:
+            return
+        current = await self.sets.get(tenant_id, set_id) or {}
+        if not any(x.get("source_ref") == ref and x.get("question_id") == q.question_id
+                   for x in current.get("questions") or []):
+            await self.answers.delete_for_tenant_where(tenant_id, "id", [answer_id])
 
     async def due_sets(self, tenant_id: str, now: Optional[datetime] = None) -> list[str]:
         return [set_id for set_id, _days in await self._due(tenant_id, now)]

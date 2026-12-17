@@ -265,16 +265,28 @@ def summarise(agent: str, task: HarnessTask, steps: list[StepResult]) -> dict[st
             "furthest_step": first_gap or "verify"}
 
 
+HARNESS_USAGE_EVENT = "ai_visibility_harness_run"
+
+
 class HarnessService:
-    def __init__(self, repo: Optional[HarnessRunRepository] = None) -> None:
+    def __init__(self, repo: Optional[HarnessRunRepository] = None, meter: Optional[Any] = None) -> None:
         self.repo = repo or HarnessRunRepository()
+        self.meter = meter
 
     async def save(self, tenant_id: str, agent: str, task: HarnessTask, steps: list[StepResult], *,
                    source: str, release: Optional[str] = None) -> dict[str, Any]:
         run_id = "hr_" + uuid4().hex
         doc = {"run_id": run_id, **summarise(agent, task, steps), "source": source, "release": release,
                "recorded_at": now_iso()}
-        return await self.repo.put(tenant_id, run_id, doc)
+        saved = await self.repo.put(tenant_id, run_id, doc)
+        meter = self.meter
+        if meter is None:
+            from .probes import record_usage as meter
+        # One usage event per saved run; the run id is its idempotent source identity.
+        await meter(tenant_id, HARNESS_USAGE_EVENT, run_id,
+                    {"agent": agent, "source": source, "task_id": task.task_id, "certified": doc["certified"]},
+                    source_type="ai_visibility_harness")
+        return saved
 
     async def latest(self, tenant_id: str) -> list[dict[str, Any]]:
         """Most recent run per (agent, task)."""

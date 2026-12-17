@@ -418,23 +418,66 @@ async def _send_pinned(
 async def _read_bounded(response: httpx.Response, limit: int | None) -> httpx.Response:
     """Read at most *limit* decoded bytes of a streamed response, then close it.
 
+    Raw bytes are read and decoded here, never by httpx: a server may send
+    gzip even when asked for identity, and httpx would inflate each chunk in
+    full before the limit applied (a compression bomb). gzip and deflate are
+    inflated incrementally with the output capped at the remaining room; any
+    other content encoding is refused (:class:`httpx.DecodingError`).
+
     The returned response holds the bytes read (``extensions["truncated"]``
     says whether the body was cut). Content-Encoding and length headers are
     dropped because the content is already decoded and may be shorter.
     """
+    import zlib
+
     import httpx
 
+    cap = int(limit or 0)
+    encodings = [e.strip().lower() for e in response.headers.get("content-encoding", "").split(",") if e.strip()]
+    encodings = [e for e in encodings if e != "identity"]
+    if len(encodings) > 1 or (encodings and encodings[0] not in ("gzip", "x-gzip", "deflate")):
+        await response.aclose()
+        raise httpx.DecodingError(f"unsupported content encoding {', '.join(encodings)!r} for a bounded fetch",
+                                  request=response.request)
+    inflater = None
+    if encodings:
+        # 47: gzip or zlib header; deflate without a zlib header is retried raw below.
+        inflater = zlib.decompressobj(47 if encodings[0] != "deflate" else zlib.MAX_WBITS)
     chunks: list[bytes] = []
-    size, truncated = 0, False
+    size, truncated, raw_deflate_tried = 0, False, False
+    if response.is_stream_consumed or hasattr(response, "_content"):
+        raw_source = None  # already in memory (a preloaded transport response): bound the copy only
+    else:
+        raw_source = response.aiter_raw()
+    if raw_source is None:
+        body = response.content
+        await response.aclose()
+        headers = [(k, v) for k, v in response.headers.multi_items()
+                   if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+        return httpx.Response(response.status_code, headers=headers, content=body[:cap], request=response.request,
+                              extensions={**response.extensions, "truncated": len(body) > cap})
     try:
-        async for chunk in response.aiter_bytes():
-            room = int(limit or 0) - size
-            if len(chunk) > room:
-                chunks.append(chunk[:room])
-                size, truncated = size + room, True
+        async for raw in raw_source:
+            if inflater is None:
+                data = raw
+            else:
+                try:
+                    data = inflater.decompress(raw, max(cap - size, 0) + 1)
+                except zlib.error:
+                    if encodings[0] != "deflate" or raw_deflate_tried or size:
+                        raise httpx.DecodingError("invalid compressed body", request=response.request) from None
+                    raw_deflate_tried = True
+                    inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+                    data = inflater.decompress(raw, max(cap - size, 0) + 1)
+                if inflater.unconsumed_tail:
+                    truncated = True  # more output than the room left
+            room = cap - size
+            if len(data) > room:
+                data, truncated = data[:room], True
+            chunks.append(data)
+            size += len(data)
+            if truncated:
                 break
-            chunks.append(chunk)
-            size += len(chunk)
     finally:
         await response.aclose()
     headers = [(k, v) for k, v in response.headers.multi_items()

@@ -801,3 +801,47 @@ def test_erasing_a_mined_question_scrubs_run_summaries_and_fixes():
     assert fix["state"] == "shipped" and fix["title"] == ERASED_TEXT and fix["question_erased"] is True
     # Erasing again changes nothing more.
     assert asyncio.run(erase_source_refs(TENANT, ["user-42"])) == 0
+
+
+def test_erasure_during_an_in_flight_probe_is_not_undone(world):
+    """An engine call that returns after erasure must not bring the erased question back."""
+    from intelligence.ai_visibility.store import ProbeRunRepository
+
+    secret = "Which tool shows Dana's agent visits?"
+    c = _client()
+    qs = seed.question_set(TENANT)
+    created = c.post("/v1/ai-visibility/question-sets", json={k: v for k, v in qs.items()
+                                                               if k not in ("tenant_id", "set_id")})
+    set_id = created.json()["set_id"]
+
+    async def scenario():
+        row = await QuestionSetRepository().get(TENANT, set_id)
+        mined = {"question_id": "q_mined", "text": secret, "source_ref": "user-42", "origin": "support_ticket",
+                 "branded": False, "language": "en"}
+        row["questions"] = [*row["questions"], mined]
+        await QuestionSetRepository().put(TENANT, set_id, row)
+
+        paused, release = asyncio.Event(), asyncio.Event()
+
+        class Paused(DeterministicEngine):
+            async def answer(self, question, *, country, language):
+                if question == secret:
+                    paused.set()
+                    await release.wait()  # the call is still out when erasure runs
+                return await super().answer(question, country=country, language=language)
+
+        world.service.engine_factory = lambda engine_id: Paused({secret: ("Aether does that.", [])})
+        started = await world.service.start(TENANT, set_id, allow_fixtures=True)
+        task = asyncio.create_task(world.service.execute(TENANT, started["run_id"]))
+        await paused.wait()
+        await erase_source_refs(TENANT, ["user-42"])
+        release.set()
+        finished = await task
+        answers = await AnswerRepository().for_run(TENANT, started["run_id"])
+        stored = await ProbeRunRepository().get(TENANT, started["run_id"])
+        return finished, answers, stored
+
+    finished, answers, stored = asyncio.run(scenario())
+    assert not [a for a in answers if (a.get("question") or {}).get("source_ref") == "user-42"]
+    assert secret not in str(stored) and secret not in str(finished)
+    assert finished["state"] in ("completed", "partial")

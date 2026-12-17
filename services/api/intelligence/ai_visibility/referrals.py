@@ -55,8 +55,23 @@ def _parse(value: Any) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-async def _canonical(tenant_id: str, visitors: list[dict[str, Any]], conversions: Any) -> dict[str, Any]:
-    """Per-visitor canonical conversions after the first AI arrival, merged with touchpoint flags."""
+async def _sdk_user_entity(tenant_id: str, user_id: str) -> Optional[str]:
+    from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+    try:
+        return await canonical_entity_for_sdk_user(tenant_id, user_id)
+    except Exception:  # noqa: BLE001 — an unavailable crosswalk leaves the raw id only
+        return None
+
+
+async def _canonical(tenant_id: str, visitors: list[dict[str, Any]], conversions: Any,
+                     resolve: Any = _sdk_user_entity) -> dict[str, Any]:
+    """Per-visitor canonical conversions after the first AI arrival, merged with touchpoint flags.
+
+    A visitor's conversions are looked up under its raw profile id (Silver
+    conversions), its cluster, and the canonical entity its SDK user id
+    resolves to (commerce-producer purchases are keyed by that entity).
+    """
     seen: set[str] = set()
     per_engine: dict[tuple, dict[str, Any]] = {}
     totals = {"conversions": 0, "converters": 0, "revenue_usd": Decimal(0), "unpriced_conversions": 0,
@@ -64,7 +79,10 @@ async def _canonical(tenant_id: str, visitors: list[dict[str, Any]], conversions
     for v in visitors:
         found: list[dict[str, Any]] = []
         after = _parse(v.get("first_at"))
-        for identity, value in (("profile", v.get("profile_id")), ("cluster", v.get("cluster_id"))):
+        identities = [("profile", v.get("profile_id")), ("cluster", v.get("cluster_id"))]
+        if v.get("profile_id"):
+            identities.append(("profile", await resolve(tenant_id, str(v["profile_id"]))))
+        for identity, value in dict.fromkeys(identities):
             if not value:
                 continue
             rows = await conversions.list_by_profile(tenant_id, value, identity_type=identity, status="confirmed",
@@ -101,7 +119,7 @@ async def _canonical(tenant_id: str, visitors: list[dict[str, Any]], conversions
 
 
 async def ai_referrals(tenant_id: str, *, days: int = 28, touchpoints: Any = None,
-                       sources: Any = None, conversions: Any = None) -> dict[str, Any]:
+                       sources: Any = None, conversions: Any = None, resolve: Any = None) -> dict[str, Any]:
     if touchpoints is None:
         from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
         touchpoints = TouchpointRepository()
@@ -113,7 +131,8 @@ async def ai_referrals(tenant_id: str, *, days: int = 28, touchpoints: Any = Non
     referrals = await touchpoints.ai_referrals(tenant_id, since=since)
     visitors = await touchpoints.ai_referred_visitors(tenant_id, since=since, limit=MAX_VISITORS + 1)
     truncated_visitors = len(visitors) > MAX_VISITORS
-    merged = await _canonical(tenant_id, visitors[:MAX_VISITORS], conversions)
+    merged = await _canonical(tenant_id, visitors[:MAX_VISITORS], conversions,
+                              **({"resolve": resolve} if resolve is not None else {}))
     mt = merged["totals"]
     referrals["totals"] = {**(referrals.get("totals") or {}), "converters": mt["converters"],
                            "conversions": mt["conversions"], "revenue_usd": round(float(mt["revenue_usd"]), 2)}
