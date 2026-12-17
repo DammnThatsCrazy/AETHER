@@ -19,8 +19,8 @@ estimated_read_minutes: 6
 toc_depth: 3
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:c5af1b3d74d37238cdf4cfa063996cf86f92dbabec36c810fc600d4dd3dbe02d"
-  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
+  "services/api/config/settings.py": "sha256:c726aa04c76cf0669fed53e1cd8b852e5e79eee73733e98c49eda78db93ed1c7"
+  "services/api/main.py": "sha256:8d40129f7830f72c077c63884ab9ae3ed65b6da7156f4b67b2a99dd5af7c5f65"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"

@@ -80,6 +80,9 @@ Aether may:
 ## Consequences
 
 - Adding any acting capability needs a new ADR that supersedes this one.
+- [ADR-013](ADR-013-measurement-probes.md) defines measurement probes (entitled,
+  capped, metered questions to licensed answer-engine APIs, asked as Aether) as
+  the one outbound-call class allowed alongside this decision.
 - Agent attribution on observed payments stays as reported until an identity
   binding resolves it.
 - An x402 payment that is not final yet is `pending`; reporting it again

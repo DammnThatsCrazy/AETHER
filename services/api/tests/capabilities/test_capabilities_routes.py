@@ -94,3 +94,18 @@ def test_capabilities_identity_flags_mirror_settings(
     flags = _get_feature_flags(client)
     assert flags["identity_manual_review_enabled"] is manual_review
     assert flags["tenant_identity_activation_dashboard_enabled"] is activation_dashboard
+
+
+@pytest.mark.parametrize(
+    ("enabled", "probes", "expect_probes"),
+    [(False, True, False), (True, False, False), (True, True, True)],
+)
+def test_capabilities_ai_visibility_flags_mirror_settings(client, monkeypatch, enabled, probes, expect_probes):
+    from dataclasses import replace
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "ai_visibility",
+                        replace(settings.ai_visibility, enabled=enabled, probes_enabled=probes))
+    flags = _get_feature_flags(client)
+    assert flags["ai_visibility_enabled"] is enabled
+    assert flags["ai_visibility_probes_enabled"] is expect_probes

@@ -1,0 +1,172 @@
+"""Tenant-owned storage for AI visibility (JSONB tables, Postgres or in-memory).
+
+* ``ai_visibility_question_sets`` — question sets with brands, cadence and revision.
+* ``ai_visibility_brand_facts`` — the tenant's own facts (prices, features, limits).
+* ``ai_visibility_probe_runs`` — one row per run: plan, estimate, spend, state, scores.
+* ``ai_visibility_answers`` — every answer with its citations and analysis.
+* ``ai_visibility_site_checks`` — the latest crawler-access and site-health report per site.
+* ``ai_visibility_source_snapshots`` — the latest pull from each connected source.
+* ``ai_visibility_fixes`` — drafted fixes and their review history.
+* ``ai_visibility_harness_runs`` — coding-agent install certification runs.
+
+Every table is erased by the ``ai_visibility_records`` component. Mined
+questions keep only redacted text and an opaque ``source_ref``.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from repositories.repos import BaseRepository
+
+from .contracts import digest
+
+TABLES = (
+    "ai_visibility_question_sets",
+    "ai_visibility_brand_facts",
+    "ai_visibility_probe_runs",
+    "ai_visibility_answers",
+    "ai_visibility_site_checks",
+    "ai_visibility_source_snapshots",
+    "ai_visibility_fixes",
+    "ai_visibility_harness_runs",
+)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class _TenantRepo(BaseRepository):
+    async def get(self, tenant_id: str, record_id: str) -> Optional[dict[str, Any]]:
+        row = await self.find_by_id(record_id)
+        if not row or row.get("tenant_id") != tenant_id:
+            return None
+        return row
+
+    async def put(self, tenant_id: str, record_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        data = {**data, "tenant_id": tenant_id}
+        return await self.insert_tenant_scoped(record_id, data, tenant_id)
+
+    async def list(self, tenant_id: str, *, limit: int = 200, **filters: Any) -> list[dict[str, Any]]:
+        return await self.find_many({"tenant_id": tenant_id, **filters}, limit=limit)
+
+    async def purge_tenant(self, tenant_id: str) -> int:
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=100000)
+        if not rows:
+            return 0
+        return await self.delete_for_tenant_where(tenant_id, "id", [r["id"] for r in rows])
+
+
+class QuestionSetRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_question_sets")
+
+    async def save(self, tenant_id: str, doc: dict[str, Any], *, expected_revision: Optional[int]) -> bool:
+        """Create (``expected_revision`` None) or replace only the revision the caller read."""
+        row = {**doc, "tenant_id": tenant_id}
+        if expected_revision is None:
+            if await self.get(tenant_id, doc["set_id"]) is not None:
+                return False
+            row["revision"] = 1
+            return await self.insert_if_absent(doc["set_id"], row, tenant_id)
+        current = await self.get(tenant_id, doc["set_id"])
+        if current is None:
+            return False
+        row["revision"] = expected_revision + 1
+        row["created_at"] = current.get("created_at")
+        return await self.replace_if_matches(doc["set_id"], row, tenant_id, {"revision": expected_revision})
+
+
+class BrandFactRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_brand_facts")
+
+
+class ProbeRunRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_probe_runs")
+
+    async def month_usage(self, tenant_id: str, month: str) -> tuple[int, float]:
+        """Answers and spend (USD) the tenant's runs used in ``month`` (YYYY-MM)."""
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=5000)
+        answers, spend = 0, 0.0
+        for r in rows:
+            if str(r.get("requested_at") or r.get("created_at") or "")[:7] != month or r.get("state") == "refused":
+                continue
+            answers += int(r.get("answers_used") or 0)
+            spend += float(r.get("spend_usd") or 0.0)
+        return answers, round(spend, 4)
+
+
+class AnswerRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_answers")
+
+    @staticmethod
+    def answer_id(run_id: str, question_id: str, engine: str, country: str, repeat: int) -> str:
+        return "aa_" + digest(run_id, question_id, engine, country, repeat)
+
+    async def for_run(self, tenant_id: str, run_id: str) -> list[dict[str, Any]]:
+        return await self.find_many({"tenant_id": tenant_id, "run_id": run_id}, limit=100000)
+
+
+class SiteCheckRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_site_checks")
+
+
+class SourceSnapshotRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_source_snapshots")
+
+
+class FixRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_fixes")
+
+    async def transition(self, tenant_id: str, fix_id: str, expected_state: str, data: dict[str, Any]) -> bool:
+        current = await self.get(tenant_id, fix_id)
+        if current is None:
+            return False
+        row = {**current, **data, "tenant_id": tenant_id}
+        return await self.replace_if_matches(fix_id, row, tenant_id, {"state": expected_state})
+
+
+class HarnessRunRepository(_TenantRepo):
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_harness_runs")
+
+
+REPOSITORIES = (QuestionSetRepository, BrandFactRepository, ProbeRunRepository, AnswerRepository,
+                SiteCheckRepository, SourceSnapshotRepository, FixRepository, HarnessRunRepository)
+
+
+async def erase_tenant(tenant_id: str) -> dict[str, int]:
+    """Delete every AI visibility row the tenant owns (tenant offboarding / DSR component)."""
+    if not tenant_id:
+        raise ValueError("tenant_id is required")
+    return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in REPOSITORIES}
+
+
+async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
+    """Drop mined questions whose source document was erased (a ticket, a call)."""
+    if not tenant_id or not source_refs:
+        return 0
+    refs = set(source_refs)
+    repo = QuestionSetRepository()
+    removed = 0
+    for row in await repo.list(tenant_id, limit=10000):
+        kept = [q for q in row.get("questions") or [] if q.get("source_ref") not in refs]
+        if len(kept) == len(row.get("questions") or []):
+            continue
+        removed += len(row["questions"]) - len(kept)
+        rev = int(row.get("revision") or 0)
+        await repo.replace_if_matches(row["id"], {**row, "questions": kept, "revision": rev + 1}, tenant_id,
+                                      {"revision": rev})
+    return removed
+
+
+__all__ = ["AnswerRepository", "BrandFactRepository", "FixRepository", "HarnessRunRepository",
+           "ProbeRunRepository", "QuestionSetRepository", "REPOSITORIES", "SiteCheckRepository",
+           "SourceSnapshotRepository", "TABLES", "erase_source_refs", "erase_tenant", "now_iso"]

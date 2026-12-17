@@ -1463,6 +1463,25 @@ class TenantSurfaceCommunicationConfig:
     agent_communications_retention_preset: str = _env("AGENT_COMMUNICATIONS_RETENTION_PRESET", "bodies_30d")
 
 
+@dataclass(frozen=True)
+class AIVisibilityConfig:
+    """AI visibility / answer engine optimisation (intelligence/ai_visibility, ADR-013).
+
+    ``enabled`` mounts ``/v1/ai-visibility``: question sets, facts, site checks,
+    sources, scores, fixes. ``probes_enabled`` lets entitled tenants send their
+    questions to answer engines through Aether's operator credentials (metered
+    and capped). ``scheduler_enabled`` runs question sets on their cadence.
+    ``harness_enabled`` turns on coding-agent install certification.
+    """
+
+    enabled: bool = _env_bool("FEATURE_AI_VISIBILITY", False)
+    probes_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_PROBES", False)
+    scheduler_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_SCHEDULER", False)
+    harness_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_HARNESS", False)
+    probe_concurrency: int = _env_int("AI_VISIBILITY_PROBE_CONCURRENCY", 4)
+    scheduler_interval_seconds: int = _env_int("AI_VISIBILITY_SCHEDULER_INTERVAL_SECONDS", 3600)
+
+
 # ---------------------------------------------------------------------------
 # Pattern Discovery & Unstructured Evidence Intelligence
 # ---------------------------------------------------------------------------
@@ -2303,6 +2322,7 @@ class Settings:
 
     # Fraud Network Intelligence + Flow-of-Funds (disabled by default)
     fraud_intelligence: FraudIntelligenceConfig = field(default_factory=FraudIntelligenceConfig)
+    ai_visibility: AIVisibilityConfig = field(default_factory=AIVisibilityConfig)
     tenant_surface_communication: TenantSurfaceCommunicationConfig = field(
         default_factory=TenantSurfaceCommunicationConfig)
     pattern_discovery: PatternDiscoveryConfig = field(default_factory=PatternDiscoveryConfig)

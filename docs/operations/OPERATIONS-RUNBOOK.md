@@ -52,13 +52,13 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:c5af1b3d74d37238cdf4cfa063996cf86f92dbabec36c810fc600d4dd3dbe02d"
-  "services/api/connectors/provider_runtime/": "sha256:ba46ef57de1e9eacf628134a77aea6dfa4da6f5e3f6f6ecbdc31c2231cc38b99"
+  "services/api/config/settings.py": "sha256:c726aa04c76cf0669fed53e1cd8b852e5e79eee73733e98c49eda78db93ed1c7"
+  "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
+  "services/api/main.py": "sha256:8d40129f7830f72c077c63884ab9ae3ed65b6da7156f4b67b2a99dd5af7c5f65"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
@@ -401,6 +401,7 @@ at the HTTP layer but verifies a Stripe-signed payload — failures should alert
 | Monthly overage invoice cron | `services/api/billing/billing/cron.run_monthly_overage_cron` | end-of-month billing cycle |
 | SLA expiry worker | `services/notification_intelligence.lifecycle.start_sla_worker` | continuous (event-driven) |
 | Dune polling worker | `services/dune_feeder.scheduler.start_dune_polling_worker` | 60 s tick; per-schedule cadence ≥ 300 s |
+| AI visibility scheduler | `services/api/intelligence/ai_visibility/scheduler.run_forever` (only with `FEATURE_AI_VISIBILITY`, `_PROBES` and `_SCHEDULER` on) | hourly sweep (`AI_VISIBILITY_SCHEDULER_INTERVAL_SECONDS`, minimum 300 s); each due question set runs once per cadence period, admitted atomically so several API replicas never double-run it |
 
 These start during app `lifespan` startup and are cancelled on shutdown. Restart loops
 during deploys are normal; persistent failures should page billing oncall.

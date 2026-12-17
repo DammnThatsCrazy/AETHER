@@ -150,6 +150,13 @@ NON_SURFACE: dict[str, str] = {
         "curation and review history; there is no tenant-mirror store reader for the "
         "pattern store, so it is not a byte-parity Tenant Mirror surface."
     ),
+    "/ai-visibility": (
+        "AI visibility (WO-16) is the tenant's own measurement of answer engines: "
+        "question sets, probe runs, answers, site checks and drafted fixes live in "
+        "the ai_visibility_* stores, not in the tenant graph; there is no "
+        "tenant-mirror store reader for them and no operator page yet, so it is not "
+        "a byte-parity Tenant Mirror surface (same class as /compare)"
+    ),
     "/agents/:agentId": (
         "Agent 360 combines a tenant-scoped profile with deployment run evidence "
         "and a public marketplace snapshot; that composite view has no tenant "

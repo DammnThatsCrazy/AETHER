@@ -84,6 +84,9 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   agent_communication_records agent communication observations naming the subject
                            anywhere (sender, recipients, resolution) and their
                            captured bodies (hard delete)
+  ai_visibility_records    buyer questions mined from a source the subject is named by
+                           (``source_ref`` is a subject ref), removed from every
+                           question set; answers and scores hold no subject data
   activity_session_episodes the subject's person-session episodes (subject
                            ``user:<id>``, kind ``activity_session``), their
                            episode_session_index rows and the episode_source_event_index
@@ -156,6 +159,7 @@ AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
 FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
+AI_VISIBILITY_COMPONENT = "ai_visibility_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
 SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
@@ -2093,6 +2097,30 @@ async def erase_agent_communication_plane(subject: ErasureSubject) -> dict[str, 
         subject, AGENT_COMMUNICATION_COMPONENT, AGENT_COMMUNICATION_SPECS)
 
 
+async def erase_ai_visibility_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Remove mined buyer questions whose source (a call, a ticket) names the subject.
+
+    Mined questions are already redacted and keep only an opaque ``source_ref``;
+    a tenant that mines with subject ids as refs gets those questions removed
+    from every question set. An active legal hold on
+    ``ai_visibility_question_sets`` for any subject ref skips the plane.
+    """
+    from intelligence.ai_visibility.store import erase_source_refs
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "ai_visibility_question_sets", ref)
+        if hold is not None:
+            return {AI_VISIBILITY_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    removed = await erase_source_refs(subject.tenant_id, sorted(subject.refs))
+    return {AI_VISIBILITY_COMPONENT: Receipt(records_impacted=removed, policy_decision_id="ai_visibility_source_refs")}
+
+
 async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Risk assessments and signals (every source), recommendations with their
     feedback, outcomes, fraud and fleet hypotheses, exploration snapshots and
@@ -2306,6 +2334,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
     ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
     ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
+    ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
     (
         "activity_session_episodes",

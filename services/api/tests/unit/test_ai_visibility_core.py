@@ -1,0 +1,451 @@
+"""AI visibility (WO-16) — extraction, questions, scoring, engines, site health, sources, harness, fixes."""
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from intelligence.ai_visibility import engines, extraction, harness, questions, scoring, site_health, sources
+from intelligence.ai_visibility.contracts import (
+    AI_CRAWLERS,
+    ENGINES,
+    SOURCES,
+    Brand,
+    BrandFact,
+    Citation,
+    ContractError,
+    EngineAnswer,
+    Question,
+    domain_kind,
+    vocabulary,
+)
+from intelligence.ai_visibility.fixes import TRANSITIONS, FixService, find_gaps
+from repositories import repos
+
+OWN = Brand(name="Aether", aliases=("Aether Intelligence",), domains=("aether.dev",), own=True,
+            confusable_with=("Aether Labs",))
+SEG = Brand(name="Segment", domains=("segment.com",))
+AMP = Brand(name="Amplitude", domains=("amplitude.com",))
+PRICE = BrandFact.from_dict({"fact_id": "p", "kind": "price", "subject": "Growth plan", "value": "$499/month",
+                             "patterns": [r"\$499"], "wrong_patterns": [r"\$299"]})
+
+
+@pytest.fixture(autouse=True)
+def _local_store(monkeypatch: pytest.MonkeyPatch):
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    repos.reset_in_memory_stores()
+    yield
+    repos.reset_in_memory_stores()
+
+
+def _answer(text: str, urls=(), engine="openai") -> EngineAnswer:
+    return EngineAnswer(engine, "api", "m", text, tuple(Citation(u, engines.normalize_domain(u)) for u in urls))
+
+
+# ------------------------------------------------------------------ contracts
+
+def test_vocabulary_is_complete_and_consistent():
+    v = vocabulary()
+    assert v["entitlement"] == "ai_visibility.enabled"
+    assert {e["id"] for e in v["engines"]} == set(ENGINES) == set(engines._FACTORIES)
+    assert set(engines.DEFAULT_COST_USD) >= set(ENGINES) - {"deterministic"}
+    assert set(SOURCES) == set(sources.CLIENTS)
+    assert {c["token"] for c in AI_CRAWLERS} >= {"GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"}
+    from billing.billing.revops import DIMENSION_LABELS
+    assert set(v["usage_event_types"]) <= set(DIMENSION_LABELS)
+
+
+def test_question_validation_and_domain_kinds():
+    with pytest.raises(ContractError):
+        Question.from_dict({"text": "x" * 601})
+    with pytest.raises(ContractError):
+        Question.from_dict({"text": "best tool?", "countries": ["usa"]})
+    assert domain_kind("www.g2.com", set(), set()) == "review_site"
+    assert domain_kind("reddit.com", set(), set()) == "community"
+    assert domain_kind("docs.aether.dev", {"aether.dev"}, set()) == "own"
+
+
+# ----------------------------------------------------------------- extraction
+
+def test_mentions_citations_and_recommendations_are_separate():
+    text = ("Top picks:\n1. **Segment** — integrations.\n2. **Aether** — agent analytics.\n3. **Heap**.\n"
+            "I recommend Segment for most teams.")
+    a = extraction.analyse(_answer(text, ["https://aether.dev/x", "https://www.g2.com/best"]), [OWN, SEG, AMP], [])
+    by = {m.brand: m for m in a.mentions}
+    assert by["Segment"].kind == "recommended" and by["Segment"].position == "first"
+    assert by["Aether"].kind == "mentioned" and by["Aether"].rank == 2 and by["Aether"].position == "top_three"
+    assert by["Amplitude"].kind == "absent"
+    assert a.discovered_brands == ["Heap"]
+    cited_only = extraction.analyse(_answer("Use a spreadsheet.", ["https://amplitude.com/blog"]), [AMP], [])
+    assert cited_only.mentions[0].kind == "cited_only"
+
+
+def test_wrong_price_is_outdated_and_traced_to_citation():
+    a = extraction.analyse(_answer("Aether costs $299 per month.", ["https://www.g2.com/aether"]), [OWN, SEG], [PRICE],
+                           citation_texts={"https://www.g2.com/aether": "Aether: $299/mo"})
+    assert [(c.verdict, c.traced_to) for c in a.claims] == [("outdated", ("https://www.g2.com/aether",))]
+    right = extraction.analyse(_answer("Aether costs $499 a month."), [OWN], [PRICE])
+    assert right.claims[0].verdict == "correct"
+    # A competitor's price is never judged against the tenant's.
+    assert extraction.analyse(_answer("Segment costs $299."), [OWN, SEG], [PRICE]).claims == []
+
+
+def test_identity_confusion_and_nobody_recommended():
+    ident = BrandFact.from_dict({"kind": "identity", "subject": "Aether", "value": "independent",
+                                 "wrong_patterns": [r"formerly Aether Labs"]})
+    a = extraction.analyse(_answer("Aether (formerly Aether Labs) is a dev tool."), [OWN], [ident])
+    assert any(c.verdict == "confused_identity" for c in a.claims)
+    none = extraction.analyse(_answer("It depends on your needs; there is no single answer."), [OWN, SEG], [])
+    assert none.nobody_recommended
+
+
+# ------------------------------------------------------------------ questions
+
+def test_mining_requires_consent_and_redacts():
+    srcs = [
+        questions.MinedSource("support_ticket", "Reach me at a@b.co. Hi Dana, which CDP tracks AI agents for order #A12345?", "t-1",
+                              consented=True),
+        questions.MinedSource("sales_call", "What does Aether cost for a team of 5?", "c-1", consented=False),
+        questions.MinedSource("reddit", "What is the best alternative to Segment?", "r-1",
+                              contains_personal_data=False),
+    ]
+    mined, stats = questions.mine(srcs, own=OWN, set_id="s")
+    texts = [q.text for q in mined]
+    assert stats["refused_no_consent"] == 1 and stats["redacted"] >= 1
+    assert not any("a@b.co" in t or "Dana" in t or "A12345" in t for t in texts)
+    assert any("AI agents" in t for t in texts)
+    assert any("Segment" in t for t in texts)
+
+
+def test_branded_is_derived_and_comparisons_cover_the_post():
+    qs = questions.QuestionSet.from_dict({"tenant_id": "t", "name": "n", "category": "CDP",
+                                          "brands": [OWN.to_dict(), SEG.to_dict()],
+                                          "questions": [{"text": "Is Aether any good?"}]})
+    assert qs.questions[0].branded is True
+    gen = questions.comparison_questions(OWN, [SEG], "CDP", set_id="s")
+    intents = {q.intent for q in gen}
+    assert {"best_x", "alternatives", "x_vs_y", "pricing"} <= intents
+    jargon = Question.from_dict({"text": "Which CDP is best?", "register": "industry_jargon"})
+    plain = questions.register_variants(jargon, {"CDP": "customer data tool"}, set_id="s")
+    assert plain[0].text == "Which customer data tool is best?" and plain[0].register == "buyer_plain"
+
+
+# -------------------------------------------------------------------- scoring
+
+def _row(qid, text, engine, kind, rank=None, branded=False, citations=(), others=(), country="US", surface="api"):
+    mentions = [{"brand": "Aether", "own": True, "kind": kind, "position": "first" if rank == 1 else "listed",
+                 "rank": rank}]
+    mentions += [{"brand": b, "own": False, "kind": k, "position": "listed", "rank": None} for b, k in others]
+    return {"status": "answered", "engine": engine, "country": country, "surface": surface,
+            "question": {"question_id": qid, "text": text, "branded": branded, "weight": 1.0, "intent": "best_x"},
+            "analysis": {"mentions": mentions, "claims": [], "discovered_brands": [],
+                         "nobody_recommended": not any(k == "recommended" for _b, k in others) and kind != "recommended"},
+            "citations": [{"url": u, "domain": engines.normalize_domain(u), "position": i}
+                          for i, u in enumerate(citations)]}
+
+
+def test_discovery_score_excludes_branded_and_share_of_voice():
+    rows = [_row("q1", "best?", "openai", "recommended", 1, citations=["https://aether.dev/a"]),
+            _row("q1", "best?", "anthropic", "absent", others=[("Segment", "recommended")]),
+            _row("q2", "Aether price?", "openai", "recommended", 1, branded=True)]
+    s = scoring.score_run(rows, own_domains={"aether.dev"}, competitor_domains={"segment.com"})
+    assert s["overall"]["answers"] == 2 and s["overall"]["discovery_score"] == 0.5
+    assert s["overall"]["citation_rate"] == 0.5
+    sov = {r["brand"]: r for r in s["share_of_voice"]}
+    assert sov["Aether"]["recommendation_share"] == 0.5 and sov["Segment"]["recommendation_share"] == 0.5
+    assert set(s["breakdown"]["engine"]) == {"openai", "anthropic"}
+    fixture = _row("q1", "best?", "deterministic", "recommended", 1, surface="fixture")
+    assert scoring.score_run([fixture], own_domains=set(), competitor_domains=set())["answers"] == 0
+
+
+def test_compare_reports_gained_and_lost_with_best_of_repeats():
+    before = [_row("q1", "best?", "openai", "absent"), _row("q2", "alt?", "openai", "recommended", 1)]
+    after = [_row("q1", "best?", "openai", "absent"), _row("q1", "best?", "openai", "recommended", 1),
+             _row("q2", "alt?", "openai", "mentioned", 3)]
+    diff = scoring.compare(before, after)
+    assert [g["question_id"] for g in diff["gained"]] == ["q1"]
+    assert [lost["question_id"] for lost in diff["lost"]] == ["q2"]
+
+
+# -------------------------------------------------------------------- engines
+
+def _mock(handler):
+    return lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.asyncio
+async def test_engine_adapters_parse_answers_and_citations(monkeypatch: pytest.MonkeyPatch):
+    for var in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "PERPLEXITY_API_KEY"):
+        monkeypatch.setenv(var, "test-key")
+    seen = {}
+
+    def openai(req: httpx.Request):
+        seen["openai"] = json.loads(req.content)
+        return httpx.Response(200, json={"model": "m", "output": [{"type": "message", "content": [
+            {"type": "output_text", "text": "Use Aether.",
+             "annotations": [{"type": "url_citation", "url": "https://aether.dev/", "title": "Aether"}]}]}]})
+
+    ans = await engines.OpenAIEngine(_mock(openai)).answer("best?", country="GB", language="en")
+    assert ans.text == "Use Aether." and ans.citations[0].domain == "aether.dev"
+    assert seen["openai"]["tools"][0]["user_location"]["country"] == "GB"
+
+    def anthropic(req: httpx.Request):
+        assert req.headers["x-api-key"] == "test-key"
+        return httpx.Response(200, json={"model": "m", "content": [
+            {"type": "text", "text": "Try Segment.", "citations": [{"url": "https://segment.com/x", "title": "S"}]}],
+            "usage": {"input_tokens": 3, "output_tokens": 4}})
+
+    ans = await engines.AnthropicEngine(_mock(anthropic)).answer("best?", country="US", language="en")
+    assert ans.citations[0].domain == "segment.com"
+
+    def perplexity(req: httpx.Request):
+        return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": "Mixpanel."}}],
+                                         "search_results": [{"url": "https://mixpanel.com", "title": "M"}]})
+
+    ans = await engines.PerplexityEngine(_mock(perplexity)).answer("best?", country="US", language="en")
+    assert ans.citations[0].domain == "mixpanel.com"
+
+    def limited(req: httpx.Request):
+        return httpx.Response(429)
+
+    with pytest.raises(engines.EngineError) as err:
+        await engines.GeminiEngine(_mock(limited)).answer("best?", country="US", language="en")
+    assert err.value.retryable and err.value.code
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_engine_refuses_without_calling(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert engines.configured("openai") is False and engines.readiness()["openai"]["configured"] is False
+
+    def boom(req):
+        raise AssertionError("no request without a key")
+
+    with pytest.raises(engines.EngineError):
+        await engines.OpenAIEngine(_mock(boom)).answer("q", country="US", language="en")
+
+
+# ---------------------------------------------------------------- site health
+
+def test_robots_rules_follow_rfc9309():
+    groups, sitemaps = site_health.parse_robots(
+        "User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nDisallow: /admin\nAllow: /admin/public\n"
+        "Sitemap: https://aether.dev/sitemap.xml\n")
+    assert not site_health.robots_allows(groups, "GPTBot", "/pricing")
+    assert site_health.robots_allows(groups, "ClaudeBot", "/pricing")
+    assert not site_health.robots_allows(groups, "ClaudeBot", "/admin/x")
+    assert site_health.robots_allows(groups, "ClaudeBot", "/admin/public")
+    assert sitemaps == ["https://aether.dev/sitemap.xml"]
+
+
+@pytest.mark.asyncio
+async def test_site_check_finds_crawler_blocks_js_shell_and_pricing():
+    body = "<html><body>" + "Aether observes customers and agents. " * 20 + "</body></html>"
+    shell = '<html><head><link rel="canonical" href="https://other.com/p"></head><body><div id="root"></div></body></html>'
+
+    async def fetch(url, headers):
+        ua = headers.get("User-Agent", "")
+        if url.endswith("/robots.txt"):
+            return site_health.Fetched(url, 200, {}, "User-agent: GPTBot\nDisallow: /\n")
+        if url.endswith("/pricing"):
+            return site_health.Fetched(url, 200, {}, shell)
+        if url.endswith("/llms.txt"):
+            return site_health.Fetched(url, 404, {}, "")
+        if url.endswith("/sitemap.xml"):
+            return site_health.Fetched(url, 200, {}, "<urlset></urlset>")
+        if "ClaudeBot" in ua:
+            return site_health.Fetched(url, 403, {"server": "cloudflare"}, "Just a moment...")
+        return site_health.Fetched(url, 200, {}, body)
+
+    report = await site_health.check_site("https://aether.dev", fetch=fetch, facts=[PRICE])
+    kinds = {(f["kind"], f.get("crawler")) for f in report["findings"]}
+    assert ("robots_blocks_ai_crawler", "GPTBot") in kinds
+    assert ("edge_blocks_ai_crawler", "ClaudeBot") in kinds
+    assert any(f["kind"] == "edge_blocks_ai_crawler" and f["cdn"] == "cloudflare" for f in report["findings"])
+    found = {f["kind"] for f in report["findings"]}
+    assert {"content_requires_javascript", "broken_canonical", "pricing_not_machine_readable",
+            "missing_llms_txt", "facts_missing_without_javascript"} <= found
+    assert "missing_sitemap" not in found
+
+
+def test_machine_readable_price_detection():
+    html = ('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"499",'
+            '"priceCurrency":"USD"}}</script>')
+    assert site_health.has_machine_readable_price(site_health.json_ld(html))
+    assert not site_health.has_machine_readable_price([{"@type": "Organization"}])
+
+
+# -------------------------------------------------------------------- sources
+
+@pytest.mark.asyncio
+async def test_sources_store_secrets_in_the_broker_and_parse_responses():
+    stored = {}
+
+    class Broker:
+        def provider_ref(self, tenant, key):
+            return f"provider:{tenant}:{key}"
+
+        async def store(self, tenant, ref, cred):
+            stored[ref] = cred
+
+        async def reveal(self, tenant, ref):
+            return stored.get(ref)
+
+        async def delete(self, tenant, ref):
+            return stored.pop(ref, None) is not None
+
+    def handler(req: httpx.Request):
+        if "GetUserSites" in str(req.url):
+            return httpx.Response(200, json={"d": [{"Url": "https://aether.dev"}]})
+        if "GetQueryStats" in str(req.url):
+            return httpx.Response(200, json={"d": [{"Query": "agent analytics", "Clicks": 3, "Impressions": 40}]})
+        return httpx.Response(200, json={"d": [{"Url": "https://aether.dev/x", "Issues": 2, "HttpCode": 404}]})
+
+    svc = sources.SourceService(broker=Broker(), client_factory=_mock(handler))
+    with pytest.raises(sources.SourceError):
+        await svc.connect("t", "bing_webmaster", {"api_key": "sk-secret-value"}, {})
+    row = await svc.connect("t", "bing_webmaster", {"api_key": "sk-secret-value"}, {"site_url": "https://aether.dev"})
+    assert row["connected"] and "sk-secret-value" not in json.dumps(row)
+    assert list(stored) == ["provider:t:ai_visibility:bing_webmaster"]
+    pulled = await svc.pull("t", "bing_webmaster")
+    assert pulled["snapshot"]["queries"][0]["query"] == "agent analytics"
+    assert pulled["snapshot"]["crawl_issues"][0]["http"] == 404
+    assert await svc.disconnect("t", "bing_webmaster") and not stored
+    with pytest.raises(sources.SourceError):
+        await svc.connect("t", "dataforseo", {"username": "u", "token": "p"}, {})
+
+
+@pytest.mark.asyncio
+async def test_semrush_csv_and_posthog_hogql_are_parsed():
+    def semrush(req):
+        return httpx.Response(200, text="ascore;total;domains_num\n55;1200;300\n")
+
+    out = await sources.SemrushClient({"api_key": "k"}, {}, client_factory=_mock(semrush)).pull(domains=("g2.com",))
+    assert out["domains"]["g2.com"] == {"authority": 55.0, "backlinks": 1200.0, "referring_domains": 300.0}
+    seen = {}
+
+    def posthog(req):
+        seen["q"] = json.loads(req.content)["query"]["query"]
+        return httpx.Response(200, json={"results": [["chatgpt.com", 12, 2, 1]]})
+
+    out = await sources.PostHogClient({"api_key": "k"}, {"project_id": "1", "signup_event": "it's"},
+                                      client_factory=_mock(posthog)).pull(days=7)
+    assert out["rows"][0] == {"referrer": "chatgpt.com", "visitors": 12, "signups": 2, "demos": 1}
+    assert "'it\\'s'" in seen["q"] and "INTERVAL 7 DAY" in seen["q"]
+
+
+# -------------------------------------------------------------------- harness
+
+@pytest.mark.asyncio
+async def test_harness_docs_probe_catches_wrong_package_deprecated_api_and_auth():
+    task = harness.HarnessTask.from_dict({"task_id": "t1", "product": "Aether", "ecosystem": "npm",
+                                          "package": "@olympuslabs/aether-access-kit",
+                                          "docs_url": "https://docs.aether.dev/llms.txt", "real_task": "send an event",
+                                          "deprecated_symbols": ["track"], "auth_env": "AETHER_API_KEY"})
+    bad = "```bash\nnpm install aether-sdk@1.0.0\n```\n```js\naether.track('x')\n```"
+    steps = await harness.docs_probe(task, bad, latest="3.2.0")
+    failures = {s.step: s.failure for s in steps if not s.ok}
+    assert failures == {"install": "wrong_package_name", "authenticate": "auth_instructions_unclear",
+                        "first_call": "deprecated_api"}
+    from intelligence.ai_visibility.seed import DOCS_LLMS_TXT
+    good = await harness.DeterministicAgent({task.docs_url: DOCS_LLMS_TXT}, latest="3.2.0").run(task)
+    summary = harness.summarise("deterministic", task, good)
+    assert summary["certified"], summary["failures"]
+    assert harness.classify_failure("install", "npm ERR! 404 Not Found") == "wrong_package_name"
+    with pytest.raises(ContractError):
+        harness.record_transcript([{"step": "teleport", "ok": True}])
+
+
+# ---------------------------------------------------------------------- fixes
+
+@pytest.mark.asyncio
+async def test_gaps_are_priced_and_fixes_follow_the_review_state_machine():
+    rows = [_row("q1", "What is the best CDP?", "openai", "mentioned", 2, others=[("Segment", "recommended")]),
+            _row("q1", "What is the best CDP?", "anthropic", "absent", others=[("Segment", "recommended")]),
+            _row("q2", "Which tool for agents?", "openai", "absent")]
+    site = {"findings": [{"kind": "robots_blocks_ai_crawler", "severity": "high", "url": "https://aether.dev/robots.txt",
+                          "detail": "GPTBot is disallowed", "crawler": "GPTBot"}]}
+    gaps = find_gaps(rows, own=OWN, site=site)
+    kinds = [g["kind"] for g in gaps]
+    assert kinds[0] in ("crawler_blocked", "not_recommended")
+    assert {"not_recommended", "no_one_recommended", "crawler_blocked"} <= set(kinds)
+    q1 = next(g for g in gaps if g.get("question_id") == "q1")
+    assert q1["evidence"]["recommended_instead"] == ["Segment"] and q1["evidence"]["lost_answers"] == 2
+
+    svc = FixService(model_id="")
+    fix = await svc.draft("t", q1, own=OWN, facts={"Growth plan": "$499/month"}, actor="u")
+    assert fix["state"] == "draft" and fix["method"] == "template" and "Segment" in fix["body"]
+    with pytest.raises(ContractError):
+        await svc.transition("t", fix["fix_id"], "shipped", actor="u")
+    await svc.transition("t", fix["fix_id"], "approved", actor="u")
+    await svc.transition("t", fix["fix_id"], "shipped", actor="u")
+    won = [_row("q1", "What is the best CDP?", "openai", "recommended", 1)]
+    changed = await svc.verify("t", won)
+    assert [c["state"] for c in changed] == ["verified"]
+    lost = await svc.verify("t", [_row("q1", "What is the best CDP?", "openai", "absent")])
+    assert [c["state"] for c in lost] == ["regressed"]
+    assert TRANSITIONS["rejected"] == set()
+
+
+@pytest.mark.asyncio
+async def test_model_draft_falls_back_to_template_when_model_unavailable():
+    async def unavailable(tenant, model, prompt):
+        raise ContractError("draft_model_unavailable:model_not_entitled")
+
+    gap = {"gap_id": "g", "kind": "wrong_claim", "fix_kind": "fact_correction", "title": "wrong price",
+           "impact": 1.0, "evidence": {"kind": "price", "expected": "$499", "examples": ["$299"]}}
+    fix = await FixService(model_id="some-model", drafter=unavailable).draft("t", gap, own=OWN, facts={})
+    assert fix["method"] == "template" and "$499" in fix["body"]
+
+
+# ------------------------------------------------------------------ referrals
+
+@pytest.mark.asyncio
+async def test_ai_referrals_count_visitors_conversions_and_revenue(monkeypatch: pytest.MonkeyPatch):
+    from journeys.measurement.repositories import touchpoint_repo
+    from intelligence.ai_visibility.referrals import ai_referrals
+
+    repo = touchpoint_repo.TouchpointRepository()
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repo, "_pool", no_pool)
+    store = {}
+    monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    now = "2099-01-01T00:00:00+00:00"
+    rows = [
+        {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt", "landing_url": "https://aether.dev/a"},
+        {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt", "is_conversion": True,
+         "revenue_usd": 499.0, "landing_url": "https://aether.dev/pricing"},
+        {"anonymous_id": "a2", "ai_provider": "perplexity", "ai_product": "perplexity"},
+        {"anonymous_id": "a3", "source_class": "organic_search"},
+        {"profile_id": "p9", "tenant_id": "other"},
+    ]
+    for i, r in enumerate(rows):
+        store[f"t{i}"] = {"tenant_id": "t", "source_class": "ai_referral", "occurred_at": now, **r}
+    out = await ai_referrals("t", days=7, touchpoints=repo)
+    totals = out["first_party"]["totals"]
+    assert totals == {"visitors": 2, "touchpoints": 3, "converters": 1, "conversions": 1, "revenue_usd": 499.0}
+    assert out["first_party"]["by_engine"][0]["provider"] == "openai"
+    assert out["conversion_rate"] == 0.5 and out["value_per_visitor_usd"] == 249.5
+
+
+@pytest.mark.asyncio
+async def test_dsr_plane_removes_questions_mined_from_the_subject():
+    from governance.consent import erasure_planes
+    from intelligence.ai_visibility.store import QuestionSetRepository
+
+    doc = questions.QuestionSet.from_dict({
+        "tenant_id": "t", "set_id": "s", "name": "n", "brands": [OWN.to_dict()],
+        "questions": [{"text": "Which CDP tracks agents?", "source_ref": "user-7", "origin": "support_ticket"},
+                      {"text": "What is the best CDP?"}]}).to_dict()
+    await QuestionSetRepository().save("t", doc, expected_revision=None)
+    receipts = await erasure_planes.erase_ai_visibility_plane(erasure_planes.ErasureSubject("t", "user-7"))
+    assert receipts[erasure_planes.AI_VISIBILITY_COMPONENT].records_impacted == 1
+    left = (await QuestionSetRepository().get("t", "s"))["questions"]
+    assert [q["text"] for q in left] == ["What is the best CDP?"]

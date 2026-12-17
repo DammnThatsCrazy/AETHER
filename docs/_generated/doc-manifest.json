@@ -2251,6 +2251,20 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/decisions/ADR-013-measurement-probes.md",
+      "title": "ADR-013: Measurement Probes",
+      "slug": "decisions/adr-013-measurement-probes",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/decisions/agent-behavior/ADR-AB-001-bounded-intelligence-domain.md",
       "title": "ADR-AB-001: Agent behavior is a bounded intelligence domain, not a platform",
       "slug": "decisions/agent-behavior/adr-ab-001-bounded-intelligence-domain",
@@ -2422,6 +2436,21 @@
       "estimated_read_minutes": 8,
       "toc_depth": 3,
       "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
+      "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
+      "slug": "plans/ai-visibility-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
     },
     {
       "path": "docs/architecture/plans/COMMUNICATION_360_PHASES.md",

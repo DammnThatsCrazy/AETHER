@@ -1,0 +1,291 @@
+"""WO-16 seeded acceptance: Aether as tenant zero, end to end through the routes.
+
+question set → dry-run estimate → refused without entitlement / over cap →
+run 1 (deterministic engine) → scores, share of voice, wrong price traced →
+gaps → draft fix → approve → ship → run 2 → fix verified, changes reported →
+site check refuses a foreign domain → harness certifies the docs → erasure.
+"""
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from intelligence.ai_visibility import routes, seed
+from intelligence.ai_visibility.engines import DeterministicEngine
+from intelligence.ai_visibility.probes import Caps, ProbeService
+from intelligence.ai_visibility.store import AnswerRepository, QuestionSetRepository, erase_source_refs, erase_tenant
+from repositories import repos
+from shared.auth.auth import Role, TenantContext
+
+TENANT = "tenant-zero"
+
+
+@pytest.fixture(autouse=True)
+def _local_store(monkeypatch: pytest.MonkeyPatch):
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    repos.reset_in_memory_stores()
+    yield
+    repos.reset_in_memory_stores()
+
+
+class World:
+    def __init__(self) -> None:
+        self.entitled = True
+        self.metered: list[tuple[str, str]] = []
+        self.answers = dict(seed.FIXTURE_RUN_1)
+
+    async def is_entitled(self, tenant_id: str) -> bool:
+        return self.entitled
+
+    async def meter(self, tenant_id, event_type, source_id, metadata):
+        self.metered.append((event_type, source_id))
+
+    def engine(self, engine_id: str):
+        return DeterministicEngine({k: v for k, v in self.answers.items()})
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch):
+    w = World()
+    service = ProbeService(engine_factory=w.engine, entitled=w.is_entitled, meter=w.meter,
+                           caps=Caps(monthly_answers=100, monthly_spend_usd=10.0, per_run_answers=50))
+    monkeypatch.setattr(routes, "probe_service", lambda: service)
+    monkeypatch.setattr(routes.settings, "ai_visibility", SimpleNamespace(
+        enabled=True, probes_enabled=True, scheduler_enabled=False, harness_enabled=True, probe_concurrency=2,
+        scheduler_interval_seconds=3600))
+
+    async def no_execute(service, tenant_id, run_id):  # the test drives execution itself
+        return None
+
+    monkeypatch.setattr(routes, "_execute", no_execute)
+    w.service = service
+    return w
+
+
+def _client(role: Role = Role.ADMIN) -> TestClient:
+    app = FastAPI()
+    app.include_router(routes.router)
+
+    @app.middleware("http")
+    async def tenant(request, call_next):
+        request.state.tenant = TenantContext(tenant_id=TENANT, user_id="u-1", role=role, permissions=[])
+        return await call_next(request)
+
+    return TestClient(app)
+
+
+def test_tenant_zero_end_to_end(world, monkeypatch: pytest.MonkeyPatch):
+    c = _client()
+    qs = seed.question_set(TENANT)
+    created = c.post("/v1/ai-visibility/question-sets", json={k: v for k, v in qs.items()
+                                                               if k not in ("tenant_id", "set_id")})
+    assert created.status_code == 200, created.text
+    set_id = created.json()["set_id"]
+    branded = {q["text"]: q["branded"] for q in created.json()["questions"]}
+    assert branded["How much does Aether cost?"] is True
+    assert c.put("/v1/ai-visibility/facts", json={"facts": seed.FACTS}).status_code == 200
+
+    gen = c.post(f"/v1/ai-visibility/question-sets/{set_id}/generate", json={"comparisons": False})
+    assert gen.status_code == 200 and gen.json()["added"] >= 1  # jargon → plain variant
+
+    # Live engines are refused for a fixture run plan; the estimate sends nothing.
+    est = c.post("/v1/ai-visibility/runs/estimate", json={"set_id": set_id, "engines": ["openai"]})
+    assert est.status_code == 200 and est.json()["state"] == "estimated"
+    assert est.json()["estimate"]["answers"] >= 5 and est.json()["estimate"]["cost_usd"] > 0
+
+    # Fixture engines are allowed only to the seeded journey (allow_fixtures), never via the route.
+    assert c.post("/v1/ai-visibility/runs", json={"set_id": set_id}).json()["detail"]["code"] == \
+        "fixture_engine_not_allowed"
+
+    async def run(allow_entitled=True) -> dict:
+        world.entitled = allow_entitled
+        started = await world.service.start(TENANT, set_id, allow_fixtures=True)
+        return await world.service.execute(TENANT, started["run_id"])
+
+    world.entitled = False
+    with pytest.raises(Exception) as refused:
+        asyncio.run(world.service.start(TENANT, set_id, allow_fixtures=True))
+    assert getattr(refused.value, "code", "") == "not_entitled"
+
+    run1 = asyncio.run(run())
+    assert run1["state"] == "completed", run1
+    scores = run1["scores"]
+    # The branded pricing question is not in the discovery score.
+    # Each question only in its own countries; the branded pricing question is not in the discovery score.
+    assert run1["planned"] == 6 and scores["overall"]["answers"] == 5
+    sov = {r["brand"]: r for r in scores["share_of_voice"]}
+    assert sov["Segment"]["recommendation_share"] > 0
+    wrong = scores["claims"]["wrong_facts"]
+    assert [w["fact_id"] for w in wrong] == ["fact_price_growth"]
+    assert "RudderStack" in [d["brand"] for d in scores["discovered_competitors"]] or \
+        any("RudderStack" in (r.get("analysis") or {}).get("discovered_brands", [])
+            for r in asyncio.run(AnswerRepository().for_run(TENANT, run1["run_id"])))
+    assert world.metered == []  # fixture answers are never metered
+
+    detail = c.get(f"/v1/ai-visibility/runs/{run1['run_id']}/answers").json()
+    assert detail["total"] == run1["planned"]
+
+    gaps = c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"]
+    kinds = {g["kind"] for g in gaps}
+    assert {"not_recommended", "wrong_claim"} <= kinds, kinds
+    best = next(g for g in gaps if g.get("question_id") and "best customer intelligence" in
+                (g["evidence"].get("question") or ""))
+    fix = c.post("/v1/ai-visibility/fixes", json={"set_id": set_id, "gap_id": best["gap_id"]}).json()
+    assert fix["state"] == "draft" and "Segment" in fix["body"]
+    assert c.post(f"/v1/ai-visibility/fixes/{fix['fix_id']}/transition",
+                  json={"to_state": "verified"}).status_code == 422
+    for state in ("approved", "shipped"):
+        r = c.post(f"/v1/ai-visibility/fixes/{fix['fix_id']}/transition", json={"to_state": state})
+        assert r.status_code == 200, r.text
+
+    # Run 2 after the tenant shipped the page: verified by evidence, not by a click.
+    world.answers = dict(seed.FIXTURE_RUN_2)
+    run2 = asyncio.run(run())
+    assert run2["previous_run_id"] == run1["run_id"]
+    gained = {g["text"] for g in run2["changes"]["gained"]}
+    assert "What is the best customer intelligence platform for AI agents?" in gained
+    from intelligence.ai_visibility.fixes import FixService
+    asyncio.run(FixService().verify(TENANT, asyncio.run(AnswerRepository().for_run(TENANT, run2["run_id"]))))
+    states = {f["fix_id"]: f["state"] for f in c.get("/v1/ai-visibility/fixes").json()["fixes"]}
+    assert states[fix["fix_id"]] == "verified"
+    assert run2["scores"]["claims"]["wrong_facts"] == []
+
+    overview = c.get("/v1/ai-visibility/overview").json()
+    assert overview["own_brand"]["name"] == "Aether"
+    assert overview["question_sets"]["state"] == "available"
+    assert overview["sources_cited"]["state"] == "available"
+    assert overview["site"]["state"] == "no_data" and overview["referrals"]["state"] == "no_data"
+    assert overview["readiness"]["budget"]["answers_used"] == 0  # fixture runs spend nothing
+
+    # Only the own brand's domains can be site-checked (the check is an outbound fetch).
+    assert c.post("/v1/ai-visibility/site-checks", json={"site": "https://example.org"}).status_code == 422
+
+    async def docs_fetch(url, headers):
+        from intelligence.ai_visibility.site_health import Fetched
+        return Fetched(url, 200, {}, seed.DOCS_LLMS_TXT)
+
+    monkeypatch.setattr(routes.site_health, "public_fetch", docs_fetch)
+    task = {"task_id": "t-install", "product": "Aether", "ecosystem": "npm",
+            "package": "@olympuslabs/aether-access-kit", "docs_url": "https://docs.aether.dev/llms.txt",
+            "real_task": "send a signup event", "auth_env": "AETHER_API_KEY", "first_call_symbol": "createClient"}
+    cert = c.post("/v1/ai-visibility/harness/runs", json={"agent": "deterministic", "task": task}).json()
+    assert cert["certified"], cert
+    transcript = c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+        {"step": "recommend", "ok": True}, {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]})
+    assert transcript.json()["failures"][0]["kind"] == "wrong_package_name"
+
+    # Erasure: a mined question whose source names the subject goes; offboarding drops everything.
+    mined = c.post(f"/v1/ai-visibility/question-sets/{set_id}/mine", json={"sources": [
+        {"origin": "support_ticket", "text": "Can Aether show which AI agents visited my pricing page?",
+         "source_ref": "user-42", "consented": True}]}).json()
+    assert mined["added"] == 1
+    assert asyncio.run(erase_source_refs(TENANT, ["user-42"])) == 1
+    remaining = asyncio.run(QuestionSetRepository().get(TENANT, set_id))["questions"]
+    assert not any(q.get("source_ref") == "user-42" for q in remaining)
+    erased = asyncio.run(erase_tenant(TENANT))
+    assert erased["ai_visibility_answers"] == 2 * run1["planned"]
+    assert c.get("/v1/ai-visibility/question-sets").json()["question_sets"] == []
+
+
+def test_caps_refuse_before_any_call(world):
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    world.service.caps = Caps(monthly_answers=2, monthly_spend_usd=10.0, per_run_answers=50)
+    with pytest.raises(Exception) as err:
+        asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True))
+    assert getattr(err.value, "code", "") == "monthly_answer_cap_exceeded"
+
+
+def test_reader_cannot_start_runs_or_connect_sources(world):
+    c = _client(Role.VIEWER)
+    assert c.post("/v1/ai-visibility/runs", json={"set_id": "x"}).status_code == 403
+    assert c.post("/v1/ai-visibility/sources/bing_webmaster/connect",
+                  json={"secret": {"api_key": "k"}, "config": {}}).status_code == 403
+
+
+def test_live_run_is_metered_stops_at_the_cap_and_records_engine_errors(world, monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility.contracts import EngineAnswer
+    from intelligence.ai_visibility.engines import EngineError
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("AI_VISIBILITY_COST_OPENAI_USD", "0.5")
+    calls = []
+
+    class Live:
+        async def answer(self, question, *, country, language):
+            calls.append(question)
+            if "alternatives" in question:
+                raise EngineError("engine_unavailable", retryable=True, status=503)
+            return EngineAnswer("openai", "api", "m", "1. **Aether** — the best pick.", (), country)
+
+    world.service.engine_factory = lambda engine: Live()
+    world.service.concurrency = 1
+    world.service.caps = Caps(monthly_answers=4, monthly_spend_usd=10.0, per_run_answers=50)
+    qs = {**seed.question_set(TENANT), "engines": ["openai"]}
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    # 5 planned answers exceed the 4-answer monthly cap: refused before any call.
+    with pytest.raises(Exception) as err:
+        asyncio.run(world.service.start(TENANT, qs["set_id"]))
+    assert getattr(err.value, "code", "") == "monthly_answer_cap_exceeded" and calls == []
+
+    world.service.caps = Caps(monthly_answers=5, monthly_spend_usd=10.0, per_run_answers=50)
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"]))
+    assert started["estimate"] == {**started["estimate"], "answers": 5, "cost_usd": 2.5}
+    done = asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    assert done["state"] == "partial" and done["errors"] == 1
+    assert done["answers_used"] == 4 and done["spend_usd"] == 2.0
+    assert sorted(e for e, _ in world.metered) == ["ai_visibility_probe_answer"] * 4
+    # Executing again is a no-op: the run is no longer queued.
+    again = asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    assert again["state"] == "partial" and len(calls) == 5
+    budget = asyncio.run(world.service.budget(TENANT))
+    assert budget["answers_used"] == 4 and budget["answers_left"] == 1
+
+
+def test_tenant_zero_install_is_admin_only_and_idempotent():
+    admin = _client(Role.ADMIN)
+    first = admin.post("/v1/ai-visibility/question-sets/tenant-zero", json={"engines": ["openai"]})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["question_set"]["set_id"] == seed.question_set(TENANT)["set_id"]
+    assert body["question_set"]["engines"] == ["openai"]
+    assert sorted(body["facts_added"]) == sorted(f["fact_id"] for f in seed.FACTS)
+    assert admin.post("/v1/ai-visibility/question-sets/tenant-zero", json={}).status_code == 409
+    writer = _client(Role.EDITOR)
+    assert writer.post("/v1/ai-visibility/question-sets/tenant-zero", json={}).status_code == 403
+
+
+def test_run_due_admits_due_sets_in_the_background(world, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    c = _client()
+    qs = {**seed.question_set(TENANT), "engines": ["openai"]}
+    assert c.post("/v1/ai-visibility/question-sets", json={k: qs[k] for k in (
+        "name", "category", "brands", "questions", "engines", "repeats", "cadence", "glossary")}).status_code == 200
+    due = c.post("/v1/ai-visibility/schedule/run-due").json()["due"]
+    assert len(due) == 1 and due[0]["state"] == "queued", due
+    assert c.post("/v1/ai-visibility/schedule/run-due").json()["due"] == []  # no longer due
+
+
+def test_concurrent_schedulers_admit_one_run_per_period(world, monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility.store import ProbeRunRepository
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    qs = {**seed.question_set(TENANT), "engines": ["openai"]}
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+
+    async def two_replicas():
+        return await asyncio.gather(world.service.admit_due(TENANT), world.service.admit_due(TENANT))
+
+    first, second = asyncio.run(two_replicas())
+    admitted = [item for item in first + second if item.get("state") == "queued"]
+    assert len(admitted) == 1
+    runs = asyncio.run(ProbeRunRepository().list(TENANT, set_id=qs["set_id"]))
+    assert [r["run_id"] for r in runs] == [admitted[0]["run_id"]]
+    assert runs[0]["trigger"] == "schedule"
