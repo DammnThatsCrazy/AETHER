@@ -354,7 +354,15 @@ async def test_harness_docs_probe_catches_wrong_package_deprecated_api_and_auth(
     from intelligence.ai_visibility.seed import DOCS_LLMS_TXT
     good = await harness.DeterministicAgent({task.docs_url: DOCS_LLMS_TXT}, latest="3.2.0").run(task)
     summary = harness.summarise("deterministic", task, good)
-    assert summary["certified"], summary["failures"]
+    # Reading the docs proves the docs, not an install: no real task ran.
+    assert summary["docs_ready"] and not summary["failures"], summary
+    assert not summary["certified"] and summary["missing_steps"] == ["real_task", "verify"]
+    assert summary["furthest_step"] == "real_task"
+    assert not harness.summarise("claude_code", task, [])["certified"]
+    partial = harness.record_transcript([{"step": s, "ok": True} for s in ("discover_docs", "install")])
+    assert not harness.summarise("claude_code", task, partial)["certified"]
+    full = harness.record_transcript([{"step": s, "ok": True} for s in harness.REQUIRED_STEPS])
+    assert harness.summarise("claude_code", task, full)["certified"]
     assert harness.classify_failure("install", "npm ERR! 404 Not Found") == "wrong_package_name"
     with pytest.raises(ContractError):
         harness.record_transcript([{"step": "teleport", "ok": True}])
@@ -514,3 +522,29 @@ async def test_dsr_plane_erases_answers_that_copied_a_mined_question():
     assert receipts[erasure_planes.AI_VISIBILITY_COMPONENT].records_impacted == 1
     assert [a["record_id"] for a in await answers.for_run("t", "r")] == ["aa_2"]
     assert len(await answers.for_run("t2", "r")) == 1
+
+
+@pytest.mark.asyncio
+async def test_posthog_only_dials_posthog_cloud():
+    hit = []
+
+    def handler(req: httpx.Request):
+        hit.append(str(req.url))
+        return httpx.Response(200, json={"results": [[1]]})
+
+    def client(host, project="1"):
+        return sources.PostHogClient({"api_key": "phx"}, {"host": host, "project_id": project},
+                                     client_factory=_mock(handler))
+
+    for bad in ("https://169.254.169.254", "https://internal.svc.local", "http://us.posthog.com",
+                "https://us.posthog.com.evil.example", "https://us.posthog.com:8443", "https://user@us.posthog.com",
+                "https://us.posthog.com/redirect"):
+        with pytest.raises(sources.SourceError) as err:
+            await client(bad).test()
+        assert err.value.code == "posthog_host_not_allowed", bad
+    with pytest.raises(sources.SourceError) as err:
+        await client("https://eu.posthog.com", project="../../admin").test()
+    assert err.value.code == "posthog_project_id_invalid"
+    assert hit == []
+    assert (await client("https://eu.posthog.com/").test())["ok"]
+    assert hit == ["https://eu.posthog.com/api/projects/1/query/"]

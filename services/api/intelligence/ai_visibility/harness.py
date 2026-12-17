@@ -12,11 +12,15 @@ Three ways a run is produced, all stored the same way:
   the package registry, deprecated APIs in code examples, agent-readable auth
   instructions.
 * ``DeterministicAgent`` — a scripted agent that follows the docs literally;
-  it runs in CI and in seeded journeys, so every release re-certifies.
+  it runs in CI and in seeded journeys, so every release re-checks the docs.
 * ``record_transcript`` — results reported by a real agent run (Claude Code,
   Cursor, Codex CLI, Gemini CLI, Copilot agent) in the tenant's own CI, posted
   as step outcomes and classified into failure kinds here. Aether never runs a
   coding agent against a tenant's systems.
+
+The first two read docs only, so at best they make a run ``docs_ready``. A run
+is ``certified`` only when every step from ``discover_docs`` to ``verify`` was
+reported and passed, which takes a real agent transcript.
 """
 from __future__ import annotations
 
@@ -178,11 +182,8 @@ class DeterministicAgent:
             return self.latest
 
         steps.extend(await docs_probe(task, text, latest=self.latest, registry=fixed_registry))
-        prior_ok = all(s.ok for s in steps)
-        steps.append(StepResult("real_task", prior_ok, task.real_task if prior_ok else "blocked by an earlier step",
-                                None if prior_ok else "task_failed"))
-        steps.append(StepResult("verify", prior_ok, "task output verified" if prior_ok else "not verified",
-                                None if prior_ok else "task_failed"))
+        # It reads the docs; it never performs the real task, so it reports no
+        # ``real_task`` or ``verify`` step and cannot certify on its own.
         return steps
 
 
@@ -221,15 +222,27 @@ def record_transcript(steps: Iterable[dict[str, Any]]) -> list[StepResult]:
     return out
 
 
+# Every step from finding the docs to verifying the task output must pass for
+# certification; ``recommend`` (did the agent pick the product) is reported
+# but not required. The static docs steps alone make a run ``docs_ready``.
+REQUIRED_STEPS = tuple(s for s in HARNESS_STEPS if s != "recommend")
+DOCS_STEPS = ("discover_docs", "install", "authenticate", "first_call")
+
+
 def summarise(agent: str, task: HarnessTask, steps: list[StepResult]) -> dict[str, Any]:
     if agent not in HARNESS_AGENTS:
         raise ContractError(f"unknown agent {agent!r}")
     order = {s: i for i, s in enumerate(HARNESS_STEPS)}
     steps = sorted(steps, key=lambda s: order.get(s.step, 99))
     failures = [{"step": s.step, "kind": s.failure, "detail": s.detail} for s in steps if not s.ok]
-    reached = next((s.step for s in steps if not s.ok), "verify")
+    passed = {s.step for s in steps if s.ok}
+    missing = [s for s in REQUIRED_STEPS if s not in {x.step for x in steps}]
+    first_gap = next((s for s in REQUIRED_STEPS if s not in passed), None)
     return {"agent": agent, "task": task.to_dict(), "steps": [s.to_dict() for s in steps], "failures": failures,
-            "certified": not failures, "furthest_step": reached}
+            "missing_steps": missing,
+            "certified": not failures and not missing,
+            "docs_ready": not failures and all(s in passed for s in DOCS_STEPS),
+            "furthest_step": first_gap or "verify"}
 
 
 class HarnessService:

@@ -125,7 +125,7 @@ credentials or runs, after approval), **later** (a named later phase).
 
 | Item | Component | Status |
 |---|---|---|
-| Coding agents install the SDK from the docs | `harness.py`: docs probe (install commands vs registry versions), transcript certification, failure classes | built |
+| Coding agents install the SDK from the docs | `harness.py`: docs probe (install commands vs registry versions), transcript certification (only a full run through `real_task` and `verify` certifies; docs-only runs report `docs_ready`), failure classes | built |
 | Live agent runs on a tenant's docs | Recorded transcripts from the tenant's own runs; Aether does not run agents (ADR-013) | built |
 | Formal provider-plugin certification for agents | Later phase, with the AX certification programme | later |
 
@@ -138,7 +138,7 @@ credentials or runs, after approval), **later** (a named later phase).
 | Ahrefs, Semrush | `sources.py` (authority) | built; tenant keys |
 | GA4, PostHog | `sources.py` and `referrals.py` | built; tenant keys |
 | Search Console, Bing Webmaster | `sources.py` | built; tenant keys |
-| Prompt and answer storage | `store.py` (8 tables in `storage_policies.yaml`, DSR plane) | built |
+| Prompt and answer storage | `store.py` (9 tables in `storage_policies.yaml`, DSR plane) | built |
 
 ## Surfaces
 

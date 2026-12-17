@@ -8,6 +8,7 @@
 * ``ai_visibility_source_snapshots`` — the latest pull from each connected source.
 * ``ai_visibility_fixes`` — drafted fixes and their review history.
 * ``ai_visibility_harness_runs`` — coding-agent install certification runs.
+* ``ai_visibility_budget_ledger`` — answers and spend reserved or used per tenant per month.
 
 Every table is erased by the ``ai_visibility_records`` component. Mined
 questions keep only redacted text and an opaque ``source_ref``.
@@ -30,6 +31,7 @@ TABLES = (
     "ai_visibility_source_snapshots",
     "ai_visibility_fixes",
     "ai_visibility_harness_runs",
+    "ai_visibility_budget_ledger",
 )
 
 
@@ -104,17 +106,6 @@ class ProbeRunRepository(_TenantRepo):
     def __init__(self) -> None:
         super().__init__("ai_visibility_probe_runs")
 
-    async def month_usage(self, tenant_id: str, month: str) -> tuple[int, float]:
-        """Answers and spend (USD) the tenant's runs used in ``month`` (YYYY-MM)."""
-        rows = await self.find_many({"tenant_id": tenant_id}, limit=5000)
-        answers, spend = 0, 0.0
-        for r in rows:
-            if str(r.get("requested_at") or r.get("created_at") or "")[:7] != month or r.get("state") == "refused":
-                continue
-            answers += int(r.get("answers_used") or 0)
-            spend += float(r.get("spend_usd") or 0.0)
-        return answers, round(spend, 4)
-
 
 class AnswerRepository(_TenantRepo):
     def __init__(self) -> None:
@@ -155,8 +146,55 @@ class HarnessRunRepository(_TenantRepo):
         super().__init__("ai_visibility_harness_runs")
 
 
+class BudgetCapExceeded(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class BudgetLedgerRepository(_TenantRepo):
+    """One row per tenant per month: answers and spend reserved or used.
+
+    Every change is a compare-and-swap on ``revision``, so runs admitted at
+    the same time (on one process or many) can never reserve more than the
+    caps between them.
+    """
+
+    ATTEMPTS = 50
+
+    def __init__(self) -> None:
+        super().__init__("ai_visibility_budget_ledger")
+
+    async def usage(self, tenant_id: str, month: str) -> tuple[int, float]:
+        row = await self.get(tenant_id, month)
+        return (int(row.get("answers") or 0), round(float(row.get("spend_usd") or 0.0), 4)) if row else (0, 0.0)
+
+    async def adjust(self, tenant_id: str, month: str, answers: int, spend_usd: float, *,
+                     answer_cap: Optional[int] = None, spend_cap_usd: Optional[float] = None) -> tuple[int, float]:
+        """Add (or, with negative values, return) answers and spend. Raises ``BudgetCapExceeded``."""
+        for _ in range(self.ATTEMPTS):
+            row = await self.get(tenant_id, month)
+            if row is None:
+                await self.insert_if_absent(month, {"tenant_id": tenant_id, "month": month, "answers": 0,
+                                                    "spend_usd": 0.0, "revision": 0}, tenant_id)
+                continue
+            new_answers = max(0, int(row.get("answers") or 0) + int(answers))
+            new_spend = round(max(0.0, float(row.get("spend_usd") or 0.0) + float(spend_usd)), 6)
+            if answers > 0 and answer_cap is not None and new_answers > answer_cap:
+                raise BudgetCapExceeded("monthly_answer_cap_exceeded")
+            if spend_usd > 0 and spend_cap_usd is not None and new_spend > spend_cap_usd + 1e-9:
+                raise BudgetCapExceeded("monthly_spend_cap_exceeded")
+            rev = int(row.get("revision") or 0)
+            if await self.replace_if_matches(month, {**row, "tenant_id": tenant_id, "answers": new_answers,
+                                                     "spend_usd": new_spend, "revision": rev + 1,
+                                                     "updated_at": now_iso()}, tenant_id, {"revision": rev}):
+                return new_answers, round(new_spend, 4)
+        raise RuntimeError("ai visibility budget ledger is contended; retry")
+
+
 REPOSITORIES = (QuestionSetRepository, BrandFactRepository, ProbeRunRepository, AnswerRepository,
-                SiteCheckRepository, SourceSnapshotRepository, FixRepository, HarnessRunRepository)
+                SiteCheckRepository, SourceSnapshotRepository, FixRepository, HarnessRunRepository,
+                BudgetLedgerRepository)
 
 
 async def erase_tenant(tenant_id: str) -> dict[str, int]:
@@ -196,6 +234,6 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     return removed
 
 
-__all__ = ["AnswerRepository", "BrandFactRepository", "FixRepository", "HarnessRunRepository",
+__all__ = ["AnswerRepository", "BrandFactRepository", "BudgetCapExceeded", "BudgetLedgerRepository", "FixRepository", "HarnessRunRepository",
            "ProbeRunRepository", "QuestionSetRepository", "REPOSITORIES", "SiteCheckRepository",
            "SourceSnapshotRepository", "TABLES", "erase_source_refs", "erase_tenant", "now_iso"]

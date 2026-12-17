@@ -32,7 +32,7 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:8309fb042f95dad51d1745569d9fe8cb2b40af6f4f796903cf1beb23db337b66"
+  "config/storage_policies.yaml": "sha256:d3f6ab13e1687250f056c2b93a4b801c3f739f61fcd75e559161b935efdd337a"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:c726aa04c76cf0669fed53e1cd8b852e5e79eee73733e98c49eda78db93ed1c7"
   "services/api/main.py": "sha256:8d40129f7830f72c077c63884ab9ae3ed65b6da7156f4b67b2a99dd5af7c5f65"

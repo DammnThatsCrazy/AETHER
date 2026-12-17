@@ -176,7 +176,11 @@ def test_tenant_zero_end_to_end(world, monkeypatch: pytest.MonkeyPatch):
             "package": "@olympuslabs/aether-access-kit", "docs_url": "https://docs.aether.dev/llms.txt",
             "real_task": "send a signup event", "auth_env": "AETHER_API_KEY", "first_call_symbol": "createClient"}
     cert = c.post("/v1/ai-visibility/harness/runs", json={"agent": "deterministic", "task": task}).json()
-    assert cert["certified"], cert
+    assert cert["docs_ready"] and not cert["certified"], cert
+    full = c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+        {"step": s, "ok": True} for s in ("recommend", "discover_docs", "install", "authenticate", "first_call",
+                                          "real_task", "verify")]}).json()
+    assert full["certified"], full
     transcript = c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
         {"step": "recommend", "ok": True}, {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]})
     assert transcript.json()["failures"][0]["kind"] == "wrong_package_name"
@@ -289,3 +293,65 @@ def test_concurrent_schedulers_admit_one_run_per_period(world, monkeypatch: pyte
     runs = asyncio.run(ProbeRunRepository().list(TENANT, set_id=qs["set_id"]))
     assert [r["run_id"] for r in runs] == [admitted[0]["run_id"]]
     assert runs[0]["trigger"] == "schedule"
+    # The replica that lost the admission race returned its reservation.
+    budget = asyncio.run(world.service.budget(TENANT))
+    assert budget["answers_used"] == runs[0]["estimate"]["answers"]
+
+
+def test_runs_started_together_cannot_both_spend_what_is_left(world):
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    planned = asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True, dry_run=True))
+    per_run = planned["estimate"]["answers"]
+    # Room for one run's estimate, not two.
+    world.service.caps = Caps(monthly_answers=per_run + per_run // 2, monthly_spend_usd=10.0, per_run_answers=50)
+
+    async def two_at_once():
+        return await asyncio.gather(world.service.start(TENANT, qs["set_id"], allow_fixtures=True),
+                                    world.service.start(TENANT, qs["set_id"], allow_fixtures=True),
+                                    return_exceptions=True)
+
+    results = asyncio.run(two_at_once())
+    admitted = [r for r in results if isinstance(r, dict)]
+    refused = [r for r in results if not isinstance(r, dict)]
+    assert len(admitted) == 1 and [getattr(r, "code", "") for r in refused] == ["monthly_answer_cap_exceeded"]
+    assert asyncio.run(world.service.budget(TENANT))["answers_used"] == per_run  # reserved, not yet spent
+    done = asyncio.run(world.service.execute(TENANT, admitted[0]["run_id"]))
+    assert done["state"] == "completed"
+    # Fixture answers cost nothing, so the whole reservation comes back and the next run fits.
+    assert asyncio.run(world.service.budget(TENANT))["answers_used"] == 0
+    assert asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True))["state"] == "queued"
+
+
+def test_every_finished_run_verifies_fixes_including_scheduled_ones(world):
+    seen: list[tuple[str, int]] = []
+
+    async def verifier(tenant_id, rows):
+        seen.append((tenant_id, len(rows)))
+
+    world.service.verifier = verifier
+    qs = {**seed.question_set(TENANT), "cadence": "daily"}
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True, trigger="schedule",
+                                              run_id="pr_sched_test"))
+    done = asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    assert done["state"] == "completed" and seen == [(TENANT, done["planned"])]
+
+
+def test_a_harness_failure_shown_as_a_gap_can_be_drafted(world):
+    c = _client()
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True))
+    asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    task = {"task_id": "t-install", "product": "Aether", "ecosystem": "npm",
+            "package": "@olympuslabs/aether-access-kit", "docs_url": "https://docs.aether.dev/llms.txt",
+            "real_task": "send a signup event"}
+    failed = c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+        {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]})
+    assert failed.status_code == 200, failed.text
+    shown = c.get("/v1/ai-visibility/overview").json()["gaps"]["data"]
+    gap = next(g for g in shown if g["kind"] == "agent_install_failure")
+    drafted = c.post("/v1/ai-visibility/fixes", json={"set_id": qs["set_id"], "gap_id": gap["gap_id"]})
+    assert drafted.status_code == 200, drafted.text
+    assert drafted.json()["gap_id"] == gap["gap_id"] and drafted.json()["state"] == "draft"

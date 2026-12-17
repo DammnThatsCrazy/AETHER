@@ -26,6 +26,7 @@ import csv
 import io
 import json
 import os
+import re
 import time
 import urllib.parse
 from datetime import date, timedelta
@@ -233,17 +234,35 @@ class GA4Client(_GoogleClient):
         return {"days": days, "rows": rows}
 
 
+POSTHOG_HOSTS = frozenset({"us.posthog.com", "eu.posthog.com", "app.posthog.com"})
+_POSTHOG_PROJECT = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
 class PostHogClient(SourceClient):
     source_id = "posthog"
 
     def _host(self) -> str:
-        host = str(self.config.get("host") or "https://us.posthog.com").rstrip("/")
-        if not host.startswith("https://"):
-            raise SourceError("posthog_host_must_be_https")
-        return host
+        """PostHog Cloud only: a tenant-supplied host is never dialled.
+
+        The API key is sent to this host, and the request leaves from inside
+        the API, so an arbitrary host would be both a credential leak and an
+        SSRF path into internal services.
+        """
+        raw = str(self.config.get("host") or "https://us.posthog.com").strip().rstrip("/")
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.scheme != "https" or parsed.hostname not in POSTHOG_HOSTS or parsed.port not in (None, 443) \
+                or parsed.path or parsed.query or parsed.username or parsed.password:
+            raise SourceError("posthog_host_not_allowed")
+        return f"https://{parsed.hostname}"
+
+    def _project(self) -> str:
+        project = str(self.config.get("project_id") or "")
+        if not _POSTHOG_PROJECT.match(project):
+            raise SourceError("posthog_project_id_invalid")
+        return project
 
     async def _query(self, client: httpx.AsyncClient, hogql: str) -> dict[str, Any]:
-        resp = await client.post(f"{self._host()}/api/projects/{self.config['project_id']}/query/",
+        resp = await client.post(f"{self._host()}/api/projects/{self._project()}/query/",
                                  headers={"Authorization": f"Bearer {self.secret['api_key']}"},
                                  json={"query": {"kind": "HogQLQuery", "query": hogql}})
         _raise(resp)

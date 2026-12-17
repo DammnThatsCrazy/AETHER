@@ -87,7 +87,7 @@ export const fixSchema = z.object({
 export type FixRow = z.infer<typeof fixSchema>;
 
 const harnessSchema = z.object({
-  agent: z.string(), certified: z.boolean(), furthest_step: z.string().optional(),
+  agent: z.string(), certified: z.boolean(), docs_ready: z.boolean().optional(), furthest_step: z.string().optional(),
   failures: z.array(z.object({ step: z.string(), kind: z.string().nullable().optional(), detail: z.string().nullable().optional() }).passthrough()),
 }).passthrough();
 
@@ -203,10 +203,27 @@ export function useRunEstimate() {
     restClient.post(`${PREFIX}/runs/estimate`, estimateSchema, { set_id: setId }));
 }
 
+const runStateSchema = z.object({ run_id: z.string(), state: z.string() }).passthrough();
+export type RunState = z.infer<typeof runStateSchema>;
+
+/** States after which a run no longer changes. */
+export const TERMINAL_RUN_STATES: readonly string[] = ['completed', 'partial', 'failed', 'refused'];
+
+/** Polls a started run every 5s until it reaches a terminal state. */
+export function useRunProgress(runId: string | null) {
+  const enabled = useAiVisibilityEnabled() && Boolean(runId);
+  return useQuery({
+    key: `ai-visibility-run:${runId ?? 'none'}`,
+    fetcher: () => restClient.get(`${PREFIX}/runs/${encodeURIComponent(runId ?? '')}`, runStateSchema),
+    enabled,
+    staleTime: 0,
+    pollInterval: 5_000,
+  });
+}
+
 export function useStartRun() {
   return useAction((setId: string) =>
-    restClient.post(`${PREFIX}/runs`, z.object({ run_id: z.string(), state: z.string() }).passthrough(),
-      { set_id: setId }));
+    restClient.post(`${PREFIX}/runs`, runStateSchema, { set_id: setId }));
 }
 
 /** Drafts a fix for review. Drafts are never published or sent by Aether. */

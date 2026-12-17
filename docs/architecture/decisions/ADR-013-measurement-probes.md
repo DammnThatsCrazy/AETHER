@@ -49,7 +49,9 @@ only when every condition below holds:
 3. **It is entitled, capped and metered.** The tenant holds the
    `ai_visibility.enabled` entitlement; every run is priced before it starts
    (`POST /v1/ai-visibility/runs/estimate` is a dry run that sends nothing);
-   per-run and per-month answer and spend caps refuse a run before any call;
+   per-run and per-month answer and spend caps refuse a run before any call,
+   and a run reserves its estimate in the tenant's monthly ledger when it is
+   admitted, so runs started together cannot overspend the cap;
    each answer is metered (`ai_visibility_probe_answer`,
    `ai_visibility_serp_lookup`).
 4. **It is switched on per environment.** `FEATURE_AI_VISIBILITY_PROBES`
@@ -72,8 +74,10 @@ the SSRF guard and never send credentials.
   person moves a draft to `approved` and `shipped`; the next run records
   `verified` or `regressed`.
 - **Running a coding agent against anything.** The agent harness certifies a
-  transcript or a docs probe; it does not install packages or execute code on
-  a tenant's behalf.
+  recorded transcript; a docs probe only reports `docs_ready`. It does not
+  install packages or execute code on a tenant's behalf.
+- **Dialling an arbitrary host with a tenant's credential.** Sources only
+  call their provider's own API hosts (PostHog Cloud only).
 - **Writing back to sources.** Search Console, Bing Webmaster, GA4, PostHog,
   Ahrefs, Semrush, DataForSEO and SerpAPI are read with read-only scopes.
 

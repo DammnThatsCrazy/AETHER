@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState,
 } from '@aether/ui';
 import {
-  MANUAL_TRANSITIONS, useAiVisibilityEnabled, useAiVisibilityProbesEnabled, useDraftFix, useRunEstimate,
-  useStartRun, useTransitionFix, useVisibility360,
+  MANUAL_TRANSITIONS, TERMINAL_RUN_STATES, useAiVisibilityEnabled, useAiVisibilityProbesEnabled, useDraftFix,
+  useRunEstimate, useRunProgress, useStartRun, useTransitionFix, useVisibility360,
   type FixRow, type GapRow, type QuestionSetRow, type RunEstimate, type Visibility360,
 } from '@aether-app/features/ai-visibility';
 
@@ -29,10 +29,27 @@ function Section({ title, testId, children }: { title: string; testId: string; c
   );
 }
 
+/** Follows one started run and refreshes the page once it finishes. */
+function RunProgress({ runId, onFinished }: { runId: string; onFinished: () => void }) {
+  const { data } = useRunProgress(runId);
+  const state = data?.state;
+  const done = state !== undefined && TERMINAL_RUN_STATES.includes(state);
+  useEffect(() => {
+    if (done) onFinished();
+  }, [done, onFinished]);
+  if (done) return null;
+  return <span data-testid="ai-visibility-run-progress"><Badge size="sm">run {state ?? 'queued'}…</Badge></span>;
+}
+
 function Scores({ set, probesEnabled, onStarted }: { set: QuestionSetRow; probesEnabled: boolean; onStarted: () => void }) {
   const estimate = useRunEstimate();
   const start = useStartRun();
   const [est, setEst] = useState<RunEstimate | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
+  const finished = useCallback(() => {
+    setRunId(null);
+    onStarted();
+  }, [onStarted]);
   const overall = set.scores?.overall;
   const sov = set.scores?.share_of_voice ?? [];
   const gained = set.changes?.gained ?? [];
@@ -73,10 +90,17 @@ function Scores({ set, probesEnabled, onStarted }: { set: QuestionSetRow; probes
           </span>
         )}
         {probesEnabled && est && (
-          <Button size="sm" disabled={start.busy} onClick={async () => { if (await start.call(set.set_id)) onStarted(); }}>
+          <Button size="sm" disabled={start.busy || runId !== null} onClick={async () => {
+            const run = await start.call(set.set_id);
+            if (run) {
+              setRunId(run.run_id);
+              onStarted();
+            }
+          }}>
             Start run
           </Button>
         )}
+        {runId && <RunProgress runId={runId} onFinished={finished} />}
       </div>
       {(estimate.error || start.error) && <p className="text-xs text-status-danger">{estimate.error ?? start.error}</p>}
     </div>
@@ -196,7 +220,9 @@ function Body({ data, refetch, probesEnabled }: { data: Visibility360; refetch: 
           <ul className="text-xs">
             {agents.slice(0, 10).map((a, i) => (
               <li key={`${a.agent}-${i}`}>
-                {a.agent}: {a.certified ? 'installs and runs from the docs' : `stops at ${a.furthest_step ?? 'unknown'}`}
+                {a.agent}: {a.certified ? 'installs and runs from the docs'
+                  : a.docs_ready && a.failures.length === 0 ? 'docs check passed; no end-to-end agent run yet'
+                  : `stops at ${a.furthest_step ?? 'unknown'}`}
               </li>
             ))}
           </ul>

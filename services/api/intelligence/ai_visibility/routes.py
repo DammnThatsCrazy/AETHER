@@ -57,6 +57,7 @@ from .store import (
     AnswerRepository,
     BrandFactRepository,
     FixRepository,
+    HarnessRunRepository,
     ProbeRunRepository,
     QuestionSetRepository,
     SiteCheckRepository,
@@ -363,8 +364,7 @@ async def _execute(service: ProbeService, tenant_id: str, run_id: str) -> None:
     import logging
 
     try:
-        run = await service.execute(tenant_id, run_id)
-        await FixService().verify(tenant_id, await AnswerRepository().for_run(tenant_id, run_id))
+        run = await service.execute(tenant_id, run_id)  # verifies fixes on completion
         logging.getLogger("aether.ai_visibility").info("AI visibility run %s finished: %s", run_id, run.get("state"))
     except Exception:  # recorded on the run; the request already returned
         logging.getLogger("aether.ai_visibility").exception("AI visibility run %s failed", run_id)
@@ -526,8 +526,11 @@ async def gaps(request: Request, set_id: str = Query(max_length=128)) -> dict[st
     sites = await SiteCheckRepository().list(tenant_id, limit=20)
     site = max(sites, key=lambda r: str(r.get("checked_at") or ""), default=None)
     listicles = citations.listicle_targets(rows, own) if own else []
+    # Same evidence as the Visibility 360 overview, so every gap it shows can be drafted.
+    harness = await HarnessRunRepository().list(tenant_id, limit=200)
     found = find_gaps(rows, own=own, scores=(run or {}).get("scores"), site=(site or {}).get("report"),
-                      listicles=listicles, include_fixtures=bool((run or {}).get("allow_fixtures"))) if own else []
+                      harness_runs=harness, listicles=listicles,
+                      include_fixtures=bool((run or {}).get("allow_fixtures"))) if own else []
     return {"run_id": (run or {}).get("run_id"), "gaps": found}
 
 

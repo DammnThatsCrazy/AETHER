@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:f42e6848c95a0bd38de9401752b05cab57ab181011bf26313bd8b710bb2c7fa5"
+  "services/api/intelligence/": "sha256:ad0b6fcf535d706b13606346627eae5bb81886c936c12f824739cb300ef80692"
   "services/api/journeys/": "sha256:515bf67b25333b998527b0e78a7f36e88a1f2e4408a8c6b114e031933b1518fe"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:57ce7a4d806575300ca8bb8dfb335ab6c77414bdfe34fbc843a105bd71edb2b1"
@@ -4906,11 +4906,14 @@ kinds, crawlers, gap and fix kinds, sources) is
 
 Caps (environment): `AI_VISIBILITY_MONTHLY_ANSWER_CAP` (5000),
 `AI_VISIBILITY_MONTHLY_SPEND_CAP_USD` (250), `AI_VISIBILITY_RUN_ANSWER_CAP`
-(2000). Usage events: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`
+(2000). A run reserves its estimated answers and spend in a per-tenant monthly
+ledger when it is admitted (an atomic compare-and-set), so runs started together
+cannot both spend what is left; the unused part is released when the run
+finishes, and a crashed run keeps its reservation. Usage events: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`
 (Google AI Overviews), `ai_visibility_harness_run`.
 
-Storage: eight `ai_visibility_*` tables (question sets, facts, probe runs,
-answers, site checks, sources, fixes, harness runs), all erased by the
+Storage: nine `ai_visibility_*` tables (question sets, facts, probe runs,
+answers, site checks, sources, fixes, harness runs, budget ledger), all erased by the
 `ai_visibility_records` DSR component. Row ids are scoped to the tenant, so
 two tenants can hold the same source, site or fact. Mined questions need a
 consent receipt and are redacted before storage; erasing a subject removes
@@ -4935,14 +4938,14 @@ and are never returned.
 | POST | `/v1/ai-visibility/third-party/check` | `write`. Freshness of listing pages (G2, Capterra, GitHub and others) |
 | POST | `/v1/ai-visibility/claims/trace?run_id=` | `write`. Traces wrong claims to the pages that carry them |
 | GET | `/v1/ai-visibility/sources` | `analytics`. Connection status per source, no secrets |
-| POST, DELETE | `/v1/ai-visibility/sources/{source}/connect`, `/v1/ai-visibility/sources/{source}` | `admin`. Tests the credential before storing it in the broker. Sources: Search Console, Bing Webmaster, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI (read-only) |
+| POST, DELETE | `/v1/ai-visibility/sources/{source}/connect`, `/v1/ai-visibility/sources/{source}` | `admin`. Tests the credential before storing it in the broker. Sources: Search Console, Bing Webmaster, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI (read-only). PostHog only dials PostHog Cloud (`us.posthog.com`, `eu.posthog.com`, `app.posthog.com` over https, no path or port); any other host is refused with `posthog_host_not_allowed` |
 | POST | `/v1/ai-visibility/sources/{source}/pull` | `write`. Stores a snapshot |
 | GET | `/v1/ai-visibility/referrals?days=` | `analytics`. AI-referred visitors, conversions and revenue from first-party touchpoints, crawler and agent visits, and GA4 / PostHog snapshots |
-| GET | `/v1/ai-visibility/gaps?set_id=` | `analytics`. Gaps from the latest run, priced by impact |
+| GET | `/v1/ai-visibility/gaps?set_id=` | `analytics`. Gaps from the latest run and from failed harness runs, priced by impact |
 | POST | `/v1/ai-visibility/fixes` | `write`. Drafts a fix for a gap (model-drafted when the model runtime is available, else a template) |
-| POST | `/v1/ai-visibility/fixes/{fix_id}/transition` | `write`. `draft` → `approved` / `rejected`; `approved` → `shipped` / `rejected` / `draft`; `regressed` → `draft`. `verified` and `regressed` are recorded only by the next run (422 if requested) |
+| POST | `/v1/ai-visibility/fixes/{fix_id}/transition` | `write`. `draft` → `approved` / `rejected`; `approved` → `shipped` / `rejected` / `draft`; `regressed` → `draft`. `verified` and `regressed` are recorded only by the next finished run, manual or scheduled (422 if requested) |
 | GET | `/v1/ai-visibility/fixes?state=` | `analytics` |
-| POST, GET | `/v1/ai-visibility/harness/runs` | `write` and `FEATURE_AI_VISIBILITY_HARNESS` / `analytics`. Coding-agent certification from a recorded transcript, a docs probe or the deterministic agent |
+| POST, GET | `/v1/ai-visibility/harness/runs` | `write` and `FEATURE_AI_VISIBILITY_HARNESS` / `analytics`. Coding-agent certification from a recorded transcript, a docs probe or the deterministic agent. `certified` needs every step through `real_task` and `verify` to pass; the deterministic agent only checks the docs steps, so it reports `docs_ready` and `missing_steps` but never certifies |
 | POST | `/v1/ai-visibility/schedule/run-due` | `admin`. Runs the caller's due question sets now |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)

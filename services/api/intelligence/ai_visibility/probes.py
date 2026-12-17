@@ -31,7 +31,8 @@ from .engines import EngineError, build, configured, cost_for
 from .extraction import analyse
 from .questions import CADENCES, QuestionSet
 from .scoring import compare, score_run
-from .store import AnswerRepository, BrandFactRepository, ProbeRunRepository, QuestionSetRepository, now_iso
+from .store import (AnswerRepository, BrandFactRepository, BudgetCapExceeded, BudgetLedgerRepository,
+                    ProbeRunRepository, QuestionSetRepository, now_iso)
 
 MAX_ANSWERS_PER_RUN = 5000
 SERP_ENGINES = frozenset({"google_ai_overview"})
@@ -122,6 +123,13 @@ async def record_usage(tenant_id: str, event_type: str, source_id: str, metadata
 
 EntitlementCheck = Callable[[str], Awaitable[bool]]
 UsageRecorder = Callable[[str, str, str, dict[str, Any]], Awaitable[None]]
+FixVerifier = Callable[[str, list[dict[str, Any]]], Awaitable[Any]]
+
+
+async def verify_fixes(tenant_id: str, rows: list[dict[str, Any]]) -> Any:
+    from .fixes import FixService
+
+    return await FixService().verify(tenant_id, rows)
 
 
 def _month(ts: Optional[str] = None) -> str:
@@ -133,7 +141,9 @@ class ProbeService:
                  entitled: EntitlementCheck = is_entitled, meter: UsageRecorder = record_usage,
                  caps: Optional[Caps] = None, concurrency: int = 4,
                  sets: Optional[QuestionSetRepository] = None, facts: Optional[BrandFactRepository] = None,
-                 runs: Optional[ProbeRunRepository] = None, answers: Optional[AnswerRepository] = None) -> None:
+                 runs: Optional[ProbeRunRepository] = None, answers: Optional[AnswerRepository] = None,
+                 ledger: Optional[BudgetLedgerRepository] = None,
+                 verifier: FixVerifier = verify_fixes) -> None:
         self.engine_factory = engine_factory
         self.entitled = entitled
         self.meter = meter
@@ -143,6 +153,8 @@ class ProbeService:
         self.facts = facts or BrandFactRepository()
         self.runs = runs or ProbeRunRepository()
         self.answers = answers or AnswerRepository()
+        self.ledger = ledger or BudgetLedgerRepository()
+        self.verifier = verifier
 
     async def load_set(self, tenant_id: str, set_id: str) -> QuestionSet:
         row = await self.sets.get(tenant_id, set_id)
@@ -154,7 +166,8 @@ class ProbeService:
         return [BrandFact.from_dict(r) for r in await self.facts.list(tenant_id, limit=1000)]
 
     async def budget(self, tenant_id: str) -> dict[str, Any]:
-        used_answers, used_spend = await self.runs.month_usage(tenant_id, _month())
+        # Reserved by queued or running runs plus used by finished ones.
+        used_answers, used_spend = await self.ledger.usage(tenant_id, _month())
         return {"month": _month(), "answers_used": used_answers, "spend_used_usd": used_spend,
                 "answer_cap": self.caps.monthly_answers, "spend_cap_usd": self.caps.monthly_spend_usd,
                 "answers_left": max(0, self.caps.monthly_answers - used_answers),
@@ -208,9 +221,23 @@ class ProbeService:
             refusal = "monthly_answer_cap_exceeded"
         elif est["cost_usd"] > budget["spend_left_usd"]:
             refusal = "monthly_spend_cap_exceeded"
-        row = {**doc, "state": "refused", "refusal": refusal} if refusal else {**doc, "state": "queued"}
+        reservation = None
+        if refusal is None:
+            # Reserve the whole estimate atomically in the tenant's monthly
+            # ledger, so runs admitted together cannot both spend what is left.
+            month = _month()
+            try:
+                await self.ledger.adjust(tenant_id, month, est["answers"], est["cost_usd"],
+                                         answer_cap=self.caps.monthly_answers,
+                                         spend_cap_usd=self.caps.monthly_spend_usd)
+                reservation = {"month": month, "answers": est["answers"], "spend_usd": est["cost_usd"]}
+            except BudgetCapExceeded as exc:
+                refusal = exc.code
+        row = ({**doc, "state": "refused", "refusal": refusal} if refusal
+               else {**doc, "state": "queued", "reservation": reservation})
         if trigger == "schedule":
             if not await self.runs.insert_if_absent(run_id, {**row, "tenant_id": tenant_id}, tenant_id):
+                await self._release(tenant_id, reservation)
                 raise ProbeRefused("already_admitted", {"run_id": run_id})
             stored = await self.runs.get(tenant_id, run_id) or row
         else:
@@ -218,6 +245,16 @@ class ProbeService:
         if refusal:
             raise ProbeRefused(refusal, {"run_id": run_id, "estimate": est, "budget": budget})
         return stored
+
+    async def _release(self, tenant_id: str, reservation: Optional[dict[str, Any]],
+                       used_answers: int = 0, used_spend: float = 0.0) -> None:
+        """Return the unused part of a run's reservation to its month."""
+        if not reservation:
+            return
+        answers = int(reservation.get("answers") or 0) - int(used_answers)
+        spend = round(float(reservation.get("spend_usd") or 0.0) - float(used_spend), 6)
+        if answers or spend:
+            await self.ledger.adjust(tenant_id, str(reservation["month"]), -answers, -spend)
 
     async def _previous_run(self, tenant_id: str, set_id: str, run_id: str) -> Optional[dict[str, Any]]:
         rows = await self.runs.list(tenant_id, set_id=set_id, limit=200)
@@ -245,7 +282,11 @@ class ProbeService:
         sem = asyncio.Semaphore(self.concurrency)
         lock = asyncio.Lock()
         tally = {"answered": 0, "errors": 0, "spend": 0.0, "stopped": None}
-        budget = run.get("budget_at_start") or await self.budget(tenant_id)
+        # A run spends only what it reserved at admission; a run admitted
+        # before reservations existed falls back to its start snapshot.
+        reserved = run.get("reservation")
+        budget = ({"answers_left": int(reserved["answers"]), "spend_left_usd": float(reserved["spend_usd"])}
+                  if reserved else run.get("budget_at_start") or await self.budget(tenant_id))
 
         async def one(cell: Cell) -> None:
             q, engine, country, rep = cell
@@ -304,13 +345,19 @@ class ProbeService:
             changes = compare(await self.answers.for_run(tenant_id, previous["run_id"]), rows,
                               include_fixtures=fixtures)
         answered = sum(1 for r in rows if r.get("status") == "answered")
+        await self._release(tenant_id, reserved, tally["answered"], tally["spend"])
         state = ("failed" if answered == 0 else
                  "partial" if tally["errors"] or tally["stopped"] or answered < len(cells) else "completed")
-        return await self.runs.put(tenant_id, run_id, {
+        finished = await self.runs.put(tenant_id, run_id, {
             **run, "state": state, "finished_at": now_iso(),
             "answers_used": tally["answered"], "spend_usd": round(tally["spend"], 4),
             "errors": tally["errors"], "stopped": tally["stopped"], "planned": len(cells),
             "scores": scores, "changes": changes, "previous_run_id": previous["run_id"] if previous else None})
+        # Every finished run, scheduled or requested, re-checks shipped and
+        # verified fixes against its answers.
+        if answered:
+            await self.verifier(tenant_id, rows)
+        return finished
 
     async def due_sets(self, tenant_id: str, now: Optional[datetime] = None) -> list[str]:
         return [set_id for set_id, _days in await self._due(tenant_id, now)]

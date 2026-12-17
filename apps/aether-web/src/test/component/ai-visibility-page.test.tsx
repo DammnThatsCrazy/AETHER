@@ -8,6 +8,8 @@ import { queryCache } from '@aether/ui';
 
 const state = vi.hoisted(() => ({
   flags: { ai_visibility_enabled: true, ai_visibility_probes_enabled: false } as Record<string, boolean>,
+  runState: 'running',
+  overviewCalls: 0,
 }));
 
 vi.mock('@aether/ui', async () => {
@@ -65,7 +67,12 @@ const OVERVIEW = {
 const calls: { path: string; body: unknown }[] = [];
 
 const server = setupServer(
-  http.get(`${API}/v1/ai-visibility/overview`, () => HttpResponse.json(OVERVIEW)),
+  http.get(`${API}/v1/ai-visibility/overview`, () => {
+    state.overviewCalls += 1;
+    return HttpResponse.json(OVERVIEW);
+  }),
+  http.get(`${API}/v1/ai-visibility/runs/:id`, ({ params }) =>
+    HttpResponse.json({ run_id: String(params.id), state: state.runState })),
   http.post(`${API}/v1/ai-visibility/runs/estimate`, async ({ request }) => {
     calls.push({ path: 'estimate', body: await request.json() });
     return HttpResponse.json({
@@ -93,6 +100,8 @@ afterAll(() => server.close());
 beforeEach(() => {
   queryCache.clear();
   state.flags = { ai_visibility_enabled: true, ai_visibility_probes_enabled: false };
+  state.runState = 'running';
+  state.overviewCalls = 0;
   calls.length = 0;
 });
 
@@ -134,6 +143,30 @@ describe('Visibility 360 page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Estimate a run' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(calls.map(c => c.path)).toEqual(['estimate', 'runs']));
+    // The run is followed while it works, and Start run waits for it.
+    expect(await screen.findByTestId('ai-visibility-run-progress')).toHaveTextContent('run running');
+    expect(screen.getByRole('button', { name: 'Start run' })).toBeDisabled();
+  });
+
+  it('refreshes the overview once the started run finishes', async () => {
+    state.flags = { ai_visibility_enabled: true, ai_visibility_probes_enabled: true };
+    state.runState = 'completed';
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Estimate a run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
+    await waitFor(() => expect(state.overviewCalls).toBeGreaterThanOrEqual(3));
+    await waitFor(() => expect(screen.queryByTestId('ai-visibility-run-progress')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled();
+  });
+
+  it('says a docs check passed without claiming the agent installs end to end', async () => {
+    server.use(http.get(`${API}/v1/ai-visibility/overview`, () => HttpResponse.json({
+      ...OVERVIEW,
+      agents: { state: 'available', data: [{ agent: 'deterministic', certified: false, docs_ready: true,
+        furthest_step: 'real_task', failures: [] }] },
+    })));
+    renderPage();
+    expect(await screen.findByText(/deterministic: docs check passed; no end-to-end agent run yet/)).toBeInTheDocument();
   });
 
   it('drafts a fix for an undrafted gap and moves a draft forward, never to verified', async () => {
