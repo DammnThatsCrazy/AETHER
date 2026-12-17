@@ -858,3 +858,83 @@ def test_legacy_unpriced_foreign_conversions_are_not_counted_at_parity():
     assert _usd({"gross_value": "49", "currency": "USD"}) == Decimal("49")
     assert _usd({"currency": "USD"}) == Decimal("0")
     assert _usd({"gross_value": "49", "currency": "EUR", "normalized_currency": "EUR"}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_correction_request_is_settled_by_its_page_not_by_engine_answers():
+    from intelligence.ai_visibility.store import FixRepository
+
+    repo = FixRepository()
+    page = "https://old-review.example/aether"
+    await repo.put("t", "fix_fact", {"fix_id": "fix_fact", "state": "shipped", "fix_kind": "fact_correction",
+                                     "fact_id": "f_price", "history": []})
+    await repo.put("t", "fix_req", {"fix_id": "fix_req", "state": "shipped",
+                                    "fix_kind": "third_party_correction_request", "fact_id": "f_price",
+                                    "target_url": page, "history": []})
+    rows = [{"status": "answered", "question": {"question_id": "q1"},
+             "analysis": {"claims": [{"fact_id": "f_price", "verdict": "correct"}]}}]
+    svc = FixService(repo=repo, model_id="")
+    await svc.verify("t", rows)
+    assert (await repo.get("t", "fix_fact"))["state"] == "verified"
+    assert (await repo.get("t", "fix_req"))["state"] == "shipped"  # the page itself was not re-read
+    await svc.verify_third_party("t", [{"url": page, "stale": True}])
+    assert (await repo.get("t", "fix_req"))["state"] == "shipped"
+    await svc.verify_third_party("t", [{"url": page, "stale": False}])
+    assert (await repo.get("t", "fix_req"))["state"] == "verified"
+    gaps = find_gaps([], own=OWN, scores={"claims": {"wrong_facts": [{
+        "fact_id": "f_price", "kind": "price", "expected": "$499", "answers": 1, "traced_to": [page]}]}})
+    assert {g["check"] for g in gaps if g["fix_kind"] == "third_party_correction_request"} == {"third_party_listing"}
+
+
+@pytest.mark.asyncio
+async def test_an_edge_fix_is_settled_only_by_a_probe_of_its_own_page():
+    from intelligence.ai_visibility.store import FixRepository
+
+    repo = FixRepository()
+    docs = "https://a.dev/docs"
+    await repo.put("t", "fix_edge", {"fix_id": "fix_edge", "state": "shipped", "check": "edge_blocks_ai_crawler",
+                                     "target_url": docs, "evidence": {"url": docs, "crawler": "OAI-SearchBot"},
+                                     "history": []})
+    svc = FixService(repo=repo, model_id="")
+    home_only = {"findings": [], "pages": {}, "crawlers": {"OAI-SearchBot": {
+        "edge": {"status": 200, "blocked": False, "url": "https://a.dev/"}}}}
+    await svc.verify_site("t", "a.dev", home_only)
+    assert (await repo.get("t", "fix_edge"))["state"] == "shipped"
+    on_docs = {"findings": [], "pages": {}, "crawlers": {"OAI-SearchBot": {
+        "edge": {"status": 200, "blocked": False, "url": docs}}}}
+    await svc.verify_site("t", "a.dev", on_docs)
+    assert (await repo.get("t", "fix_edge"))["state"] == "verified"
+
+
+@pytest.mark.asyncio
+async def test_erasure_retries_a_question_set_edited_meanwhile(monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility import store
+
+    sets = store.QuestionSetRepository()
+    mined = {"question_id": "q_m", "text": "Dana's question", "source_ref": "user-42"}
+    await sets.put("t", "qs_1", {"set_id": "qs_1", "revision": 1, "questions": [mined, {"question_id": "q_k"}]})
+    real = store.QuestionSetRepository.replace_if_matches
+    edits = {"n": 0}
+
+    async def edited_meanwhile(self, record_id, doc, tenant_id, expected):
+        if edits["n"] < 1:  # someone saves the set between the list read and this write
+            edits["n"] += 1
+            current = await self.get(tenant_id, record_id)
+            await real(self, record_id, {**current, "revision": current["revision"] + 1}, tenant_id,
+                       {"revision": current["revision"]})
+            return False
+        return await real(self, record_id, doc, tenant_id, expected)
+
+    monkeypatch.setattr(store.QuestionSetRepository, "replace_if_matches", edited_meanwhile)
+    assert await store.erase_source_refs("t", ["user-42"]) == 1
+    row = await sets.get("t", "qs_1")
+    assert [q["question_id"] for q in row["questions"]] == ["q_k"]
+
+    await sets.put("t", "qs_2", {"set_id": "qs_2", "revision": 1, "questions": [{**mined, "question_id": "q_2"}]})
+
+    async def always_edited(self, record_id, doc, tenant_id, expected):
+        return False
+
+    monkeypatch.setattr(store.QuestionSetRepository, "replace_if_matches", always_edited)
+    with pytest.raises(RuntimeError, match="retry the erasure"):
+        await store.erase_source_refs("t", ["user-42"])

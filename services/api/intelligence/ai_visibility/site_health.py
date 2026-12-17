@@ -339,7 +339,7 @@ async def check_site(base_url: str, *, fetch: Fetch = public_fetch, key_paths: I
                 as_bot = await fetch(url, {"User-Agent": _ua(token)})
                 blocked = looks_blocked(as_bot)
                 if token in crawlers:
-                    crawlers[token]["edge"] = {"status": as_bot.status, "blocked": blocked}
+                    crawlers[token]["edge"] = {"status": as_bot.status, "blocked": blocked, "url": url}
                 if blocked:
                     # A training-only crawler blocked at the edge is usually an
                     # intentional opt-out, as in robots.txt: informational.

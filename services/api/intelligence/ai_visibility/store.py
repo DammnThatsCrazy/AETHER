@@ -220,6 +220,7 @@ async def erase_tenant(tenant_id: str) -> dict[str, int]:
     return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in REPOSITORIES}
 
 
+ERASE_RETRIES = 5
 ERASED_TEXT = "[erased]"
 
 
@@ -301,18 +302,28 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     removed = 0
     qids: set[str] = set()
     texts: set[str] = set()
-    for row in await repo.list(tenant_id, limit=10000):
-        questions = row.get("questions") or []
-        kept = [q for q in questions if q.get("source_ref") not in refs]
-        if len(kept) == len(questions):
-            continue
-        qids |= {q.get("question_id") for q in questions if q.get("source_ref") in refs}
-        texts |= {q.get("text") for q in questions if q.get("source_ref") in refs and q.get("text")}
-        removed += len(questions) - len(kept)
-        rev = int(row.get("revision") or 0)
-        await repo.replace_if_matches(row.get("record_id") or row["set_id"],
-                                      {**row, "questions": kept, "revision": rev + 1}, tenant_id,
-                                      {"revision": rev})
+    for listed in await repo.list(tenant_id, limit=10000):
+        row: Optional[dict[str, Any]] = listed
+        set_id = listed.get("record_id") or listed["set_id"]
+        # A set edited meanwhile fails the revision match: re-read and retry,
+        # and fail the erasure (so it is retried) rather than report success.
+        for _ in range(ERASE_RETRIES):
+            if row is None:
+                break
+            questions = row.get("questions") or []
+            kept = [q for q in questions if q.get("source_ref") not in refs]
+            if len(kept) == len(questions):
+                break
+            rev = int(row.get("revision") or 0)
+            if await repo.replace_if_matches(set_id, {**row, "questions": kept, "revision": rev + 1}, tenant_id,
+                                             {"revision": rev}):
+                qids |= {q.get("question_id") for q in questions if q.get("source_ref") in refs}
+                texts |= {q.get("text") for q in questions if q.get("source_ref") in refs and q.get("text")}
+                removed += len(questions) - len(kept)
+                break
+            row = await repo.get(tenant_id, set_id)
+        else:
+            raise RuntimeError(f"question set {set_id} kept changing during erasure; retry the erasure")
     answers = AnswerRepository()
     hit = []
     for a in await answers.list(tenant_id, limit=100000):

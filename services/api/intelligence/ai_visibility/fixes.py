@@ -109,7 +109,8 @@ def find_gaps(rows: list[dict[str, Any]], *, own: Brand, scores: Optional[dict[s
         for url in external:
             gaps.append(_gap("wrong_claim", "third_party_correction_request",
                              f"{normalize_domain(url)} repeats a wrong {w['kind']}", impact * 0.8,
-                             {**w, "source_url": url}, fact_id=w["fact_id"], target_url=url))
+                             {**w, "source_url": url}, fact_id=w["fact_id"], target_url=url,
+                             check="third_party_listing"))
     for page in (scores or {}).get("cited_not_recommended") or []:
         gaps.append(_gap("cited_not_recommended", "buyer_question_page",
                          f"{page['url']} is cited but others are recommended", 1.5 * page["answers"] * value, page,
@@ -240,14 +241,18 @@ def _site_check_covers(report: dict[str, Any], check: str, url: Optional[str], e
     """Whether a site check collected the evidence a fix's finding came from.
 
     Robots, sitemap and llms.txt are checked on every run. An edge block is
-    checked only when the crawler was probed; a page finding only when that
+    checked only when the crawler was probed on that page; a page finding only when that
     page was fetched (and, except for a dead URL, answered).
     """
     if check in _SITE_WIDE_CHECKS:
         return True
     if check == "edge_blocks_ai_crawler":
         crawler = evidence.get("crawler")
-        return bool(crawler) and ((report.get("crawlers") or {}).get(crawler) or {}).get("edge") is not None
+        edge = ((report.get("crawlers") or {}).get(crawler) or {}).get("edge") if crawler else None
+        # The crawler must have been probed on the fix's own page, not just somewhere.
+        return bool(edge and url and edge.get("url")
+                    and urllib.parse.urlsplit(edge["url"])._replace(fragment="") ==
+                    urllib.parse.urlsplit(url)._replace(fragment=""))
     if not url:
         return False
     path = urllib.parse.urlsplit(url).path or "/"
@@ -332,8 +337,10 @@ class FixService:
             fid = fix.get("fact_id") or (fix.get("evidence") or {}).get("fact_id")
             if qid and qid in by_q:
                 won = any(by_q[qid])
-            elif not qid and fid and fid in by_fact:
+            elif not qid and fid and fid in by_fact and fix.get("fix_kind") == "fact_correction":
                 # Only claims about this fact count; a run that never states it says nothing.
+                # A correction request to a third-party page is settled by a check of that
+                # page (verify_third_party), never by what engines say.
                 won = all(by_fact[fid])
             else:
                 continue
@@ -388,8 +395,9 @@ class FixService:
         stale = {l["url"]: bool(l.get("stale")) for l in listings if not l.get("unreadable")}
         changed = []
         for fix in await self.repo.list(tenant_id, limit=1000):
-            if (fix.get("state") not in ("shipped", "verified") or fix.get("check") != "third_party_listing"
-                    or fix.get("target_url") not in stale):
+            is_request = (fix.get("check") == "third_party_listing"
+                          or fix.get("fix_kind") == "third_party_correction_request")
+            if fix.get("state") not in ("shipped", "verified") or not is_request or fix.get("target_url") not in stale:
                 continue
             if (done := await self._settle(tenant_id, fix, not stale[fix["target_url"]], "the latest listing check")):
                 changed.append(done)
