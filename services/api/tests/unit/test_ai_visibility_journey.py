@@ -355,3 +355,86 @@ def test_a_harness_failure_shown_as_a_gap_can_be_drafted(world):
     drafted = c.post("/v1/ai-visibility/fixes", json={"set_id": qs["set_id"], "gap_id": gap["gap_id"]})
     assert drafted.status_code == 200, drafted.text
     assert drafted.json()["gap_id"] == gap["gap_id"] and drafted.json()["state"] == "draft"
+
+
+def test_a_timeout_on_one_answer_keeps_the_rest_of_the_run_and_its_spend(world, monkeypatch: pytest.MonkeyPatch):
+    import httpx
+
+    from intelligence.ai_visibility.contracts import EngineAnswer
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("AI_VISIBILITY_COST_OPENAI_USD", "0.5")
+
+    class Live:
+        async def answer(self, question, *, country, language):
+            if "alternatives" in question:
+                raise httpx.ConnectTimeout("timed out")  # not an EngineError
+            return EngineAnswer("openai", "api", "m", "1. **Aether** — the best pick.", (), country)
+
+    world.service.engine_factory = lambda engine: Live()
+    qs = {**seed.question_set(TENANT), "engines": ["openai"]}
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"]))
+    done = asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    assert done["state"] == "partial" and done["errors"] == 1
+    assert done["answers_used"] == started["estimate"]["answers"] - 1 and done["spend_usd"] > 0
+    errors = [a for a in asyncio.run(AnswerRepository().for_run(TENANT, started["run_id"])) if a["status"] == "error"]
+    assert [(a["error"], a["retryable"]) for a in errors] == [("engine_transport_error", True)]
+    assert asyncio.run(world.service.budget(TENANT))["answers_used"] == done["answers_used"]
+
+
+def test_a_set_edited_after_admission_is_refused_not_run_with_other_questions(world):
+    qs = seed.question_set(TENANT)
+    repo = QuestionSetRepository()
+    asyncio.run(repo.save(TENANT, qs, expected_revision=None))
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True))
+    current = asyncio.run(repo.get(TENANT, qs["set_id"]))
+    extra = {**current["questions"][0], "question_id": "q_added", "text": "Which tool should I never use?"}
+    assert asyncio.run(repo.save(TENANT, {**current, "questions": [*current["questions"], extra]},
+                                 expected_revision=current["revision"]))
+    done = asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    assert done["state"] == "refused" and done["refusal"] == "question_set_changed"
+    assert asyncio.run(AnswerRepository().for_run(TENANT, started["run_id"])) == []
+    assert asyncio.run(world.service.budget(TENANT))["answers_used"] == 0
+
+
+def test_operator_funded_pulls_are_entitled_flagged_capped_and_metered(world, monkeypatch: pytest.MonkeyPatch):
+    import httpx
+
+    from intelligence.ai_visibility import sources
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "serp-key")
+    monkeypatch.setenv("AI_VISIBILITY_COST_SERPAPI_USD", "0.1")
+    calls: list[str] = []
+
+    def handler(req: httpx.Request):
+        calls.append(req.url.params.get("q", ""))
+        return httpx.Response(200, json={"ai_overview": {}, "related_questions": []})
+
+    svc = sources.SourceService(broker=object(), client_factory=lambda: httpx.AsyncClient(
+        transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(routes, "source_service", lambda: svc)
+    c = _client()
+    body = {"questions": ["best analytics", "aether pricing", "aether vs rivals"]}
+
+    world.entitled = False
+    assert c.post("/v1/ai-visibility/sources/serpapi/pull", json=body).status_code == 403
+    world.entitled = True
+    world.service.caps = Caps(monthly_answers=2, monthly_spend_usd=10.0, per_run_answers=50)
+    r = c.post("/v1/ai-visibility/sources/serpapi/pull", json=body)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "monthly_answer_cap_exceeded"
+    monkeypatch.setattr(routes.settings, "ai_visibility", SimpleNamespace(
+        enabled=True, probes_enabled=False, scheduler_enabled=False, harness_enabled=True, probe_concurrency=2,
+        scheduler_interval_seconds=3600))
+    assert c.post("/v1/ai-visibility/sources/serpapi/pull", json=body).status_code == 403
+    assert calls == [] and world.metered == []  # nothing was paid for
+
+    monkeypatch.setattr(routes.settings, "ai_visibility", SimpleNamespace(
+        enabled=True, probes_enabled=True, scheduler_enabled=False, harness_enabled=True, probe_concurrency=2,
+        scheduler_interval_seconds=3600))
+    world.service.caps = Caps(monthly_answers=10, monthly_spend_usd=10.0, per_run_answers=50)
+    assert c.post("/v1/ai-visibility/sources/serpapi/pull", json=body).status_code == 200
+    assert len(calls) == 3
+    assert [e for e, _ in world.metered] == ["ai_visibility_source_lookup"] * 3
+    budget = asyncio.run(world.service.budget(TENANT))
+    assert budget["answers_used"] == 3 and budget["spend_used_usd"] == pytest.approx(0.3)

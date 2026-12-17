@@ -121,6 +121,27 @@ async def record_usage(tenant_id: str, event_type: str, source_id: str, metadata
         source_id=source_id, metadata=metadata))
 
 
+# Aether-funded licensed sources a tenant can pull. Each call is charged to the
+# tenant's monthly budget (one call counts as one answer) and metered.
+OPERATOR_SOURCE_EVENT = "ai_visibility_source_lookup"
+DEFAULT_SOURCE_COST_USD = {"serpapi": 0.015, "dataforseo": 0.02}
+OPERATOR_PULL_LIMIT = 50  # the clients never make more calls than this per pull
+
+
+def source_cost_for(source: str) -> float:
+    raw = os.getenv(f"AI_VISIBILITY_COST_{source.upper()}_USD", "")
+    try:
+        return float(raw) if raw else DEFAULT_SOURCE_COST_USD[source]
+    except ValueError:
+        return DEFAULT_SOURCE_COST_USD[source]
+
+
+def operator_calls(source: str, params: dict[str, Any]) -> int:
+    """How many paid calls a pull of an Aether-funded source makes."""
+    key = {"serpapi": "questions", "dataforseo": "domains"}[source]
+    return min(len(tuple(params.get(key) or ())), OPERATOR_PULL_LIMIT)
+
+
 EntitlementCheck = Callable[[str], Awaitable[bool]]
 UsageRecorder = Callable[[str, str, str, dict[str, Any]], Awaitable[None]]
 FixVerifier = Callable[[str, list[dict[str, Any]]], Awaitable[Any]]
@@ -246,6 +267,30 @@ class ProbeService:
             raise ProbeRefused(refusal, {"run_id": run_id, "estimate": est, "budget": budget})
         return stored
 
+    async def reserve_operator_pull(self, tenant_id: str, source: str, calls: int) -> dict[str, Any]:
+        """Admit a pull of an Aether-funded source like a run: entitled, capped and
+        reserved in the monthly ledger before any paid call. Raises ``ProbeRefused``."""
+        if not await self.entitled(tenant_id):
+            raise ProbeRefused("not_entitled")
+        if calls > self.caps.per_run_answers:
+            raise ProbeRefused("run_answer_cap_exceeded")
+        cost = round(calls * source_cost_for(source), 4)
+        month = _month()
+        try:
+            await self.ledger.adjust(tenant_id, month, calls, cost, answer_cap=self.caps.monthly_answers,
+                                     spend_cap_usd=self.caps.monthly_spend_usd)
+        except BudgetCapExceeded as exc:
+            raise ProbeRefused(exc.code, {"source": source, "calls": calls, "cost_usd": cost}) from exc
+        return {"month": month, "answers": calls, "spend_usd": cost, "source": source, "pull_id": "sp_" + uuid4().hex}
+
+    async def settle_operator_pull(self, tenant_id: str, reservation: dict[str, Any]) -> None:
+        """Meter each call of a finished pull. A failed pull keeps its reservation."""
+        per_call = round(float(reservation["spend_usd"]) / max(1, int(reservation["answers"])), 6)
+        for i in range(int(reservation["answers"])):
+            await self.meter(tenant_id, OPERATOR_SOURCE_EVENT, f"{reservation['pull_id']}:{i}",
+                             {"source": reservation["source"], "pull_id": reservation["pull_id"],
+                              "cost_usd": per_call})
+
     async def _release(self, tenant_id: str, reservation: Optional[dict[str, Any]],
                        used_answers: int = 0, used_spend: float = 0.0) -> None:
         """Return the unused part of a run's reservation to its month."""
@@ -268,6 +313,16 @@ class ProbeService:
         if run.get("state") != "queued":
             return run
         qs = await self.load_set(tenant_id, run["set_id"])
+        if run.get("set_revision") is not None and qs.revision != run["set_revision"]:
+            # The set changed after admission: the estimate, caps and recorded
+            # revision no longer describe what would run. Refuse instead of
+            # silently running a different plan, and return the reservation.
+            refused = {**run, "state": "refused", "refusal": "question_set_changed", "finished_at": now_iso(),
+                       "tenant_id": tenant_id}
+            if await self.runs.replace_if_matches(run_id, refused, tenant_id, {"state": "queued"}):
+                await self._release(tenant_id, run.get("reservation"))
+                return refused
+            return await self.runs.get(tenant_id, run_id) or run
         facts = await self._facts(tenant_id)
         cells = plan_cells(qs, engines=run["engines"], countries=run.get("countries_override") or None,
                            repeats=run.get("repeats"), question_ids=run.get("question_ids") or None)
@@ -313,14 +368,19 @@ class ProbeService:
                     ans = await engines[engine].answer(q.text, country=country, language=q.language)
                     # Read right after the call returns: no other task runs in between.
                     paa = list(getattr(engines[engine], "last_people_also_ask", []) or [])
-                except EngineError as exc:
+                except Exception as exc:  # noqa: BLE001 — one cell's failure must not end the run
+                    # Engine adapters raise EngineError; a timeout or dropped
+                    # connection raises the transport's own error. Either way
+                    # this cell failed and the rest of the run carries on.
+                    code, retryable = ((exc.code, exc.retryable) if isinstance(exc, EngineError)
+                                       else ("engine_transport_error", True))
                     async with lock:
                         tally["errors"] += 1
                         if live:
                             tally["answered"] -= 1
                             tally["spend"] -= cost
-                    await self.answers.put(tenant_id, answer_id, {**row, "status": "error", "error": exc.code,
-                                                                   "retryable": exc.retryable})
+                    await self.answers.put(tenant_id, answer_id, {**row, "status": "error", "error": code,
+                                                                   "retryable": retryable})
                     return
             analysis = analyse(ans, brands, facts)
             await self.answers.put(tenant_id, answer_id, {
@@ -402,5 +462,5 @@ class ProbeService:
             out.append(await self.execute(tenant_id, item["run_id"]) if "state" in item else item)
         return out
 
-__all__ = ["Caps", "MAX_ANSWERS_PER_RUN", "ProbeRefused", "ProbeService", "estimate", "is_entitled",
+__all__ = ["OPERATOR_SOURCE_EVENT", "Caps", "MAX_ANSWERS_PER_RUN", "operator_calls", "source_cost_for", "ProbeRefused", "ProbeService", "estimate", "is_entitled",
            "plan_cells", "record_usage"]

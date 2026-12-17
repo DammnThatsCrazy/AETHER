@@ -266,8 +266,18 @@ def _run_commit_job(client, tenant_id: str, import_id: str) -> dict:
     try:
         record = client.portal.call(commit_import, tenant_id, import_id)
     except ConflictError:
-        response = client.request("GET", f"/v1/imports/{import_id}")
-        record = response.json().get("data") or response.json()
+        # The worker holds the job: read the session back (the GET wraps it in
+        # ``session``) and wait for the worker's commit to finish.
+        import time
+
+        record = {}
+        for _ in range(100):
+            response = client.request("GET", f"/v1/imports/{import_id}")
+            body = response.json().get("data") or response.json()
+            record = body.get("session") or body
+            if record.get("status") not in {"committing", "queued", "pending"}:
+                break
+            time.sleep(0.05)
     return {"status": record.get("status"), "error": record.get("failure_reason") or record.get("error")}
 
 

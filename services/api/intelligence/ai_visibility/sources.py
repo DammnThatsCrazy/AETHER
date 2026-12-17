@@ -40,6 +40,7 @@ from .store import SourceSnapshotRepository, now_iso
 
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+GOOGLE_TOKEN_URIS = frozenset({GOOGLE_TOKEN_URI, "https://accounts.google.com/o/oauth2/token"})
 SCOPES = {"google_search_console": "https://www.googleapis.com/auth/webmasters.readonly",
           "ga4": "https://www.googleapis.com/auth/analytics.readonly"}
 # Referrer hosts that mean "a person came from an AI answer".
@@ -75,7 +76,7 @@ def google_assertion(account: dict[str, Any], scope: str, now: Optional[int] = N
 
     now = int(now if now is not None else time.time())
     header = {"alg": "RS256", "typ": "JWT", **({"kid": account["private_key_id"]} if account.get("private_key_id") else {})}
-    claims = {"iss": account["client_email"], "scope": scope, "aud": account.get("token_uri") or GOOGLE_TOKEN_URI,
+    claims = {"iss": account["client_email"], "scope": scope, "aud": GOOGLE_TOKEN_URI,
               "iat": now, "exp": now + 3600}
     signing_input = (f"{_b64url(json.dumps(header, separators=(',', ':')).encode())}."
                      f"{_b64url(json.dumps(claims, separators=(',', ':')).encode())}")
@@ -114,7 +115,9 @@ class _GoogleClient(SourceClient):
             assertion = google_assertion(account, SCOPES[self.source_id])
         except (ValueError, KeyError, TypeError) as exc:
             raise SourceError("service_account_invalid") from exc
-        resp = await client.post(account.get("token_uri") or GOOGLE_TOKEN_URI,
+        # Always Google's own token endpoint: the key file's ``token_uri`` is
+        # tenant-supplied and never chooses where a signed assertion is sent.
+        resp = await client.post(GOOGLE_TOKEN_URI,
                                  data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
                                        "assertion": assertion})
         _raise(resp)
@@ -442,6 +445,8 @@ def _to_credential(source: str, secret: dict[str, str]):
             raise SourceError("service_account_invalid") from exc
         if not isinstance(account, dict) or not account.get("client_email") or not account.get("private_key"):
             raise SourceError("service_account_invalid")
+        if account.get("token_uri") and account["token_uri"] not in GOOGLE_TOKEN_URIS:
+            raise SourceError("service_account_token_uri_not_allowed")
         return ServiceAccountCredential(service_account_json=secret["service_account_json"],
                                         client_email=account["client_email"])
     if kind == "username_token":

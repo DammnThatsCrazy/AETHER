@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [services/api/shared/plans/service_catalog.py, services/api/billing/billing/revops.py]
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/billing/billing/revops.py": "sha256:d592733c70bd0ab325a7cf3ed663ec94d352d6f41c8e41419ce39b3313e3a57b"
+  "services/api/billing/billing/revops.py": "sha256:a12d52be0f8093259c62a3be304c630b9282b42b049f0cd80bed8221aad05931"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
 ---
 
@@ -42,7 +42,9 @@ tenant's `derivatives.enabled` entitlement.
 
 AI visibility probe runs (WO-16, ADR-013) record `ai_visibility_probe_answer`
 (one per live engine answer), `ai_visibility_serp_lookup` (one per Google AI
-Overviews SERP lookup) and `ai_visibility_harness_run`. They are a separate
+Overviews SERP lookup), `ai_visibility_source_lookup` (one per paid call when a
+tenant pulls an Aether-funded source, SerpAPI or DataForSEO) and
+`ai_visibility_harness_run`. They are a separate
 dimension from the economic meters, a run requires the tenant's
 `ai_visibility.enabled` entitlement, and per-run and monthly answer and spend
 caps refuse a run before any engine is called. Fixture answers are never

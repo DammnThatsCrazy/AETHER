@@ -53,7 +53,11 @@ only when every condition below holds:
    and a run reserves its estimate in the tenant's monthly ledger when it is
    admitted, so runs started together cannot overspend the cap;
    each answer is metered (`ai_visibility_probe_answer`,
-   `ai_visibility_serp_lookup`).
+   `ai_visibility_serp_lookup`). Pulls of Aether-funded sources (SerpAPI,
+   DataForSEO) pass the same gate: entitlement, the probes switch, the caps
+   and a ledger reservation before any paid call, then
+   `ai_visibility_source_lookup` per call. A run whose question set changed
+   after admission is refused rather than run with other questions.
 4. **It is switched on per environment.** `FEATURE_AI_VISIBILITY_PROBES`
    gates live runs and `FEATURE_AI_VISIBILITY_SCHEDULER` gates scheduled ones.
 5. **Question data is governed.** Questions mined from calls, tickets or
@@ -77,7 +81,8 @@ the SSRF guard and never send credentials.
   recorded transcript; a docs probe only reports `docs_ready`. It does not
   install packages or execute code on a tenant's behalf.
 - **Dialling an arbitrary host with a tenant's credential.** Sources only
-  call their provider's own API hosts (PostHog Cloud only).
+  call their provider's own API hosts (PostHog Cloud only; Google service
+  accounts only ever exchange tokens with Google's own token endpoint).
 - **Writing back to sources.** Search Console, Bing Webmaster, GA4, PostHog,
   Ahrefs, Semrush, DataForSEO and SerpAPI are read with read-only scopes.
 

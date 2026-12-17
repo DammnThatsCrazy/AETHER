@@ -80,7 +80,7 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:1e7c6cd5d2ae26f91f4ee36b06282043d8faecd1a798c6c257a7ed956cadf2e0"
+  "packages/shared/": "sha256:dafdb6e71da20fe66e22b9174ed99101cfaee0bc3cc6bd318718905dda352b11"
   "scripts/generate_feature_surface_manifest.py": "sha256:8ec95da91d03451e39193a3c5b2612ba7c0b2f1fa1659318a9a3842080430617"
   "services/api/actions/agent/agent360_provider.py": "sha256:87cd182b1144e25ce44844bb28379ea2271e03804fac3500b25caab57db51a89"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"

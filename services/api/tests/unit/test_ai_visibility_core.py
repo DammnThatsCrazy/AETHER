@@ -548,3 +548,63 @@ async def test_posthog_only_dials_posthog_cloud():
     assert hit == []
     assert (await client("https://eu.posthog.com/").test())["ok"]
     assert hit == ["https://eu.posthog.com/api/projects/1/query/"]
+
+
+def _service_account(token_uri: str) -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption()).decode()
+    return json.dumps({"client_email": "svc@tenant.iam.gserviceaccount.com", "private_key": pem,
+                       "token_uri": token_uri})
+
+
+@pytest.mark.asyncio
+async def test_google_sources_only_send_assertions_to_google():
+    hit = []
+
+    def handler(req: httpx.Request):
+        hit.append(f"{req.url.scheme}://{req.url.host}{req.url.path}")
+        return httpx.Response(200, json={"access_token": "t"})
+
+    for bad in ("http://127.0.0.1:8080/token", "https://internal.svc.local/token"):
+        with pytest.raises(sources.SourceError) as err:
+            sources._to_credential("ga4", {"service_account_json": _service_account(bad)})
+        assert err.value.code == "service_account_token_uri_not_allowed"
+    assert sources._to_credential("ga4", {"service_account_json": _service_account(sources.GOOGLE_TOKEN_URI)})
+    # A key stored before the check still never chooses where the assertion goes.
+    client = sources.GA4Client({"service_account_json": _service_account("http://127.0.0.1:8080/token")},
+                               {"property_id": "1"}, client_factory=_mock(handler))
+    async with client.client_factory() as http:
+        assert await client._token(http) == "t"
+    assert hit == [sources.GOOGLE_TOKEN_URI]
+
+
+@pytest.mark.asyncio
+async def test_ai_referrals_count_a_person_once_across_engines(monkeypatch: pytest.MonkeyPatch):
+    from journeys.measurement.repositories import touchpoint_repo
+    from intelligence.ai_visibility.referrals import ai_referrals
+
+    repo = touchpoint_repo.TouchpointRepository()
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repo, "_pool", no_pool)
+    store = {}
+    monkeypatch.setattr(touchpoint_repo, "_local_store", store)
+    now = "2099-01-01T00:00:00+00:00"
+    rows = [
+        {"profile_id": "p1", "ai_provider": "openai", "ai_product": "chatgpt"},
+        {"profile_id": "p1", "ai_provider": "perplexity", "ai_product": "perplexity", "is_conversion": True,
+         "revenue_usd": 100.0},
+    ]
+    for i, r in enumerate(rows):
+        store[f"t{i}"] = {"tenant_id": "t", "source_class": "ai_referral", "occurred_at": now, **r}
+    out = await ai_referrals("t", days=7, touchpoints=repo)
+    totals = out["first_party"]["totals"]
+    assert totals["visitors"] == 1 and totals["converters"] == 1 and totals["touchpoints"] == 2
+    assert sum(r["visitors"] for r in out["first_party"]["by_engine"]) == 2  # per engine, each saw them
+    assert out["conversion_rate"] == 1.0 and out["value_per_visitor_usd"] == 100.0

@@ -47,7 +47,7 @@ It is offered two ways:
 |---|---|
 | Touchpoints and attribution (`journeys/measurement`) | `TouchpointRepository.ai_referrals` reads first-party `ai_referral` visits, converters and revenue by engine and landing page. This gives a value per AI visitor, which prices each gap |
 | Visiting agents (agentic observability) | AI crawler and agent visits feed the referrals section and the crawler checks |
-| Metering and entitlements (`billing/revops`) | Three usage types: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`, `ai_visibility_harness_run`. Model-drafted fixes are metered by the existing model runtime |
+| Metering and entitlements (`billing/revops`) | Four usage types: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`, `ai_visibility_source_lookup` (pulls of Aether-funded sources), `ai_visibility_harness_run`. Model-drafted fixes are metered by the existing model runtime |
 | Credential broker (provider runtime) | Source secrets are stored under `provider:{tenant}:ai_visibility:{source}` and never returned |
 | Model runtime (agent communication translation) | Fix drafts use the existing entitled, budgeted, metered runtime call, and fall back to templates when it is unavailable |
 | AX harness and agent entry point | The coding-agent harness certifies that an agent can find, install and run the SDK from the docs |

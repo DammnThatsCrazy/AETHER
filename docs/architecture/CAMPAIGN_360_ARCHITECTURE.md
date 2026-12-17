@@ -16,7 +16,7 @@ source_hashes:
   "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:a717a6151ede480161da63577cba0de643bf984a2a83e72c0edd5ddc2580ec85"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:fe4e878967c0f6d98786d0c4ae89b05195bfdaf7b8813fa4b16bd9208521c7ea"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -139,7 +139,8 @@ results keep the slot partial or degraded. It does not add a public Campaign
 AI visibility (WO-16) reads AI-referred traffic through
 `TouchpointRepository.ai_referrals(tenant_id, since=, limit=)`: the tenant's
 touchpoints already classified `source_class='ai_referral'`, grouped by engine
-and landing page with visitor, converter, conversion and revenue totals. It
+and landing page with visitor, converter, conversion and revenue totals (the
+overall visitor and converter totals count each person once across engines). It
 reads the existing classification only and adds no Campaign 360 endpoint.
 
 Source classification is evidence carried through the canonical touchpoint,

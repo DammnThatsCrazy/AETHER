@@ -70,5 +70,5 @@
     "FEATURE_AI_VISIBILITY_HARNESS": "Coding-agent install certification runs."
   },
   "entitlement": "ai_visibility.enabled",
-  "usage_event_types": ["ai_visibility_probe_answer", "ai_visibility_serp_lookup", "ai_visibility_harness_run"]
+  "usage_event_types": ["ai_visibility_probe_answer", "ai_visibility_serp_lookup", "ai_visibility_source_lookup", "ai_visibility_harness_run"]
 }

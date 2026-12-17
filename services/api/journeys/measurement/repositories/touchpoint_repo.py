@@ -663,6 +663,8 @@ class TouchpointRepository:
         if pool is None:
             groups: dict[tuple, dict[str, Any]] = {}
             pages: dict[str, dict[str, Any]] = {}
+            all_visitors: set[str] = set()
+            all_converters: set[str] = set()
             since_iso = since.isoformat()
             for r in _local_store.values():
                 if (r.get("tenant_id") != tenant_id or r.get("privacy_class") == "deleted"
@@ -678,11 +680,13 @@ class TouchpointRepository:
                 g["touchpoints"] += 1
                 if visitor:
                     g["visitors"].add(visitor)
+                    all_visitors.add(visitor)
                 if r.get("is_conversion"):
                     g["conversions"] += 1
                     g["revenue_usd"] += float(r.get("revenue_usd") or 0)
                     if visitor:
                         g["converters"].add(visitor)
+                        all_converters.add(visitor)
                 url = r.get("landing_url")
                 if url:
                     pg = pages.setdefault(url, {"visitors": set(), "conversions": 0})
@@ -695,6 +699,7 @@ class TouchpointRepository:
                     for k, g in groups.items()]
             landing = [{"landing_url": u, "visitors": len(p["visitors"]), "conversions": p["conversions"]}
                        for u, p in pages.items()]
+            distinct = {"visitors": len(all_visitors), "converters": len(all_converters)}
         else:
             sql = """
                 SELECT ai_provider, ai_product, COUNT(*) AS touchpoints,
@@ -716,9 +721,21 @@ class TouchpointRepository:
                   AND source_class = 'ai_referral' AND landing_url IS NOT NULL
                 GROUP BY landing_url ORDER BY visitors DESC LIMIT 50
             """
+            # One person who came through two engines is one visitor overall.
+            distinct_sql = """
+                SELECT COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS visitors,
+                       COUNT(DISTINCT CASE WHEN is_conversion THEN COALESCE(profile_id, cluster_id, anonymous_id) END)
+                         AS converters
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+                  AND source_class = 'ai_referral'
+            """
             async with pool.acquire() as conn:
                 found = await conn.fetch(sql, tenant_id, since)
                 found_pages = await conn.fetch(pages_sql, tenant_id, since)
+                overall = await conn.fetchrow(distinct_sql, tenant_id, since)
+            distinct = {"visitors": int(overall["visitors"] or 0) if overall else 0,
+                        "converters": int(overall["converters"] or 0) if overall else 0}
             rows = [{"provider": r["ai_provider"], "product": r["ai_product"], "visitors": r["visitors"],
                      "touchpoints": r["touchpoints"], "converters": r["converters"],
                      "conversions": r["conversions"], "revenue_usd": round(float(r["revenue_usd"] or 0), 2)}
@@ -727,7 +744,10 @@ class TouchpointRepository:
                         "conversions": r["conversions"]} for r in found_pages]
         rows.sort(key=lambda r: -r["visitors"])
         landing.sort(key=lambda r: (-r["visitors"], r["landing_url"]))
-        totals = {k: sum(r[k] for r in rows) for k in ("visitors", "touchpoints", "converters", "conversions")}
+        totals = {k: sum(r[k] for r in rows) for k in ("touchpoints", "conversions")}
+        # Visitors and converters are distinct people across every engine; the
+        # per-engine rows keep their own distinct counts.
+        totals.update(distinct)
         totals["revenue_usd"] = round(sum(r["revenue_usd"] for r in rows), 2)
         return {"since": since.isoformat(), "totals": totals, "by_engine": rows[:limit],
                 "landing_pages": landing[:limit], "truncated": len(rows) > limit}

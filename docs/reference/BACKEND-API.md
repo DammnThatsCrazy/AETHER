@@ -46,14 +46,14 @@ reviewed_source_commits:
 source_hashes:
   "services/api/actions/": "sha256:390cda1972236e5887bb81b3049ebd20d632d2481be1f81dfeb6d42bff6dedd2"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
-  "services/api/billing/": "sha256:86d2747593cc042a53222d83c919f4015d657b8689b57c4dae166cff455dc9f1"
+  "services/api/billing/": "sha256:d44236efa7cbaf43a32b0f569d3f829475234f61fab1794a8a9f6d7fb8fcf462"
   "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
   "services/api/governance/": "sha256:4bf0f483a6288b25b1de36212fa2b456f628c86686770a15059ed706bae0cb0a"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:ad0b6fcf535d706b13606346627eae5bb81886c936c12f824739cb300ef80692"
-  "services/api/journeys/": "sha256:515bf67b25333b998527b0e78a7f36e88a1f2e4408a8c6b114e031933b1518fe"
+  "services/api/intelligence/": "sha256:4845aedb970572a813cc9122cc9c5658bb727dee80c8a7e50d5620839493ad67"
+  "services/api/journeys/": "sha256:b102662f573f1c26cfce0be527e2d52dd3c1b82f6957725f0ad068b0d7dc2205"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:57ce7a4d806575300ca8bb8dfb335ab6c77414bdfe34fbc843a105bd71edb2b1"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
@@ -4909,8 +4909,13 @@ Caps (environment): `AI_VISIBILITY_MONTHLY_ANSWER_CAP` (5000),
 (2000). A run reserves its estimated answers and spend in a per-tenant monthly
 ledger when it is admitted (an atomic compare-and-set), so runs started together
 cannot both spend what is left; the unused part is released when the run
-finishes, and a crashed run keeps its reservation. Usage events: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`
-(Google AI Overviews), `ai_visibility_harness_run`.
+finishes, and a crashed run keeps its reservation. A timeout or dropped
+connection fails only that answer (`engine_transport_error`, retryable); the
+rest of the run and its spend are kept. A run whose question set was edited
+after admission is refused at execution (`question_set_changed`) and its
+reservation returned. Usage events: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`
+(Google AI Overviews), `ai_visibility_source_lookup` (each paid call of an
+Aether-funded source pull), `ai_visibility_harness_run`.
 
 Storage: nine `ai_visibility_*` tables (question sets, facts, probe runs,
 answers, site checks, sources, fixes, harness runs, budget ledger), all erased by the
@@ -4938,9 +4943,9 @@ and are never returned.
 | POST | `/v1/ai-visibility/third-party/check` | `write`. Freshness of listing pages (G2, Capterra, GitHub and others) |
 | POST | `/v1/ai-visibility/claims/trace?run_id=` | `write`. Traces wrong claims to the pages that carry them |
 | GET | `/v1/ai-visibility/sources` | `analytics`. Connection status per source, no secrets |
-| POST, DELETE | `/v1/ai-visibility/sources/{source}/connect`, `/v1/ai-visibility/sources/{source}` | `admin`. Tests the credential before storing it in the broker. Sources: Search Console, Bing Webmaster, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI (read-only). PostHog only dials PostHog Cloud (`us.posthog.com`, `eu.posthog.com`, `app.posthog.com` over https, no path or port); any other host is refused with `posthog_host_not_allowed` |
-| POST | `/v1/ai-visibility/sources/{source}/pull` | `write`. Stores a snapshot |
-| GET | `/v1/ai-visibility/referrals?days=` | `analytics`. AI-referred visitors, conversions and revenue from first-party touchpoints, crawler and agent visits, and GA4 / PostHog snapshots |
+| POST, DELETE | `/v1/ai-visibility/sources/{source}/connect`, `/v1/ai-visibility/sources/{source}` | `admin`. Tests the credential before storing it in the broker. Sources: Search Console, Bing Webmaster, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI (read-only). PostHog only dials PostHog Cloud (`us.posthog.com`, `eu.posthog.com`, `app.posthog.com` over https, no path or port); any other host is refused with `posthog_host_not_allowed`. Google service accounts only exchange tokens with Google's token endpoint; a key file naming another `token_uri` is refused (`service_account_token_uri_not_allowed`) |
+| POST | `/v1/ai-visibility/sources/{source}/pull` | `write`. Stores a snapshot. Pulls of Aether-funded sources (SerpAPI, DataForSEO) need `FEATURE_AI_VISIBILITY_PROBES` and the entitlement, count each call as an answer against the caps (reserved before any call, 403 / 409 like a run) and meter `ai_visibility_source_lookup`. Per-call cost: `AI_VISIBILITY_COST_SERPAPI_USD` (0.015), `AI_VISIBILITY_COST_DATAFORSEO_USD` (0.02) |
+| GET | `/v1/ai-visibility/referrals?days=` | `analytics`. AI-referred visitors, conversions and revenue from first-party touchpoints (overall visitors and converters are distinct people across engines; each engine row keeps its own distinct counts), crawler and agent visits, and GA4 / PostHog snapshots |
 | GET | `/v1/ai-visibility/gaps?set_id=` | `analytics`. Gaps from the latest run and from failed harness runs, priced by impact |
 | POST | `/v1/ai-visibility/fixes` | `write`. Drafts a fix for a gap (model-drafted when the model runtime is available, else a template) |
 | POST | `/v1/ai-visibility/fixes/{fix_id}/transition` | `write`. `draft` → `approved` / `rejected`; `approved` → `shipped` / `rejected` / `draft`; `regressed` → `draft`. `verified` and `regressed` are recorded only by the next finished run, manual or scheduled (422 if requested) |

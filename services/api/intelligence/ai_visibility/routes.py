@@ -44,12 +44,12 @@ from actions.agentic_observability.foundation import active_tenant_id, require_p
 from config.settings import settings
 
 from . import citations, seed, site_health
-from .contracts import CONTRACT_VERSION, Brand, BrandFact, ContractError, normalize_domain, vocabulary
+from .contracts import CONTRACT_VERSION, SOURCES, Brand, BrandFact, ContractError, normalize_domain, vocabulary
 from .engines import EngineError
 from .fixes import FixService, find_gaps
 from .harness import DeterministicAgent, HarnessService, HarnessTask, docs_probe, record_transcript
 from .overview import latest_run, visibility_360
-from .probes import ProbeRefused, ProbeService
+from .probes import ProbeRefused, ProbeService, operator_calls
 from .questions import MinedSource, QuestionSet, comparison_questions, mine, register_variants
 from .referrals import ai_referrals
 from .sources import SourceError, SourceService
@@ -500,10 +500,23 @@ async def pull_source(request: Request, source: str, body: dict[str, Any]) -> di
     tenant_id = active_tenant_id(request)
     allowed = {"days", "inspect_urls", "domains", "questions", "country"}
     params = {k: (tuple(v) if isinstance(v, list) else v) for k, v in body.items() if k in allowed}
+    reservation = None
+    if (SOURCES.get(source) or {}).get("owner") == "aether":
+        # Aether pays for these calls: govern them like a probe run.
+        if not settings.ai_visibility.probes_enabled:
+            raise HTTPException(status_code=403, detail="probe runs are disabled (FEATURE_AI_VISIBILITY_PROBES)")
+        calls = operator_calls(source, params)
+        if calls:
+            try:
+                reservation = await probe_service().reserve_operator_pull(tenant_id, source, calls)
+            except ProbeRefused as exc:
+                raise _refused(exc) from exc
     try:
         row = await source_service().pull(tenant_id, source, **params)
     except EngineError as exc:
         raise HTTPException(status_code=422 if not exc.retryable else 503, detail=exc.code) from exc
+    if reservation:
+        await probe_service().settle_operator_pull(tenant_id, reservation)
     return {"source": source, "pulled_at": row.get("pulled_at"), "snapshot": row.get("snapshot")}
 
 
