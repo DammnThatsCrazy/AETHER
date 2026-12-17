@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from repositories.repos import BaseRepository
+from repositories.repos import BaseRepository, tenant_record_id
 
 from .contracts import digest
 
@@ -38,15 +38,32 @@ def now_iso() -> str:
 
 
 class _TenantRepo(BaseRepository):
+    """Rows keyed by a natural id that is unique only inside one tenant.
+
+    Natural ids here (``src_ga4``, ``site_example.com``, a fact digest, a
+    seeded set id) repeat across tenants, so the stored row id is always
+    ``tenant_record_id(tenant_id, natural_id)``. Callers pass and see natural
+    ids; ``record_id`` on each row keeps the natural id for list readers.
+    """
+
     async def get(self, tenant_id: str, record_id: str) -> Optional[dict[str, Any]]:
-        row = await self.find_by_id(record_id)
+        row = await self.find_by_id(tenant_record_id(tenant_id, record_id))
         if not row or row.get("tenant_id") != tenant_id:
             return None
         return row
 
     async def put(self, tenant_id: str, record_id: str, data: dict[str, Any]) -> dict[str, Any]:
-        data = {**data, "tenant_id": tenant_id}
-        return await self.insert_tenant_scoped(record_id, data, tenant_id)
+        data = {**data, "tenant_id": tenant_id, "record_id": record_id}
+        return await self.insert_tenant_scoped(tenant_record_id(tenant_id, record_id), data, tenant_id)
+
+    async def insert_if_absent(self, record_id: str, data: dict, tenant_id: str) -> bool:
+        return await super().insert_if_absent(tenant_record_id(tenant_id, record_id),
+                                              {**data, "record_id": record_id}, tenant_id)
+
+    async def replace_if_matches(self, record_id: str, data: dict, tenant_id: str,
+                                 expected: dict[str, Any]) -> bool:
+        return await super().replace_if_matches(tenant_record_id(tenant_id, record_id),
+                                                {**data, "record_id": record_id}, tenant_id, expected)
 
     async def list(self, tenant_id: str, *, limit: int = 200, **filters: Any) -> list[dict[str, Any]]:
         return await self.find_many({"tenant_id": tenant_id, **filters}, limit=limit)
@@ -150,7 +167,13 @@ async def erase_tenant(tenant_id: str) -> dict[str, int]:
 
 
 async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
-    """Drop mined questions whose source document was erased (a ticket, a call)."""
+    """Erase every copy of questions mined from an erased source document (a ticket, a call).
+
+    Mined questions are dropped from their question sets, and every stored
+    answer that copied such a question is deleted, so neither the question
+    text nor its ``source_ref`` survives in run history. Returns the number of
+    rows changed or removed.
+    """
     if not tenant_id or not source_refs:
         return 0
     refs = set(source_refs)
@@ -162,8 +185,14 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
             continue
         removed += len(row["questions"]) - len(kept)
         rev = int(row.get("revision") or 0)
-        await repo.replace_if_matches(row["id"], {**row, "questions": kept, "revision": rev + 1}, tenant_id,
+        await repo.replace_if_matches(row.get("record_id") or row["set_id"],
+                                      {**row, "questions": kept, "revision": rev + 1}, tenant_id,
                                       {"revision": rev})
+    answers = AnswerRepository()
+    hit = [a["id"] for a in await answers.list(tenant_id, limit=100000)
+           if (a.get("question") or {}).get("source_ref") in refs]
+    if hit:
+        removed += await answers.delete_for_tenant_where(tenant_id, "id", hit)
     return removed
 
 

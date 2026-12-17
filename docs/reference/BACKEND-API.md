@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:5b90113b94c7ed411b664de18309046e7a209a1351075f00bc5fa8266c9a7993"
+  "services/api/intelligence/": "sha256:f42e6848c95a0bd38de9401752b05cab57ab181011bf26313bd8b710bb2c7fa5"
   "services/api/journeys/": "sha256:515bf67b25333b998527b0e78a7f36e88a1f2e4408a8c6b114e031933b1518fe"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:57ce7a4d806575300ca8bb8dfb335ab6c77414bdfe34fbc843a105bd71edb2b1"
@@ -4911,8 +4911,10 @@ Caps (environment): `AI_VISIBILITY_MONTHLY_ANSWER_CAP` (5000),
 
 Storage: eight `ai_visibility_*` tables (question sets, facts, probe runs,
 answers, site checks, sources, fixes, harness runs), all erased by the
-`ai_visibility_records` DSR component. Mined questions need a consent receipt
-and are redacted before storage. Source secrets live in the credential broker
+`ai_visibility_records` DSR component. Row ids are scoped to the tenant, so
+two tenants can hold the same source, site or fact. Mined questions need a
+consent receipt and are redacted before storage; erasing a subject removes
+their questions and every answer that copied one. Source secrets live in the credential broker
 and are never returned.
 
 | Method | Path | Permission and behaviour |

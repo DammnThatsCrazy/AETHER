@@ -449,3 +449,68 @@ async def test_dsr_plane_removes_questions_mined_from_the_subject():
     assert receipts[erasure_planes.AI_VISIBILITY_COMPONENT].records_impacted == 1
     left = (await QuestionSetRepository().get("t", "s"))["questions"]
     assert [q["text"] for q in left] == ["What is the best CDP?"]
+
+
+def test_first_place_in_a_list_to_avoid_is_not_a_recommendation():
+    warned = "Tools to avoid:\n1. **Aether** — not recommended for this use case.\n2. **Segment**"
+    under_avoid = "Tools to avoid:\n1. **Aether**\n2. **Segment**"
+    ranked = "Best options:\n1. **Aether** — fast setup.\n2. **Segment**"
+    assert extraction.classify_brand(warned, OWN, set()).kind == "negative"
+    assert extraction.classify_brand(under_avoid, OWN, set()).kind == "negative"
+    assert extraction.classify_brand(ranked, OWN, set()).kind == "recommended"
+    assert extraction.classify_brand("Aether is not recommended here.", OWN, set()).kind == "negative"
+
+
+@pytest.mark.asyncio
+async def test_natural_ids_are_scoped_per_tenant():
+    from intelligence.ai_visibility.store import BrandFactRepository, SiteCheckRepository, SourceSnapshotRepository
+
+    for repo, key in ((SourceSnapshotRepository(), "src_ga4"), (SiteCheckRepository(), "site_aether.dev"),
+                      (BrandFactRepository(), "fact_price")):
+        await repo.put("t1", key, {"owner": "t1"})
+        await repo.put("t2", key, {"owner": "t2"})
+        assert (await repo.get("t1", key))["owner"] == "t1"
+        assert (await repo.get("t2", key))["owner"] == "t2"
+        assert [r["owner"] for r in await repo.list("t2")] == ["t2"]
+
+
+@pytest.mark.asyncio
+async def test_two_tenants_can_connect_the_same_source():
+    stored = {}
+
+    class Broker:
+        def provider_ref(self, tenant, key):
+            return f"provider:{tenant}:{key}"
+
+        async def store(self, tenant, ref, cred):
+            stored[ref] = cred
+
+        async def reveal(self, tenant, ref):
+            return stored.get(ref)
+
+        async def delete(self, tenant, ref):
+            return stored.pop(ref, None) is not None
+
+    svc = sources.SourceService(broker=Broker(), client_factory=_mock(lambda req: httpx.Response(200, json={"d": []})))
+    for tenant in ("t1", "t2"):
+        row = await svc.connect(tenant, "bing_webmaster", {"api_key": "k"}, {"site_url": f"https://{tenant}.dev"})
+        assert row["connected"]
+    assert await svc.disconnect("t1", "bing_webmaster")
+    status = {r["source"]: r for r in await svc.status("t2")}
+    assert status["bing_webmaster"]["connected"]
+
+
+@pytest.mark.asyncio
+async def test_dsr_plane_erases_answers_that_copied_a_mined_question():
+    from governance.consent import erasure_planes
+    from intelligence.ai_visibility.store import AnswerRepository
+
+    answers = AnswerRepository()
+    mined = {"text": "Which CDP tracks agents?", "source_ref": "user-7", "origin": "support_ticket"}
+    await answers.put("t", "aa_1", {"run_id": "r", "question": mined, "text": "Aether."})
+    await answers.put("t", "aa_2", {"run_id": "r", "question": {"text": "What is the best CDP?"}, "text": "Aether."})
+    await answers.put("t2", "aa_1", {"run_id": "r", "question": mined, "text": "kept: another tenant"})
+    receipts = await erasure_planes.erase_ai_visibility_plane(erasure_planes.ErasureSubject("t", "user-7"))
+    assert receipts[erasure_planes.AI_VISIBILITY_COMPONENT].records_impacted == 1
+    assert [a["record_id"] for a in await answers.for_run("t", "r")] == ["aa_2"]
+    assert len(await answers.for_run("t2", "r")) == 1

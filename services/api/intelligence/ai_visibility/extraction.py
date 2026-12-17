@@ -56,16 +56,30 @@ def _lines(text: str) -> list[str]:
 
 def _ranked_entries(text: str) -> list[str]:
     """The answer's ranked or bulleted entries (list items, then bold headings), in order."""
-    entries: list[str] = []
+    return [entry for entry, _ in _entries_with_lead_in(text)]
+
+
+def _entries_with_lead_in(text: str) -> list[tuple[str, str]]:
+    """Each ranked entry with the line that introduces its list ("Tools to avoid:")."""
+    entries: list[tuple[str, str]] = []
+    lead_in = ""
     for ln in _lines(text):
         m = _LIST_ITEM.match(ln)
         if m:
-            entries.append(m.group(2))
+            entries.append((m.group(2), lead_in))
             continue
         h = _HEADING.match(ln)
         if h:
-            entries.append(h.group(1))
+            entries.append((h.group(1), lead_in))
+            lead_in = h.group(1)
+            continue
+        lead_in = ln.strip()
     return entries
+
+
+def _positive(text: str) -> bool:
+    """Recommendation wording, ignoring negated phrases such as "not recommended"."""
+    return bool(_RECOMMEND.search(_NEGATIVE.sub(" ", text)))
 
 
 def _first_match(patterns: Iterable[re.Pattern[str]], text: str) -> Optional[re.Match[str]]:
@@ -82,11 +96,15 @@ def _sentence_around(text: str, start: int) -> str:
 
 def classify_brand(text: str, brand: Brand, cited_domains: set[str]) -> BrandMention:
     patterns = [_name_pattern(n) for n in brand.names()]
-    entries = _ranked_entries(text)
+    entries = _entries_with_lead_in(text)
     rank = None
-    for i, entry in enumerate(entries, start=1):
+    ranked_negative = False
+    for i, (entry, lead_in) in enumerate(entries, start=1):
         if _first_match(patterns, entry):
             rank = i
+            # A first place in a list of things to avoid, or an entry that warns
+            # against the brand, is not a recommendation.
+            ranked_negative = bool(_NEGATIVE.search(entry) or _NEGATIVE.search(lead_in))
             break
     hit = _first_match(patterns, text)
     if hit is None:
@@ -97,9 +115,10 @@ def classify_brand(text: str, brand: Brand, cited_domains: set[str]) -> BrandMen
     # Look at every sentence naming the brand, not just the first.
     sentences = [s for s in _SENTENCE.split(text) if _first_match(patterns, s)]
     joined = " ".join(sentences)
-    if rank == 1 or _RECOMMEND.search(joined) and not _NEGATIVE.search(sentence):
+    negative_here = ranked_negative or bool(_NEGATIVE.search(sentence))
+    if not negative_here and (rank == 1 or _positive(joined)):
         kind = "recommended"
-    elif _NEGATIVE.search(joined) and not _RECOMMEND.search(joined):
+    elif ranked_negative or (_NEGATIVE.search(joined) and not _positive(joined)):
         kind = "negative"
     elif _COMPARE.search(joined):
         kind = "compared"

@@ -202,7 +202,7 @@ async def install_tenant_zero(request: Request, body: TenantZeroBody) -> dict[st
     if not await QuestionSetRepository().save(tenant_id, qs.to_dict(), expected_revision=None):
         raise HTTPException(status_code=409, detail="the tenant-zero question set is already installed")
     repo = BrandFactRepository()
-    have = {r["id"] for r in await repo.list(tenant_id, limit=1000)}
+    have = {r.get("fact_id") for r in await repo.list(tenant_id, limit=1000)}
     added = [f for f in facts if f.fact_id not in have]
     for f in added:
         await repo.put(tenant_id, f.fact_id, f.to_dict())
@@ -306,7 +306,7 @@ async def put_facts(request: Request, body: FactsBody) -> dict[str, Any]:
         raise _bad(exc) from exc
     repo = BrandFactRepository()
     keep = {f.fact_id for f in facts}
-    stale = [r["id"] for r in await repo.list(tenant_id, limit=1000) if r["id"] not in keep]
+    stale = [r["id"] for r in await repo.list(tenant_id, limit=1000) if r.get("fact_id") not in keep]
     if stale:
         await repo.delete_for_tenant_where(tenant_id, "id", stale)
     for f in facts:

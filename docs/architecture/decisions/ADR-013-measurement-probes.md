@@ -56,7 +56,8 @@ only when every condition below holds:
    gates live runs and `FEATURE_AI_VISIBILITY_SCHEDULER` gates scheduled ones.
 5. **Question data is governed.** Questions mined from calls, tickets or
    forums need a consent receipt and are redacted before storage. The
-   question-set store is erased by the `ai_visibility` DSR plane.
+   `ai_visibility` DSR plane erases them from question sets and deletes
+   every stored answer that copied one.
 
 Read-only fetches of **public** pages (the tenant's own site and docs,
 `robots.txt`, `llms.txt`, sitemaps, third-party listing pages, package
