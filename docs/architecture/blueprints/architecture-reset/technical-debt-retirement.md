@@ -157,6 +157,8 @@ These are measurements, each tied to a ledger row.
   `delivery-unread-settings-flags-pending`. `DELIVERY_WEBHOOK_SIGNING_SECRET`
   followed later: callbacks now verify only with the delivering channel's own
   secret, so the platform-wide fallback had no reader and was deleted.
+  New blocks follow the same rule: every field of `AIVisibilityConfig` (WO-16)
+  is read by the AI visibility mount, probes, scheduler or harness.
 - **Backend code nothing mounts.** Import-graph reachability from `main.py`, the
   packages loaded by name and every script, workflow or Dockerfile that names a
   module (descriptive registries, docs, tests and a script's path or checklist
@@ -299,7 +301,7 @@ explanation, action, outcome.
 | Archive or remove | dead routes, duplicate pages, old terminology, unused feature flags and deployment profiles, old docs manifests, stale fixtures, duplicate graph mocks, duplicate 360 components, obsolete naming layers, legacy Audience and Campaign terminology, abandoned proofs of concept, implementation-detail tests, docs checks unrelated to changed code |
 
 [`config/service_classification.yaml`](../../../../config/service_classification.yaml)
-binds one class and one runtime-spine stage to each of the 147 backend service
+binds one class and one runtime-spine stage to each of the 158 backend service
 directories, and `scripts/validate_service_classification.py` (run by
 `make repo-doctor` and as the `service_classification` router check in every
 PR-lane plan) fails when a directory that holds Python source has no entry, an
@@ -309,10 +311,10 @@ only `__pycache__` is not a service. `--report` prints counts per class.
 
 The first pass is **proposed**, derived from each package's own docstring and the
 lists above, and is not a readiness claim. It was 51 core, 47 beta, 33
-experimental, 9 internal and 2 deprecated (`resolution`, `social`). It is now 51
-core, 49 beta, 37 experimental, 10 internal and 0 deprecated
+experimental, 9 internal and 2 deprecated (`resolution`, `social`). It is now 52
+core, 52 beta, 44 experimental, 10 internal and 0 deprecated
 (`validate_service_classification.py --report`). The latest addition is
-`pattern_discovery` (experimental, intelligence). The maintainer reviews and edits
+`ai_visibility` (experimental, intelligence; WO-16). The maintainer reviews and edits
 it like any other change; a reclassification is a one-line diff. The same binding
 for frontend apps and shared packages is the next registry step.
 

@@ -80,8 +80,8 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Account360 paragraph for account_summary; nothing else here changed.'}
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
 source_hashes:
-  "packages/shared/": "sha256:72b36507b5e7028efa3926d5c80947bb70c3a64286fcff0724cfd09af9896eec"
-  "scripts/generate_feature_surface_manifest.py": "sha256:df8aa33a55a873f37cb7da6d96697ce766106bb2cb14c8c0c1de5052c3a4aa18"
+  "packages/shared/": "sha256:dafdb6e71da20fe66e22b9174ed99101cfaee0bc3cc6bd318718905dda352b11"
+  "scripts/generate_feature_surface_manifest.py": "sha256:8ec95da91d03451e39193a3c5b2612ba7c0b2f1fa1659318a9a3842080430617"
   "services/api/actions/agent/agent360_provider.py": "sha256:87cd182b1144e25ce44844bb28379ea2271e03804fac3500b25caab57db51a89"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:142db575849246723171feba333f3f18eac956156f4566ce9d939b09beda9b8d"
@@ -97,7 +97,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:c5af1b3d74d37238cdf4cfa063996cf86f92dbabec36c810fc600d4dd3dbe02d"
+  "services/api/config/settings.py": "sha256:c726aa04c76cf0669fed53e1cd8b852e5e79eee73733e98c49eda78db93ed1c7"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
@@ -110,7 +110,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:37d18f3295aa577c510b63bca505f61f5a9e7be63b0cb28a0bf9b70cd2307b76"
+  "services/api/main.py": "sha256:8d40129f7830f72c077c63884ab9ae3ed65b6da7156f4b67b2a99dd5af7c5f65"
   "services/api/middleware/middleware.py": "sha256:35c6cdb2870898e705c7978f9aaa29dd36f3ce52953e5d77935b69397198c93a"
   "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"

@@ -152,6 +152,13 @@ runtime:
       # production stays off until the staging proof run passes.
       - FEATURE_TENANT_SURFACES
       - FEATURE_AGENT_COMMUNICATIONS
+      # WO-16 AI visibility (Visibility 360). Staging only; production stays
+      # off. Probe runs still need the tenant entitlement and operator engine
+      # keys, and stay inside the monthly answer and spend caps.
+      - FEATURE_AI_VISIBILITY
+      - FEATURE_AI_VISIBILITY_PROBES
+      - FEATURE_AI_VISIBILITY_SCHEDULER
+      - FEATURE_AI_VISIBILITY_HARNESS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED
@@ -275,6 +282,13 @@ runtime:
       # resolution and governed bodies. Translation stays off (no model set).
       - FEATURE_TENANT_SURFACES
       - FEATURE_AGENT_COMMUNICATIONS
+      # WO-16 AI visibility (Visibility 360). Staging only; production stays
+      # off. Probe runs still need the tenant entitlement and operator engine
+      # keys, and stay inside the monthly answer and spend caps.
+      - FEATURE_AI_VISIBILITY
+      - FEATURE_AI_VISIBILITY_PROBES
+      - FEATURE_AI_VISIBILITY_SCHEDULER
+      - FEATURE_AI_VISIBILITY_HARNESS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED

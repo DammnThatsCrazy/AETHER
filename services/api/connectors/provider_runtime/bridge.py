@@ -310,12 +310,9 @@ async def _stamp_tenant_surface(
     from tenancy.surfaces.assignment import assign_observed
 
     account = await _provider_source_account(event, cache)
-    try:
-        at = datetime.fromisoformat(str(event.observed_at).replace("Z", "+00:00"))
-    except ValueError:
-        at = datetime.now(timezone.utc)
-    if at.tzinfo is None:
-        at = at.replace(tzinfo=timezone.utc)
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at = coerce_utc_lenient(event.observed_at) or datetime.now(timezone.utc)
     stamp = assign_observed(
         registry, {"provider_source_account": account} if account else {}, at=at,
         environment=_source_account_realm(payload, event), path="provider",

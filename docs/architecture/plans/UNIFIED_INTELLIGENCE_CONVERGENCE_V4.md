@@ -79,34 +79,30 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-12 | Full representative scenarios on durable infrastructure with real sources | Release / QA | P0 gate | open — needs staging; seeded versions of acceptance scenarios 2 (suspicious fleet) and 3 (release tests) run in CI |
 | WO-13 | Cross-context agent attribution, centred on the human | Agent correlation / lineage / 360 | P0 | closed 2026-12-11 without the live staging chains, which run in the staging pass after WO-15. Built: the shared timeline in Profile 360 and Agent 360 (decisions 1, 2, 3, 5 and 8); Hyperliquid and Polymarket fill mappers and the verified wallet scope; the seeded certified chains and the timeline's own 360 section; the behaviour-fact crosswalk; the suspicious-activity finding; the narrowed bring-your-own-model query. Fixed: the anonymous-ID wallet proof gap; Agent 360 `risk_summary` no longer capped by an unknown capability profile |
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
-| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | partial — building on draft PR 918 (`development-next` → `development`). Done: contracts (step 1); surface registry and routes, assignment at SDK ingestion, auto-proposal and the resumable backfill (steps 2a–2d). Done also: the identity policy input and decision-ledger fields (2e). Done also: projections and readiness (2f) and the other intake paths (2g), so step 2 is complete. Step 3 is done: capture (3.1), crosswalk resolution (3.2), graph relationships (3.3), the renderer (3.4), structural analysis (3.5), pattern kinds, findings and alerts (3.6), governance (3.7) and the 360 projections and UI (3.8). Step 4 is done: the seeded acceptance journey and the Access Kit reads are in CI. Next: the verification disposition and merging PR 918. See "WO-15 build status". Staging and promotion run after it, together with the WO-13 live chains |
+| WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | done in CI — merged to `development` through PR 918 on 2026-12-12 (steps 1–4: contracts, the tenant surface foundation, the communication workstreams 3.1–3.8, and the seeded acceptance journey with Access Kit reads). Round 14 (graph motifs exclude communication edges and shared-resource vertices; monotonic claim stamps) lands with WO-16 on PR 919. The design-partner run happens in the staging pass, together with the WO-13 live chains |
+| WO-16 | AI visibility (answer engine optimisation): how answer engines describe and recommend a tenant, why, and the fixes that would change it; Aether is tenant zero | Intelligence / Visibility 360 / AX harness | P1 | built in CI on draft PR 919 (`development-next` → `development`). Measurement probes are a governed class under [ADR-013](../decisions/ADR-013-measurement-probes.md). Built: contracts, question sets with consented mining, probes (entitled, capped, metered, dry-run estimate), scoring and share of voice, citations and wrong-claim tracing, site and crawler checks, read-only sources (Search Console, Bing, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI), AI referrals, drafted fixes with verification, the coding-agent harness, the scheduler, the DSR plane and the Visibility 360 page. Flags on in staging, off in production. See [the WO-16 plan](AI_VISIBILITY_PHASES.md) |
 
-### What's next, in order (2026-12-11)
+### What's next, in order (2026-12-17)
 
 Work runs in this order. Each item names its gate, and an item starts when the
 one before it reaches its gate. Credentials and staging access are set up
 once, at item 5.
 
-1. **WO-15 step 2: finish the tenant surface foundation.** Done: sub-steps
-   2e–2g in "WO-15 build status" are complete, with focused tests passing
-   locally. CI runs once at item 4.
-2. **WO-15 step 3: the communication workstreams.** Sub-steps 3.1–3.8 run in
-   parallel against the locked contracts. Done: 3.1–3.8. Remaining: none; 3.8
-   delivered the Agent, Execution and Communication 360 slots and the UI lens. Gate:
-   - `backend_reachability` passes without an allow-list entry;
-   - each workstream's acceptance passes.
-3. **WO-15 step 4: the seeded acceptance journey and Access Kit reads in
-   CI.** Done: the journey passes through the 360 frames, the graph and the
-   Access Kit reads (CLI and MCP).
-4. **Merge PR 918.** Gate:
-   - `make verification-disposition BASE=origin/development EXECUTE=1` passes;
-   - the PR is marked ready, and the single `ci / verdict` is green.
+1. **WO-15 steps 1–4.** Done: merged to `development` through PR 918.
+2. **WO-16 and WO-15 round 14 on PR 919.** Done in code: the AI visibility
+   slices and the round-14 fixes, with focused tests passing locally.
+3. **Docs and the verification disposition for PR 919.** Gate:
+   `make verification-disposition BASE=origin/development EXECUTE=1` passes.
+4. **Merge PR 919.** Gate: the PR is marked ready, the single `ci / verdict`
+   is green and review comments are resolved.
 5. **Credentials and staging access.** Gate: the user approves each staging
    step. Staging flag changes also need user approval.
 6. **The staging pass**, as one promotion:
    - the WO-13 live chains (Claude → Phantom/MetaMask → Hyperliquid/Polymarket,
      the delegated shopping task, the suspicious fleet);
    - WO-15 on a design partner;
+   - WO-16 tenant zero (Aether) with live engines, after approval to start
+     staging runs;
    - WO-02 parity evidence;
    - the WO-05 real-device run;
    - the WO-12 representative scenarios;
@@ -849,6 +845,7 @@ Order: finish C2, C4, F and AX, then the v4 work orders in phase order.
 | III — Intelligence productization | WO-08 – WO-10 | Required slots and customer/operator reads meet their per-slot contracts |
 | IV — Access and release | WO-11, WO-12 | Credentialed staging, hosted access, real hydration, failure recovery, tenant isolation |
 | V — Attribution and communication | WO-13, WO-15 | Seeded journeys pass in CI; the live WO-13 chains and WO-15 run in the staging pass |
+| VI — Answer engine visibility | WO-16 | Tenant-zero journey passes in CI; live probe runs for Aether pass in staging within caps |
 
 ## Acceptance scenarios (staging)
 

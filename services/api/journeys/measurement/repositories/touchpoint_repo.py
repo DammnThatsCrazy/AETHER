@@ -646,6 +646,172 @@ class TouchpointRepository:
         return {"since": since.isoformat(), "totals": totals, "agents": rows[:limit],
                 "truncated": len(rows) > limit}
 
+    async def ai_referrals(
+        self,
+        tenant_id: str,
+        *,
+        since: datetime,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """People who arrived from an AI answer (``source_class`` ``ai_referral``).
+
+        Grouped by AI provider and product with visitors, touchpoints,
+        conversions and converted revenue, plus the landing pages they reached.
+        This is first-party evidence that AI visibility turns into customers.
+        """
+        pool = await self._pool()
+        if pool is None:
+            groups: dict[tuple, dict[str, Any]] = {}
+            pages: dict[str, dict[str, Any]] = {}
+            all_visitors: set[str] = set()
+            all_converters: set[str] = set()
+            since_iso = since.isoformat()
+            for r in _local_store.values():
+                if (r.get("tenant_id") != tenant_id or r.get("privacy_class") == "deleted"
+                        or r.get("source_class") != "ai_referral"):
+                    continue
+                occurred = str(r.get("occurred_at") or "")
+                if occurred and occurred < since_iso:
+                    continue
+                visitor = r.get("profile_id") or r.get("cluster_id") or r.get("anonymous_id")
+                key = (r.get("ai_provider"), r.get("ai_product"))
+                g = groups.setdefault(key, {"visitors": set(), "touchpoints": 0, "converters": set(),
+                                            "conversions": 0, "revenue_usd": 0.0})
+                g["touchpoints"] += 1
+                if visitor:
+                    g["visitors"].add(visitor)
+                    all_visitors.add(visitor)
+                if r.get("is_conversion"):
+                    g["conversions"] += 1
+                    g["revenue_usd"] += float(r.get("revenue_usd") or 0)
+                    if visitor:
+                        g["converters"].add(visitor)
+                        all_converters.add(visitor)
+                url = r.get("landing_url")
+                if url:
+                    pg = pages.setdefault(url, {"visitors": set(), "conversions": 0})
+                    if visitor:
+                        pg["visitors"].add(visitor)
+                    pg["conversions"] += int(bool(r.get("is_conversion")))
+            rows = [{"provider": k[0], "product": k[1], "visitors": len(g["visitors"]),
+                     "touchpoints": g["touchpoints"], "converters": len(g["converters"]),
+                     "conversions": g["conversions"], "revenue_usd": round(g["revenue_usd"], 2)}
+                    for k, g in groups.items()]
+            landing = [{"landing_url": u, "visitors": len(p["visitors"]), "conversions": p["conversions"]}
+                       for u, p in pages.items()]
+            distinct = {"visitors": len(all_visitors), "converters": len(all_converters)}
+        else:
+            sql = """
+                SELECT ai_provider, ai_product, COUNT(*) AS touchpoints,
+                       COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS visitors,
+                       COUNT(DISTINCT CASE WHEN is_conversion THEN COALESCE(profile_id, cluster_id, anonymous_id) END)
+                         AS converters,
+                       COUNT(*) FILTER (WHERE is_conversion) AS conversions,
+                       COALESCE(SUM(revenue_usd) FILTER (WHERE is_conversion), 0) AS revenue_usd
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+                  AND source_class = 'ai_referral'
+                GROUP BY ai_provider, ai_product
+            """
+            pages_sql = """
+                SELECT landing_url, COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS visitors,
+                       COUNT(*) FILTER (WHERE is_conversion) AS conversions
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+                  AND source_class = 'ai_referral' AND landing_url IS NOT NULL
+                GROUP BY landing_url ORDER BY visitors DESC LIMIT 50
+            """
+            # One person who came through two engines is one visitor overall.
+            distinct_sql = """
+                SELECT COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS visitors,
+                       COUNT(DISTINCT CASE WHEN is_conversion THEN COALESCE(profile_id, cluster_id, anonymous_id) END)
+                         AS converters
+                FROM silver_campaign_touchpoint_facts
+                WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+                  AND source_class = 'ai_referral'
+            """
+            async with pool.acquire() as conn:
+                found = await conn.fetch(sql, tenant_id, since)
+                found_pages = await conn.fetch(pages_sql, tenant_id, since)
+                overall = await conn.fetchrow(distinct_sql, tenant_id, since)
+            distinct = {"visitors": int(overall["visitors"] or 0) if overall else 0,
+                        "converters": int(overall["converters"] or 0) if overall else 0}
+            rows = [{"provider": r["ai_provider"], "product": r["ai_product"], "visitors": r["visitors"],
+                     "touchpoints": r["touchpoints"], "converters": r["converters"],
+                     "conversions": r["conversions"], "revenue_usd": round(float(r["revenue_usd"] or 0), 2)}
+                    for r in found]
+            landing = [{"landing_url": r["landing_url"], "visitors": r["visitors"],
+                        "conversions": r["conversions"]} for r in found_pages]
+        rows.sort(key=lambda r: -r["visitors"])
+        landing.sort(key=lambda r: (-r["visitors"], r["landing_url"]))
+        totals = {k: sum(r[k] for r in rows) for k in ("touchpoints", "conversions")}
+        # Visitors and converters are distinct people across every engine; the
+        # per-engine rows keep their own distinct counts.
+        totals.update(distinct)
+        totals["revenue_usd"] = round(sum(r["revenue_usd"] for r in rows), 2)
+        return {"since": since.isoformat(), "totals": totals, "by_engine": rows[:limit],
+                "landing_pages": landing[:limit], "truncated": len(rows) > limit}
+
+    async def ai_referred_visitors(
+        self,
+        tenant_id: str,
+        *,
+        since: datetime,
+        limit: int = 2000,
+    ) -> list[dict[str, Any]]:
+        """One row per person who arrived from an AI answer since ``since``.
+
+        Each row has the visitor's profile and cluster ids, their first AI
+        arrival (time, provider, product) and the conversions flagged on their
+        touchpoints, so callers can read the canonical conversions recorded
+        for that person after they arrived.
+        """
+        pool = await self._pool()
+        if pool is None:
+            since_iso = since.isoformat()
+            visitors: dict[str, dict[str, Any]] = {}
+            for r in sorted(_local_store.values(), key=lambda r: str(r.get("occurred_at") or "")):
+                if (r.get("tenant_id") != tenant_id or r.get("privacy_class") == "deleted"
+                        or r.get("source_class") != "ai_referral"):
+                    continue
+                occurred = str(r.get("occurred_at") or "")
+                if occurred and occurred < since_iso:
+                    continue
+                key = r.get("profile_id") or r.get("cluster_id") or r.get("anonymous_id")
+                if not key:
+                    continue
+                v = visitors.setdefault(key, {"visitor": key, "profile_id": None, "cluster_id": None,
+                                              "first_at": occurred or None, "ai_provider": r.get("ai_provider"),
+                                              "ai_product": r.get("ai_product"), "conversions": 0,
+                                              "revenue_usd": 0.0})
+                v["profile_id"] = v["profile_id"] or r.get("profile_id")
+                v["cluster_id"] = v["cluster_id"] or r.get("cluster_id")
+                if r.get("is_conversion"):
+                    v["conversions"] += 1
+                    v["revenue_usd"] += float(r.get("revenue_usd") or 0)
+            return sorted(visitors.values(), key=lambda v: (v["first_at"] or "", v["visitor"]))[:limit]
+        sql = """
+            SELECT COALESCE(profile_id, cluster_id, anonymous_id) AS visitor,
+                   MAX(profile_id) AS profile_id, MAX(cluster_id) AS cluster_id,
+                   MIN(occurred_at) AS first_at,
+                   (ARRAY_AGG(ai_provider ORDER BY occurred_at))[1] AS ai_provider,
+                   (ARRAY_AGG(ai_product ORDER BY occurred_at))[1] AS ai_product,
+                   COUNT(*) FILTER (WHERE is_conversion) AS conversions,
+                   COALESCE(SUM(revenue_usd) FILTER (WHERE is_conversion), 0) AS revenue_usd
+            FROM silver_campaign_touchpoint_facts
+            WHERE tenant_id = $1 AND privacy_class != 'deleted' AND occurred_at >= $2
+              AND source_class = 'ai_referral'
+              AND COALESCE(profile_id, cluster_id, anonymous_id) IS NOT NULL
+            GROUP BY 1 ORDER BY first_at, 1 LIMIT $3
+        """
+        async with pool.acquire() as conn:
+            found = await conn.fetch(sql, tenant_id, since, int(limit))
+        return [{"visitor": r["visitor"], "profile_id": r["profile_id"], "cluster_id": r["cluster_id"],
+                 "first_at": r["first_at"].isoformat() if r["first_at"] else None,
+                 "ai_provider": r["ai_provider"], "ai_product": r["ai_product"],
+                 "conversions": int(r["conversions"] or 0), "revenue_usd": float(r["revenue_usd"] or 0)}
+                for r in found]
+
     async def get(self, tenant_id: str, touchpoint_id: str) -> Optional[dict[str, Any]]:
         pool = await self._pool()
         if pool is None:

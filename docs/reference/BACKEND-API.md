@@ -44,18 +44,18 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:390cda1972236e5887bb81b3049ebd20d632d2481be1f81dfeb6d42bff6dedd2"
+  "services/api/actions/": "sha256:69d1d1a2f5b5531dd3fc282cda23925885683099b9682b75569bc5a4a7676923"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
-  "services/api/billing/": "sha256:110ca7fa524eea22179ab640e4b9fc48550315fda8cb51bfc7a03f0a997095a2"
-  "services/api/connectors/": "sha256:4b849152d1c39d9d56fffd50db9b130e26262f27f1a2ebf50354f9f2ddbe44ee"
-  "services/api/governance/": "sha256:13d464b70b2529962252293da8b229dc1a782f51e05d7fc5f592cc42db697865"
+  "services/api/billing/": "sha256:d44236efa7cbaf43a32b0f569d3f829475234f61fab1794a8a9f6d7fb8fcf462"
+  "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
+  "services/api/governance/": "sha256:4bf0f483a6288b25b1de36212fa2b456f628c86686770a15059ed706bae0cb0a"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:0864f9ea6fec329cd2966202a4eae08b15d79b88881da114bb235da96c0edad3"
-  "services/api/journeys/": "sha256:78ba998b7aac166f5cbdcd2f8c2f920ec3263e0e4438b7323fb34de2b42cdf4a"
+  "services/api/intelligence/": "sha256:035a3ee26743f4cbc42571d9c7ad17b28fdb6a2de486dc8bb00e423dc42fc52c"
+  "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:897475fb9fdc528fad116c66024ee644ca057eb44828d265fa03eaeb3ce26454"
+  "services/api/tenancy/": "sha256:57ce7a4d806575300ca8bb8dfb335ab6c77414bdfe34fbc843a105bd71edb2b1"
   "services/api/value/": "sha256:67564d58d0570666a917883634b1da11b46b8e172921279eab731e391a7beaba"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -4518,7 +4518,8 @@ registry write then loses its compare-and-set, the claims that save reserved
 are released, except any the stored registry of the same tenant now holds (a
 concurrent save that won adopted it); the winning save also re-asserts its
 claims after it writes. Each claim records `asserted_revision`, the revision
-of the last save that created or adopted it. Claims the new registry no longer
+of the newest save that created or adopted it; re-asserting only ever raises
+it, so an older save finishing late cannot lower it. Claims the new registry no longer
 holds are dropped last, by a conditional delete that skips any claim a newer
 save adopted meanwhile, so a save that re-adds a just-retired identifier keeps
 its claim.
@@ -4883,6 +4884,76 @@ one returns `cursor: null` and `translation_cursor: null`. |
 | POST | `/v1/agent-communications/observations/{observation_id}/translate` | `agent_payload`, audited as `translate`. Body `{target_language}` (BCP-47). A literal translation of the decoded text through the model runtime with `AGENT_COMMUNICATIONS_TRANSLATION_MODEL`. It is cached once per (payload digest, target language) and shared by every authorized viewer (`cached: true` on a hit). It is labelled `decoded_content`, `method: translation_model` and `model_version`. It is `uncertain` when the source language was not detected with confidence 0.6 or more. Each call needs the tenant's model entitlement and reserves, meters (`model_runtime_token_usage`, purpose `agent_communication_translation`) and settles the token budget. Errors are `{code}`: 503 `translation_not_configured` or `model_invocation_failed`, 403 `model_not_entitled`, 429 `model_token_budget_exceeded`, 409 `nothing_decoded`. |
 
 The Access Kit (CLI and MCP) names seven of these routes as query capabilities, all metadata `GET`s: `GET /observations` (`communications.observations.list`), `GET /observations/{observation_id}` (`communications.observation.read`), `GET /observations/{observation_id}/detail` (`communications.message.read`), `GET /agents/{agent_entity_id}/contacts` (`communications.contacts.read`), `GET /runs/{run_id}` (`communications.run.read`), `GET /analysis` (`communications.analysis.read`) and `GET /interpretations` (`communications.interpretations.list`). They count against the per-credential Access Kit cap, are audited as Access Kit interactions and are valid for delegated MCP OAuth tokens. The body routes (`/payload`, `/render`, `/translate`), ingest, analysis runs, interpretation review and retention are refused with `403 ACCESS_KIT_CAPABILITY_UNAVAILABLE` when the call is marked as coming from the CLI or MCP.
+
+## AI visibility (`/v1/ai-visibility/*`, WO-16)
+
+Measures how answer engines describe and recommend the caller's tenant, why,
+and which fixes would change it (plan:
+[AI_VISIBILITY_PHASES](../architecture/plans/AI_VISIBILITY_PHASES.md)). Probe
+runs are measurement probes under
+[ADR-013](../architecture/decisions/ADR-013-measurement-probes.md): Aether asks
+licensed engine and SERP APIs as itself, entitled (`ai_visibility.enabled`),
+capped and metered. Nothing here publishes, sends or edits anything outside
+Aether; fixes are drafts.
+
+Mounted when `FEATURE_AI_VISIBILITY` is on. Live runs also need
+`FEATURE_AI_VISIBILITY_PROBES`, scheduled runs `FEATURE_AI_VISIBILITY_SCHEDULER`
+and harness runs `FEATURE_AI_VISIBILITY_HARNESS`. All four are on in staging
+and off in production. `GET /v1/capabilities` reports `ai_visibility_enabled`
+and `ai_visibility_probes_enabled`. The vocabulary (engines, intents, mention
+kinds, crawlers, gap and fix kinds, sources) is
+`packages/shared/contracts/ai-visibility-vocabulary.json`.
+
+Caps (environment): `AI_VISIBILITY_MONTHLY_ANSWER_CAP` (5000),
+`AI_VISIBILITY_MONTHLY_SPEND_CAP_USD` (250), `AI_VISIBILITY_RUN_ANSWER_CAP`
+(2000). A run reserves its estimated answers and spend in a per-tenant monthly
+ledger when it is admitted (an atomic compare-and-set), so runs started together
+cannot both spend what is left; the unused part is released when the run
+finishes, and a crashed run keeps its reservation. A timeout or dropped
+connection fails only that answer (`engine_transport_error`, retryable); the
+rest of the run and its spend are kept. A run whose question set was edited
+after admission is refused at execution (`question_set_changed`) and its
+reservation returned. Usage events: `ai_visibility_probe_answer`, `ai_visibility_serp_lookup`
+(Google AI Overviews), `ai_visibility_source_lookup` (each paid call of an
+Aether-funded source pull), `ai_visibility_harness_run`.
+
+Storage: nine `ai_visibility_*` tables (question sets, facts, probe runs,
+answers, site checks, sources, fixes, harness runs, budget ledger), all erased by the
+`ai_visibility_records` DSR component. Row ids are scoped to the tenant, so
+two tenants can hold the same source, site or fact. Mined questions need a
+consent receipt and are redacted before storage; erasing a subject removes
+their questions and every answer that copied one, drops the entries of stored run summaries
+(`nobody_recommended`, gained / lost / moved) that quote them, and replaces the quoted text of fixes
+drafted from them with `[erased]` while keeping each fix's state and history. Source secrets live in the credential broker
+and are never returned.
+
+| Method | Path | Permission and behaviour |
+|---|---|---|
+| GET | `/v1/ai-visibility/vocabulary` | `analytics`. The contract version and vocabulary |
+| GET | `/v1/ai-visibility/overview?set_id=&days=` | `analytics`. Visibility 360: `question_sets` (scores, share of voice, changes since the last run), `sources_cited`, `claims`, `site`, `referrals`, `agents`, `gaps`, `fixes`, each `{state: available\|no_data, data}`, and `readiness` (engines, sources, entitlement, monthly budget) |
+| GET | `/v1/ai-visibility/question-sets`, `.../{set_id}` | `analytics` |
+| POST | `/v1/ai-visibility/question-sets` | `write`. Name, category, brands (one `own`), questions, engines, repeats, cadence, glossary. Duplicate engines or countries plan one cell each; repeated samples use `repeats`. A question can name at most 30 countries. `/generate` never adds the same question twice, even when regenerated comparisons and their variants overlap. With no questions, best-X / vs / alternatives / pricing questions are generated. 409 if the name exists |
+| PUT | `/v1/ai-visibility/question-sets/{set_id}` | `write`. Replace at `expected_revision` (409 on a stale revision) |
+| POST | `/v1/ai-visibility/question-sets/{set_id}/generate` | `write`. Adds comparison questions and buyer-plain / industry-jargon variants |
+| POST | `/v1/ai-visibility/question-sets/{set_id}/mine` | `write`. Buyer questions from `sources` (sales calls, tickets, Reddit, forums, People Also Ask, Search Console). A source without a consent receipt is refused; text is redacted |
+| POST | `/v1/ai-visibility/question-sets/tenant-zero` | `admin`. Installs Aether's own question set and facts (optional `engines`). Existing facts are kept; 409 if the set exists |
+| GET, PUT | `/v1/ai-visibility/facts` | `analytics` / `write`. The tenant's facts (prices, features, identity) that answers are checked against. Fact patterns are tenant regexes, so only a bounded subset is accepted: at most 10 patterns and 10 wrong patterns per fact, 200 characters, three repeats and eight alternative paths each; no repeat inside a repeat (finite or not), no alternation inside a repeat, no repeated `.`, no lazy repeats, backreferences or lookarounds. Others are refused 422 `fact_pattern_unsafe`. Repeats are compiled possessive (they never give characters back), and matching scans at most 20,000 characters in 500-character windows |
+| POST | `/v1/ai-visibility/runs/estimate` | `analytics`. Dry run: plan, answers, cost and budget left. Sends nothing. The plan's size is counted before it is built; a plan over the per-run answer cap is refused with 409 `run_answer_cap_exceeded` (with `answers` and `cap`) |
+| POST | `/v1/ai-visibility/runs` | `write` and `FEATURE_AI_VISIBILITY_PROBES`. Admits a run and executes it in the background. Refusals: 403 `not_entitled`, 409 `run_answer_cap_exceeded` / `monthly_answer_cap_exceeded` / `monthly_spend_cap_exceeded`, 422 `unknown_engine`, `engine_not_configured`, `fixture_engine_not_allowed`, `empty_plan`. A refused run is stored as `refused` |
+| GET | `/v1/ai-visibility/runs?set_id=`, `.../{run_id}`, `.../{run_id}/answers?engine=` | `analytics` |
+| POST, GET | `/v1/ai-visibility/site-checks` | `write` / `analytics`. Crawler access (robots.txt, edge blocks), no-JS content, canonical / noindex / dead / redirected URLs, sitemap, llms.txt, machine-readable pricing. Only the tenant's own brand domains. A crawler blocked only for training (robots.txt or at the edge) is an `info` finding, not a gap. robots.txt wildcards are matched in linear time; robots / googlebot `<meta>` tags are read whatever their attribute order. Each check settles shipped site fixes for that host, but only fixes whose evidence it collected: a page fix needs that page fetched and answering (a dead-URL fix only needs the fetch), an edge-block fix needs that crawler probed |
+| POST | `/v1/ai-visibility/third-party/check` | `write`. Freshness of listing pages (G2, Capterra, GitHub and others). The latest result per URL is kept, so a stale listing becomes a `third_party_outdated` gap in `/gaps` and the overview, and a later check settles its shipped correction request |
+| POST | `/v1/ai-visibility/claims/trace?run_id=` | `write`. Traces wrong claims to the pages that carry them. The traced pages are stored on each answer that cited them and in the run's claim summary, so the overview shows them and `/gaps` offers a correction request per third-party page |
+| GET | `/v1/ai-visibility/sources` | `analytics`. Connection status per source, no secrets |
+| POST, DELETE | `/v1/ai-visibility/sources/{source}/connect`, `/v1/ai-visibility/sources/{source}` | `admin`. Tests the credential before storing it in the broker. Sources: Search Console, Bing Webmaster, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI (read-only). PostHog only dials PostHog Cloud (`us.posthog.com`, `eu.posthog.com`, `app.posthog.com` over https, no path or port); any other host is refused with `posthog_host_not_allowed`. Google service accounts only exchange tokens with Google's token endpoint; a key file naming another `token_uri` is refused (`service_account_token_uri_not_allowed`) |
+| POST | `/v1/ai-visibility/sources/{source}/pull` | `write`. Stores a snapshot. Pulls of Aether-funded sources (SerpAPI, DataForSEO) need `FEATURE_AI_VISIBILITY_PROBES` and the entitlement, count each call as an answer against the caps (reserved before any call, 403 / 409 like a run) and meter `ai_visibility_source_lookup`. Per-call cost: `AI_VISIBILITY_COST_SERPAPI_USD` (0.015), `AI_VISIBILITY_COST_DATAFORSEO_USD` (0.02) |
+| GET | `/v1/ai-visibility/referrals?days=` | `analytics`. AI-referred visitors from first-party touchpoints (overall visitors are distinct people across engines; each engine row keeps its own distinct counts). Conversions and revenue come from `canonical_conversions` recorded for each referred person (profile or cluster) after their first AI arrival, credited to that arrival's engine (looked up under the raw profile id, the cluster, and the canonical entity the SDK user id resolves to, where commerce-producer purchases are keyed); touchpoint-flagged conversions count only for people with no canonical conversion, and a foreign-currency conversion without a recorded rate (including legacy rows marked unpriced) adds no revenue (`conversion_sources` gives both counts, unpriced FX conversions and whether the visitor list was capped at 2000). Also crawler and agent visits, and GA4 / PostHog snapshots |
+| GET | `/v1/ai-visibility/gaps?set_id=` | `analytics`. Gaps from the latest run (the overview scores every set's latest run together, so wrong-claim and cited-page gaps are kept with several sets) and from each agent and task's latest harness run (a later certified run supersedes an earlier failure; two tasks failing the same step are separate gaps), priced by impact. Answer analysis credits a recommendation to the brand it picks ("Segment over Aether" recommends Segment only) and judges each sentence's facts on their own, ignoring clauses about other tracked brands, so a correct statement elsewhere never hides a wrong one |
+| POST | `/v1/ai-visibility/fixes` | `write`. Drafts a fix for a gap (model-drafted when the model runtime is available, with a drafting system prompt and purpose `ai_visibility_fix_draft`; else a template) |
+| POST | `/v1/ai-visibility/fixes/{fix_id}/transition` | `write`. `draft` → `approved` / `rejected`; `approved` → `shipped` / `rejected` / `draft`; `regressed` → `draft`. `verified` and `regressed` are recorded only by the next finished run, manual or scheduled (422 if requested): a question fix when the brand is (or is no longer) recommended for its question, a fact correction when the run's claims about its fact are all correct (or wrong again; a correction request to a third-party page is never settled by engine answers). Site fixes are settled by the next site check of their host (the finding is gone, or back; a crawler access fix is matched on its own crawler, so another crawler's block neither hides nor revives it; an edge-block fix is settled only when that crawler was probed on the fix's own page), agent-install fixes by the agent's next harness run that reaches the failed step, and correction requests to a third-party page (stale listings and pages traced as the source of a wrong claim) by the next listing check of that page |
+| GET | `/v1/ai-visibility/fixes?state=` | `analytics` |
+| POST, GET | `/v1/ai-visibility/harness/runs` | `write` and `FEATURE_AI_VISIBILITY_HARNESS` / `analytics`. Coding-agent certification from a recorded transcript, a docs probe or the deterministic agent. `certified` needs every step through `real_task` and `verify` to pass (a failed `recommend` is reported in `failures` but does not block `certified` or `docs_ready`); each saved run records one `ai_visibility_harness_run` usage event keyed by its `run_id`; the deterministic agent only checks the docs steps, so it reports `docs_ready` and `missing_steps` but never certifies |
+| POST | `/v1/ai-visibility/schedule/run-due` | `admin`. Runs the caller's due question sets now. One scheduled run per set and cadence period; a period whose run was refused (no entitlement, engine not configured, cap reached) is retried once the cause is fixed, atomically across schedulers. Runs admitted earlier but never claimed (for example after a restart) are executed first and listed in `resumed`; the background scheduler does the same |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

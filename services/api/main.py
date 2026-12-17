@@ -686,6 +686,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             "(set KYBER_MISSION_MONITORING_ENABLED=true to enable)"
         )
 
+    # AI visibility cadence scheduler: question sets run on their cadence
+    # through the same entitled, capped, metered probe path as manual runs.
+    app.state.ai_visibility_scheduler_task = None
+    if (settings.ai_visibility.enabled and settings.ai_visibility.probes_enabled
+            and settings.ai_visibility.scheduler_enabled):
+        from intelligence.ai_visibility.scheduler import run_forever as _ai_visibility_scheduler
+
+        app.state.ai_visibility_scheduler_task = asyncio.create_task(
+            _ai_visibility_scheduler(settings.ai_visibility.scheduler_interval_seconds)
+        )
+        logger.info("AI visibility: scheduler started (interval=%ss)",
+                    settings.ai_visibility.scheduler_interval_seconds)
+
     from governance.demo_seed.startup import maybe_seed_demo_on_start
 
     if await maybe_seed_demo_on_start(app, environment=settings.env.value):
@@ -709,6 +722,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         _mission_monitor_task.cancel()
         try:
             await _mission_monitor_task
+        except asyncio.CancelledError:
+            pass
+    _ai_visibility_task = getattr(app.state, "ai_visibility_scheduler_task", None)
+    if _ai_visibility_task is not None:
+        _ai_visibility_task.cancel()
+        try:
+            await _ai_visibility_task
         except asyncio.CancelledError:
             pass
     if supervisor is not None:
@@ -1368,6 +1388,13 @@ def create_app() -> FastAPI:
         logger.info("Agent communication: routes mounted (/v1/agent-communications)")
     else:
         logger.info("Agent communication: disabled (set FEATURE_AGENT_COMMUNICATIONS=true to enable)")
+
+    if settings.ai_visibility.enabled:
+        from intelligence.ai_visibility.routes import router as ai_visibility_router
+        app.include_router(ai_visibility_router)
+        logger.info("AI visibility: routes mounted (/v1/ai-visibility)")
+    else:
+        logger.info("AI visibility: disabled (set FEATURE_AI_VISIBILITY=true to enable)")
 
     # ── Risk360 / Fraud360 intelligence-projection convergence (flag-gated) ──
     # Read-only projection planes over the shipped fraud/risk subsystems

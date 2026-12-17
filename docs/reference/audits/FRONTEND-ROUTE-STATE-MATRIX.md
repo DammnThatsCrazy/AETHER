@@ -61,6 +61,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/signals` | notification inbox, alert rules, digest preferences | no | A | A | A | A | I | `signals-page.test.tsx` |
 | `/risk` | agent capability findings, investigations, data quality | no | A | A | A | A | I | `risk-page.test.tsx` |
 | `/patterns` | `/v1/intelligence/patterns*` | no | A | A | A | A | A | `pattern-discovery-surfaces.test.tsx` |
+| `/ai-visibility` | `/v1/ai-visibility/*` | no | I | A | A | A | A | `ai-visibility-page.test.tsx` |
 | `/syndicates` | population groups and discovered graph clusters | no | A | A | A | A | I | `syndicates-page.test.tsx` |
 | `/syndicates/:syndicateId` | population group, rules and members | no | I | A | A | A | I | `syndicates-page.test.tsx` |
 | `/relationships` | graph traverse and path reads | no | A | A | A | A | I | `relationships-page.test.tsx` |
@@ -201,15 +202,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 172 data-bearing route patterns above: 81 Aether and
+The denominator is the 173 data-bearing route patterns above: 82 Aether and
 91 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 37 / 172 (21.5%) | tracked for every route |
-| Empty-state assertions | 155 / 172 (90.1%) | at least 90% overall |
-| Error/unavailable assertions | 136 / 172 (79.1%) | 100% of critical routes |
-| Populated-state assertions | 68 / 172 (39.5%) | tracked for every route |
+| Explicit loading-state assertions | 37 / 173 (21.4%) | tracked for every route |
+| Empty-state assertions | 156 / 173 (90.2%) | at least 90% overall |
+| Error/unavailable assertions | 137 / 173 (79.2%) | 100% of critical routes |
+| Populated-state assertions | 69 / 173 (39.9%) | tracked for every route |
 | Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
