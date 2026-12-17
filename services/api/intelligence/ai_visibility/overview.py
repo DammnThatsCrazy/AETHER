@@ -24,6 +24,7 @@ from .citations import community_sources, listicle_targets, source_landscape
 from .contracts import Brand, normalize_domain
 from .engines import readiness as engine_readiness
 from .fixes import find_gaps
+from .harness import HarnessService
 from .questions import QuestionSet
 from .store import (
     AnswerRepository,
@@ -71,13 +72,16 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
     site_rows = await SiteCheckRepository().list(tenant_id, limit=20)
     site = max(site_rows, key=lambda r: str(r.get("checked_at") or ""), default=None)
     harness = await HarnessRunRepository().list(tenant_id, limit=200)
+    # Gaps come from each agent and task's latest run: a later certified run
+    # supersedes an earlier failure.
+    latest_harness = await HarnessService().latest(tenant_id)
     fixes = await FixRepository().list(tenant_id, limit=500)
     authority = await sources.authority(tenant_id) if sources is not None else {}
     landscape = source_landscape(all_rows, own_domains, competitor_domains, authority=authority)
     listicles = listicle_targets(all_rows, own) if own else []
     merged_scores = per_set[0]["scores"] if len(per_set) == 1 else None
     gaps = find_gaps(all_rows, own=own, scores=merged_scores, site=(site or {}).get("report"),
-                     harness_runs=harness, listicles=listicles,
+                     harness_runs=latest_harness, listicles=listicles,
                      value_per_visitor_usd=(referrals or {}).get("value_per_visitor_usd")) if own else []
     drafted = {f.get("gap_id"): f for f in fixes}
     claims = [s["scores"]["claims"] for s in per_set if s.get("scores")]

@@ -80,16 +80,18 @@ Cell = tuple[Question, str, str, int]  # question, engine, country, repeat
 def plan_cells(qs: QuestionSet, *, engines: Optional[Iterable[str]] = None,
                countries: Optional[Iterable[str]] = None, repeats: Optional[int] = None,
                question_ids: Optional[Iterable[str]] = None) -> list[Cell]:
-    engines = tuple(engines or qs.engines)
+    # Each engine and country is one dimension; a duplicate would plan the same
+    # cell twice, pay twice and store one answer. Repeated samples use ``repeats``.
+    engines = tuple(dict.fromkeys(engines or qs.engines))
     repeats = int(repeats or qs.repeats)
     wanted = set(question_ids or ())
-    override = tuple(c.upper() for c in countries) if countries else None
+    override = tuple(dict.fromkeys(c.upper() for c in countries)) if countries else None
     cells: list[Cell] = []
     for q in qs.questions:
         if wanted and q.question_id not in wanted:
             continue
         for engine in engines:
-            for country in override or q.countries:
+            for country in override or tuple(dict.fromkeys(q.countries)):
                 for r in range(repeats):
                     cells.append((q, engine, country, r))
     return cells
@@ -205,7 +207,7 @@ class ProbeService:
         run holds it yet, so concurrent schedulers admit a period's run once.
         """
         qs = await self.load_set(tenant_id, set_id)
-        chosen = list(engines or qs.engines)
+        chosen = list(dict.fromkeys(engines or qs.engines))
         unknown = [e for e in chosen if e not in ENGINES]
         if unknown:
             raise ProbeRefused("unknown_engine", {"engines": unknown})

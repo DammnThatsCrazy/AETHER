@@ -608,3 +608,16 @@ async def test_ai_referrals_count_a_person_once_across_engines(monkeypatch: pyte
     assert totals["visitors"] == 1 and totals["converters"] == 1 and totals["touchpoints"] == 2
     assert sum(r["visitors"] for r in out["first_party"]["by_engine"]) == 2  # per engine, each saw them
     assert out["conversion_rate"] == 1.0 and out["value_per_visitor_usd"] == 100.0
+
+
+def test_duplicate_engines_and_countries_plan_each_cell_once():
+    from intelligence.ai_visibility import seed
+    from intelligence.ai_visibility.probes import estimate, plan_cells
+    from intelligence.ai_visibility.questions import QuestionSet
+
+    qs = QuestionSet.from_dict({**seed.question_set("t"), "engines": ["openai", "openai"]})
+    cells = plan_cells(qs, engines=["openai", "openai", "perplexity"], countries=["us", "US"], repeats=1)
+    assert len(cells) == len(set((q.question_id, e, c, r) for q, e, c, r in cells))
+    assert {e for _q, e, _c, _r in cells} == {"openai", "perplexity"} and {c for *_x, c, _r in cells} == {"US"}
+    assert estimate(cells)["answers"] == len(cells) == 2 * len(qs.questions)
+    assert len(plan_cells(qs, repeats=1)) == sum(len(set(q.countries)) for q in qs.questions)

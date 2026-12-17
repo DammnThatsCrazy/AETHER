@@ -42,6 +42,9 @@ def _own(row: dict[str, Any]) -> dict[str, Any]:
     return next((m for m in (row.get("analysis") or {}).get("mentions") or [] if m.get("own")), {})
 
 
+WRONG_VERDICTS = ("wrong", "outdated", "confused_identity")
+
+
 def _gap(kind: str, fix_kind: str, title: str, impact: float, evidence: dict[str, Any], **keys: Any) -> dict[str, Any]:
     gap_id = "gap_" + digest(kind, title, *sorted(f"{k}={v}" for k, v in keys.items()))
     return {"gap_id": gap_id, "kind": kind, "fix_kind": fix_kind, "title": title, "impact": round(impact, 3),
@@ -242,7 +245,8 @@ class FixService:
         return await self.repo.put(tenant_id, fix_id, {
             "fix_id": fix_id, "gap_id": gap["gap_id"], "gap_kind": gap["kind"], "fix_kind": gap["fix_kind"],
             "title": title, "body": body, "method": method, "impact": gap["impact"], "evidence": gap["evidence"],
-            "question_id": gap.get("question_id"), "target_url": gap.get("target_url"), "run_id": run_id,
+            "question_id": gap.get("question_id"), "fact_id": gap.get("fact_id"), "target_url": gap.get("target_url"),
+            "run_id": run_id,
             "state": "draft", "history": [{"state": "draft", "at": now_iso(), "actor": actor}],
             "drafted_at": now_iso()})
 
@@ -266,23 +270,41 @@ class FixService:
         return {**current, **update}
 
     async def verify(self, tenant_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Check shipped/verified question fixes against a new run's answers."""
+        """Check shipped/verified fixes against a new run's answers.
+
+        Question fixes are verified when the brand is recommended for that
+        question; fact corrections when the run's claims about that fact are
+        all correct (and regressed when a wrong claim returns).
+        """
         by_q: dict[str, list[bool]] = defaultdict(list)
+        by_fact: dict[str, list[bool]] = defaultdict(list)
         for r in rows:
             if r.get("status") == "answered":
                 by_q[(r.get("question") or {}).get("question_id")].append(_own(r).get("kind") in RECOMMENDING)
+                for c in (r.get("analysis") or {}).get("claims") or []:
+                    if c.get("verdict") in WRONG_VERDICTS:
+                        by_fact[c.get("fact_id")].append(False)
+                    elif c.get("verdict") == "correct":
+                        by_fact[c.get("fact_id")].append(True)
         changed = []
         for fix in await self.repo.list(tenant_id, limit=1000):
-            qid = fix.get("question_id")
-            if fix.get("state") not in ("shipped", "verified") or not qid or qid not in by_q:
+            if fix.get("state") not in ("shipped", "verified"):
                 continue
-            won = any(by_q[qid])
+            qid = fix.get("question_id")
+            fid = fix.get("fact_id") or (fix.get("evidence") or {}).get("fact_id")
+            if qid and qid in by_q:
+                won = any(by_q[qid])
+            elif not qid and fid and fid in by_fact:
+                # Only claims about this fact count; a run that never states it says nothing.
+                won = all(by_fact[fid])
+            else:
+                continue
             if fix["state"] == "shipped" and won:
                 changed.append(await self.transition(tenant_id, fix["fix_id"], "verified", actor="ai_visibility",
-                                                     note="recommended in the latest run"))
+                                                     note="confirmed by the latest run"))
             elif fix["state"] == "verified" and not won:
                 changed.append(await self.transition(tenant_id, fix["fix_id"], "regressed", actor="ai_visibility",
-                                                     note="no longer recommended in the latest run"))
+                                                     note="no longer holds in the latest run"))
         return changed
 
 

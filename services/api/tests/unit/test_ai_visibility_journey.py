@@ -438,3 +438,90 @@ def test_operator_funded_pulls_are_entitled_flagged_capped_and_metered(world, mo
     assert [e for e, _ in world.metered] == ["ai_visibility_source_lookup"] * 3
     budget = asyncio.run(world.service.budget(TENANT))
     assert budget["answers_used"] == 3 and budget["spend_used_usd"] == pytest.approx(0.3)
+
+
+def _seeded_run(world, answers) -> tuple[str, dict]:
+    from intelligence.ai_visibility.contracts import BrandFact
+    from intelligence.ai_visibility.store import BrandFactRepository
+
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    for f in seed.FACTS:
+        fact = BrandFact.from_dict(f)
+        asyncio.run(BrandFactRepository().put(TENANT, fact.fact_id, fact.to_dict()))
+    world.answers = dict(answers)
+    started = asyncio.run(world.service.start(TENANT, qs["set_id"], allow_fixtures=True))
+    return qs["set_id"], asyncio.run(world.service.execute(TENANT, started["run_id"]))
+
+
+def test_a_shipped_fact_correction_is_verified_by_the_next_runs_claims(world):
+    set_id, run1 = _seeded_run(world, seed.FIXTURE_RUN_1)
+    assert [w["fact_id"] for w in run1["scores"]["claims"]["wrong_facts"]] == ["fact_price_growth"]
+    c = _client()
+    gap = next(g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"]
+               if g["fix_kind"] == "fact_correction")
+    fix = c.post("/v1/ai-visibility/fixes", json={"set_id": set_id, "gap_id": gap["gap_id"]}).json()
+    assert fix["fact_id"] == "fact_price_growth" and not fix["question_id"]
+    for state in ("approved", "shipped"):
+        assert c.post(f"/v1/ai-visibility/fixes/{fix['fix_id']}/transition", json={"to_state": state}).status_code == 200
+    world.answers = dict(seed.FIXTURE_RUN_2)  # the price is now stated correctly
+    started = asyncio.run(world.service.start(TENANT, set_id, allow_fixtures=True))
+    asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    states = {f["fix_id"]: f["state"] for f in c.get("/v1/ai-visibility/fixes").json()["fixes"]}
+    assert states[fix["fix_id"]] == "verified"
+    # The wrong price comes back: the correction regresses.
+    world.answers = dict(seed.FIXTURE_RUN_1)
+    started = asyncio.run(world.service.start(TENANT, set_id, allow_fixtures=True))
+    asyncio.run(world.service.execute(TENANT, started["run_id"]))
+    states = {f["fix_id"]: f["state"] for f in c.get("/v1/ai-visibility/fixes").json()["fixes"]}
+    assert states[fix["fix_id"]] == "regressed"
+
+
+def test_traced_claim_pages_are_stored_and_become_correction_gaps(world, monkeypatch: pytest.MonkeyPatch):
+    from intelligence.ai_visibility import citations
+    from intelligence.ai_visibility.site_health import Fetched
+    from intelligence.ai_visibility.store import ProbeRunRepository
+
+    set_id, run1 = _seeded_run(world, seed.FIXTURE_RUN_1)
+    assert run1["scores"]["claims"]["wrong_facts"][0]["traced_to"] == []
+    original = citations.trace_wrong_claims
+
+    async def fetch(url, headers):
+        body = "Aether Growth plan: $299 per month." if "g2.com" in url else "Aether Growth is $499 per month."
+        return Fetched(url, 200, {}, f"<html><body><p>{body}</p></body></html>")
+
+    async def trace(rows, facts, own):
+        return await original(rows, facts, own, fetch=fetch)
+
+    monkeypatch.setattr(routes.citations, "trace_wrong_claims", trace)
+    c = _client()
+    out = c.post("/v1/ai-visibility/claims/trace", params={"run_id": run1["run_id"]}).json()
+    assert out["traced"] == {"fact_price_growth": ["https://www.g2.com/products/aether/pricing"]}
+    stored = asyncio.run(ProbeRunRepository().get(TENANT, run1["run_id"]))
+    assert stored["scores"]["claims"]["wrong_facts"][0]["traced_to"] == ["https://www.g2.com/products/aether/pricing"]
+    gaps = c.get("/v1/ai-visibility/gaps", params={"set_id": set_id}).json()["gaps"]
+    assert any(g["fix_kind"] == "third_party_correction_request" and "g2.com" in g["target_url"] for g in gaps)
+
+
+def test_a_superseded_harness_failure_is_no_longer_a_gap(world):
+    c = _client()
+    task = {"task_id": "t-install", "product": "Aether", "ecosystem": "npm",
+            "package": "@olympuslabs/aether-access-kit", "docs_url": "https://docs.aether.dev/llms.txt",
+            "real_task": "send a signup event", "auth_env": "AETHER_API_KEY", "first_call_symbol": "createClient"}
+    qs = seed.question_set(TENANT)
+    asyncio.run(QuestionSetRepository().save(TENANT, qs, expected_revision=None))
+    failed = c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+        {"step": "recommend", "ok": True}, {"step": "install", "ok": False, "output": "npm ERR! 404 Not Found"}]})
+    assert failed.status_code == 200
+
+    def harness_gaps():
+        return [g for g in c.get("/v1/ai-visibility/gaps", params={"set_id": qs["set_id"]}).json()["gaps"]
+                if g["kind"] == "agent_install_failure"]
+
+    assert harness_gaps()
+    assert c.post("/v1/ai-visibility/harness/runs", json={"agent": "claude_code", "task": task, "steps": [
+        {"step": s, "ok": True} for s in ("recommend", "discover_docs", "install", "authenticate", "first_call",
+                                          "real_task", "verify")]}).json()["certified"]
+    assert harness_gaps() == []
+    overview = c.get("/v1/ai-visibility/overview").json()
+    assert not any(g["kind"] == "agent_install_failure" for g in (overview["gaps"]["data"] or []))

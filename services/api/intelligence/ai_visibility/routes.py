@@ -52,6 +52,7 @@ from .overview import latest_run, visibility_360
 from .probes import ProbeRefused, ProbeService, operator_calls
 from .questions import MinedSource, QuestionSet, comparison_questions, mine, register_variants
 from .referrals import ai_referrals
+from .scoring import claim_summary
 from .sources import SourceError, SourceService
 from .store import (
     AnswerRepository,
@@ -457,8 +458,39 @@ async def trace_claims(request: Request, run_id: str = Query(max_length=128)) ->
     own = await _own(tenant_id)
     if own is None:
         raise HTTPException(status_code=422, detail="create a question set with the own brand first")
-    rows = await AnswerRepository().for_run(tenant_id, run_id)
-    return {"traced": await citations.trace_wrong_claims(rows, await _facts(tenant_id), own)}
+    answers = AnswerRepository()
+    rows = await answers.for_run(tenant_id, run_id)
+    traced = await citations.trace_wrong_claims(rows, await _facts(tenant_id), own)
+    await _store_traces(tenant_id, run_id, rows, traced, answers)
+    return {"traced": traced}
+
+
+async def _store_traces(tenant_id: str, run_id: str, rows: list[dict[str, Any]], traced: dict[str, list[str]],
+                        answers: AnswerRepository) -> None:
+    """Write traced pages into each answer's wrong claims and the run's claim summary.
+
+    An answer gains only pages it cited itself, so the run's ``wrong_facts``
+    (which the overview and ``/gaps`` read) name the pages that carry the claim.
+    """
+    if not traced:
+        return
+    for r in rows:
+        cited = {c.get("url") for c in r.get("citations") or []}
+        claims = (r.get("analysis") or {}).get("claims") or []
+        changed = False
+        for c in claims:
+            urls = set(traced.get(c.get("fact_id")) or ()) & cited
+            if urls and c.get("verdict") in ("wrong", "outdated") and not urls <= set(c.get("traced_to") or ()):
+                c["traced_to"] = sorted(set(c.get("traced_to") or ()) | urls)
+                changed = True
+        if changed:
+            await answers.put(tenant_id, r.get("record_id") or r["id"], r)
+    runs = ProbeRunRepository()
+    run = await runs.get(tenant_id, run_id)
+    if run and run.get("scores"):
+        ok = [r for r in rows if r.get("status") == "answered"
+              and (run.get("allow_fixtures") or r.get("surface") != "fixture")]
+        await runs.put(tenant_id, run_id, {**run, "scores": {**run["scores"], "claims": claim_summary(ok)}})
 
 
 # ---------------------------------------------------------------- sources
@@ -540,7 +572,7 @@ async def gaps(request: Request, set_id: str = Query(max_length=128)) -> dict[st
     site = max(sites, key=lambda r: str(r.get("checked_at") or ""), default=None)
     listicles = citations.listicle_targets(rows, own) if own else []
     # Same evidence as the Visibility 360 overview, so every gap it shows can be drafted.
-    harness = await HarnessRunRepository().list(tenant_id, limit=200)
+    harness = await HarnessService().latest(tenant_id)
     found = find_gaps(rows, own=own, scores=(run or {}).get("scores"), site=(site or {}).get("report"),
                       harness_runs=harness, listicles=listicles,
                       include_fixtures=bool((run or {}).get("allow_fixtures"))) if own else []
