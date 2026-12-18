@@ -108,3 +108,17 @@ def test_registry_wraps_errors_and_rejects_unknown_interfaces():
     with pytest.raises(interfaces.InterfaceError):
         interfaces.map_record("erc8004", {"registration": {"chainId": 1}})
     assert interfaces.map_record("a2a_agent_card", {"task": {"id": "t"}})["interface"] == "a2a_agent_card"
+
+
+def test_otel_genai_refuses_a_batch_spanning_traces_or_agents():
+    def span(trace, op, **attrs):
+        return {"traceId": trace, "spanId": op, "startTimeUnixNano": "1765972800000000000",
+                "attributes": [_attr("gen_ai.operation.name", op), *(_attr(k, v) for k, v in attrs.items())]}
+    two_traces = {"spans": [span("tA", "invoke_agent", **{"gen_ai.agent.id": "a"}),
+                            span("tB", "execute_tool", **{"gen_ai.tool.name": "stripe.refunds.create"})]}
+    with pytest.raises(ValueError, match="more than one trace"):
+        otel_genai.map_spans(two_traces)
+    two_agents = {"spans": [span("t1", "invoke_agent", **{"gen_ai.agent.id": "a"}),
+                            span("t1", "invoke_agent", **{"gen_ai.agent.id": "b"})]}
+    with pytest.raises(ValueError, match="more than one agent"):
+        otel_genai.map_spans(two_agents)

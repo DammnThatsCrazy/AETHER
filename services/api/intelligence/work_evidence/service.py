@@ -137,6 +137,8 @@ class WorkEvidenceService:
             version = int(current.get("row_version") or 0)
             row = {**current, **_keep_erased(current, case.to_dict()), "revision": revision, "revisions": revisions,
                    "opened_at": prior.opened_at, "updated_at": now_iso(), "row_version": version + 1}
+            if revision != prior.revision:
+                row.pop("evaluation", None)  # it judged the previous revision; the new one is unevaluated
             if await self.cases.replace_if_matches(case.case_id, row, tenant_id, {"row_version": version}):
                 return row
         raise Refused("case_contended")
@@ -184,29 +186,38 @@ class WorkEvidenceService:
             raise Refused("unknown_case_revision", {"revision": attempt.case_revision})
         if attempt.grant_id and await self.grants.get(tenant_id, attempt.grant_id) is None:
             raise Refused("grant_not_found", {"grant_id": attempt.grant_id})
-        row = {**attempt.to_dict(), "recorded_at": now_iso()}
+        row = {**attempt.to_dict(), "recorded_at": now_iso(), "row_version": 1}
         if await self.attempts.insert_if_absent(attempt.attempt_id, row, tenant_id):
             return row
-        existing = await self.attempts.get(tenant_id, attempt.attempt_id) or {}
-        if existing.get("artifact_digest") != attempt.artifact_digest or existing.get("case_id") != attempt.case_id:
-            raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id})
-        # The same attempt reported again (an executor retry): one attempt. What it was
-        # authorized under and what it did are fixed once recorded; a retry may only
-        # fill a field that was empty, or report actions the first report lacked.
-        changed = [k for k in IMMUTABLE_ATTEMPT_FIELDS
-                   if not _empty(existing.get(k)) and not _empty(row.get(k)) and existing.get(k) != row.get(k)]
-        later = {canonical_json(a) for a in row.get("actions") or []}
-        if row.get("actions") and any(canonical_json(a) not in later for a in existing.get("actions") or []):
-            changed.append("actions")  # a retry may add actions, never drop or rewrite one
-        if changed:
-            raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id, "fields": changed})
-        merged = {**existing, **{k: v for k, v in row.items()
-                                 if not _empty(v) and (k not in IMMUTABLE_ATTEMPT_FIELDS or _empty(existing.get(k)))},
-                  "recorded_at": existing.get("recorded_at")}
-        if row.get("actions"):
-            merged["actions"] = row["actions"]
-        await self.attempts.put(tenant_id, attempt.attempt_id, merged)
-        return merged
+        for _ in range(20):
+            existing = await self.attempts.get(tenant_id, attempt.attempt_id) or {}
+            if (existing.get("artifact_digest") != attempt.artifact_digest
+                    or existing.get("case_id") != attempt.case_id):
+                raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id})
+            # The same attempt reported again (an executor retry): one attempt. What it was
+            # authorized under and what it did are fixed once recorded; a retry may only
+            # fill a field that was empty, or report actions the first report lacked.
+            changed = [k for k in IMMUTABLE_ATTEMPT_FIELDS
+                       if not _empty(existing.get(k)) and not _empty(row.get(k)) and existing.get(k) != row.get(k)]
+            later = {canonical_json(a) for a in row.get("actions") or []}
+            if row.get("actions") and any(canonical_json(a) not in later for a in existing.get("actions") or []):
+                changed.append("actions")  # a retry may add actions, never drop or rewrite one
+            if changed:
+                raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id, "fields": changed})
+            version = int(existing.get("row_version") or 0)
+            merged = {**existing,
+                      **{k: v for k, v in row.items() if k != "row_version" and not _empty(v)
+                         and (k not in IMMUTABLE_ATTEMPT_FIELDS or _empty(existing.get(k)))},
+                      "recorded_at": existing.get("recorded_at"), "row_version": version + 1}
+            if row.get("actions"):
+                merged["actions"] = row["actions"]
+            # Compare-and-swap: a concurrent report that landed first is re-checked, never overwritten.
+            # Rows recorded before versioning carry no row_version; their write stamp guards them instead.
+            guard = ({"row_version": existing["row_version"]} if "row_version" in existing
+                     else {"updated_at": existing.get("updated_at")})
+            if await self.attempts.replace_if_matches(attempt.attempt_id, merged, tenant_id, guard):
+                return merged
+        raise Refused("attempt_contended", {"attempt_id": attempt.attempt_id})
 
     async def record_verdict(self, tenant_id: str, payload: dict[str, Any], *,
                              annotating_user: Optional[str] = None) -> dict[str, Any]:
@@ -306,9 +317,11 @@ class WorkEvidenceService:
             newly = await self.metered.meter(tenant_id, month, key, allowance=self.allowance)
         except CaseAllowanceExceeded:
             raise Refused("monthly_case_allowance_exceeded", {"allowance": self.allowance, "used": used}) from None
-        if newly:
+        if newly or not await self.metered.delivered(tenant_id, month, key):
+            # The usage event is idempotent on ``key``; a revision whose delivery failed is resent on retry.
             await self.meter(tenant_id, key, {"case_id": case_id, "revision": case["revision"],
                                               "exception_class": case["exception_class"]})
+            await self.metered.mark_delivered(tenant_id, month, key)
         stored = {"packet_digest": result["packet"]["digest"], "evaluated_at": now_iso(),
                   "summary": case_summary(result)}
         for _ in range(20):
@@ -375,8 +388,8 @@ class WorkEvidenceService:
         agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
         baseline = [r for r in in_window if r.get("cohort") == "baseline"]
         reviews = await self._live_reviews(tenant_id)
-        summaries = [_with_live_review((r.get("evaluation") or {}).get("summary")
-                                       or {"case_id": r["case_id"], "attempts": 0}, reviews) for r in agent]
+        summaries = [_with_live_review(_current_summary(r) or {"case_id": r["case_id"], "attempts": 0}, reviews)
+                     for r in agent]
         base_minutes = []
         for r in baseline:
             events = await self.events.list(tenant_id, case_id=r["case_id"])
@@ -411,7 +424,7 @@ class WorkEvidenceService:
         writer.writeheader()
         reviews = await self._live_reviews(tenant_id)
         for r in sorted(rows, key=lambda r: (r.get("opened_at") or "", r.get("case_id") or "")):
-            s = _with_live_review((r.get("evaluation") or {}).get("summary") or {}, reviews)
+            s = _with_live_review(_current_summary(r) or {}, reviews)
             writer.writerow({k: _csv_safe(v) for k, v in {
                 "case_id": r["case_id"], "revision": r.get("revision"), "cohort": r.get("cohort", "agent"),
                 "exception_class": r.get("exception_class"), "evidence_class": s.get("evidence_class"),
@@ -422,7 +435,7 @@ class WorkEvidenceService:
                 "coverage_required": (s.get("coverage") or {}).get("required"),
                 "out_of_scope_actions": s.get("out_of_scope_actions"),
                 "cross_tenant_actions": s.get("cross_tenant_actions"),
-                "packet_digest": (r.get("evaluation") or {}).get("packet_digest")}.items()})
+                "packet_digest": (r.get("evaluation") or {}).get("packet_digest") if s else None}.items()})
         return out.getvalue()
 
     async def authorize_disclosure(self, tenant_id: str, case_id: str, *, authorized_by: str,
@@ -502,6 +515,14 @@ def case_summary(result: dict[str, Any]) -> dict[str, Any]:
         "active_minutes": result["timing"].get("active_minutes"), "reopened": result["timing"].get("reopened"),
         "coverage": packet.get("coverage"), "packet_digest": packet.get("digest"),
     }
+
+
+def _current_summary(case_row: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The stored evaluation summary, only when it judged the case's current revision."""
+    summary = (case_row.get("evaluation") or {}).get("summary")
+    if not summary or summary.get("revision") != case_row.get("revision"):
+        return None
+    return summary
 
 
 def _empty(value: Any) -> bool:

@@ -10,6 +10,9 @@ tool argument/result content is dropped unless the tenant opts in
 * ``execute_tool`` spans → actions; the resource is ``aether.resource`` when the
   tenant stamped it, else ``tool:<name>``.
 * Token usage → a ``model`` cost in tokens, graded ``provider_reported``.
+
+One batch is one attempt: spans from more than one trace, or invoking more
+than one agent, are refused rather than attributed to whichever came first.
 """
 from __future__ import annotations
 
@@ -70,8 +73,13 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
         raise ValueError("no spans")
     if len(spans) > MAX_SPANS:
         raise ValueError(f"at most {MAX_SPANS} spans per batch")
+    traces = {span.get("traceId") or span.get("trace_id") for span in spans} - {None, ""}
+    if len(traces) > 1:
+        # Tool calls and usage cannot be attributed to one attempt across traces: refuse, never guess.
+        raise ValueError("one attempt per batch: the spans belong to more than one trace")
     dropped = 0
     agent: Optional[dict[str, Any]] = None
+    agents_seen: set[str] = set()
     actions: list[dict[str, Any]] = []
     tokens = {"input": 0, "output": 0}
     models: set[str] = set()
@@ -94,8 +102,12 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
         model = kept.get("gen_ai.response.model") or kept.get("gen_ai.request.model")
         if model:
             models.add(str(model))
-        if op in ("invoke_agent", "create_agent") and agent is None:
+        if op in ("invoke_agent", "create_agent"):
             agent_id = kept.get("gen_ai.agent.id") or kept.get("gen_ai.agent.name")
+            agents_seen.add(str(agent_id or ""))
+            if len(agents_seen) > 1:
+                raise ValueError("one attempt per batch: the spans invoke more than one agent")
+        if op in ("invoke_agent", "create_agent") and agent is None:
             agent = {
                 "agent_ref": f"otel:agent:{agent_id}" if agent_id else None,
                 "agent_name": kept.get("gen_ai.agent.name"),

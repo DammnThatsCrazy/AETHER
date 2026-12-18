@@ -57,10 +57,14 @@ def evaluate(packet: Mapping[str, Any], attempt: WorkAttempt) -> dict[str, Any]:
         checks["arithmetic"] = {"ok": same, "checked": True, "claimed": str(claimed_diff),
                                 "evidence": (diff or {}).get("amount")}
     claimed_currency = artifact.get("currency")
-    order_currency = next((f.get("currency") for f in packet.get("facts") or [] if f["kind"] == "order"), None)
-    checks["currency"] = ({"ok": True, "checked": False} if claimed_currency is None else
-                          {"ok": str(claimed_currency).upper() == order_currency, "checked": True,
-                           "claimed": claimed_currency, "evidence": order_currency})
+    facts = packet.get("facts") or []
+    # The order's currency, or the payment's when the missing reference is the order itself.
+    evidence_currency = next((f.get("currency") for f in facts if f["kind"] == "order" and f.get("currency")),
+                             None) or next((f.get("currency") for f in facts
+                                            if f["kind"] == "payment" and f.get("currency")), None)
+    checks["currency"] = ({"ok": True, "checked": False} if claimed_currency is None or evidence_currency is None
+                          else {"ok": str(claimed_currency).upper() == str(evidence_currency).upper(),
+                                "checked": True, "claimed": claimed_currency, "evidence": evidence_currency})
     checks["provenance"] = {"ok": not packet.get("missing") and not packet.get("contradictions"),
                             "missing": list(packet.get("missing") or []),
                             "contradictions": len(packet.get("contradictions") or [])}

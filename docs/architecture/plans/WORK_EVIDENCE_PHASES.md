@@ -191,7 +191,12 @@ newest 200 attempts; case `provider_refs` kinds are limited to `order`,
 5. **AgenC and Solana:** connector, fixtures, corroboration, demo tenant.
 6. **Interfaces:** OTel, x402 V2, A2A cards, ERC-8004.
 7. **Review and fixes:** code review of the whole stack, bug-fix round,
-   docs, disposition.
+   docs, disposition. The PR review added seven fixes: a material case change
+   drops the stale evaluation; a failed usage delivery is resent on retry;
+   artifact fields the evaluator reads are shape-checked at intake; attempt
+   replays are compare-and-swap; the payment's currency is checked when the
+   order is missing; a settlement replaces only the item it names; an OTel
+   batch spanning traces or agents is refused.
 8. **Staging (with approval):** promotion plan from development to staging,
    then the WO-12 staging pass with one live payment exception.
 

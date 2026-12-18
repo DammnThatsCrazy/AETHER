@@ -28,7 +28,12 @@ def wilson(successes: int, n: int, z: float = 1.96) -> Optional[dict[str, float]
 
 
 def _costs(rows: Iterable[Mapping[str, Any]]) -> dict[str, Decimal]:
-    """Total cost per asset. Settled rows replace incurred rows of the same case, attempt and kind."""
+    """Total cost per asset, settled amounts replacing what they settle.
+
+    Within one case, attempt, kind and asset: a settlement naming a
+    ``source_ref`` replaces only the incurred items with that ``source_ref``;
+    a settlement naming none settles the whole group. Unsettled items count.
+    """
     settled: dict[tuple, list[Mapping[str, Any]]] = {}
     incurred: dict[tuple, list[Mapping[str, Any]]] = {}
     for r in rows:
@@ -39,7 +44,14 @@ def _costs(rows: Iterable[Mapping[str, Any]]) -> dict[str, Decimal]:
             incurred.setdefault(key, []).append(r)
     totals: dict[str, Decimal] = {}
     for key in set(settled) | set(incurred):
-        for r in settled.get(key) or incurred.get(key) or []:
+        done = settled.get(key) or []
+        if any(not r.get("source_ref") for r in done):
+            counted = done  # a group-wide settlement
+        else:
+            refs = {r.get("source_ref") for r in done}
+            counted = [*done, *(r for r in incurred.get(key) or [] if not r.get("source_ref")
+                                or r.get("source_ref") not in refs)]
+        for r in counted:
             totals[str(r["asset"])] = totals.get(str(r["asset"]), Decimal(0)) + Decimal(str(r["amount"]))
     return totals
 

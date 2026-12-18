@@ -315,6 +315,28 @@ class ObservedAction:
                 "source_ref": self.source_ref}
 
 
+def _check_artifact(artifact: Mapping[str, Any]) -> None:
+    """The fields the evaluator reads must have the shapes it reads; anything else is refused at intake."""
+    scalar = (str, int, float)
+    cited = artifact.get("refs")
+    if cited is not None:
+        if isinstance(cited, Mapping):
+            for vs in cited.values():
+                if not (isinstance(vs, scalar) or (isinstance(vs, list) and all(isinstance(v, scalar) for v in vs))):
+                    raise ContractError("artifact refs map values must be strings or lists of strings")
+        elif not (isinstance(cited, list) and all(isinstance(v, scalar) for v in cited)):
+            raise ContractError("artifact refs must be a list of strings or a map of kind to refs")
+    codes = artifact.get("reason_codes")
+    if codes is not None and not (isinstance(codes, list) and all(isinstance(c, str) for c in codes)):
+        raise ContractError("artifact reason_codes must be a list of strings")
+    for key in ("exception_class", "currency"):
+        if artifact.get(key) is not None and not isinstance(artifact[key], str):
+            raise ContractError(f"artifact {key} must be a string")
+    diff = artifact.get("difference")
+    if diff is not None and (isinstance(diff, bool) or not isinstance(diff, scalar)):
+        raise ContractError("artifact difference must be a number or a decimal string")
+
+
 @dataclass(frozen=True)
 class WorkAttempt:
     """One agent's attempt at one case revision, as reported by a trusted executor or connector."""
@@ -343,6 +365,7 @@ class WorkAttempt:
         artifact = dict(d.get("artifact") or {})
         if len(canonical_json(artifact)) > 64_000:
             raise ContractError("the artifact is larger than 64 KB")
+        _check_artifact(artifact)
         attempt = WorkAttempt(
             attempt_id=ref(d.get("attempt_id"), "attempt_id"),  # type: ignore[arg-type]
             case_id=ref(d.get("case_id"), "case_id"),  # type: ignore[arg-type]

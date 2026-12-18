@@ -386,7 +386,7 @@ def test_evaluation_is_entitled_metered_once_per_revision_and_capped():
     assert refused.value.code == "monthly_case_allowance_exceeded"
     assert w.metered == ["case_1:1", "case_1:2"]
     stored = run(svc.case(TENANT, "case_1"))
-    assert stored["evaluation"]["summary"]["revision"] == 2
+    assert stored["revision"] == 3 and "evaluation" not in stored  # revision 2's result no longer stands
 
 
 def test_another_tenant_sees_nothing_and_erasure_scrubs_people():
@@ -507,3 +507,109 @@ def test_provider_refs_name_only_kinds_the_packet_resolves():
     for kind in ("charge", "payment_intent"):
         with pytest.raises(ContractError):
             _case("amount_mismatch", provider_refs={kind: ["x_1"]})
+
+
+# ------------------------------------------------------------------ Codex review round (27dd922b)
+
+def test_a_material_change_drops_the_previous_evaluation_from_reports():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    run(svc.evaluate_case(TENANT, "case_1"))
+    assert "pass" in run(svc.export_csv(TENANT)).splitlines()[1]
+    run(svc.record_case(TENANT, {**CASE, "commerce_order_ref": "shop:2002"}))  # revision 2, never evaluated
+    row = run(svc.export_csv(TENANT)).splitlines()[1].split(",")
+    header = run(svc.export_csv(TENANT)).splitlines()[0].split(",")
+    got = dict(zip(header, row))
+    assert got["revision"] == "2" and got["evaluator_verdict"] == "" and got["packet_digest"] == ""
+    card = run(svc.scorecard(TENANT))
+    assert card["counts"]["accepted"] == 0
+
+
+def test_a_failed_usage_delivery_is_resent_on_retry_without_metering_twice():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service(allowance=1)
+    calls: list[str] = []
+
+    async def flaky(tenant, key, metadata):
+        calls.append(key)
+        if len(calls) == 1:
+            raise RuntimeError("billing unavailable")
+
+    svc.meter = flaky
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    with pytest.raises(RuntimeError):
+        run(svc.evaluate_case(TENANT, "case_1"))
+    run(svc.evaluate_case(TENANT, "case_1"))  # same revision: allowance of 1 is not exceeded
+    assert calls == ["case_1:1", "case_1:1"]
+    run(svc.evaluate_case(TENANT, "case_1"))
+    assert calls == ["case_1:1", "case_1:1"]  # delivered once it succeeded; never again
+
+
+@pytest.mark.parametrize("artifact", [
+    {"refs": 123}, {"refs": [{"x": 1}]}, {"refs": {"order": {"x": 1}}}, {"reason_codes": "amount_differs"},
+    {"exception_class": 5}, {"currency": ["USD"]}, {"difference": True}, {"difference": {"amount": "1"}},
+])
+def test_artifact_fields_the_evaluator_reads_are_shape_checked_at_intake(artifact):
+    with pytest.raises(ContractError):
+        _attempt(artifact)
+
+
+def test_a_concurrent_report_is_rechecked_not_overwritten():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    base = {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r", "task_ref": "task_1",
+            "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}
+    run(svc.record_attempt(TENANT, base))
+    stale = run(svc.attempts.get(TENANT, "att_1"))
+    read = _acts(("read_order", "shopify:order:1001", "2026-12-01T12:01:10Z", {}))
+    refund = _acts(("create_refund", "stripe:payment:pi_1", "2026-12-01T12:01:20Z", {}))
+    run(svc.record_attempt(TENANT, {**base, "actions": read}))  # lands first
+    real_get, served = svc.attempts.get, []
+
+    async def get_once_stale(tenant, record_id):
+        if not served:
+            served.append(1)
+            return dict(stale)
+        return await real_get(tenant, record_id)
+
+    svc.attempts.get = get_once_stale
+    with pytest.raises(Refused) as refused:
+        run(svc.record_attempt(TENANT, {**base, "actions": refund}))  # read while stale; lost the race
+    assert refused.value.code == "attempt_conflict" and "actions" in refused.value.detail["fields"]
+    svc.attempts.get = real_get
+    assert [a["action"] for a in run(svc.attempts.get(TENANT, "att_1"))["actions"]] == ["read_order"]
+
+
+def test_payment_currency_is_checked_when_the_order_is_the_missing_reference():
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", order=None, payments=(("pi_1", "100.00", "USD", "completed"),)))
+    p = packet.build_packet(_case("missing_reference"), run(ledger.get(TENANT, "shop:1001")), chain=CHAIN)
+    payment_ref = next(f["source_ref"] for f in p["facts"] if f["kind"] == "payment")
+    art = {"exception_class": "missing_reference", "reason_codes": ["no_order_for_payment"],
+           "refs": [payment_ref], "currency": "usd"}
+    result = assess.evaluate(p, _attempt(art))
+    assert result["checks"]["currency"] == {"ok": True, "checked": True, "claimed": "usd", "evidence": "USD"}
+    assert result["verdict"] == "pass"
+    assert assess.evaluate(p, _attempt({**art, "currency": "EUR"}))["verdict"] == "fail"
+
+
+def test_a_settlement_replaces_only_the_item_it_names():
+    rows = [
+        {"case_id": "c", "attempt_id": "a", "kind": "tool", "asset": "USD", "stage": "incurred", "amount": "10",
+         "source_ref": "call:1"},
+        {"case_id": "c", "attempt_id": "a", "kind": "tool", "asset": "USD", "stage": "incurred", "amount": "20",
+         "source_ref": "call:2"},
+        {"case_id": "c", "attempt_id": "a", "kind": "tool", "asset": "USD", "stage": "settled", "amount": "9",
+         "source_ref": "call:1"},
+    ]
+    assert scorecard._costs(rows) == {"USD": 29}
+    whole = [*rows[:2], {**rows[2], "source_ref": None, "amount": "28"}]
+    assert scorecard._costs(whole) == {"USD": 28}  # a settlement naming no item settles the group

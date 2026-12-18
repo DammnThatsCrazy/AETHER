@@ -151,6 +151,22 @@ class CaseMeterRepository(_TenantRepo):
                 return True
         raise RuntimeError("work evidence case meter is contended; retry")
 
+    async def delivered(self, tenant_id: str, month: str, key: str) -> bool:
+        """Whether the usage event for ``key`` reached billing (a metered key may still be pending)."""
+        return key in ((await self.get(tenant_id, month)) or {}).get("delivered", [])
+
+    async def mark_delivered(self, tenant_id: str, month: str, key: str) -> None:
+        for _ in range(self.ATTEMPTS):
+            row = await self.get(tenant_id, month)
+            if row is None or key in (row.get("delivered") or []):
+                return
+            rev = int(row.get("revision") or 0)
+            if await self.replace_if_matches(month, {**row, "delivered": [*(row.get("delivered") or []), key],
+                                                     "revision": rev + 1, "updated_at": now_iso()},
+                                             tenant_id, {"revision": rev}):
+                return
+        raise RuntimeError("work evidence case meter is contended; retry")
+
 
 REPOSITORIES = (CaseRepository, GrantRepository, AttemptRepository, VerdictRepository, CaseEventRepository,
                 CostRepository, DisclosureRepository, MarketplaceTaskRepository, CaseMeterRepository)
