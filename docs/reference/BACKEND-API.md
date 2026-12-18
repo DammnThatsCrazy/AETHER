@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:be328f42b6bfb2ebd09052ac5da3bc8eb2a3a5b8c9577278c062afe0272f4011"
+  "services/api/intelligence/": "sha256:738b5fc39f3cc3edac15bc97e4b7d19a0d248c1ebded771dd3aecccd761f6f2e"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -4978,8 +4978,10 @@ Evaluating a case needs the tenant's `work_evidence.enabled` entitlement and is
 metered once per case revision (`work_evidence_case`, source type
 `work_evidence_case`), within a monthly allowance (`WORK_EVIDENCE_MONTHLY_CASES`,
 500); re-evaluating the same revision is free. If the usage event fails to
-reach billing, a retry of the same revision resends it (it is idempotent on
-the case revision) without counting the revision again. A material change to
+reach billing, a retry of the same revision resends it without counting the
+revision again; one request at a time holds the delivery (a compare-and-swap
+claim with a five-minute lease), so overlapping evaluations bill a revision
+once. A material change to
 a case drops its stored evaluation, so the scorecard and CSV never show one
 revision's result against another. Handling time comes only from
 case-tool timestamps and is `unknown` without them. A cost without a verified
@@ -5012,7 +5014,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 |---|---|---|
 | GET | `/v1/work-evidence/vocabulary` | `analytics`. Contract version and vocabulary |
 | GET | `/v1/work-evidence/cases?limit=`, `.../cases/{case_id}` | `analytics`. Cases as recorded, newest first |
-| GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only) and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
+| GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only; each attempt is judged against the correlation chain of its own `task_ref`, and an attempt with none has no observed provenance) with its `packet_digest`, and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
 | GET | `/v1/work-evidence/cases/{case_id}/export` | `analytics`. Canonical JSON export with digest |
 | GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case, with `review_verdict` and `review_source` as recorded now |
 | GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case, accuracy interval, with denominators; `insufficient_evidence` below the minimum sample |

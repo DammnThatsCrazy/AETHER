@@ -613,3 +613,36 @@ def test_a_settlement_replaces_only_the_item_it_names():
     assert scorecard._costs(rows) == {"USD": 29}
     whole = [*rows[:2], {**rows[2], "source_ref": None, "amount": "28"}]
     assert scorecard._costs(whole) == {"USD": 28}  # a settlement naming no item settles the group
+
+
+def test_each_attempt_is_judged_on_its_own_correlation_chain():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    base = {"case_id": "case_1", "agent_ref": "agent:r", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}
+    run(svc.record_attempt(TENANT, {**base, "attempt_id": "att_1", "task_ref": "task_1"}))
+    run(svc.record_attempt(TENANT, {**base, "attempt_id": "att_2", "started_at": "2026-12-01T12:02:00Z"}))
+    run(svc.record_attempt(TENANT, {**base, "attempt_id": "att_3", "task_ref": "task_unobserved",
+                                    "started_at": "2026-12-01T12:03:00Z"}))
+    verdicts = {a["attempt_id"]: a["evaluation"]["verdict"] for a in run(svc.assess(TENANT, "case_1"))["attempts"]}
+    # att_1 keeps its own provenance; att_2 (no task) and att_3 (no observations) cannot borrow it.
+    assert verdicts == {"att_1": "pass", "att_2": "insufficient", "att_3": "insufficient"}
+
+
+def test_an_overlapping_evaluation_does_not_bill_a_revision_twice():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    month = __import__("intelligence.work_evidence.service", fromlist=["_month"])._month()
+    run(svc.metered.meter(TENANT, month, "case_1:1", allowance=10))
+    assert run(svc.metered.claim_delivery(TENANT, month, "case_1:1")) is True  # another request is delivering
+    run(svc.evaluate_case(TENANT, "case_1"))
+    assert w.metered == []  # the overlapping request did not bill
+    run(svc.metered.release_delivery(TENANT, month, "case_1:1"))  # the holder failed and released
+    run(svc.evaluate_case(TENANT, "case_1"))
+    run(svc.evaluate_case(TENANT, "case_1"))
+    assert w.metered == ["case_1:1"]

@@ -17,7 +17,7 @@ references (reviewer, requester, sponsor, case-tool actor) are scrubbed by
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from repositories.repos import BaseRepository, tenant_record_id
 
@@ -151,21 +151,57 @@ class CaseMeterRepository(_TenantRepo):
                 return True
         raise RuntimeError("work evidence case meter is contended; retry")
 
+    DELIVERY_LEASE_SECONDS = 300
+
     async def delivered(self, tenant_id: str, month: str, key: str) -> bool:
         """Whether the usage event for ``key`` reached billing (a metered key may still be pending)."""
         return key in ((await self.get(tenant_id, month)) or {}).get("delivered", [])
 
-    async def mark_delivered(self, tenant_id: str, month: str, key: str) -> None:
+    async def _update(self, tenant_id: str, month: str, change: Callable[[dict], Optional[dict]]) -> bool:
+        """Compare-and-swap ``change(row)`` onto the month row; ``change`` returns None to make no write."""
         for _ in range(self.ATTEMPTS):
             row = await self.get(tenant_id, month)
-            if row is None or key in (row.get("delivered") or []):
-                return
+            if row is None:
+                return False
+            new = change(row)
+            if new is None:
+                return False
             rev = int(row.get("revision") or 0)
-            if await self.replace_if_matches(month, {**row, "delivered": [*(row.get("delivered") or []), key],
-                                                     "revision": rev + 1, "updated_at": now_iso()},
+            if await self.replace_if_matches(month, {**new, "revision": rev + 1, "updated_at": now_iso()},
                                              tenant_id, {"revision": rev}):
-                return
+                return True
         raise RuntimeError("work evidence case meter is contended; retry")
+
+    async def claim_delivery(self, tenant_id: str, month: str, key: str) -> bool:
+        """Take the right to deliver ``key``'s usage event. False if delivered or another request holds it."""
+        now = datetime.now(timezone.utc)
+
+        def change(row: dict) -> Optional[dict]:
+            if key not in (row.get("keys") or []) or key in (row.get("delivered") or []):
+                return None
+            held = (row.get("delivering") or {}).get(key)
+            if held and (now - datetime.fromisoformat(held)).total_seconds() < self.DELIVERY_LEASE_SECONDS:
+                return None
+            return {**row, "delivering": {**(row.get("delivering") or {}), key: now.isoformat()}}
+
+        return await self._update(tenant_id, month, change)
+
+    async def release_delivery(self, tenant_id: str, month: str, key: str) -> None:
+        def change(row: dict) -> Optional[dict]:
+            if key not in (row.get("delivering") or {}):
+                return None
+            return {**row, "delivering": {k: v for k, v in (row.get("delivering") or {}).items() if k != key}}
+
+        await self._update(tenant_id, month, change)
+
+    async def mark_delivered(self, tenant_id: str, month: str, key: str) -> None:
+        def change(row: dict) -> Optional[dict]:
+            if key in (row.get("delivered") or []):
+                return None
+            return {**row, "delivered": [*(row.get("delivered") or []), key],
+                    "delivering": {k: v for k, v in (row.get("delivering") or {}).items() if k != key}}
+
+        await self._update(tenant_id, month, change)
 
 
 REPOSITORIES = (CaseRepository, GrantRepository, AttemptRepository, VerdictRepository, CaseEventRepository,

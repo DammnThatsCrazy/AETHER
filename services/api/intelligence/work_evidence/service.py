@@ -275,12 +275,19 @@ class WorkEvidenceService:
         case = WorkCase.from_dict(row)
         rows = await self._case_rows(tenant_id, case_id)
         ledger = await self.ledger(tenant_id, case.commerce_order_ref)
-        task_refs = [a["task_ref"] for a in rows["attempts"] if a.get("task_ref")]
-        chain = await self.chain(tenant_id, task_refs[-1]) if task_refs else None
-        packet = build_packet(case, ledger, chain=chain)
+        # Provenance is per attempt: each is judged against its own task's correlation chain,
+        # so one attempt's observed work can neither lend nor withdraw another's provenance.
+        chains: dict[str, Any] = {}
+        for ref in {a["task_ref"] for a in rows["attempts"] if a.get("task_ref")}:
+            chains[ref] = await self.chain(tenant_id, ref)
+        packets = {ref: build_packet(case, ledger, chain=c) for ref, c in chains.items()}
+        unlinked = build_packet(case, ledger, chain=None)
+        last = rows["attempts"][-1] if rows["attempts"] else {}
+        packet = packets.get(last.get("task_ref"), unlinked)  # the case view follows its latest attempt
         results = []
         for raw in rows["attempts"]:
             attempt = WorkAttempt.from_dict(raw)
+            own = packets.get(attempt.task_ref or "", unlinked)
             grant_row = await self.grants.get(tenant_id, attempt.grant_id) if attempt.grant_id else None
             grant = ObservedGrant.from_dict(grant_row) if grant_row else None
             current = attempt.case_revision == case.revision
@@ -288,7 +295,8 @@ class WorkEvidenceService:
                 "attempt_id": attempt.attempt_id, "agent_ref": attempt.agent_ref,
                 "case_revision": attempt.case_revision, "current_revision": current,
                 "state": attempt.state, "artifact_digest": attempt.artifact_digest,
-                "evaluation": evaluate(packet, attempt) if current else None,
+                "packet_digest": own["digest"],
+                "evaluation": evaluate(own, attempt) if current else None,
                 "scope": assess_scope(attempt, grant, tenant_id=tenant_id),
                 "verdicts": [v for v in rows["verdicts"] if v.get("attempt_id") == attempt.attempt_id],
             })
@@ -317,10 +325,15 @@ class WorkEvidenceService:
             newly = await self.metered.meter(tenant_id, month, key, allowance=self.allowance)
         except CaseAllowanceExceeded:
             raise Refused("monthly_case_allowance_exceeded", {"allowance": self.allowance, "used": used}) from None
-        if newly or not await self.metered.delivered(tenant_id, month, key):
-            # The usage event is idempotent on ``key``; a revision whose delivery failed is resent on retry.
-            await self.meter(tenant_id, key, {"case_id": case_id, "revision": case["revision"],
-                                              "exception_class": case["exception_class"]})
+        # One request at a time delivers a revision's usage event: the claim is a compare-and-swap
+        # with a lease, so overlapping evaluations cannot both bill, and a failed delivery is retried.
+        if await self.metered.claim_delivery(tenant_id, month, key):
+            try:
+                await self.meter(tenant_id, key, {"case_id": case_id, "revision": case["revision"],
+                                                  "exception_class": case["exception_class"]})
+            except BaseException:
+                await self.metered.release_delivery(tenant_id, month, key)
+                raise
             await self.metered.mark_delivered(tenant_id, month, key)
         stored = {"packet_digest": result["packet"]["digest"], "evaluated_at": now_iso(),
                   "summary": case_summary(result)}
