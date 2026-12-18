@@ -110,7 +110,7 @@ class GoogleAdsConnector(BaseConnector):
             conversion_records_written=0,
             touchpoint_records_written=0,
             errors=errors,
-            cursor_state={"last_sync_date": end.date().isoformat()},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": end.date().isoformat()}),
             started_at=started_at,
             completed_at=datetime.now(timezone.utc),
         )

@@ -280,7 +280,7 @@ class MicrosoftAdsConnector(BaseConnector):
         return self._sync_result(
             spend_records_written=write_result.spend_records_written,
             errors=errors,
-            cursor_state={"last_sync_date": str(end)},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": str(end)}),
         )
 
     async def health_check(self) -> ConnectorHealth:

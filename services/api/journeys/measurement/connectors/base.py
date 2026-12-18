@@ -65,6 +65,17 @@ class BaseConnector(ABC):
         self._config = config
         self._cursor_state = cursor_state
 
+    def committed_cursor(self, errors: list[str], advanced: dict[str, Any]) -> dict[str, Any]:
+        """The cursor to persist after a sync.
+
+        A sync that reported any error did not complete its window, so the
+        cursor it started from is returned unchanged and the next run retries
+        the same window. Only a clean sync advances.
+        """
+        if errors:
+            return dict(self._cursor_state or {})
+        return advanced
+
     @abstractmethod
     async def sync_incremental(self, cursor: dict[str, Any]) -> SyncResult:
         """Fetch data since the cursor and write to canonical stores.
@@ -116,7 +127,7 @@ class BaseConnector(ABC):
             conversion_records_written=conversion_records_written,
             touchpoint_records_written=touchpoint_records_written,
             errors=errors or [],
-            cursor_state=cursor_state or {},
+            cursor_state=self.committed_cursor(errors or [], cursor_state or {}),
             started_at=started_at,
             completed_at=completed_at,
         )
