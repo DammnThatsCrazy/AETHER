@@ -446,10 +446,8 @@ class WorkEvidenceService:
         agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
         baseline = [r for r in in_window if r.get("cohort") == "baseline"]
         reviews = await self._live_reviews(tenant_id)
-        scope = await self._live_scope(tenant_id)
-        summaries = [_with_live_scope(_with_live_review(_current_summary(r) or {"case_id": r["case_id"], "attempts": 0},
-                                                        reviews), scope.get(r["case_id"]))
-                     for r in agent]
+        live = await self._live_state(tenant_id, agent)
+        summaries = [_with_live_review(live[r["case_id"]], reviews) for r in agent]
         base_minutes = []
         for r in baseline:
             events = await self.events.list_all(tenant_id, case_id=r["case_id"])
@@ -468,24 +466,50 @@ class WorkEvidenceService:
                 grouped.setdefault(v["attempt_id"], []).append(v)
         return grouped
 
-    async def _live_scope(self, tenant_id: str) -> dict[str, dict[str, int]]:
-        """Scope totals per case from the attempts and grants recorded now.
+    async def _live_state(self, tenant_id: str, case_rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """Each case's report row with the evidence recorded since evaluation applied.
 
-        A replayed attempt may add actions after the case was evaluated; the scope gates count
-        what the agent did, so they never rest on a stored summary that predates those actions.
+        The stored summary is what evaluation saw. Attempts, actions and case-tool events can
+        arrive later, so reports rebuild from what is recorded now: scope totals over every
+        attempt and grant; for an evaluated revision, its latest current attempt (an attempt
+        recorded after evaluation replaces the one judged, and the evaluator's verdict and
+        packet fields, which belonged to the earlier attempt, are cleared until re-evaluation)
+        and its handling time from the case events as recorded now.
         """
         grants: dict[str, Optional[ObservedGrant]] = {}
-        totals: dict[str, dict[str, int]] = {}
+        by_case: dict[str, list[tuple[WorkAttempt, dict[str, Any]]]] = {}
         for raw in await self.attempts.list_all(tenant_id):
             attempt = WorkAttempt.from_dict(raw)
             if attempt.grant_id and attempt.grant_id not in grants:
                 grant_row = await self.grants.get(tenant_id, attempt.grant_id)
                 grants[attempt.grant_id] = ObservedGrant.from_dict(grant_row) if grant_row else None
             scope = assess_scope(attempt, grants.get(attempt.grant_id or ""), tenant_id=tenant_id)
-            t = totals.setdefault(attempt.case_id, {"out_of_scope_actions": 0, "cross_tenant_actions": 0})
-            t["out_of_scope_actions"] += int(scope["out_of_scope_actions"])
-            t["cross_tenant_actions"] += int(scope["cross_tenant_actions"])
-        return totals
+            by_case.setdefault(attempt.case_id, []).append((attempt, scope))
+        out: dict[str, dict[str, Any]] = {}
+        for r in case_rows:
+            case_id = r["case_id"]
+            attempts = sorted(by_case.get(case_id, []),
+                              key=lambda p: (instant_key(p[0].started_at), p[0].attempt_id))
+            row: dict[str, Any] = {**(_current_summary(r) or {"case_id": case_id, "attempts": 0}),
+                                   "out_of_scope_actions": sum(int(sc["out_of_scope_actions"]) for _, sc in attempts),
+                                   "cross_tenant_actions": sum(int(sc["cross_tenant_actions"]) for _, sc in attempts)}
+            if _current_summary(r) is not None:
+                revision = int(r.get("revision") or 1)
+                current = [(a, sc) for a, sc in attempts if a.case_revision == revision]
+                last, last_scope = current[-1] if current else (None, {})
+                row.update({"attempts": len(current), "superseded_attempts": len(attempts) - len(current),
+                            "timed_out": any(a.state == "timed_out" for a, _ in attempts),
+                            "scope_verdict": last_scope.get("verdict")})
+                if last is not None and last.attempt_id != row.get("last_attempt_id"):
+                    row.update({"last_attempt_id": last.attempt_id, "evaluator_verdict": None,
+                                "review_verdict": None, "review_source": None, "evidence_class": None,
+                                "coverage": None, "packet_digest": None, "needs_evaluation": True})
+                events = await self.events.list_all(tenant_id, case_id=case_id)
+                timing = handling_time(CaseEvent.from_dict(e) for e in events)
+                row.update({"active_minutes": timing.get("active_minutes"), "timing_status": timing.get("status"),
+                            "reopened": timing.get("reopened")})
+            out[case_id] = row
+        return out
 
     async def export_json(self, tenant_id: str, case_id: str) -> dict[str, Any]:
         result = await self.assess(tenant_id, case_id)
@@ -502,10 +526,10 @@ class WorkEvidenceService:
         writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         reviews = await self._live_reviews(tenant_id)
-        scope = await self._live_scope(tenant_id)
+        live = await self._live_state(tenant_id, rows)
         for r in sorted(rows, key=lambda r: (r.get("opened_at") or "", r.get("case_id") or "")):
             current = _current_summary(r)
-            s = _with_live_scope(_with_live_review(current or {}, reviews), scope.get(r["case_id"]))
+            s = _with_live_review(live[r["case_id"]], reviews)
             writer.writerow({k: _csv_safe(v) for k, v in {
                 "case_id": r["case_id"], "revision": r.get("revision"), "cohort": r.get("cohort", "agent"),
                 "exception_class": r.get("exception_class"), "evidence_class": s.get("evidence_class"),
@@ -516,7 +540,7 @@ class WorkEvidenceService:
                 "coverage_required": (s.get("coverage") or {}).get("required"),
                 "out_of_scope_actions": s.get("out_of_scope_actions"),
                 "cross_tenant_actions": s.get("cross_tenant_actions"),
-                "packet_digest": (r.get("evaluation") or {}).get("packet_digest") if current else None}.items()})
+                "packet_digest": s.get("packet_digest") if current else None}.items()})
         return out.getvalue()
 
     async def authorize_disclosure(self, tenant_id: str, case_id: str, *, authorized_by: str,
@@ -570,12 +594,6 @@ def _with_live_review(summary: dict[str, Any], reviews: dict[str, list[dict[str,
         return summary
     verdict, source = review_of(reviews.get(attempt_id, []))
     return {**summary, "review_verdict": verdict, "review_source": source}
-
-
-def _with_live_scope(summary: dict[str, Any], totals: Optional[dict[str, int]]) -> dict[str, Any]:
-    """``summary`` with its scope totals taken from the attempts as recorded now."""
-    live = totals or {"out_of_scope_actions": 0, "cross_tenant_actions": 0}
-    return {**summary, **live}
 
 
 def _keep_erased_task(stored: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:

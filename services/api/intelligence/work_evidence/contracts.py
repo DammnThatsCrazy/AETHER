@@ -512,7 +512,7 @@ class CostRecord:
             cost_id=ref(d.get("cost_id"), "cost_id"),  # type: ignore[arg-type]
             case_id=ref(d.get("case_id"), "case_id"),  # type: ignore[arg-type]
             kind=_one_of(d.get("kind"), COST_KINDS, "cost kind"), amount=value,
-            asset=str(ref(d.get("asset"), "asset")).upper(), at=iso(parse_time(d.get("at"), "cost at")),
+            asset=_asset(ref(d.get("asset"), "asset")), at=iso(parse_time(d.get("at"), "cost at")),
             attempt_id=ref(d.get("attempt_id"), "attempt_id", required=False), stage=stage,
             network=ref(d.get("network"), "network", required=False),
             tx_ref=ref(d.get("tx_ref"), "tx_ref", required=False),
@@ -524,6 +524,16 @@ class CostRecord:
                 "asset": self.asset, "at": self.at, "attempt_id": self.attempt_id, "stage": self.stage,
                 "network": self.network, "tx_ref": self.tx_ref, "verification": self.verification,
                 "source_ref": self.source_ref}
+
+
+def _asset(value: Any) -> str:
+    """A currency symbol is upper-cased (``usdc`` → ``USDC``); a mint or token address keeps its case.
+
+    Base58 mints and other on-chain addresses are case-sensitive, so changing their case
+    would name a different asset (or none).
+    """
+    text = str(value)
+    return text.upper() if len(text) <= 12 and text.isalpha() else text
 
 
 __all__ = [name for name in dir() if not name.startswith("_")]

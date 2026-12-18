@@ -2133,8 +2133,11 @@ async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receip
     from intelligence.work_evidence.store import erase_subject_refs, held_tables
     from shared.storage.lifecycle import StorageLifecycle
 
+    # Work-evidence writers name a signed-in person as ``user:<id>`` (an annotating reviewer,
+    # a disclosure's authorizer), so the subject's user id is matched in that form as well.
+    refs = sorted(set(subject.refs) | {f"user:{subject.user_id}"} if subject.user_id else set(subject.refs))
     lifecycle = StorageLifecycle()
-    for resource_type, ref in itertools.product(held_tables(), sorted(subject.refs)):
+    for resource_type, ref in itertools.product(held_tables(), refs):
         hold = await lifecycle.active_hold(subject.tenant_id, resource_type, ref)
         if hold is not None:
             return {WORK_EVIDENCE_COMPONENT: Receipt(
@@ -2142,7 +2145,7 @@ async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receip
                 policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
                 blocked_reason=str(hold.get("reason") or "legal hold"),
             )}
-    changed = await erase_subject_refs(subject.tenant_id, sorted(subject.refs))
+    changed = await erase_subject_refs(subject.tenant_id, refs)
     return {WORK_EVIDENCE_COMPONENT: Receipt(records_impacted=changed, policy_decision_id="work_evidence_subject_refs")}
 
 

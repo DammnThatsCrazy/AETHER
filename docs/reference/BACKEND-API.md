@@ -48,11 +48,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
-  "services/api/governance/": "sha256:7ccc2ef12574d52cae7ee25c18dddf17dfe68a4cc3810d71df46e0f315c4baff"
+  "services/api/governance/": "sha256:0b6d47d338bc0b74522033bab00232b874f1135b7e4061299c106c194f4f01c5"
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:8482c30ffa7b6bfe8ce370c134df83ca6735f483b7a9e131ff1256999d805cb2"
+  "services/api/intelligence/": "sha256:fc4ba4181321e397e358162196208d9450027560a7ad93789df0646d3c934dcc"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -5009,7 +5009,9 @@ task's creator, signing, payout and payer wallets) with `[erased]` and
 drops a verdict's note; the case record stays countable. A later replay of a
 case, grant or AgenC task keeps those fields `[erased]`. Each scrub is a
 compare-and-swap that advances `row_version`, so a writer holding the
-pre-erasure row cannot restore it and a concurrent revision is kept. A legal hold for the
+pre-erasure row cannot restore it and a concurrent revision is kept. The
+subject's user id is also matched as `user:<id>`, the form annotating reviewers
+and disclosure authorizers are recorded in. A legal hold for the
 subject on any table the component rewrites skips it. Tenant offboarding
 deletes every table.
 
@@ -5021,6 +5023,12 @@ recorded none, and rows say which (`review_source`). The scorecard and CSV read
 verdicts as recorded now, so a review that arrives after evaluation counts.
 Their scope totals are likewise recomputed from the attempts and grants as
 recorded now, so actions a replayed attempt adds after evaluation still count.
+For an evaluated revision they also follow its latest current attempt and the
+case-tool events as recorded now: an attempt recorded after evaluation
+replaces the one judged (its review is read; the evaluator verdict, evidence
+class, coverage and packet digest are left empty and `needs_evaluation` is set
+until the case is re-evaluated), and handling time, status and reopenings are
+recomputed, so a reopening leaves the minutes comparison until resolved.
 Scope: an action taken with no recorded grant is a `no_grant` violation and
 counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 
@@ -5038,7 +5046,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay). The first report is insert-if-absent and a revocation is compare-and-swap, so a stale report never undoes a recorded revocation (`grant_contended` 409 if the swap keeps losing a race) |
 | POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector. A replay of the same attempt may fill empty fields and add actions; changing its artifact, case, agent, case revision, grant, deployment, task or trace, or dropping a recorded action, is `attempt_conflict`; concurrent replays are compare-and-swap, so a report that lost the race is re-checked against the one that won. The artifact fields the evaluator reads (`refs`, `reason_codes`, `exception_class`, `currency`, `difference`) are shape-checked; a malformed artifact is refused at intake |
 | POST | `/v1/work-evidence/verdicts` | `write`. A verdict observed in the case tool (`accepted`, `returned`, `escalated`) |
-| POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`) |
+| POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`); `asset` is a currency symbol (upper-cased) or a mint / token address (kept as given, since addresses are case-sensitive) |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate` | `write`. Assess and store; `not_entitled`, `no_attempts`, `monthly_case_allowance_exceeded` |
 | GET | `/v1/work-evidence/marketplace/tasks?limit=` | `analytics`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Stored AgenC tasks: `source_ref`, label, freshness, the four roles (task creator, worker agent, signing wallet, payout wallet), settlement (amount normalized only for USDC on Solana; `degraded` without a signature), receipt grade (`verified`, `provider_reported`, `declared`, `missing`) and verification (`claimed`, `verified`, `failed`), and outcome (`linked` to a commerce order, else `unknown`) |
 | POST | `/v1/work-evidence/marketplace/agenc/sync` | `write`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Body `{wallets, source: fixture\|live}`. Reads only tasks created by the tenant's `wallets` (others are counted, never stored), deduplicated by a durable event key; a task is identified per cluster (`agenc:<mainnet|devnet>:task:<id>`), so the same id on two clusters is two tasks. `live` reads the operator's AgenC indexer (`AGENC_API_BASE`) and is limited to `WORK_EVIDENCE_AGENC_DEMO_TENANTS` (`live_reads_demo_only`). Settlements are checked on Solana through the tenant's or operator's RPC only with `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`; the check matches the transfer authority (`settlement.payer`, e.g. the escrow PDA) and destination token account (`settlement.destination_token_account`) the source reports, and a settlement reporting neither stays `claimed` (`transfer_accounts_unreported`); a verified receipt notes that the token account's owner is as reported. An unreachable RPC leaves the receipt `claimed` for the next sync. A task with a malformed amount counts as `invalid`. A snapshot older (by the source's `updated_at`) than the stored task counts as `stale` and is not stored; each store is a compare-and-swap (`task_contended` 409 under sustained contention). Read-only: Aether never posts, claims, approves or pays a task |

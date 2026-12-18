@@ -777,6 +777,60 @@ def test_a_hold_on_any_rewritten_table_keeps_the_subject():
     run(lifecycle.release_hold(hold["hold_id"]))
 
 
+def test_erasure_by_raw_user_id_scrubs_the_namespaced_annotation():
+    from governance.consent.erasure_planes import ErasureSubject, erase_work_evidence_plane
+    w = World()
+    svc = _seeded(w)
+    note = run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "note": "looks right"},
+                                  annotating_user="ops-1"))
+    assert note["reviewer_ref"] == "user:ops-1"
+    receipt = next(iter(run(erase_work_evidence_plane(ErasureSubject(tenant_id=TENANT, user_id="ops-1"))).values()))
+    assert receipt.records_impacted >= 1
+    kept = run(svc.verdicts.get(TENANT, note["verdict_id"]))
+    assert kept["reviewer_ref"] == ERASED_REF and not kept.get("note")
+
+
+def test_a_cost_keeps_a_mint_address_and_upper_cases_a_symbol():
+    from intelligence.work_evidence.contracts import CostRecord
+    mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    base = {"cost_id": "c1", "case_id": "case_1", "kind": "settlement", "amount": "1", "at": "2026-12-01T12:00:00Z"}
+    assert CostRecord.from_dict({**base, "asset": mint}).asset == mint
+    assert CostRecord.from_dict({**base, "asset": "usdc"}).asset == "USDC"
+
+
+def test_reports_follow_an_attempt_recorded_after_evaluation():
+    w = World()
+    svc = _seeded(w)
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    run(svc.evaluate_case(TENANT, "case_1"))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_2", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T14:00:00Z",
+                                    "artifact": ARTIFACT}))
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_2", "verdict": "returned", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T15:00:00Z"}))
+    card = run(svc.scorecard(TENANT))
+    assert card["counts"]["accepted"] == 0 and card["counts"]["returned"] == 1
+    header, row = run(svc.export_csv(TENANT)).splitlines()[:2]
+    record = dict(zip(header.split(","), row.split(",")))
+    assert record["review_verdict"] == "returned" and record["attempts"] == "2"
+    assert record["evaluator_verdict"] == ""  # judged att_1; att_2 waits for re-evaluation
+
+
+def test_a_reopening_after_evaluation_leaves_the_minutes_comparison():
+    w = World()
+    svc = _seeded(w)
+    run(svc.record_events(TENANT, "case_1", [
+        {"event_id": "e1", "kind": "first_touch", "at": "2026-12-01T12:00:00Z", "source": "case_tool"},
+        {"event_id": "e2", "kind": "resolved", "at": "2026-12-01T12:10:00Z", "source": "case_tool"}]))
+    run(svc.evaluate_case(TENANT, "case_1"))
+    assert run(svc.scorecard(TENANT))["denominators"]["with_minutes"] == 1
+    run(svc.record_events(TENANT, "case_1", [
+        {"event_id": "e3", "kind": "reopened", "at": "2026-12-01T13:00:00Z", "source": "case_tool"}]))
+    card = run(svc.scorecard(TENANT))
+    assert card["denominators"]["with_minutes"] == 0 and card["counts"]["reopened"] == 1
+
+
 def test_a_revision_never_clears_an_observed_scope_violation_from_the_gate():
     violated = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1, "cross_tenant_actions": 1,
                 "out_of_scope_actions": 0}
