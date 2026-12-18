@@ -33,11 +33,18 @@ CONTENT = frozenset({
 MAX_SPANS = 2000
 
 
-def _value(v: Any) -> Any:
-    if isinstance(v, Mapping):  # OTLP AnyValue
-        for key in ("stringValue", "intValue", "doubleValue", "boolValue"):
+def _value(v: Any, depth: int = 0) -> Any:
+    """Decode an OTLP AnyValue, including ``arrayValue`` and ``kvlistValue``, to plain JSON."""
+    if isinstance(v, Mapping) and depth < 32:
+        for key in ("stringValue", "intValue", "doubleValue", "boolValue", "bytesValue"):
             if key in v:
                 return int(v[key]) if key == "intValue" else v[key]
+        if "arrayValue" in v:
+            items = (v.get("arrayValue") or {}).get("values") or []
+            return [_value(item, depth + 1) for item in items]
+        if "kvlistValue" in v:
+            pairs = (v.get("kvlistValue") or {}).get("values") or []
+            return {str(p.get("key")): _value(p.get("value"), depth + 1) for p in pairs if isinstance(p, Mapping)}
         return None
     return v
 

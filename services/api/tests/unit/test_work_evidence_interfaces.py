@@ -122,3 +122,17 @@ def test_otel_genai_refuses_a_batch_spanning_traces_or_agents():
                             span("t1", "invoke_agent", **{"gen_ai.agent.id": "b"})]}
     with pytest.raises(ValueError, match="more than one agent"):
         otel_genai.map_spans(two_agents)
+
+
+def test_otel_genai_decodes_structured_values_when_content_is_opted_in():
+    messages = {"arrayValue": {"values": [{"kvlistValue": {"values": [
+        {"key": "role", "value": {"stringValue": "user"}},
+        {"key": "parts", "value": {"arrayValue": {"values": [{"stringValue": "refund ch_1?"}]}}}]}}]}}
+    batch = {"resourceSpans": [{"scopeSpans": [{"spans": [
+        {"traceId": "t1", "spanId": "s1", "startTimeUnixNano": "1765972800000000000", "attributes": [
+            _attr("gen_ai.operation.name", "invoke_agent"), _attr("gen_ai.agent.id", "recon-1"),
+            {"key": "gen_ai.input.messages", "value": messages}]}]}]}]}
+    opted = otel_genai.map_spans(batch, include_content=True)
+    values = json.dumps(opted["content"])
+    assert "refund ch_1?" in values and '"role": "user"' in values
+    assert "refund ch_1?" not in json.dumps(otel_genai.map_spans(batch))

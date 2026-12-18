@@ -33,6 +33,7 @@ TABLES = (
     "work_evidence_case_meter",
 )
 ERASED_REF = "[erased]"
+PAGE_SIZE = 500
 
 
 def now_iso() -> str:
@@ -64,6 +65,23 @@ class _TenantRepo(BaseRepository):
 
     async def list(self, tenant_id: str, *, limit: int = 500, **filters: Any) -> list[dict[str, Any]]:
         return await self.find_many({"tenant_id": tenant_id, **filters}, limit=limit)
+
+    async def list_all(self, tenant_id: str, **filters: Any) -> list[dict[str, Any]]:
+        """Every matching row, paged oldest first, so a long case history is never cut off."""
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        offset = 0
+        while True:
+            page = await self.find_many({"tenant_id": tenant_id, **filters}, limit=PAGE_SIZE, offset=offset,
+                                        sort_by="created_at", sort_order="asc")
+            for row in page:
+                key = str(row.get("id") or row.get("record_id"))
+                if key not in seen:
+                    seen.add(key)
+                    rows.append(row)
+            if len(page) < PAGE_SIZE:
+                return rows
+            offset += PAGE_SIZE
 
     async def purge_tenant(self, tenant_id: str) -> int:
         rows = await self.find_many({"tenant_id": tenant_id}, limit=100000)
@@ -228,6 +246,11 @@ _PERSON_FIELDS = {
 }
 
 
+def held_tables() -> tuple[str, ...]:
+    """Every table ``erase_subject_refs`` rewrites: a legal hold on any of them keeps the subject's refs."""
+    return tuple(repo_cls().table_name for repo_cls in _PERSON_FIELDS)
+
+
 async def erase_tenant(tenant_id: str) -> dict[str, int]:
     """Delete every work evidence row the tenant owns (tenant offboarding / DSR component)."""
     if not tenant_id:
@@ -248,7 +271,7 @@ async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
     changed = 0
     for repo_cls, fields in _PERSON_FIELDS.items():
         repo = repo_cls()
-        for row in await repo.list(tenant_id, limit=100000):
+        for row in await repo.list_all(tenant_id):
             ref_fields = [f for f in fields if f != "note"]
             settlement = row.get("settlement") if isinstance(row.get("settlement"), dict) else None
             nested = settlement is not None and settlement.get("payer") in refs
@@ -270,5 +293,5 @@ async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
 
 __all__ = ["AttemptRepository", "CaseAllowanceExceeded", "CaseEventRepository", "CaseMeterRepository",
            "CaseRepository", "CostRepository", "DisclosureRepository", "ERASED_REF", "GrantRepository",
-           "MarketplaceTaskRepository", "REPOSITORIES", "TABLES", "VerdictRepository", "erase_subject_refs",
+           "MarketplaceTaskRepository", "REPOSITORIES", "TABLES", "VerdictRepository", "erase_subject_refs", "held_tables",
            "erase_tenant", "now_iso"]

@@ -273,12 +273,12 @@ class WorkEvidenceService:
 
     async def _case_rows(self, tenant_id: str, case_id: str) -> dict[str, list[dict[str, Any]]]:
         return {
-            "attempts": sorted(await self.attempts.list(tenant_id, case_id=case_id),
+            "attempts": sorted(await self.attempts.list_all(tenant_id, case_id=case_id),
                                key=lambda r: (instant_key(r.get("started_at")), r.get("attempt_id") or "")),
-            "verdicts": sorted(await self.verdicts.list(tenant_id, case_id=case_id),
+            "verdicts": sorted(await self.verdicts.list_all(tenant_id, case_id=case_id),
                                key=lambda r: (instant_key(r.get("at")), r.get("verdict_id") or "")),
-            "events": await self.events.list(tenant_id, case_id=case_id),
-            "costs": sorted(await self.costs.list(tenant_id, case_id=case_id),
+            "events": await self.events.list_all(tenant_id, case_id=case_id),
+            "costs": sorted(await self.costs.list_all(tenant_id, case_id=case_id),
                             key=lambda r: (instant_key(r.get("at")), r.get("cost_id") or "")),
         }
 
@@ -425,18 +425,18 @@ class WorkEvidenceService:
                      for r in agent]
         base_minutes = []
         for r in baseline:
-            events = await self.events.list(tenant_id, case_id=r["case_id"])
+            events = await self.events.list_all(tenant_id, case_id=r["case_id"])
             minutes = handling_time(CaseEvent.from_dict(e) for e in events)["active_minutes"]
             if minutes is not None:
                 base_minutes.append(minutes)
-        costs = await self.costs.list(tenant_id, limit=100000)
+        costs = await self.costs.list_all(tenant_id)
         return scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
                          window={"since": since, "until": until} if since or until else None)
 
     async def _live_reviews(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
         """Verdicts per attempt as recorded now: a review that arrives after evaluation still counts."""
         grouped: dict[str, list[dict[str, Any]]] = {}
-        for v in await self.verdicts.list(tenant_id, limit=100000):
+        for v in await self.verdicts.list_all(tenant_id):
             if v.get("attempt_id"):
                 grouped.setdefault(v["attempt_id"], []).append(v)
         return grouped
@@ -492,8 +492,9 @@ class WorkEvidenceService:
 def signed_summary_body(exported: dict[str, Any], *, audience: str) -> dict[str, Any]:
     """The minimal evidence summary: digests and verdicts, no amounts, references or people."""
     case = exported["case"]
-    attempts = exported["attempts"]
-    last = attempts[-1] if attempts else {}
+    # Same rule as ``case_summary``: a superseded revision's acceptance is never signed under the current one.
+    current = [a for a in exported["attempts"] if a.get("current_revision")]
+    last = current[-1] if current else {}
     review, source = review_of(last.get("verdicts") or [])
     return {"summary_version": 1, "audience": audience, "case_id": case["case_id"], "revision": case["revision"],
             "exception_class": case["exception_class"], "evidence_class": exported["packet"].get("evidence_class"),

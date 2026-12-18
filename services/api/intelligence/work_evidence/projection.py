@@ -67,7 +67,7 @@ async def _view(tenant_id: str, attempts: list[dict[str, Any]], verdict_repo: An
         return _state("empty", "no recorded attempts")
     verdicts: list[dict[str, Any]] = []
     for case_id in sorted({a["case_id"] for a in attempts}):
-        verdicts.extend(await verdict_repo.list(tenant_id, case_id=case_id))
+        verdicts.extend(await verdict_repo.list_all(tenant_id, case_id=case_id))
     latest = _latest_verdicts([v for v in verdicts if v.get("attempt_id")])
     rows, tally = [], Counter()
     for a in attempts:

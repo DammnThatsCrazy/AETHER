@@ -2127,15 +2127,15 @@ async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receip
 
     Cases, verdicts, events and grants stay countable for the tenant's
     scorecard; who made them does not survive, and a verdict's note goes with
-    its reviewer. An active legal hold on ``work_evidence_cases`` for any
-    subject ref skips the plane.
+    its reviewer. An active legal hold for any subject ref on any table the
+    plane rewrites skips the whole plane.
     """
-    from intelligence.work_evidence.store import erase_subject_refs
+    from intelligence.work_evidence.store import erase_subject_refs, held_tables
     from shared.storage.lifecycle import StorageLifecycle
 
     lifecycle = StorageLifecycle()
-    for ref in sorted(subject.refs):
-        hold = await lifecycle.active_hold(subject.tenant_id, "work_evidence_cases", ref)
+    for resource_type, ref in itertools.product(held_tables(), sorted(subject.refs)):
+        hold = await lifecycle.active_hold(subject.tenant_id, resource_type, ref)
         if hold is not None:
             return {WORK_EVIDENCE_COMPONENT: Receipt(
                 status="skipped_legal_hold",

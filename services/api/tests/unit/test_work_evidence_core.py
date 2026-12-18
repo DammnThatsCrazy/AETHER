@@ -708,3 +708,54 @@ def test_a_stale_first_grant_report_cannot_undo_a_revocation():
     row = run(svc.record_grant(TENANT, active))
     svc.grants.get = real_get
     assert row["revoked_at"] and run(svc.grants.get(TENANT, "g1"))["revoked_at"]
+
+
+def test_a_signed_summary_never_carries_a_superseded_revisions_acceptance():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "source": "case_tool", "verdict": "accepted",
+                                    "reviewer_ref": "user:lead", "at": "2026-12-01T13:00:00Z"}))
+    run(svc.record_case(TENANT, {**CASE, "cost_cap": "5"}))  # revision 2, no work on it yet
+    from intelligence.work_evidence.service import signed_summary_body
+    summary = signed_summary_body(run(svc.export_json(TENANT, "case_1")), audience="auditor")
+    assert summary["revision"] == 2 and summary["review_verdict"] is None
+    assert summary["evaluator_verdict"] is None and summary["scope_verdict"] is None
+
+
+def test_a_long_attempt_history_is_read_in_full(monkeypatch):
+    from intelligence.work_evidence import store as store_mod
+    monkeypatch.setattr(store_mod, "PAGE_SIZE", 3)  # page boundaries without writing hundreds of rows
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    for i in range(8):
+        run(svc.record_attempt(TENANT, {"attempt_id": f"att_{i}", "case_id": "case_1", "agent_ref": "agent:r",
+                                        "task_ref": "task_1", "started_at": f"2026-12-01T12:{i:02d}:00Z",
+                                        "artifact": ARTIFACT}))
+    rows = run(svc.attempts.list_all(TENANT, case_id="case_1"))
+    assert sorted(r["attempt_id"] for r in rows) == [f"att_{i}" for i in range(8)]
+    assert len(run(svc.assess(TENANT, "case_1"))["attempts"]) == 8
+
+
+def test_a_hold_on_any_rewritten_table_keeps_the_subject():
+    from governance.consent.erasure_planes import ErasureSubject, erase_work_evidence_plane
+    from shared.storage.lifecycle import StorageLifecycle
+    from intelligence.work_evidence.store import held_tables
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_events(TENANT, "case_1", [{"kind": "opened", "at": "2026-12-01T12:00:00Z",
+                                              "actor_ref": "user:ops-1"}]))
+    assert "work_evidence_verdicts" in held_tables() and "work_evidence_grants" in held_tables()
+    lifecycle = StorageLifecycle()
+    hold = run(lifecycle.place_hold(TENANT, reason="audit", resource_type="work_evidence_case_events",
+                                    subject_ref="user:ops-1"))
+    subject = ErasureSubject(tenant_id=TENANT, user_id="user:ops-1")
+    receipt = next(iter(run(erase_work_evidence_plane(subject)).values()))
+    assert receipt.status == "skipped_legal_hold"
+    assert run(svc.events.list(TENANT, case_id="case_1"))[0]["actor_ref"] == "user:ops-1"
+    run(lifecycle.release_hold(hold["hold_id"]))
