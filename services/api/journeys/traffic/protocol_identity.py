@@ -33,13 +33,15 @@ _MAX = 256
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 #: Well-known MCP client / A2A provider names -> (ai_provider, ai_product).
-#: Matched as lower-case substrings of the declared name; unknown names keep
-#: the declared name as the product and no provider.
-KNOWN_AGENT_CLIENTS: tuple[tuple[str, str, str], ...] = (
+#: Matched as lower-case substrings of the declared name, in order; unknown
+#: names keep the declared name as the product and no provider. A vendor name
+#: alone (an SDK, agents framework or CLI) identifies the provider only: the
+#: product stays unknown rather than defaulting to that vendor's consumer app.
+KNOWN_AGENT_CLIENTS: tuple[tuple[str, str, Optional[str]], ...] = (
     ("claude", "anthropic", "claude"),
-    ("anthropic", "anthropic", "claude"),
+    ("anthropic", "anthropic", None),
     ("chatgpt", "openai", "chatgpt"),
-    ("openai", "openai", "chatgpt"),
+    ("openai", "openai", None),
     ("gemini", "google", "gemini"),
     ("copilot", "microsoft", "copilot"),
     ("cursor", "anysphere", "cursor"),
