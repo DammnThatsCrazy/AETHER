@@ -831,6 +831,34 @@ def test_a_reopening_after_evaluation_leaves_the_minutes_comparison():
     assert card["denominators"]["with_minutes"] == 0 and card["counts"]["reopened"] == 1
 
 
+def test_spend_on_a_revised_case_stays_in_the_cost_totals():
+    revised = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1}
+    accepted = {"case_id": "c1", "attempts": 1, "review_verdict": "accepted"}
+    costs = [{"case_id": "c0", "asset": "USD", "amount": "30", "stage": "incurred"},
+             {"case_id": "c1", "asset": "USD", "amount": "10", "stage": "incurred"}]
+    card = scorecard.scorecard([revised, accepted], costs=costs)
+    assert card["total_cost"] == {"USD": "40"} and card["cost_per_accepted_case"] == {"USD": "40"}
+
+
+def test_packet_order_does_not_depend_on_ledger_insertion_order():
+    from intelligence.work_evidence.contracts import WorkCase
+    from intelligence.work_evidence.packet import build_packet
+    at = "2026-12-01T12:00:00Z"
+    pay = {"stripe:p1": {"provider": "stripe", "providerPaymentId": "p1", "amount": "10", "currency": "USD",
+                         "status": "completed", "occurredAt": at},
+           "paypal:p1": {"provider": "paypal", "providerPaymentId": "p1", "amount": "10", "currency": "USD",
+                         "status": "completed", "occurredAt": at}}
+    adj = {"stripe:r1": {"provider": "stripe", "adjustmentId": "r1", "reversesPaymentId": "p1", "amount": "1",
+                         "currency": "USD", "occurredAt": at},
+           "paypal:r1": {"provider": "paypal", "adjustmentId": "r1", "reversesPaymentId": "p1", "amount": "1",
+                         "currency": "USD", "occurredAt": at}}
+    case = WorkCase.from_dict(CASE)
+    forward = build_packet(case, {"payments": pay, "adjustments": adj})
+    backward = build_packet(case, {"payments": dict(reversed(list(pay.items()))),
+                                   "adjustments": dict(reversed(list(adj.items())))})
+    assert forward["digest"] == backward["digest"]
+
+
 def test_a_revision_never_clears_an_observed_scope_violation_from_the_gate():
     violated = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1, "cross_tenant_actions": 1,
                 "out_of_scope_actions": 0}

@@ -270,3 +270,18 @@ def test_the_same_task_id_on_two_clusters_is_two_tasks():
     assert result["stored"] == 1 and result["duplicates"] == 0
     chains = sorted(t["chain"] for t in run(svc.marketplace_tasks(TENANT)))
     assert chains == ["solana:devnet", "solana:mainnet"]
+
+
+def test_a_corrected_settlement_account_is_rechecked_not_a_duplicate():
+    task = copy.deepcopy(agenc.fixture_source().tasks[0])
+    assert task["settlement"]["signature"] and task["settlement"]["destination_token_account"]
+    chain = Chain()
+    svc = _service(chain)
+    run(svc.sync_agenc(TENANT, _batch([task]), wallets=[CREATOR], chain_checks=True))
+    corrected = copy.deepcopy(task)
+    corrected["settlement"]["destination_token_account"] = "DestCorrected111111111111111111111111111111"
+    result = run(svc.sync_agenc(TENANT, _batch([corrected]), wallets=[CREATOR], chain_checks=True))
+    assert result["duplicates"] == 0 and result["stored"] == 1
+    assert len(chain.calls) == 2  # the corrected transfer was checked again
+    stored = _by_id(run(svc.marketplace_tasks(TENANT)))[task["task_id"]]
+    assert stored["settlement"]["destination_token_account"].endswith("DestCorrected111111111111111111111111111111")

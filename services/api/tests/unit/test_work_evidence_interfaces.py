@@ -35,6 +35,10 @@ def test_otel_genai_maps_agent_tools_and_tokens_and_drops_content():
     attempt = out["attempt"]
     assert attempt["agent_ref"] == "otel:agent:recon-1" and attempt["case_id"] == "case-1"
     assert attempt["state"] == "finished" and attempt["started_at"].endswith("Z")
+    from intelligence.work_evidence.contracts import WorkAttempt
+    assert attempt["trace_id"] == "t1"  # the persisted join key for Execution 360 and run views
+    assert WorkAttempt.from_dict({**attempt, "attempt_id": "a1", "case_id": "case-1",
+                                  "artifact": {"exception_class": "amount_mismatch"}}).trace_id == "t1"
     assert out["actions"] == [{"action": "tool:stripe.refunds.read", "resource": "stripe:charge:ch_1",
                                "at": out["actions"][0]["at"], "call_id": None, "failed": False}]
     assert out["costs"][0]["amount"] == "1500" and out["costs"][0]["verification"] == "provider_reported"

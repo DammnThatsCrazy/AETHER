@@ -77,8 +77,9 @@ def scorecard(cases: Iterable[Mapping[str, Any]], *, costs: Iterable[Mapping[str
     # whether or not its current revision has attempts yet.
     out_of_scope = sum(int(c.get("out_of_scope_actions") or 0) for c in rows)
     cross_tenant = sum(int(c.get("cross_tenant_actions") or 0) for c in rows)
-    attempted_ids = {c.get("case_id") for c in attempted}
-    totals = _costs(r for r in costs if r.get("case_id") in attempted_ids)
+    # Spend counts for every eligible case: revising a case's scope does not undo money already spent.
+    eligible_ids = {c.get("case_id") for c in rows}
+    totals = _costs(r for r in costs if r.get("case_id") in eligible_ids)
     agent_median = median(minutes) if minutes else None
     base_median = median(base) if base else None
     reduction = (round(1 - agent_median / base_median, 4)

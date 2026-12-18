@@ -123,6 +123,8 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
                 "attempt_id": kept.get("aether.attempt_id"),
                 "started_at": _time(span, "start"), "finished_at": _time(span, "end"),
                 "state": "failed" if kept.get("error.type") else "finished",
+                # The persisted join key: Execution 360 and run views find the attempt by trace id.
+                "trace_id": span.get("traceId") or span.get("trace_id"),
                 "transport_refs": [f"otel:trace:{span.get('traceId') or span.get('trace_id')}"],
             }
         elif op == "execute_tool":

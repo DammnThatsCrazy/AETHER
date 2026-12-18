@@ -128,8 +128,9 @@ def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixtu
     }
     record["receipt"] = _unchecked_receipt(settlement)
     # Durable dedup key: the same task in the same state with the same settlement is one event.
-    record["event_key"] = sha256_digest([source_ref, record["status"], (settlement or {}).get("signature"),
-                                         (settlement or {}).get("amount_atomic"), raw.get("updated_at")])
+    # Every settlement field the chain check reads is in it (mint, payer, destination account,
+    # amount, signature), so an indexer's correction to any of them is re-checked, never dropped.
+    record["event_key"] = sha256_digest([source_ref, record["status"], settlement, raw.get("updated_at")])
     return record
 
 

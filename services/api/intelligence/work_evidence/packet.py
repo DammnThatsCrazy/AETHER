@@ -95,7 +95,8 @@ def build_packet(case: WorkCase, ledger: Optional[Mapping[str, Any]], *,
     facts: list[dict[str, Any]] = []
     order = (ledger or {}).get("order")
     payments = sorted((p for p in ((ledger or {}).get("payments") or {}).values() if isinstance(p, dict)),
-                      key=lambda p: (str(p.get("occurredAt")), str(p.get("providerPaymentId"))))
+                      key=lambda p: (str(p.get("occurredAt")), str(p.get("providerPaymentId")),
+                                     str(p.get("provider"))))
     completed = [p for p in payments if p.get("status") == "completed"]
     if order:
         facts.append(_fact("order", f"{order.get('provider')}:order:{order.get('providerOrderId')}",
@@ -105,7 +106,8 @@ def build_packet(case: WorkCase, ledger: Optional[Mapping[str, Any]], *,
         facts.append(_fact("payment", _payment_ref(p), "provider_reported", amount=p.get("amount"),
                            currency=p.get("currency"), status=p.get("status"), occurred_at=p.get("occurredAt")))
     adjustments = sorted((a for a in ((ledger or {}).get("adjustments") or {}).values() if isinstance(a, dict)),
-                         key=lambda a: (str(a.get("occurredAt")), str(a.get("adjustmentId"))))
+                         key=lambda a: (str(a.get("occurredAt")), str(a.get("adjustmentId")),
+                                        str(a.get("provider")), str(a.get("reversesPaymentId"))))
     for a in adjustments:
         facts.append(_fact("refund", f"{a.get('provider')}:refund:{a.get('adjustmentId')}", "provider_reported",
                            amount=a.get("amount"), currency=a.get("currency"),
