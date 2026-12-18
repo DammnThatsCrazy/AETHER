@@ -11,11 +11,14 @@
  * `listInstallations()`; when none has been registered the deep-link resolve is
  * reported unavailable rather than fabricating one.
  */
-import { client } from './client';
-import type {
-  ContinuationContext,
-  DeepLinkResolution,
-  MobileInstallation,
+import { client, config, secureStore } from './client';
+import {
+  INSTALLATION_RECEIPT_KEY,
+  parseInstallationReceipt,
+  selectOwnInstallation,
+  type ContinuationContext,
+  type DeepLinkResolution,
+  type MobileInstallation,
 } from '@aether/mobile-core';
 
 export interface ContinueOnDesktopResult {
@@ -42,11 +45,21 @@ export async function currentPrincipalId(): Promise<string | null> {
   return own?.principal_id ?? null;
 }
 
-/** The device's own installation record, discovered read-only. */
+/**
+ * The device's own installation record, discovered read-only. Fails closed: an
+ * ambiguous or revoked match yields `null` rather than another device's record.
+ */
 async function currentInstallation(): Promise<MobileInstallation | null> {
   try {
-    const installations: MobileInstallation[] = await client.listInstallations();
-    return installations.find(installation => installation.app_kind === 'aether') ?? installations[0] ?? null;
+    const [installations, rawReceipt] = await Promise.all([
+      client.listInstallations(),
+      secureStore.get(INSTALLATION_RECEIPT_KEY),
+    ]);
+    return selectOwnInstallation(installations, {
+      appKind: config.appKind,
+      environment: config.environment,
+      receipt: parseInstallationReceipt(rawReceipt),
+    });
   } catch {
     return null;
   }

@@ -18,13 +18,15 @@
  * resolution read, not a mutation.
  */
 import {
+  INSTALLATION_RECEIPT_KEY,
   MobileApiError,
+  parseInstallationReceipt,
+  selectOwnInstallation,
   type ContinuationContext,
   type DeepLinkResolution,
-  type MobileInstallation,
 } from '@aether/mobile-core';
 
-import { client } from './client';
+import { client, config, secureStore } from './client';
 
 /** The operator continuation feed, with flag-gating made explicit. */
 export interface OperatorContinuationsFeed {
@@ -55,11 +57,21 @@ export async function fetchOperatorContinuations(): Promise<OperatorContinuation
   }
 }
 
-/** The device's own installation id, discovered read-only (kyber app kind). */
+/**
+ * The device's own installation id, discovered read-only (kyber app kind). Fails
+ * closed: an ambiguous or revoked match yields `null`, never another device's id.
+ */
 export async function currentOperatorInstallationId(): Promise<string | null> {
   try {
-    const installations: MobileInstallation[] = await client.listInstallations();
-    const own = installations.find(installation => installation.app_kind === 'kyber') ?? installations[0];
+    const [installations, rawReceipt] = await Promise.all([
+      client.listInstallations(),
+      secureStore.get(INSTALLATION_RECEIPT_KEY),
+    ]);
+    const own = selectOwnInstallation(installations, {
+      appKind: config.appKind,
+      environment: config.environment,
+      receipt: parseInstallationReceipt(rawReceipt),
+    });
     return own?.id ?? null;
   } catch {
     return null;

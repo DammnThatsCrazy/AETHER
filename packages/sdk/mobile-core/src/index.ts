@@ -114,3 +114,11 @@ export type {
   WriteOfflineOptions,
 } from './offline';
 export { createOfflineCache } from './offline';
+
+// Fail-closed selection of the device's own installation (exact receipt match).
+export type { InstallationExpectation, InstallationReceipt } from './installation-select';
+export {
+  INSTALLATION_RECEIPT_KEY,
+  parseInstallationReceipt,
+  selectOwnInstallation,
+} from './installation-select';
