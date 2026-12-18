@@ -16,6 +16,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
+from shared.temporal.instant import coerce_utc_lenient
+
 from .contracts import AI_CRAWLERS
 
 
@@ -46,13 +48,7 @@ def _usd(row: dict[str, Any]) -> Optional[Decimal]:
 
 
 def _parse(value: Any) -> Optional[datetime]:
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value)
 
 
 async def _sdk_user_entity(tenant_id: str, user_id: str) -> Optional[str]:

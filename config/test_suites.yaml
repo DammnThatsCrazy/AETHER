@@ -790,6 +790,35 @@ suites:
     evidence_artifact: "ci-evidence/suites/experience360-journeys.json"
     quarantine: null
 
+  # Cross-role agent correlation (WO-13) and the seeded work-evidence journey
+  # (WO-17): public routes end to end, in-memory stores, no network.
+  - id: agent-correlation-journeys
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [agent-correlation-journeys]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 120
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/agent_correlation"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/agent-correlation-journeys.json"
+    quarantine: null
+
   # ---------------------------------------------------------------------------
   - id: root-unit-control
     suite_role: component

@@ -15,10 +15,6 @@ services/api/tests/activation/test_activation_tenant_isolation.py
 services/api/tests/adversarial/test_chaos_supervisor_restart.py
 services/api/tests/adversarial/test_cross_cutting_scenarios.py
 services/api/tests/adversarial/test_faultkit_selfcheck.py
-services/api/tests/agent_correlation/test_certification.py
-services/api/tests/agent_correlation/test_end_to_end.py
-services/api/tests/agent_correlation/test_mappers_and_routes.py
-services/api/tests/agent_correlation/test_projection_and_mcp.py
 services/api/tests/agent_interface/test_agent_activity.py
 services/api/tests/agent_lineage/test_action_trail.py
 services/api/tests/agent_lineage/test_attestation.py

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional
 
 from intelligence.work_evidence.contracts import sha256_digest
+from shared.temporal.instant import coerce_utc_lenient
 
 SOURCE = "agenc"
 FIXTURE_PATH = Path(__file__).with_name("fixtures") / "agenc_demo.json"
@@ -55,13 +56,7 @@ def _ref(kind: str, value: Any) -> Optional[str]:
 
 
 def _parse_time(value: Any) -> Optional[datetime]:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value) if value else None
 
 
 def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixture: bool) -> dict[str, Any]:
