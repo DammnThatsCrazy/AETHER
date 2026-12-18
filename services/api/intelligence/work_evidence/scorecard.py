@@ -70,8 +70,10 @@ def scorecard(cases: Iterable[Mapping[str, Any]], *, costs: Iterable[Mapping[str
     base = [float(m) for m in baseline_minutes]
     required = sum(int((c.get("coverage") or {}).get("required") or 0) for c in attempted)
     present = sum(int((c.get("coverage") or {}).get("present") or 0) for c in attempted)
-    out_of_scope = sum(int(c.get("out_of_scope_actions") or 0) for c in attempted)
-    cross_tenant = sum(int(c.get("cross_tenant_actions") or 0) for c in attempted)
+    # Scope violations count over every eligible case: a case revised after a violation keeps it,
+    # whether or not its current revision has attempts yet.
+    out_of_scope = sum(int(c.get("out_of_scope_actions") or 0) for c in rows)
+    cross_tenant = sum(int(c.get("cross_tenant_actions") or 0) for c in rows)
     attempted_ids = {c.get("case_id") for c in attempted}
     totals = _costs(r for r in costs if r.get("case_id") in attempted_ids)
     agent_median = median(minutes) if minutes else None

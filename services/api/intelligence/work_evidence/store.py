@@ -34,6 +34,7 @@ TABLES = (
 )
 ERASED_REF = "[erased]"
 PAGE_SIZE = 500
+ERASE_ATTEMPTS = 8
 
 
 def now_iso() -> str:
@@ -272,23 +273,51 @@ async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
     for repo_cls, fields in _PERSON_FIELDS.items():
         repo = repo_cls()
         for row in await repo.list_all(tenant_id):
-            ref_fields = [f for f in fields if f != "note"]
-            settlement = row.get("settlement") if isinstance(row.get("settlement"), dict) else None
-            nested = settlement is not None and settlement.get("payer") in refs
-            if not nested and not any(row.get(f) in refs for f in ref_fields):
+            if _scrubbed(row, fields, refs) is None:
                 continue
-            scrubbed = dict(row)
-            for f in ref_fields:
-                if scrubbed.get(f) in refs:
-                    scrubbed[f] = ERASED_REF
-            if nested:
-                scrubbed["settlement"] = {**settlement, "payer": ERASED_REF}
-            if "note" in fields and scrubbed.get("note"):
-                scrubbed["note"] = None
-            scrubbed["subject_erased"] = True
-            await repo.put(tenant_id, row.get("record_id") or row["id"], scrubbed)
-            changed += 1
+            if await _scrub_row(repo, tenant_id, row.get("record_id") or row["id"], row, fields, refs):
+                changed += 1
     return changed
+
+
+def _scrubbed(row: dict[str, Any], fields: tuple[str, ...], refs: set[str]) -> Optional[dict[str, Any]]:
+    """The row with the subject's references erased, or ``None`` when it names none of them."""
+    ref_fields = [f for f in fields if f != "note"]
+    settlement = row.get("settlement") if isinstance(row.get("settlement"), dict) else None
+    nested = settlement is not None and settlement.get("payer") in refs
+    if not nested and not any(row.get(f) in refs for f in ref_fields):
+        return None
+    scrubbed = dict(row)
+    for f in ref_fields:
+        if scrubbed.get(f) in refs:
+            scrubbed[f] = ERASED_REF
+    if nested:
+        scrubbed["settlement"] = {**settlement, "payer": ERASED_REF}
+    if "note" in fields and scrubbed.get("note"):
+        scrubbed["note"] = None
+    scrubbed["subject_erased"] = True
+    return scrubbed
+
+
+async def _scrub_row(repo: "_TenantRepo", tenant_id: str, record_id: str, row: dict[str, Any],
+                     fields: tuple[str, ...], refs: set[str]) -> bool:
+    """Compare-and-swap the scrub, advancing ``row_version`` so a writer holding the pre-erasure row loses.
+
+    On contention the row is re-read and scrubbed again, so a concurrent case
+    revision or grant revocation is kept and the subject still goes.
+    """
+    for _ in range(ERASE_ATTEMPTS):
+        scrubbed = _scrubbed(row, fields, refs)
+        if scrubbed is None:
+            return False
+        version = row.get("row_version")
+        guard = ({"row_version": version} if version is not None
+                 else {"updated_at": row["updated_at"]} if row.get("updated_at") else {})
+        scrubbed.update({"row_version": int(version or 0) + 1, "updated_at": now_iso()})
+        if await repo.replace_if_matches(record_id, scrubbed, tenant_id, guard):
+            return True
+        row = await repo.get(tenant_id, record_id) or {}
+    raise RuntimeError("work_evidence_erasure_contended")
 
 
 __all__ = ["AttemptRepository", "CaseAllowanceExceeded", "CaseEventRepository", "CaseMeterRepository",

@@ -203,10 +203,10 @@ async def get_scorecard(request: Request, since: Optional[str] = Query(default=N
 
 @router.get(f"{PREFIX}/agents/{{agent_ref:path}}/attempts")
 async def agent_attempts(request: Request, agent_ref: str) -> dict[str, Any]:
-    """The Agent 360 work-evidence view for one agent (exact ``agent_ref``)."""
+    """The Agent 360 work-evidence view for one agent: the id as given and as ``agent:<id>``, matched exactly."""
     _enabled()
     require_permission(request, "analytics")
-    return await projection.agent_view(active_tenant_id(request), agent_ref)
+    return await projection.agent_view(active_tenant_id(request), projection.agent_refs(agent_ref))
 
 
 @router.get(f"{PREFIX}/runs/{{run_id}}/attempts")

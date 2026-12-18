@@ -241,6 +241,8 @@ async def test_payment_exceptions_end_to_end(world, service, tenant_id) -> None:
     view = c.get("/v1/work-evidence/agents/agent:recon-bot/attempts").json()
     assert view["state"] == "available" and len(view["attempts"]) == 4
     assert view["tally"].get("accepted", 0) >= 1
+    # Agent 360 opened by runtime id resolves the same exact references.
+    assert len(c.get("/v1/work-evidence/agents/recon-bot/attempts").json()["attempts"]) == 4
     other = _client("tenant_other")
     assert other.get("/v1/work-evidence/agents/agent:recon-bot/attempts").json()["state"] == "empty"
     assert other.get("/v1/work-evidence/cases").json() == {"cases": []}

@@ -759,3 +759,47 @@ def test_a_hold_on_any_rewritten_table_keeps_the_subject():
     assert receipt.status == "skipped_legal_hold"
     assert run(svc.events.list(TENANT, case_id="case_1"))[0]["actor_ref"] == "user:ops-1"
     run(lifecycle.release_hold(hold["hold_id"]))
+
+
+def test_a_revision_never_clears_an_observed_scope_violation_from_the_gate():
+    violated = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1, "cross_tenant_actions": 1,
+                "out_of_scope_actions": 0}
+    clean = [{"case_id": f"c{i}", "attempts": 1, "review_verdict": "accepted"} for i in range(1, 4)]
+    gate = scorecard.scorecard([violated, *clean])["gates"]["out_of_scope_or_cross_tenant"]
+    assert gate["met"] is False
+
+
+def test_erasure_wins_over_a_writer_holding_the_pre_erasure_case():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    stale = run(svc.cases.get(TENANT, "case_1"))
+    assert run(erase_subject_refs(TENANT, [stale["requester_ref"]])) >= 1
+    restored = {**stale, "row_version": int(stale["row_version"]) + 1}
+    assert run(svc.cases.replace_if_matches("case_1", restored, TENANT,
+                                            {"row_version": stale["row_version"]})) is False
+    assert run(svc.cases.get(TENANT, "case_1"))["requester_ref"] == ERASED_REF
+
+
+def test_erasure_rescrubs_a_row_that_changed_under_it():
+    from intelligence.work_evidence import store as store_mod
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    requester = run(svc.cases.get(TENANT, "case_1"))["requester_ref"]
+    repo = store_mod.CaseRepository()
+    real_replace, calls = repo.replace_if_matches, []
+
+    async def revise_first(record_id, data, tenant_id, expected):
+        if not calls:  # a case revision lands between the erasure's read and its swap
+            calls.append(1)
+            current = await repo.get(tenant_id, record_id)
+            await real_replace(record_id, {**current, "cost_cap": "5", "row_version": current["row_version"] + 1},
+                               tenant_id, {"row_version": current["row_version"]})
+        return await real_replace(record_id, data, tenant_id, expected)
+
+    repo.replace_if_matches = revise_first
+    row = run(repo.get(TENANT, "case_1"))
+    assert run(store_mod._scrub_row(repo, TENANT, "case_1", row, ("sponsor_ref", "requester_ref"), {requester}))
+    final = run(repo.get(TENANT, "case_1"))
+    assert final["requester_ref"] == ERASED_REF and final["cost_cap"] == "5"
