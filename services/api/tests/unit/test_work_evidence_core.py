@@ -646,3 +646,65 @@ def test_an_overlapping_evaluation_does_not_bill_a_revision_twice():
     run(svc.evaluate_case(TENANT, "case_1"))
     run(svc.evaluate_case(TENANT, "case_1"))
     assert w.metered == ["case_1:1"]
+
+
+def test_a_revision_is_metered_once_across_months(monkeypatch):
+    from intelligence.work_evidence import service as svc_mod
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service(allowance=1)
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    monkeypatch.setattr(svc_mod, "_month", lambda at=None: "2026-12")
+    assert run(svc.evaluate_case(TENANT, "case_1"))["metered"] is True
+    monkeypatch.setattr(svc_mod, "_month", lambda at=None: "2027-01")
+    assert run(svc.evaluate_case(TENANT, "case_1", dry_run=True))["reason"] == "already_metered"
+    again = run(svc.evaluate_case(TENANT, "case_1"))
+    assert again["metered"] is False and w.metered == ["case_1:1"]
+    assert run(svc.metered.used(TENANT, "2027-01")) == 0  # January's allowance is untouched
+
+
+def test_an_attempt_on_a_superseded_revision_is_not_current_acceptance():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "source": "case_tool", "verdict": "accepted",
+                                    "reviewer_ref": "user:lead", "at": "2026-12-01T13:00:00Z"}))
+    run(svc.record_case(TENANT, {**CASE, "cost_cap": "5"}))  # revision 2
+    run(svc.evaluate_case(TENANT, "case_1"))
+    summary = run(svc.case(TENANT, "case_1"))["evaluation"]["summary"]
+    assert summary["revision"] == 2 and summary["attempts"] == 0 and summary["superseded_attempts"] == 1
+    assert summary["review_verdict"] is None
+    assert run(svc.scorecard(TENANT))["counts"]["accepted"] == 0
+
+
+def test_verdicts_are_ordered_as_instants_not_text():
+    from intelligence.work_evidence.service import review_of
+    earlier = {"source": "case_tool", "verdict": "accepted", "at": "2026-12-01T13:00:00Z", "verdict_id": "b"}
+    later = {"source": "case_tool", "verdict": "returned", "at": "2026-12-01T13:00:00.500000Z", "verdict_id": "a"}
+    assert review_of([earlier, later]) == ("returned", "case_tool")
+    from intelligence.work_evidence.projection import _latest_verdicts
+    assert _latest_verdicts([{**earlier, "attempt_id": "x"}, {**later, "attempt_id": "x"}])["x"]["verdict"] == "returned"
+
+
+def test_a_stale_first_grant_report_cannot_undo_a_revocation():
+    w = World()
+    svc = w.service()
+    active = {"grant_id": "g1", "grantor_ref": "user:ops-lead", "grantee_agent_ref": "agent:recon-bot",
+              "actions": ["read_order"], "resources": ["shopify:order:*"],
+              "issued_at": "2026-12-01T00:00:00Z", "expires_at": "2026-12-02T00:00:00Z"}
+    real_get, calls = svc.grants.get, []
+
+    async def first_read_empty(tenant, record_id):
+        calls.append(1)
+        return None if len(calls) == 1 else await real_get(tenant, record_id)
+
+    run(svc.record_grant(TENANT, {**active, "revoked_at": "2026-12-01T12:00:00Z"}))  # revocation lands first
+    svc.grants.get = first_read_empty  # the active report read before the revocation was written
+    row = run(svc.record_grant(TENANT, active))
+    svc.grants.get = real_get
+    assert row["revoked_at"] and run(svc.grants.get(TENANT, "g1"))["revoked_at"]

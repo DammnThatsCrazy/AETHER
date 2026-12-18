@@ -153,6 +153,16 @@ class CaseMeterRepository(_TenantRepo):
 
     DELIVERY_LEASE_SECONDS = 300
 
+    async def reserved_month(self, tenant_id: str, key: str) -> Optional[str]:
+        """The month a case revision was first metered in, or None if it never was."""
+        row = await self.get(tenant_id, f"rev:{key}")
+        return str(row["month"]) if row and row.get("month") else None
+
+    async def reserve(self, tenant_id: str, key: str, month: str) -> str:
+        """Record ``key``'s metering month once; returns the month that holds it."""
+        await self.insert_if_absent(f"rev:{key}", {"key": key, "month": month, "at": now_iso()}, tenant_id)
+        return await self.reserved_month(tenant_id, key) or month
+
     async def delivered(self, tenant_id: str, month: str, key: str) -> bool:
         """Whether the usage event for ``key`` reached billing (a metered key may still be pending)."""
         return key in ((await self.get(tenant_id, month)) or {}).get("delivered", [])

@@ -20,6 +20,7 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Optional
+from shared.temporal.instant import MIN_INSTANT
 
 CONTRACT_VERSION = "2026-12-17"
 RUBRIC_VERSION = "payment-exception-v1"
@@ -96,6 +97,14 @@ def parse_time(value: Any, name: str) -> datetime:
     if dt.tzinfo is None:
         raise ContractError(f"{name} must carry a UTC offset")
     return dt.astimezone(timezone.utc)
+
+
+def instant_key(value: Any) -> datetime:
+    """A sort key that orders timestamps as instants (text order breaks on fractional seconds)."""
+    try:
+        return parse_time(value, "time")
+    except ContractError:
+        return MIN_INSTANT
 
 
 def iso(dt: datetime) -> str:

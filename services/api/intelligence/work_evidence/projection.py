@@ -22,6 +22,8 @@ import logging
 from collections import Counter
 from typing import Any, Optional
 
+from .contracts import instant_key
+
 logger = logging.getLogger("aether.work_evidence.projection")
 
 MAX_ATTEMPTS = 200
@@ -49,15 +51,17 @@ def _latest_verdicts(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     best: dict[str, dict[str, Any]] = {}
     for v in rows:
         current = best.get(v["attempt_id"])
-        rank = (v.get("source") == "case_tool", v.get("at") or "")
-        if current is None or rank > (current.get("source") == "case_tool", current.get("at") or ""):
+        rank = (v.get("source") == "case_tool", instant_key(v.get("at")), v.get("verdict_id") or "")
+        if current is None or rank > (current.get("source") == "case_tool", instant_key(current.get("at")),
+                                      current.get("verdict_id") or ""):
             best[v["attempt_id"]] = v
     return best
 
 
 async def _view(tenant_id: str, attempts: list[dict[str, Any]], verdict_repo: Any, *,
                 scan_capped: bool = False) -> dict[str, Any]:
-    ordered = sorted(attempts, key=lambda a: (a.get("started_at") or "", a.get("attempt_id") or ""), reverse=True)
+    ordered = sorted(attempts, key=lambda a: (instant_key(a.get("started_at")), a.get("attempt_id") or ""),
+                     reverse=True)
     attempts = ordered[:MAX_ATTEMPTS]
     if not attempts:
         return _state("empty", "no recorded attempts")

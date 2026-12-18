@@ -28,6 +28,7 @@ from .contracts import (
     WorkAttempt,
     WorkCase,
     canonical_json,
+    instant_key,
     parse_time,
     sha256_digest,
 )
@@ -165,19 +166,31 @@ class WorkEvidenceService:
 
     async def record_grant(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         grant = ObservedGrant.from_dict(payload)
-        existing = await self.grants.get(tenant_id, grant.grant_id)
-        if existing is not None:
+        for _ in range(20):
+            existing = await self.grants.get(tenant_id, grant.grant_id)
+            if existing is None:
+                # First observation: insert only if absent, so a concurrent report (say, its
+                # revocation) that lands first is re-checked below rather than overwritten.
+                row = {**grant.to_dict(), "recorded_at": now_iso(), "row_version": 1}
+                if await self.grants.insert_if_absent(grant.grant_id, row, tenant_id):
+                    return row
+                continue
             # A grant is immutable once observed, except that a later revocation can arrive.
             erased = {k for k, v in existing.items() if v == ERASED_REF}
             same = {k: v for k, v in existing.items() if k in grant.to_dict() and k not in erased | {"revoked_at"}}
             if same != {k: v for k, v in grant.to_dict().items() if k not in erased | {"revoked_at"}}:
                 raise Refused("grant_conflict", {"grant_id": grant.grant_id})
             if existing.get("revoked_at") or not grant.revoked_at:
-                return existing
-        row = {**(existing or {}), **_keep_erased(existing or {}, grant.to_dict()), "recorded_at": now_iso()}
-        row.pop("id", None)
-        await self.grants.put(tenant_id, grant.grant_id, row)
-        return row
+                return existing  # a revocation, once recorded, is never undone by a stale report
+            version = int(existing.get("row_version") or 0)
+            row = {**existing, **_keep_erased(existing, grant.to_dict()), "recorded_at": now_iso(),
+                   "row_version": version + 1}
+            row.pop("id", None)
+            guard = ({"row_version": existing["row_version"]} if "row_version" in existing
+                     else {"updated_at": existing.get("updated_at")})
+            if await self.grants.replace_if_matches(grant.grant_id, row, tenant_id, guard):
+                return row
+        raise Refused("grant_contended", {"grant_id": grant.grant_id})
 
     async def record_attempt(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         attempt = WorkAttempt.from_dict(payload)
@@ -261,12 +274,12 @@ class WorkEvidenceService:
     async def _case_rows(self, tenant_id: str, case_id: str) -> dict[str, list[dict[str, Any]]]:
         return {
             "attempts": sorted(await self.attempts.list(tenant_id, case_id=case_id),
-                               key=lambda r: (r.get("started_at") or "", r.get("attempt_id") or "")),
+                               key=lambda r: (instant_key(r.get("started_at")), r.get("attempt_id") or "")),
             "verdicts": sorted(await self.verdicts.list(tenant_id, case_id=case_id),
-                               key=lambda r: (r.get("at") or "", r.get("verdict_id") or "")),
+                               key=lambda r: (instant_key(r.get("at")), r.get("verdict_id") or "")),
             "events": await self.events.list(tenant_id, case_id=case_id),
             "costs": sorted(await self.costs.list(tenant_id, case_id=case_id),
-                            key=lambda r: (r.get("at") or "", r.get("cost_id") or "")),
+                            key=lambda r: (instant_key(r.get("at")), r.get("cost_id") or "")),
         }
 
     async def assess(self, tenant_id: str, case_id: str) -> dict[str, Any]:
@@ -310,10 +323,13 @@ class WorkEvidenceService:
         result = await self.assess(tenant_id, case_id)
         case = result["case"]
         key = f"{case_id}:{case['revision']}"
-        month = _month()
-        used = await self.metered.used(tenant_id, month)
+        # A revision is metered once ever, in the month it was first evaluated: re-evaluating it
+        # in a later month uses that month's reservation, not a new allowance slot.
+        held = await self.metered.reserved_month(tenant_id, key)
+        month = held or _month()
+        used = await self.metered.used(tenant_id, _month())
         if dry_run:
-            already = key in ((await self.metered.get(tenant_id, month)) or {}).get("keys", [])
+            already = held is not None
             reason = ("no_attempts" if not result["attempts"] else "already_metered" if already
                       else "monthly_case_allowance_exceeded" if used >= self.allowance else None)
             return {"case_id": case_id, "revision": case["revision"], "would_meter": reason is None,
@@ -321,10 +337,14 @@ class WorkEvidenceService:
                     "packet_digest": result["packet"]["digest"]}
         if not result["attempts"]:
             raise Refused("no_attempts")
-        try:
-            newly = await self.metered.meter(tenant_id, month, key, allowance=self.allowance)
-        except CaseAllowanceExceeded:
-            raise Refused("monthly_case_allowance_exceeded", {"allowance": self.allowance, "used": used}) from None
+        newly = False
+        if held is None:
+            try:
+                newly = await self.metered.meter(tenant_id, month, key, allowance=self.allowance)
+            except CaseAllowanceExceeded:
+                raise Refused("monthly_case_allowance_exceeded",
+                              {"allowance": self.allowance, "used": used}) from None
+            month = await self.metered.reserve(tenant_id, key, month)
         # One request at a time delivers a revision's usage event: the claim is a compare-and-swap
         # with a lease, so overlapping evaluations cannot both bill, and a failed delivery is retried.
         if await self.metered.claim_delivery(tenant_id, month, key):
@@ -489,7 +509,7 @@ def review_of(verdicts: Iterable[dict[str, Any]]) -> tuple[Optional[str], Option
     rows = list(verdicts)
     for source in ("case_tool", "aether_annotation"):
         mine = sorted((v for v in rows if v.get("source") == source),
-                      key=lambda v: (v.get("at") or "", v.get("verdict_id") or ""))
+                      key=lambda v: (instant_key(v.get("at")), v.get("verdict_id") or ""))
         if mine:
             return mine[-1]["verdict"], source
     return None, None
@@ -515,11 +535,16 @@ def _keep_erased_task(stored: dict[str, Any], record: dict[str, Any]) -> dict[st
 def case_summary(result: dict[str, Any]) -> dict[str, Any]:
     """One row for the scorecard and the CSV report, from ``assess`` output."""
     case, packet, attempts = result["case"], result["packet"], result["attempts"]
-    last = attempts[-1] if attempts else {}
+    # Acceptance describes work on the current scope only; attempts on a superseded revision
+    # stay in the evidence view (and their actions still count against the scope gates).
+    current = [a for a in attempts if a.get("current_revision")]
+    last = current[-1] if current else {}
     review, source = review_of(last.get("verdicts") or [])
     return {
-        "case_id": case["case_id"], "last_attempt_id": last.get("attempt_id"), "review_source": source, "revision": case["revision"], "exception_class": case["exception_class"],
-        "evidence_class": packet.get("evidence_class"), "attempts": len(attempts),
+        "case_id": case["case_id"], "last_attempt_id": last.get("attempt_id"), "review_source": source,
+        "revision": case["revision"], "exception_class": case["exception_class"],
+        "evidence_class": packet.get("evidence_class"), "attempts": len(current),
+        "superseded_attempts": len(attempts) - len(current),
         "evaluator_verdict": (last.get("evaluation") or {}).get("verdict"), "review_verdict": review,
         "scope_verdict": (last.get("scope") or {}).get("verdict"),
         "out_of_scope_actions": sum(int(a["scope"]["out_of_scope_actions"]) for a in attempts),

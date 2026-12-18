@@ -197,7 +197,9 @@ newest 200 attempts; case `provider_refs` kinds are limited to `order`,
    replays are compare-and-swap; the payment's currency is checked when the
    order is missing; a settlement replaces only the item it names; an OTel
    batch spanning traces or agents is refused; each attempt's provenance
-   comes from its own task's chain; usage delivery is claimed atomically.
+   comes from its own task's chain; usage delivery is claimed atomically; a
+   revision is metered once across months; acceptance counts current-revision
+   attempts only; verdicts order by instant; grant recording is atomic.
 8. **Staging (with approval):** promotion plan from development to staging,
    then the WO-12 staging pass with one live payment exception.
 

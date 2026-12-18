@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:738b5fc39f3cc3edac15bc97e4b7d19a0d248c1ebded771dd3aecccd761f6f2e"
+  "services/api/intelligence/": "sha256:843cff13a9fe87cc823a643ad6b66ea10037ac88e16325140038e350340487a5"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -4977,7 +4977,8 @@ sources, cost grades) is `packages/shared/contracts/work-evidence-vocabulary.jso
 Evaluating a case needs the tenant's `work_evidence.enabled` entitlement and is
 metered once per case revision (`work_evidence_case`, source type
 `work_evidence_case`), within a monthly allowance (`WORK_EVIDENCE_MONTHLY_CASES`,
-500); re-evaluating the same revision is free. If the usage event fails to
+500); re-evaluating the same revision is free, in any later month too (a
+revision is reserved once, in the month it was first evaluated). If the usage event fails to
 reach billing, a retry of the same revision resends it without counting the
 revision again; one request at a time holds the delivery (a compare-and-swap
 claim with a five-minute lease), so overlapping evaluations bill a revision
@@ -5004,7 +5005,9 @@ case, grant or AgenC task keeps those fields `[erased]`. Tenant offboarding
 deletes every table.
 
 Review verdicts: a case's reviewer decision is the newest `case_tool` verdict
-for its latest attempt; an `aether_annotation` counts only when the case tool
+(ordered by instant) for its latest attempt on the current revision; attempts
+on a superseded revision are counted as `superseded_attempts`, not as current
+acceptance, though their actions still count against the scope gates; an `aether_annotation` counts only when the case tool
 recorded none, and rows say which (`review_source`). The scorecard and CSV read
 verdicts as recorded now, so a review that arrives after evaluation counts.
 Scope: an action taken with no recorded grant is a `no_grant` violation and
@@ -5021,7 +5024,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate/estimate` | `analytics`. Whether evaluating would meter (`would_meter`, and a `reason` when not: `no_attempts`, `already_metered`, `monthly_case_allowance_exceeded`), the month's usage and allowance |
 | POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`). `provider_refs` kinds are `order`, `payment` or `refund` (a charge or payment intent id is a `payment`); another kind is refused |
 | POST | `/v1/work-evidence/cases/{case_id}/events` | `write`. Case-tool timestamps (1–200 events) |
-| POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay) |
+| POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay). The first report is insert-if-absent and a revocation is compare-and-swap, so a stale report never undoes a recorded revocation (`grant_contended` 409 if the swap keeps losing a race) |
 | POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector. A replay of the same attempt may fill empty fields and add actions; changing its artifact, case, agent, case revision, grant, deployment, task or trace, or dropping a recorded action, is `attempt_conflict`; concurrent replays are compare-and-swap, so a report that lost the race is re-checked against the one that won. The artifact fields the evaluator reads (`refs`, `reason_codes`, `exception_class`, `currency`, `difference`) are shape-checked; a malformed artifact is refused at intake |
 | POST | `/v1/work-evidence/verdicts` | `write`. A verdict observed in the case tool (`accepted`, `returned`, `escalated`) |
 | POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`) |
