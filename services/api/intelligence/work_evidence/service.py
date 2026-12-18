@@ -478,7 +478,7 @@ class WorkEvidenceService:
 
         The stored summary is what evaluation saw. Attempts, actions and case-tool events can
         arrive later, so reports rebuild from what is recorded now: scope totals over every
-        attempt and grant; for an evaluated revision, its latest current attempt (an attempt
+        attempt and grant; for a revision with work recorded (evaluated or not), its latest current attempt (an attempt
         recorded after evaluation replaces the one judged, and the evaluator's verdict and
         packet fields, which belonged to the earlier attempt, are cleared until re-evaluation)
         and its handling time from the case events as recorded now.
@@ -500,16 +500,18 @@ class WorkEvidenceService:
             row: dict[str, Any] = {**(_current_summary(r) or {"case_id": case_id, "attempts": 0}),
                                    "out_of_scope_actions": sum(int(sc["out_of_scope_actions"]) for _, sc in attempts),
                                    "cross_tenant_actions": sum(int(sc["cross_tenant_actions"]) for _, sc in attempts)}
-            if _current_summary(r) is not None:
-                revision = int(r.get("revision") or 1)
-                current = [(a, sc) for a, sc in attempts if a.case_revision == revision]
+            revision = int(r.get("revision") or 1)
+            current = [(a, sc) for a, sc in attempts if a.case_revision == revision]
+            if current or _current_summary(r) is not None:
                 last, last_scope = current[-1] if current else (None, {})
                 row.update({"attempts": len(current), "superseded_attempts": len(attempts) - len(current),
+                            "revision": revision, "exception_class": r.get("exception_class"),
                             "timed_out": any(a.state == "timed_out" for a, _ in attempts),
                             "scope_verdict": last_scope.get("verdict")})
                 if last is not None and last.attempt_id != row.get("last_attempt_id"):
-                    # Its provenance is unassessed: the evidence it needs still counts as required,
-                    # none of it as present, until the case is re-evaluated.
+                    # Work the stored evaluation did not judge (a later attempt, or a revision not yet
+                    # evaluated at all): its review counts, its provenance is unassessed, so the evidence
+                    # it needs still counts as required, none of it as present, until (re-)evaluation.
                     required = int((row.get("coverage") or {}).get("required") or 0)
                     row.update({"last_attempt_id": last.attempt_id, "evaluator_verdict": None,
                                 "review_verdict": None, "review_source": None, "evidence_class": None,

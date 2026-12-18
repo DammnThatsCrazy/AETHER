@@ -897,6 +897,20 @@ def test_an_unevaluated_current_attempt_holds_the_coverage_gate():
     assert card["gates"]["evidence_coverage"]["met"] is False
 
 
+def test_work_recorded_before_the_first_evaluation_is_counted_and_awaits_it():
+    w = World()
+    svc = _seeded(w)  # one attempt recorded, never evaluated
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "returned", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    card = run(svc.scorecard(TENANT))
+    assert card["denominators"]["attempted"] == 1 and card["counts"]["returned"] == 1
+    assert card["denominators"]["awaiting_evaluation"] == 1
+    assert card["gates"]["evidence_coverage"]["met"] is False
+    header, row = run(svc.export_csv(TENANT)).splitlines()[:2]
+    record = dict(zip(header.split(","), row.split(",")))
+    assert record["attempts"] == "1" and record["review_verdict"] == "returned" and record["evaluator_verdict"] == ""
+
+
 def test_a_revision_never_clears_an_observed_scope_violation_from_the_gate():
     violated = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1, "cross_tenant_actions": 1,
                 "out_of_scope_actions": 0}
