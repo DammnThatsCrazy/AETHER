@@ -44,7 +44,7 @@ reviewed_source_commits:
   - {'commit': '4aaaeb25', 'reason': "Reviewed the Communications360 hard-bounce risk producer (signal_from_recipient_hard_bounce, assess_recipients_for_silver_results, ingestion worker hook); documented it in the Risk360 producers paragraph."}
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
 source_hashes:
-  "services/api/actions/": "sha256:cf8a4fd974f2921c113cbb5ec243a33bd027b8fdba7df4c8acab5c5f8df16302"
+  "services/api/actions/": "sha256:d5116555bcca8a24e232867ab9fdad54a34ee9671c064ed7c51be59125199fc8"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:5ff05227b298ea1244631d84826c824d828f5722b0781208ddb4dda00bb442ec"
+  "services/api/intelligence/": "sha256:f47d0eb77e1ab9aa99164b21486d30c9fe57d673dbd5ab213fc65722ca4e1576"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -4989,8 +4989,16 @@ events, costs, disclosures, marketplace tasks, case meter). The
 `work_evidence_records` DSR component replaces a subject's references
 (sponsor, requester, reviewer, actor, grantor, authorizer, and a marketplace
 task's creator, signing, payout and payer wallets) with `[erased]` and
-drops a verdict's note; the case record stays countable. Tenant offboarding
+drops a verdict's note; the case record stays countable. A later replay of a
+case, grant or AgenC task keeps those fields `[erased]`. Tenant offboarding
 deletes every table.
+
+Review verdicts: a case's reviewer decision is the newest `case_tool` verdict
+for its latest attempt; an `aether_annotation` counts only when the case tool
+recorded none, and rows say which (`review_source`). The scorecard and CSV read
+verdicts as recorded now, so a review that arrives after evaluation counts.
+Scope: an action taken with no recorded grant is a `no_grant` violation and
+counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 
 | Method | Path | Permission and behaviour |
 |---|---|---|
@@ -4998,21 +5006,21 @@ deletes every table.
 | GET | `/v1/work-evidence/cases?limit=`, `.../cases/{case_id}` | `analytics`. Cases as recorded, newest first |
 | GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only) and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
 | GET | `/v1/work-evidence/cases/{case_id}/export` | `analytics`. Canonical JSON export with digest |
-| GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case |
+| GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case, with `review_verdict` and `review_source` as recorded now |
 | GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case, accuracy interval, with denominators; `insufficient_evidence` below the minimum sample |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate/estimate` | `analytics`. Whether evaluating would meter (`would_meter`, and a `reason` when not: `no_attempts`, `already_metered`, `monthly_case_allowance_exceeded`), the month's usage and allowance |
-| POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`) |
+| POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`). `provider_refs` kinds are `order`, `payment` or `refund` (a charge or payment intent id is a `payment`); another kind is refused |
 | POST | `/v1/work-evidence/cases/{case_id}/events` | `write`. Case-tool timestamps (1–200 events) |
 | POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay) |
-| POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector |
+| POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector. A replay of the same attempt may fill empty fields and add actions; changing its artifact, case, agent, case revision, grant, deployment, task or trace, or dropping a recorded action, is `attempt_conflict` |
 | POST | `/v1/work-evidence/verdicts` | `write`. A verdict observed in the case tool (`accepted`, `returned`, `escalated`) |
 | POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`) |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate` | `write`. Assess and store; `not_entitled`, `no_attempts`, `monthly_case_allowance_exceeded` |
 | GET | `/v1/work-evidence/marketplace/tasks?limit=` | `analytics`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Stored AgenC tasks: `source_ref`, label, freshness, the four roles (task creator, worker agent, signing wallet, payout wallet), settlement (amount normalized only for USDC on Solana; `degraded` without a signature), receipt grade (`verified`, `provider_reported`, `declared`, `missing`) and verification (`claimed`, `verified`, `failed`), and outcome (`linked` to a commerce order, else `unknown`) |
-| POST | `/v1/work-evidence/marketplace/agenc/sync` | `write`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Body `{wallets, source: fixture\|live}`. Reads only tasks created by the tenant's `wallets` (others are counted, never stored), deduplicated by a durable event key. `live` reads the operator's AgenC indexer (`AGENC_API_BASE`) and is limited to `WORK_EVIDENCE_AGENC_DEMO_TENANTS` (`live_reads_demo_only`). Settlements are checked on Solana through the tenant's or operator's RPC only with `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`; an unreachable RPC leaves the receipt `claimed` for the next sync. Read-only: Aether never posts, claims, approves or pays a task |
-| GET | `/v1/work-evidence/agents/{agent_ref}/attempts`, `.../runs/{run_id}/attempts` | `analytics`. The Agent 360 / Execution 360 view: attempts joined by exact `agent_ref` (or the run's `task_ref` / `trace_id`), newest first and capped at 200, each with its case, state, action count, artifact digest and the case tool's verdict (an observed verdict outranks an annotation), plus a `tally` and `acceptedShare` of reviewed attempts. `empty` when none |
+| POST | `/v1/work-evidence/marketplace/agenc/sync` | `write`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Body `{wallets, source: fixture\|live}`. Reads only tasks created by the tenant's `wallets` (others are counted, never stored), deduplicated by a durable event key. `live` reads the operator's AgenC indexer (`AGENC_API_BASE`) and is limited to `WORK_EVIDENCE_AGENC_DEMO_TENANTS` (`live_reads_demo_only`). Settlements are checked on Solana through the tenant's or operator's RPC only with `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`; the check matches the transfer authority (`settlement.payer`, e.g. the escrow PDA) and destination token account (`settlement.destination_token_account`) the source reports, and a settlement reporting neither stays `claimed` (`transfer_accounts_unreported`); a verified receipt notes that the token account's owner is as reported. An unreachable RPC leaves the receipt `claimed` for the next sync. A task with a malformed amount counts as `invalid`. Read-only: Aether never posts, claims, approves or pays a task |
+| GET | `/v1/work-evidence/agents/{agent_ref}/attempts`, `.../runs/{run_id}/attempts` | `analytics`. The Agent 360 / Execution 360 view: attempts joined by exact `agent_ref` (or the run's `task_ref` / `trace_id`), the newest 200 by start time (`truncated` when more exist; `scanCapped` when over 5,000 were matched), each with its case, state, action count, artifact digest and the case tool's verdict (an observed verdict outranks an annotation), plus a `tally` and `acceptedShare` of reviewed attempts. `empty` when none |
 | POST | `/v1/work-evidence/interfaces/{interface}/map` | `analytics`. Body `{record, include_content}`. Maps one external record into work-evidence shape and stores nothing: `otel_genai` (OpenTelemetry GenAI spans → attempt, tool actions, token cost; prompt, response and tool-argument content dropped and counted unless `include_content`), `x402_v2` (V2 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` and legacy `X-PAYMENT` headers → a payment observation and a settlement cost `claimed`, `provider_reported` or `failed`; signatures never returned), `a2a_agent_card` (Agent Card → `declared` identity claim; task → attempt fields with `a2a:task` / `a2a:context` transport refs and digested artifacts), `erc8004` (registration → `erc8004:eip155:<chain>:<registry>:<agentId>` external reference; feedback → a source-qualified signal with `aether_score: null`). `unknown_interface` 404, `unreadable_record` 422 |
-| POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them |
+| POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them, stamped with the server's time (a caller `at` or `verdict_id` is ignored) |
 | POST | `/v1/work-evidence/cases/{case_id}/disclosures` | `admin` and a named user. Authorize and sign a minimal summary for one audience and purpose |
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)

@@ -165,8 +165,18 @@ gated by a `work_evidence` read authorization with `analytics` parity) with
 their Agent 360 panel and run section, the seeded journey, AgenC with Solana
 corroboration, and the four interface adapters. Value 360 has no native
 provider to attach to yet; its work-evidence slot (cost per accepted case)
-follows when that provider lands. Phase 7 (review and fixes) is next; phase 8
-waits for approval.
+follows when that provider lands.
+
+Phase 7 review (2026-12-18) fixed: AgenC chain checks now match the reported
+transfer authority and destination token account (never the creator or payout
+wallet); Agent 360 joins attempts on the source agent id and its bound
+canonical id; the scorecard and CSV read reviewer verdicts live, with case-tool
+verdicts ranked above annotations and annotations stamped server-side; a
+malformed AgenC amount is one invalid task; attempt replays cannot change their
+grant, agent, revision or drop actions; replays keep erased people erased;
+actions with no grant count against the scope gate; the 360 view keeps the
+newest 200 attempts; case `provider_refs` kinds are limited to `order`,
+`payment` and `refund`. Phase 8 waits for approval.
 
 ## Phases
 

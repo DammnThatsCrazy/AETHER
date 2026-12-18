@@ -3425,12 +3425,15 @@ class Agent360Provider:
                 tenant_id, delegation_agent_id, historical=request.timeRange is not None))
         else:
             attach(sections, not_authorized())
-        # WO-17: the agent's recorded attempts and review verdicts, exact agent_ref join.
+        # WO-17: the agent's recorded attempts and review verdicts. Attempts carry the
+        # executor's source agent ref, so the join is exact on the frame's source agent
+        # id (as given and as ``agent:<id>``) and on the canonical id identity bound.
         from intelligence.work_evidence import projection as work_evidence
 
         if work_evidence.work_evidence_authorized(context, tenant_id, self.projection_id, request.subject):
             work_evidence.attach(sections, await work_evidence.agent_view(
-                tenant_id, delegation_agent_id, historical=request.timeRange is not None))
+                tenant_id, work_evidence.agent_refs(agent_id, delegation_agent_id),
+                historical=request.timeRange is not None))
         else:
             work_evidence.attach(sections, work_evidence.not_authorized())
         return ProjectionResult(

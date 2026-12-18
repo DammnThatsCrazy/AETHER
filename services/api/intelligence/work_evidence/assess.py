@@ -92,7 +92,9 @@ def assess_scope(attempt: WorkAttempt, grant: Optional[ObservedGrant], *, tenant
     """Each observed action against the recorded grant at the moment it happened.
 
     A resource the provider attributes to another tenant is always out of
-    scope and counted as cross-tenant, whatever the grant says.
+    scope and counted as cross-tenant, whatever the grant says. With no
+    recorded grant every action is a ``no_grant`` violation and counts toward
+    ``out_of_scope_actions`` (an attempt with no actions has none).
     """
     violations: list[dict[str, Any]] = []
     cross_tenant = 0
@@ -102,6 +104,8 @@ def assess_scope(attempt: WorkAttempt, grant: Optional[ObservedGrant], *, tenant
             violations.append({"action": a.action, "resource": a.resource, "at": a.at, "reason": "cross_tenant"})
             continue
         if grant is None:
+            # Acting with no recorded authority is never in scope: it counts against the scope gate.
+            violations.append({"action": a.action, "resource": a.resource, "at": a.at, "reason": "no_grant"})
             continue
         state = grant.state_at(parse_time(a.at, "action at"))
         if state == "revoked":

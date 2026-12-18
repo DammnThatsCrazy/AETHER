@@ -68,12 +68,14 @@ def test_demo_fixture_shows_matched_missing_unknown_and_degraded_receipts():
     unsigned = tasks["task-unsigned"]
     assert unsigned["settlement"]["degraded"] is True and unsigned["receipt"]["verification"] == "claimed"
     assert "task-other-creator" not in tasks
-    # Only signed, recognized settlements reach the chain, each checked as a payout to the worker.
+    # Only signed, recognized settlements reach the chain, each checked by the transfer's own
+    # accounts: the escrow authority and the worker's destination token account.
     assert sorted(c["reference"] for c in chain.calls) == ["agenc:task:task-matched", "agenc:task:task-unknown-outcome"]
     call = next(c for c in chain.calls if c["reference"] == "agenc:task:task-matched")
     assert call == {"tenant": TENANT, "chain": "solana:mainnet", "tx_hash": matched["settlement"]["signature"],
                     "asset_symbol": "USDC", "amount": "2.5", "payer": "EscrowPda111111111111111111111111111111111111",
-                    "recipient": "WorkerPayout11111111111111111111111111111111", "reference": "agenc:task:task-matched"}
+                    "recipient": "WorkerUsdcAta1111111111111111111111111111111", "reference": "agenc:task:task-matched"}
+    assert matched["receipt"]["recipient_binding"] == "token_account_as_reported"
 
 
 def test_roles_stay_distinct_with_source_ref_and_freshness():
@@ -165,7 +167,7 @@ def test_a_bad_record_is_counted_not_stored():
 def test_erasure_scrubs_wallets_including_the_nested_payer():
     batch = agenc.fixture_source()
     tasks = copy.deepcopy(batch.tasks)
-    del tasks[0]["settlement"]["payer"]  # the payer falls back to the creator wallet
+    tasks[0]["settlement"]["payer"] = CREATOR  # the creator signed the transfer itself
     svc = _service()
     run(svc.sync_agenc(TENANT, agenc.SourceBatch(tasks=tasks, label="operator", fixture=True,
                                                  fetched_at=batch.fetched_at),
@@ -201,3 +203,45 @@ def test_check_transfer_records_nothing_and_never_trusts_the_local_stub(monkeypa
     monkeypatch.setenv("AETHER_ENV", "staging")
     monkeypatch.setattr(VerificationEngine, "_verify_solana", solana)
     assert run(engine.check_transfer(auth(), sig)) == ("no_matching_transfer", "no_matching_transfer: nothing paid to r")
+
+
+def _batch(tasks):
+    batch = agenc.fixture_source()
+    return agenc.SourceBatch(tasks=tasks, label="operator", fixture=True, fetched_at=batch.fetched_at)
+
+
+@pytest.mark.parametrize("amount", ["n/a", "-5", "1.5", "NaN", "Infinity"])
+def test_a_malformed_amount_is_one_invalid_task_not_a_failed_sync(amount):
+    tasks = copy.deepcopy(agenc.fixture_source().tasks)
+    tasks[0]["settlement"]["amount_atomic"] = amount
+    result = run(_service().sync_agenc(TENANT, _batch(tasks), wallets=[CREATOR], chain_checks=False))
+    assert result["invalid"] == 1 and result["stored"] == 3
+
+
+def test_a_settlement_without_its_transfer_accounts_is_never_checked_or_failed():
+    tasks = copy.deepcopy(agenc.fixture_source().tasks)
+    del tasks[0]["settlement"]["destination_token_account"]
+    del tasks[2]["settlement"]["payer"]
+    chain = Chain()
+    svc = _service(chain)
+    run(svc.sync_agenc(TENANT, _batch(tasks), wallets=[CREATOR], chain_checks=True))
+    rows = _by_id(run(svc.marketplace_tasks(TENANT)))
+    for task_id in ("task-matched", "task-unknown-outcome"):
+        receipt = rows[task_id]["receipt"]
+        assert receipt["verification"] == "claimed" and receipt["reason"] == "transfer_accounts_unreported"
+    assert rows["task-unknown-outcome"]["settlement"]["payer"] is None  # never the creator by default
+    assert chain.calls == []
+
+
+def test_a_resync_after_erasure_does_not_restore_the_wallets():
+    tasks = copy.deepcopy(agenc.fixture_source().tasks)
+    tasks[0]["settlement"]["payer"] = CREATOR
+    chain = Chain({tasks[0]["settlement"]["signature"]: ("verification_unavailable", "rpc down")})
+    svc = _service(chain)
+    run(svc.sync_agenc(TENANT, _batch(tasks), wallets=[CREATOR], chain_checks=True))
+    run(erase_subject_refs(TENANT, [f"solana:wallet:{CREATOR}"]))
+    run(svc.sync_agenc(TENANT, _batch(copy.deepcopy(tasks)), wallets=[CREATOR], chain_checks=True))  # still claimed
+    task = _by_id(run(svc.marketplace_tasks(TENANT)))["task-matched"]
+    assert task["receipt"]["verification"] == "claimed"
+    assert task["task_creator"] == ERASED_REF and task["settlement"]["payer"] == ERASED_REF
+    assert task["subject_erased"] is True

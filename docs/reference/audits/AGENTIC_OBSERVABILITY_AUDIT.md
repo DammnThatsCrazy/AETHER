@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
   "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
-  "services/api/actions/agent/": "sha256:10cc47e46e81d0ff7f5512670916bf9c7c128f4c2abd17bfe9068c1aeffe8042"
+  "services/api/actions/agent/": "sha256:8581ea934ed3792f79f2a1dd6a420e3578dd353f12976e8e3b9328ff2d9556a4"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -321,7 +321,8 @@ and that a caller without the `agent_behavior` permission gets a suppressed
 communication view, with no evidence, in every frame.
 With `FEATURE_WORK_EVIDENCE` on, Agent 360 and Execution 360 attach the
 recorded work attempts (WO-17) under `interactions.workEvidence`, joined only
-by exact `agent_ref`, `task_ref` or `trace_id`, with reviewer verdicts from the
+by exact `agent_ref` (the frame's source agent id or its bound canonical id),
+`task_ref` or `trace_id`, with reviewer verdicts from the
 case tool ranked above Aether annotations. It needs a `work_evidence` read
 authorization (the caller's `analytics` permission); otherwise the view is
 `suppressed` and nothing is read. It adds no claim: acceptance is what the

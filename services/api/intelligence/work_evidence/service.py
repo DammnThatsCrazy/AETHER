@@ -38,6 +38,7 @@ from .store import (
     CaseAllowanceExceeded,
     CaseEventRepository,
     CaseMeterRepository,
+    ERASED_REF,
     CaseRepository,
     CostRepository,
     DisclosureRepository,
@@ -48,6 +49,8 @@ from .store import (
 )
 
 USAGE_EVENT = "work_evidence_case"
+# Fixed once an attempt is recorded: a replay that changes one is a conflict, not a retry.
+IMMUTABLE_ATTEMPT_FIELDS = ("agent_ref", "case_revision", "grant_id", "deployment_ref", "task_ref", "trace_id")
 DEFAULT_MONTHLY_CASES = 500
 MAX_CASES_PER_SCORECARD = 5000
 
@@ -132,7 +135,7 @@ class WorkEvidenceService:
             if case.material() != prior.material():
                 revision, revisions = prior.revision + 1, [*revisions, case.material()]
             version = int(current.get("row_version") or 0)
-            row = {**current, **case.to_dict(), "revision": revision, "revisions": revisions,
+            row = {**current, **_keep_erased(current, case.to_dict()), "revision": revision, "revisions": revisions,
                    "opened_at": prior.opened_at, "updated_at": now_iso(), "row_version": version + 1}
             if await self.cases.replace_if_matches(case.case_id, row, tenant_id, {"row_version": version}):
                 return row
@@ -163,12 +166,14 @@ class WorkEvidenceService:
         existing = await self.grants.get(tenant_id, grant.grant_id)
         if existing is not None:
             # A grant is immutable once observed, except that a later revocation can arrive.
-            same = {k: v for k, v in existing.items() if k in grant.to_dict() and k != "revoked_at"}
-            if same != {k: v for k, v in grant.to_dict().items() if k != "revoked_at"}:
+            erased = {k for k, v in existing.items() if v == ERASED_REF}
+            same = {k: v for k, v in existing.items() if k in grant.to_dict() and k not in erased | {"revoked_at"}}
+            if same != {k: v for k, v in grant.to_dict().items() if k not in erased | {"revoked_at"}}:
                 raise Refused("grant_conflict", {"grant_id": grant.grant_id})
             if existing.get("revoked_at") or not grant.revoked_at:
                 return existing
-        row = {**grant.to_dict(), "recorded_at": now_iso()}
+        row = {**(existing or {}), **_keep_erased(existing or {}, grant.to_dict()), "recorded_at": now_iso()}
+        row.pop("id", None)
         await self.grants.put(tenant_id, grant.grant_id, row)
         return row
 
@@ -185,9 +190,21 @@ class WorkEvidenceService:
         existing = await self.attempts.get(tenant_id, attempt.attempt_id) or {}
         if existing.get("artifact_digest") != attempt.artifact_digest or existing.get("case_id") != attempt.case_id:
             raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id})
-        # The same attempt reported again (an executor retry): one attempt; later fields fill in.
-        merged = {**existing, **{k: v for k, v in row.items() if v not in (None, [], {})},
+        # The same attempt reported again (an executor retry): one attempt. What it was
+        # authorized under and what it did are fixed once recorded; a retry may only
+        # fill a field that was empty, or report actions the first report lacked.
+        changed = [k for k in IMMUTABLE_ATTEMPT_FIELDS
+                   if not _empty(existing.get(k)) and not _empty(row.get(k)) and existing.get(k) != row.get(k)]
+        later = {canonical_json(a) for a in row.get("actions") or []}
+        if row.get("actions") and any(canonical_json(a) not in later for a in existing.get("actions") or []):
+            changed.append("actions")  # a retry may add actions, never drop or rewrite one
+        if changed:
+            raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id, "fields": changed})
+        merged = {**existing, **{k: v for k, v in row.items()
+                                 if not _empty(v) and (k not in IMMUTABLE_ATTEMPT_FIELDS or _empty(existing.get(k)))},
                   "recorded_at": existing.get("recorded_at")}
+        if row.get("actions"):
+            merged["actions"] = row["actions"]
         await self.attempts.put(tenant_id, attempt.attempt_id, merged)
         return merged
 
@@ -195,8 +212,9 @@ class WorkEvidenceService:
                              annotating_user: Optional[str] = None) -> dict[str, Any]:
         """A reviewer verdict. An annotation is always made by, and attributed to, the calling user."""
         if annotating_user is not None:
-            payload = {**payload, "source": "aether_annotation", "reviewer_ref": f"user:{annotating_user}",
-                       "at": payload.get("at") or now_iso()}
+            # The server's clock and id: an annotation cannot be backdated or future-dated.
+            payload = {**{k: v for k, v in payload.items() if k not in ("at", "verdict_id")},
+                       "source": "aether_annotation", "reviewer_ref": f"user:{annotating_user}", "at": now_iso()}
         elif payload.get("source") != "case_tool":
             raise Refused("annotation_needs_named_user")
         attempt_id = str(payload.get("attempt_id") or "")
@@ -330,6 +348,8 @@ class WorkEvidenceService:
                 duplicates += 1
                 continue
             record = await corroborate(tenant_id, record, chain_checks=chain_checks, verify=self.verify)
+            if current and current.get("subject_erased"):
+                record = _keep_erased_task(current, record)
             if current and current.get("event_key") == record["event_key"] and current.get("receipt") == record["receipt"]:
                 duplicates += 1
                 continue
@@ -354,8 +374,9 @@ class WorkEvidenceService:
                      and (end is None or parse_time(r["opened_at"], "opened_at") < end)]
         agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
         baseline = [r for r in in_window if r.get("cohort") == "baseline"]
-        summaries = [(r.get("evaluation") or {}).get("summary") or {"case_id": r["case_id"], "attempts": 0}
-                     for r in agent]
+        reviews = await self._live_reviews(tenant_id)
+        summaries = [_with_live_review((r.get("evaluation") or {}).get("summary")
+                                       or {"case_id": r["case_id"], "attempts": 0}, reviews) for r in agent]
         base_minutes = []
         for r in baseline:
             events = await self.events.list(tenant_id, case_id=r["case_id"])
@@ -365,6 +386,14 @@ class WorkEvidenceService:
         costs = await self.costs.list(tenant_id, limit=100000)
         return scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
                          window={"since": since, "until": until} if since or until else None)
+
+    async def _live_reviews(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
+        """Verdicts per attempt as recorded now: a review that arrives after evaluation still counts."""
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for v in await self.verdicts.list(tenant_id, limit=100000):
+            if v.get("attempt_id"):
+                grouped.setdefault(v["attempt_id"], []).append(v)
+        return grouped
 
     async def export_json(self, tenant_id: str, case_id: str) -> dict[str, Any]:
         result = await self.assess(tenant_id, case_id)
@@ -376,18 +405,19 @@ class WorkEvidenceService:
         rows = await self.cases.list(tenant_id, limit=MAX_CASES_PER_SCORECARD)
         out = io.StringIO()
         fields = ["case_id", "revision", "cohort", "exception_class", "evidence_class", "opened_at", "attempts",
-                  "evaluator_verdict", "review_verdict", "scope_verdict", "active_minutes", "coverage_present",
+                  "evaluator_verdict", "review_verdict", "review_source", "scope_verdict", "active_minutes", "coverage_present",
                   "coverage_required", "out_of_scope_actions", "cross_tenant_actions", "packet_digest"]
         writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
+        reviews = await self._live_reviews(tenant_id)
         for r in sorted(rows, key=lambda r: (r.get("opened_at") or "", r.get("case_id") or "")):
-            s = (r.get("evaluation") or {}).get("summary") or {}
+            s = _with_live_review((r.get("evaluation") or {}).get("summary") or {}, reviews)
             writer.writerow({k: _csv_safe(v) for k, v in {
                 "case_id": r["case_id"], "revision": r.get("revision"), "cohort": r.get("cohort", "agent"),
                 "exception_class": r.get("exception_class"), "evidence_class": s.get("evidence_class"),
                 "opened_at": r.get("opened_at"), "attempts": s.get("attempts", 0),
                 "evaluator_verdict": s.get("evaluator_verdict"), "review_verdict": s.get("review_verdict"),
-                "scope_verdict": s.get("scope_verdict"), "active_minutes": s.get("active_minutes"),
+                "review_source": s.get("review_source"), "scope_verdict": s.get("scope_verdict"), "active_minutes": s.get("active_minutes"),
                 "coverage_present": (s.get("coverage") or {}).get("present"),
                 "coverage_required": (s.get("coverage") or {}).get("required"),
                 "out_of_scope_actions": s.get("out_of_scope_actions"),
@@ -418,22 +448,51 @@ def signed_summary_body(exported: dict[str, Any], *, audience: str) -> dict[str,
     case = exported["case"]
     attempts = exported["attempts"]
     last = attempts[-1] if attempts else {}
-    review = next((v["verdict"] for v in reversed(last.get("verdicts") or [])), None)
+    review, source = review_of(last.get("verdicts") or [])
     return {"summary_version": 1, "audience": audience, "case_id": case["case_id"], "revision": case["revision"],
             "exception_class": case["exception_class"], "evidence_class": exported["packet"].get("evidence_class"),
             "packet_digest": exported["packet"]["digest"], "export_digest": exported["digest"],
             "evaluator_verdict": (last.get("evaluation") or {}).get("verdict"), "review_verdict": review,
-            "scope_verdict": (last.get("scope") or {}).get("verdict"),
+            "review_source": source, "scope_verdict": (last.get("scope") or {}).get("verdict"),
             "active_minutes": exported["timing"].get("active_minutes")}
+
+
+def review_of(verdicts: Iterable[dict[str, Any]]) -> tuple[Optional[str], Optional[str]]:
+    """The reviewer decision for one attempt: the newest case-tool verdict; an Aether
+    annotation only when the case tool recorded none (and labelled as such)."""
+    rows = list(verdicts)
+    for source in ("case_tool", "aether_annotation"):
+        mine = sorted((v for v in rows if v.get("source") == source),
+                      key=lambda v: (v.get("at") or "", v.get("verdict_id") or ""))
+        if mine:
+            return mine[-1]["verdict"], source
+    return None, None
+
+
+def _with_live_review(summary: dict[str, Any], reviews: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    attempt_id = summary.get("last_attempt_id")
+    if not attempt_id:
+        return summary
+    verdict, source = review_of(reviews.get(attempt_id, []))
+    return {**summary, "review_verdict": verdict, "review_source": source}
+
+
+def _keep_erased_task(stored: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    kept = {**record, **_keep_erased(stored, {k: record.get(k) for k in record if k != "settlement"}),
+            "subject_erased": True}
+    settlement, prior = record.get("settlement"), stored.get("settlement") or {}
+    if isinstance(settlement, dict) and prior.get("payer") == ERASED_REF:
+        kept["settlement"] = {**settlement, "payer": ERASED_REF}
+    return kept
 
 
 def case_summary(result: dict[str, Any]) -> dict[str, Any]:
     """One row for the scorecard and the CSV report, from ``assess`` output."""
     case, packet, attempts = result["case"], result["packet"], result["attempts"]
     last = attempts[-1] if attempts else {}
-    review = next((v["verdict"] for v in reversed(last.get("verdicts") or [])), None)
+    review, source = review_of(last.get("verdicts") or [])
     return {
-        "case_id": case["case_id"], "revision": case["revision"], "exception_class": case["exception_class"],
+        "case_id": case["case_id"], "last_attempt_id": last.get("attempt_id"), "review_source": source, "revision": case["revision"], "exception_class": case["exception_class"],
         "evidence_class": packet.get("evidence_class"), "attempts": len(attempts),
         "evaluator_verdict": (last.get("evaluation") or {}).get("verdict"), "review_verdict": review,
         "scope_verdict": (last.get("scope") or {}).get("verdict"),
@@ -443,6 +502,15 @@ def case_summary(result: dict[str, Any]) -> dict[str, Any]:
         "active_minutes": result["timing"].get("active_minutes"), "reopened": result["timing"].get("reopened"),
         "coverage": packet.get("coverage"), "packet_digest": packet.get("digest"),
     }
+
+
+def _empty(value: Any) -> bool:
+    return value in (None, "", [], {})
+
+
+def _keep_erased(stored: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    """``incoming`` with every field the stored row holds as ``[erased]`` left erased (a replay never restores a person)."""
+    return {k: (ERASED_REF if stored.get(k) == ERASED_REF else v) for k, v in incoming.items()}
 
 
 def _public_case(row: dict[str, Any]) -> dict[str, Any]:
@@ -456,4 +524,4 @@ def _csv_safe(value: Any) -> str:
 
 
 __all__ = ["DEFAULT_MONTHLY_CASES", "Refused", "USAGE_EVENT", "WorkEvidenceService", "case_summary",
-           "is_entitled", "monthly_allowance", "record_usage", "signed_summary_body"]
+           "is_entitled", "review_of", "monthly_allowance", "record_usage", "signed_summary_body"]

@@ -9,7 +9,9 @@ payout wallet. An amount is normalized only when the mint is recognized for the
 task's chain (USDC on Solana); otherwise the raw atomic amount stays and the
 asset is unknown. A settlement with no transaction signature is ``degraded``.
 
-A receipt is ``claimed`` until the transfer is checked on-chain through the
+A receipt is ``claimed`` until the transfer is checked on-chain (by its
+reported transfer authority and destination token account; a settlement
+that does not report both stays ``claimed``, ``transfer_accounts_unreported``) through the
 tenant's or operator's RPC (x402 ``VerificationEngine.check_transfer`` and
 ``resolve_rpc``), and only when chain checks are enabled. A definitive failure
 is ``failed``; an unreachable RPC or unfinalized transfer leaves it ``claimed``
@@ -24,7 +26,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional
 
@@ -83,6 +85,13 @@ def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixtu
         mint = str(settlement_raw.get("mint") or reward.get("mint") or "")
         atomic = settlement_raw.get("amount_atomic", reward.get("amount_atomic"))
         known = KNOWN_MINTS.get((chain, mint))
+        if atomic is not None:
+            try:
+                parsed = Decimal(str(atomic))
+            except InvalidOperation:
+                raise AgencError("amount_atomic is not a number") from None
+            if not parsed.is_finite() or parsed < 0 or parsed != parsed.to_integral_value():
+                raise AgencError("amount_atomic must be a non-negative integer")
         amount = None
         if known is not None and atomic is not None:
             amount = format((Decimal(str(atomic)) / (Decimal(10) ** known[1])).normalize(), "f")
@@ -93,7 +102,11 @@ def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixtu
             "asset": known[0] if known else None,
             "amount_atomic": str(atomic) if atomic is not None else None,
             "amount": amount,
-            "payer": _ref("wallet", settlement_raw.get("payer") or raw.get("creator")),
+            # The SPL transfer's own accounts, as the source reports them: the transfer
+            # authority (an escrow PDA for escrow payouts, not the task creator) and the
+            # destination token account (not the payout wallet). Never inferred.
+            "payer": _ref("wallet", settlement_raw.get("payer")),
+            "destination_token_account": _ref("token_account", settlement_raw.get("destination_token_account")),
             "slot": settlement_raw.get("slot"),
             "degraded": signature is None,
         }
@@ -143,13 +156,19 @@ async def corroborate(tenant_id: str, record: dict[str, Any], *, chain_checks: b
         return {**record, "receipt": {**receipt, "reason": "chain_checks_off"}}
     if settlement.get("asset") is None or settlement.get("amount") is None:
         return {**record, "receipt": {**receipt, "reason": "unverifiable_asset"}}
+    if not settlement.get("payer") or not settlement.get("destination_token_account"):
+        # The chain check matches the transfer authority and destination token account;
+        # comparing the creator or payout wallet instead would fail a genuine payout.
+        return {**record, "receipt": {**receipt, "reason": "transfer_accounts_unreported"}}
     verdict, error = await verify(tenant_id, {
         "chain": record["chain"], "tx_hash": settlement["signature"], "asset_symbol": settlement["asset"],
         "amount": settlement["amount"], "payer": _address(settlement.get("payer")),
-        "recipient": _address(record.get("payout_wallet")), "reference": record["task_ref"],
+        "recipient": _address(settlement.get("destination_token_account")), "reference": record["task_ref"],
     })
     if verdict == "verified":
-        graded = {"grade": "verified", "verification": "verified", "verdict": verdict, "reason": None}
+        # The transfer is proven; that the token account belongs to the payout wallet is as reported.
+        graded = {"grade": "verified", "verification": "verified", "verdict": verdict, "reason": None,
+                  "recipient_binding": "token_account_as_reported"}
     elif verdict in TERMINAL_FAILURES:
         graded = {"grade": "provider_reported", "verification": "failed", "verdict": verdict, "reason": error}
     else:  # unreachable RPC, not finalized, unverifiable: re-checked on the next sync

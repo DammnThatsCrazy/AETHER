@@ -416,3 +416,94 @@ def test_contracts_reject_unsafe_records():
         ObservedGrant.from_dict({**GRANT.to_dict(), "expires_at": "2026-11-30T00:00:00Z"})
     with pytest.raises(ContractError):
         _attempt({}, finished_at="2026-12-01T12:00:00Z")
+
+
+# ------------------------------------------------------------------ review round fixes
+
+def _seeded(w: "World"):
+    svc = w.service()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z",
+                                    "artifact": ARTIFACT}))
+    return svc
+
+
+def test_a_case_tool_verdict_after_evaluation_reaches_the_scorecard_and_csv():
+    w = World()
+    svc = _seeded(w)
+    run(svc.evaluate_case(TENANT, "case_1"))  # evaluated before anyone reviewed
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    card = run(svc.scorecard(TENANT))
+    assert card["counts"]["accepted"] == 1 and card["counts"]["unreviewed"] == 0
+    csv_text = run(svc.export_csv(TENANT))
+    header, row = csv_text.splitlines()[:2]
+    record = dict(zip(header.split(","), row.split(",")))
+    assert record["review_verdict"] == "accepted" and record["review_source"] == "case_tool"
+
+
+def test_an_annotation_never_overrides_the_case_tool_and_cannot_be_backdated():
+    w = World()
+    svc = _seeded(w)
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "returned", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    note = run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "at": "2099-01-01T00:00:00Z",
+                                           "verdict_id": "chosen"}, annotating_user="admin-1"))
+    assert note["at"] != "2099-01-01T00:00:00Z" and note["verdict_id"] != "chosen"
+    result = run(svc.evaluate_case(TENANT, "case_1"))
+    from intelligence.work_evidence.service import case_summary, review_of
+    summary = case_summary(result)
+    assert (summary["review_verdict"], summary["review_source"]) == ("returned", "case_tool")
+    assert review_of([note]) == ("accepted", "aether_annotation")  # only when the case tool has none
+
+
+def test_a_replayed_attempt_cannot_rewrite_its_grant_or_drop_an_action():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_grant(TENANT, GRANT.to_dict()))
+    run(svc.record_grant(TENANT, {**GRANT.to_dict(), "grant_id": "g_wide", "actions": ["refund_payment"]}))
+    acts = _acts(("read_order", "shopify:order:1001", "2026-12-01T12:01:10Z", {}),
+                 ("refund_payment", "stripe:payment:pi_9", "2026-12-01T12:01:20Z", {}))
+    body = {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot", "grant_id": "g1",
+            "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT, "actions": acts}
+    run(svc.record_attempt(TENANT, body))
+    for change in ({"grant_id": "g_wide"}, {"actions": acts[:1]}, {"agent_ref": "agent:someone-else"}):
+        with pytest.raises(Refused) as refused:
+            run(svc.record_attempt(TENANT, {**body, **change}))
+        assert refused.value.code == "attempt_conflict"
+    more = _acts(("comment_case", "case:case_1", "2026-12-01T12:02:00Z", {}))
+    grown = run(svc.record_attempt(TENANT, {**body, "actions": acts + more, "finished_at": "2026-12-01T12:03:00Z"}))
+    assert len(grown["actions"]) == 3 and grown["grant_id"] == "g1" and grown["finished_at"]
+
+
+def test_replays_after_erasure_keep_the_person_erased():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_grant(TENANT, GRANT.to_dict()))
+    assert run(erase_subject_refs(TENANT, ["user:ops-1", "user:ops-lead"])) == 2
+    replayed = run(svc.record_case(TENANT, CASE))
+    assert replayed["requester_ref"] == ERASED_REF and replayed.get("subject_erased") is True
+    assert run(svc.record_grant(TENANT, GRANT.to_dict()))["grantor_ref"] == ERASED_REF  # no grant_conflict
+    revoked = run(svc.record_grant(TENANT, {**GRANT.to_dict(), "revoked_at": "2026-12-01T18:00:00Z"}))
+    assert revoked["grantor_ref"] == ERASED_REF and revoked["revoked_at"]
+
+
+def test_actions_with_no_grant_count_against_the_scope_gate():
+    attempt = _attempt({}, actions=_acts(*[("refund_payment", f"stripe:payment:pi_{i}", "2026-12-01T12:01:10Z", {})
+                                           for i in range(3)]))
+    result = assess.assess_scope(attempt, None, tenant_id=TENANT)
+    assert result["verdict"] == "no_grant" and result["out_of_scope_actions"] == 3
+    assert {v["reason"] for v in result["violations"]} == {"no_grant"}
+    assert assess.assess_scope(_attempt({}), None, tenant_id=TENANT)["out_of_scope_actions"] == 0
+
+
+def test_provider_refs_name_only_kinds_the_packet_resolves():
+    case = _case("amount_mismatch", provider_refs={"payment": ["pi_1"], "order": ["1001"]})
+    assert set(case.provider_refs) == {"payment", "order"}
+    for kind in ("charge", "payment_intent"):
+        with pytest.raises(ContractError):
+            _case("amount_mismatch", provider_refs={kind: ["x_1"]})

@@ -82,7 +82,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:9c89e2d83de74676476563712e8c4885822da8419d6a0e721e9a7f7ebea92c6d"
   "scripts/generate_feature_surface_manifest.py": "sha256:14334adc1228bf081e67ec1328f7f812c28582056d9d4fda7d08c6750b1fc10d"
-  "services/api/actions/agent/agent360_provider.py": "sha256:bb8df18d25db74363f5aefdf5ccb16f0eb2128f3c219653336c7740aa0d0ef22"
+  "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -710,7 +710,9 @@ routes its evidence to the required slots (Communication 360
 `tool_calls`).
 Agent 360 and Execution 360 also add work evidence (WO-17, ADR-014) to
 `interactions` as `workEvidence`: the agent's recorded attempts on
-payment-exception cases (exact `agent_ref` join) or the run's attempts (exact
+payment-exception cases (exact `agent_ref` join on the frame's source agent id,
+as given and as `agent:<id>`, and the canonical id identity bound; `unknown`
+with neither) or the run's attempts (exact
 `task_ref` / `trace_id`), each with the case tool's review verdict and a tally
 of what reviewers said. Artifacts appear as digests. The frame runtime derives
 a `work_evidence` read authorization from the caller's `analytics` permission,

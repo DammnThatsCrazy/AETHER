@@ -151,6 +151,9 @@ def _one_of(value: Any, allowed: frozenset[str], name: str) -> str:
 
 # ------------------------------------------------------------------ records
 
+# Provider reference kinds a case may name: the ledger fact kinds the packet resolves them against.
+PROVIDER_REF_KINDS = ("order", "payment", "refund")
+
 @dataclass(frozen=True)
 class WorkCase:
     """One payment exception, bound to exact provider references.
@@ -184,8 +187,11 @@ class WorkCase:
     @staticmethod
     def from_dict(d: Mapping[str, Any]) -> "WorkCase":
         provider_refs = {str(k): refs(v, f"provider_refs.{k}") for k, v in (d.get("provider_refs") or {}).items()}
-        if len(provider_refs) > 10:
-            raise ContractError("provider_refs holds more than 10 kinds")
+        unknown = sorted(set(provider_refs) - set(PROVIDER_REF_KINDS))
+        if unknown:
+            # Only kinds the evidence packet can resolve; another kind would be reported missing forever.
+            raise ContractError(f"provider_refs kinds must be one of {', '.join(PROVIDER_REF_KINDS)} "
+                                f"(got {', '.join(unknown)}); a charge or payment intent id is a payment")
         currency = d.get("currency")
         return WorkCase(
             case_id=ref(d.get("case_id"), "case_id"),  # type: ignore[arg-type]

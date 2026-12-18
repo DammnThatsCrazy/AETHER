@@ -116,3 +116,33 @@ async def test_policy_grants_work_evidence_only_with_analytics(monkeypatch: pyte
     with pytest.raises(ValueError):
         await ev.evaluate_work_evidence_read(SimpleNamespace(tenantId=T, surfaceId="risk360",
                                                              subject=SimpleNamespace(kind="agent", id="a")))
+
+
+async def test_agent_view_matches_every_exact_ref_for_the_agent_and_unknown_without_one(repos):
+    attempts, verdicts = repos
+    # Agent 360 passes the subject's source id and the canonical id identity bound.
+    refs = projection.agent_refs("recon", "ent_recon")
+    assert refs == ["recon", "agent:recon", "ent_recon", "agent:ent_recon"]
+    view = await projection.agent_view(T, refs, attempts=attempts, verdicts=verdicts)
+    assert [r["attemptId"] for r in view["attempts"]] == ["a2", "a1"]
+    assert (await projection.agent_view(T, [], attempts=attempts, verdicts=verdicts))["state"] == "unknown"
+    assert (await projection.agent_view(T, projection.agent_refs(None), attempts=attempts,
+                                        verdicts=verdicts))["state"] == "unknown"
+
+
+async def test_more_attempts_than_shown_keeps_the_newest_and_says_so(repos):
+    attempts, verdicts = repos
+    # Inserted oldest-last so store order differs from started_at order.
+    for i in range(projection.MAX_ATTEMPTS + 5):
+        day = 1 + (i % 28)
+        await attempts.put(T, f"bulk{i:03d}", {"attempt_id": f"bulk{i:03d}", "agent_ref": "agent:bulk",
+                                               "case_id": "case-b", "case_revision": 1,
+                                               "started_at": f"2026-{11 - (i // 28) % 10:02d}-{day:02d}T10:00:00Z"})
+    view = await projection.agent_view(T, "agent:bulk", attempts=attempts, verdicts=verdicts)
+    shown = [r["startedAt"] for r in view["attempts"]]
+    assert len(shown) == projection.MAX_ATTEMPTS and view["truncated"] is True and view["scanCapped"] is False
+    every = sorted((row["started_at"] for row in await attempts.list(T, agent_ref="agent:bulk", limit=1000)),
+                   reverse=True)
+    assert shown == every[:projection.MAX_ATTEMPTS]
+    exact = await projection.agent_view(T, "agent:recon", attempts=attempts, verdicts=verdicts)
+    assert exact["truncated"] is False

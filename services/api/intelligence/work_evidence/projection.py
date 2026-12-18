@@ -4,8 +4,9 @@ Two bounded, tenant-scoped views attached under ``workEvidence`` to the
 ``interactions`` section (see :func:`attach`):
 
 * **Agent 360** — the agent's recorded attempts on payment-exception cases,
-  joined only where the attempt's ``agent_ref`` equals the frame's agent id
-  exactly, with the case tool's review verdicts (observed verdicts outrank
+  joined only where the attempt's ``agent_ref`` exactly equals one of the
+  frame's references for that agent (its source agent id, as given and as
+  ``agent:<id>``, and the canonical entity id identity resolution bound), with the case tool's review verdicts (observed verdicts outrank
   Aether annotations) and an acceptance tally. Never a score Aether made up.
 * **Execution 360** (execution / workflow_run subject) — the attempts whose
   ``task_ref`` or ``trace_id`` is the run's id, so a run shows which case it
@@ -24,6 +25,9 @@ from typing import Any, Optional
 logger = logging.getLogger("aether.work_evidence.projection")
 
 MAX_ATTEMPTS = 200
+# Rows read per reference before sorting; the store cannot order by started_at,
+# so the newest MAX_ATTEMPTS are chosen from at most this many.
+SCAN_LIMIT = 5000
 KEY = "workEvidence"
 CASE_ROUTE = "/v1/work-evidence/cases/{case_id}/evidence"
 _LIFTABLE = frozenset({"empty", "missing", "unknown"})
@@ -51,9 +55,10 @@ def _latest_verdicts(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return best
 
 
-async def _view(tenant_id: str, attempts: list[dict[str, Any]], verdict_repo: Any) -> dict[str, Any]:
-    attempts = sorted(attempts, key=lambda a: (a.get("started_at") or "", a.get("attempt_id") or ""),
-                      reverse=True)[:MAX_ATTEMPTS]
+async def _view(tenant_id: str, attempts: list[dict[str, Any]], verdict_repo: Any, *,
+                scan_capped: bool = False) -> dict[str, Any]:
+    ordered = sorted(attempts, key=lambda a: (a.get("started_at") or "", a.get("attempt_id") or ""), reverse=True)
+    attempts = ordered[:MAX_ATTEMPTS]
     if not attempts:
         return _state("empty", "no recorded attempts")
     verdicts: list[dict[str, Any]] = []
@@ -74,23 +79,46 @@ async def _view(tenant_id: str, attempts: list[dict[str, Any]], verdict_repo: An
     reviewed = sum(n for k, n in tally.items() if k != "unreviewed")
     return {"state": "available", "attempts": rows, "tally": dict(sorted(tally.items())),
             "acceptedShare": round(tally["accepted"] / reviewed, 4) if reviewed else None,
-            "truncated": len(attempts) == MAX_ATTEMPTS,
+            "truncated": len(ordered) > MAX_ATTEMPTS or scan_capped,
+            "scanCapped": scan_capped,
             "evidenceRefs": [{"id": r["attemptId"], "type": "record", "source": "work_evidence_attempts",
                               "observedAt": r["startedAt"]} for r in rows[:25]]}
 
 
-async def agent_view(tenant_id: str, agent_id: str, *, historical: bool = False,
+def agent_refs(*ids: Optional[str]) -> list[str]:
+    """Every exact reference an attempt may carry for one agent: each id as given and as ``agent:<id>``."""
+    refs: list[str] = []
+    for value in ids:
+        if not value:
+            continue
+        for candidate in (value, value if value.startswith("agent:") else f"agent:{value}"):
+            if candidate not in refs:
+                refs.append(candidate)
+    return refs
+
+
+async def agent_view(tenant_id: str, agent_id: Any, *, historical: bool = False,
                      attempts: Any = None, verdicts: Any = None) -> dict[str, Any]:
+    """``agent_id`` is one reference or several (see :func:`agent_refs`); matched exactly, never fuzzily."""
     if not _enabled():
         return _state("disabled", "FEATURE_WORK_EVIDENCE is off; nothing was read")
     if historical:
         return _state("unknown", "work attempts are current state; no historical window")
+    refs = [agent_id] if isinstance(agent_id, str) else [r for r in (agent_id or []) if r]
+    if not refs:
+        return _state("unknown", "agent identity unresolved; work attempts were not read")
     try:
         from .store import AttemptRepository, VerdictRepository
 
         repo, vrepo = attempts or AttemptRepository(), verdicts or VerdictRepository()
-        rows = await repo.list(tenant_id, agent_ref=agent_id, limit=MAX_ATTEMPTS)
-        return await _view(tenant_id, rows, vrepo)
+        seen: dict[str, dict[str, Any]] = {}
+        capped = False
+        for ref in refs:
+            rows = await repo.list(tenant_id, agent_ref=ref, limit=SCAN_LIMIT)
+            capped = capped or len(rows) >= SCAN_LIMIT
+            for row in rows:
+                seen[row["attempt_id"]] = row
+        return await _view(tenant_id, list(seen.values()), vrepo, scan_capped=capped)
     except Exception as exc:  # a failed read is unavailable, never empty
         logger.warning("work_evidence_projection_read_failed: %s", type(exc).__name__)
         return _state("unavailable", f"read_failed:{type(exc).__name__}")
@@ -104,10 +132,13 @@ async def run_view(tenant_id: str, run_id: str, *, attempts: Any = None, verdict
 
         repo, vrepo = attempts or AttemptRepository(), verdicts or VerdictRepository()
         seen: dict[str, dict[str, Any]] = {}
+        capped = False
         for field in ("task_ref", "trace_id"):
-            for row in await repo.list(tenant_id, limit=MAX_ATTEMPTS, **{field: run_id}):
+            rows = await repo.list(tenant_id, limit=SCAN_LIMIT, **{field: run_id})
+            capped = capped or len(rows) >= SCAN_LIMIT
+            for row in rows:
                 seen[row["attempt_id"]] = row
-        return await _view(tenant_id, list(seen.values()), vrepo)
+        return await _view(tenant_id, list(seen.values()), vrepo, scan_capped=capped)
     except Exception as exc:
         logger.warning("work_evidence_projection_read_failed: %s", type(exc).__name__)
         return _state("unavailable", f"read_failed:{type(exc).__name__}")
@@ -157,5 +188,5 @@ def attach(sections: list[Any], view: dict[str, Any], *, section_id: str = "inte
                                           content={KEY: view}))
 
 
-__all__ = ["WORK_EVIDENCE_CAPABILITY", "agent_view", "attach", "not_authorized", "run_view",
+__all__ = ["WORK_EVIDENCE_CAPABILITY", "agent_refs", "agent_view", "attach", "not_authorized", "run_view",
            "work_evidence_authorized"]
