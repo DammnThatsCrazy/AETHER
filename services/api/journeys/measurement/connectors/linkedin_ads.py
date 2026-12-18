@@ -155,6 +155,11 @@ class LinkedInAdsConnector(BaseConnector):
                     currency, currency_is_default = _resolve_billing_currency(
                         self._config, row_currency=el.get("currency")
                     )
+                    if currency_is_default:
+                        # Never assume a billing currency: a row the provider and the
+                        # account settings leave unpriced is rejected, not written as USD.
+                        errors.append("linkedin_ads: row skipped, provider reported no billing currency")
+                        continue
                     source_tz = _resolve_source_timezone(self._config)
                     raw_dimensions: dict[str, Any] = {
                         "pivotValue": campaign_urn,

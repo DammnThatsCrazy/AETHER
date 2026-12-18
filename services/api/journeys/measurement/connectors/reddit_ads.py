@@ -152,6 +152,11 @@ class RedditAdsConnector(BaseConnector):
                             currency, currency_is_default = _resolve_billing_currency(
                                 self._config, row_currency=row.get("currency")
                             )
+                            if currency_is_default:
+                                # Never assume a billing currency: a row the provider and the
+                                # account settings leave unpriced is rejected, not written as USD.
+                                errors.append("reddit_ads: row skipped, provider reported no billing currency")
+                                continue
                             source_tz = _resolve_source_timezone(
                                 self._config, row_timezone=row.get("timezone")
                             )

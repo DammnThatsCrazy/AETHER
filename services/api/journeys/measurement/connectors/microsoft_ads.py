@@ -243,6 +243,11 @@ class MicrosoftAdsConnector(BaseConnector):
                         currency, currency_is_default = _resolve_billing_currency(
                             self._config, row_currency=row.get("CurrencyCode")
                         )
+                        if currency_is_default:
+                            # Never assume a billing currency: a row the provider and the
+                            # account settings leave unpriced is rejected, not written as USD.
+                            errors.append("microsoft_ads: row skipped, provider reported no billing currency")
+                            continue
                         source_tz = _resolve_source_timezone(self._config)
                         raw_dimensions: dict[str, Any] = {
                             "TimePeriod": period_str,

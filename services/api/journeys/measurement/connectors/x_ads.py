@@ -142,6 +142,11 @@ class XAdsConnector(BaseConnector):
                     currency, currency_is_default = _resolve_billing_currency(
                         self._config, row_currency=item.get("currency")
                     )
+                    if currency_is_default:
+                        # Never assume a billing currency: a row the provider and the
+                        # account settings leave unpriced is rejected, not written as USD.
+                        errors.append("x_ads: row skipped, provider reported no billing currency")
+                        continue
                     source_tz = _resolve_source_timezone(self._config)
                     exchange_rate = self._config.get("exchange_rate")
                     id_data = item.get("id_data", [])
