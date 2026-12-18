@@ -30,6 +30,7 @@ from uuid import UUID
 
 from repositories.repos import get_pool
 from shared.logger.logger import get_logger
+from shared.temporal.instant import MIN_INSTANT, coerce_utc_lenient
 
 logger = get_logger("aether.campaign.repository")
 
@@ -127,12 +128,7 @@ def _row_to_dict(row: Any) -> dict:
 
 def _as_datetime(value: Any) -> datetime:
     """A comparable UTC instant for a stored or serialized ``created_at``."""
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, str) and value:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    return datetime.min.replace(tzinfo=timezone.utc)
+    return coerce_utc_lenient(value) or MIN_INSTANT
 
 
 def _now() -> datetime:
