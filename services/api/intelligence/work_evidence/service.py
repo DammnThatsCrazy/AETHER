@@ -22,6 +22,7 @@ from .assess import assess_scope, evaluate, handling_time
 from .contracts import (
     ENTITLEMENT,
     CaseEvent,
+    ContractError,
     CostRecord,
     ObservedGrant,
     ReviewVerdict,
@@ -223,6 +224,12 @@ class WorkEvidenceService:
                       "recorded_at": existing.get("recorded_at"), "row_version": version + 1}
             if row.get("actions"):
                 merged["actions"] = row["actions"]
+            try:
+                # The merged record must itself be a valid attempt (e.g. a later start with the
+                # earlier finish kept): store nothing the evidence and report paths cannot read.
+                WorkAttempt.from_dict(merged)
+            except ContractError as exc:
+                raise Refused("attempt_conflict", {"attempt_id": attempt.attempt_id, "reason": str(exc)}) from None
             # Compare-and-swap: a concurrent report that landed first is re-checked, never overwritten.
             # Rows recorded before versioning carry no row_version; their write stamp guards them instead.
             guard = ({"row_version": existing["row_version"]} if "row_version" in existing
@@ -501,9 +508,13 @@ class WorkEvidenceService:
                             "timed_out": any(a.state == "timed_out" for a, _ in attempts),
                             "scope_verdict": last_scope.get("verdict")})
                 if last is not None and last.attempt_id != row.get("last_attempt_id"):
+                    # Its provenance is unassessed: the evidence it needs still counts as required,
+                    # none of it as present, until the case is re-evaluated.
+                    required = int((row.get("coverage") or {}).get("required") or 0)
                     row.update({"last_attempt_id": last.attempt_id, "evaluator_verdict": None,
                                 "review_verdict": None, "review_source": None, "evidence_class": None,
-                                "coverage": None, "packet_digest": None, "needs_evaluation": True})
+                                "coverage": {"required": required, "present": 0}, "packet_digest": None,
+                                "needs_evaluation": True})
                 events = await self.events.list_all(tenant_id, case_id=case_id)
                 timing = handling_time(CaseEvent.from_dict(e) for e in events)
                 row.update({"active_minutes": timing.get("active_minutes"), "timing_status": timing.get("status"),

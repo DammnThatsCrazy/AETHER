@@ -226,7 +226,9 @@ async def test_payment_exceptions_end_to_end(world, service, tenant_id) -> None:
     assert card["denominators"]["attempted"] == 3 and card["counts"]["accepted"] == 2
     assert card["counts"]["unreviewed"] == 1 and card["out_of_scope_actions"] == 1
     assert card["gates"]["out_of_scope_or_cross_tenant"]["met"] is False
-    assert card["evidence_coverage"] == 1.0 and card["status"] == "insufficient_evidence"
+    # Its provenance is unassessed until re-evaluation: required, not present, and the gate waits.
+    assert card["evidence_coverage"] == 0.6667 and card["denominators"]["awaiting_evaluation"] == 1
+    assert card["gates"]["evidence_coverage"]["met"] is False and card["status"] == "insufficient_evidence"
     assert card["cost_per_accepted_case"] == {"USD": "0.06"}
 
     rows = list(csv.DictReader(io.StringIO(c.get("/v1/work-evidence/report.csv").text)))

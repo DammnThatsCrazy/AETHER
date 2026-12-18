@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:e87c4c82349bf042c1b87fe5beede5de280e35f0bca0d635d244ca5e8211e1a1"
+  "services/api/intelligence/": "sha256:0fc7c75c2b5de015d00a8c8578017ac78ea197e8f0c6aeb20acd7983be0b7465"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -5026,9 +5026,12 @@ recorded now, so actions a replayed attempt adds after evaluation still count.
 For an evaluated revision they also follow its latest current attempt and the
 case-tool events as recorded now: an attempt recorded after evaluation
 replaces the one judged (its review is read; the evaluator verdict, evidence
-class, coverage and packet digest are left empty and `needs_evaluation` is set
-until the case is re-evaluated), and handling time, status and reopenings are
-recomputed, so a reopening leaves the minutes comparison until resolved.
+class and packet digest are left empty, its evidence counts as required but
+not present, and `needs_evaluation` is set until the case is re-evaluated; the
+coverage gate is not met while any attempted case awaits evaluation,
+`denominators.awaiting_evaluation`), and handling time, status and reopenings are
+recomputed, so a reopening leaves the minutes comparison until resolved or
+closed again (a pause after reopening does not complete it).
 Scope: an action taken with no recorded grant is a `no_grant` violation and
 counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 
@@ -5044,7 +5047,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`). `provider_refs` kinds are `order`, `payment` or `refund` (a charge or payment intent id is a `payment`); another kind is refused |
 | POST | `/v1/work-evidence/cases/{case_id}/events` | `write`. Case-tool timestamps (1–200 events) |
 | POST | `/v1/work-evidence/grants` | `write`. A grant observed in the tenant's identity system (`grant_conflict` on a changed replay). The first report is insert-if-absent and a revocation is compare-and-swap, so a stale report never undoes a recorded revocation (`grant_contended` 409 if the swap keeps losing a race) |
-| POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector. A replay of the same attempt may fill empty fields and add actions; changing its artifact, case, agent, case revision, grant, deployment, task or trace, or dropping a recorded action, is `attempt_conflict`; concurrent replays are compare-and-swap, so a report that lost the race is re-checked against the one that won. The artifact fields the evaluator reads (`refs`, `reason_codes`, `exception_class`, `currency`, `difference`) are shape-checked; a malformed artifact is refused at intake |
+| POST | `/v1/work-evidence/attempts` | `write`. An agent attempt and its actions from a trusted executor or connector. A replay of the same attempt may fill empty fields and add actions; changing its artifact, case, agent, case revision, grant, deployment, task or trace, or dropping a recorded action, is `attempt_conflict`, as is a replay whose merged record would not be a valid attempt (e.g. a later start with the earlier finish kept); concurrent replays are compare-and-swap, so a report that lost the race is re-checked against the one that won. The artifact fields the evaluator reads (`refs`, `reason_codes`, `exception_class`, `currency`, `difference`) are shape-checked; a malformed artifact is refused at intake |
 | POST | `/v1/work-evidence/verdicts` | `write`. A verdict observed in the case tool (`accepted`, `returned`, `escalated`) |
 | POST | `/v1/work-evidence/costs` | `write`. A reported cost (`incurred` or `settled`); `asset` is a currency symbol (upper-cased) or a mint / token address (kept as given, since addresses are case-sensitive) |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate` | `write`. Assess and store; `not_entitled`, `no_attempts`, `monthly_case_allowance_exceeded` |

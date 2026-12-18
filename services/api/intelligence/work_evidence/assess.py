@@ -167,6 +167,7 @@ def handling_time(events: Iterable[CaseEvent]) -> dict[str, Any]:
                 "reopened": kinds.count("reopened"), "events": len(ordered)}
     active = 0.0
     started = None
+    resolved = False  # whether the case is resolved now, apart from whether an interval is running
     for e in ordered:
         t = parse_time(e.at, "at")
         if e.kind in _STARTS and started is None:
@@ -174,7 +175,12 @@ def handling_time(events: Iterable[CaseEvent]) -> dict[str, Any]:
         elif e.kind in _STOPS and started is not None:
             active += (t - started).total_seconds() / 60
             started = None
-    status = "open" if started is not None else "measured"
+        if e.kind in ("resolved", "closed"):
+            resolved = True
+        elif e.kind == "reopened":
+            resolved = False
+    # A reopened case is unfinished until it is resolved or closed again, even while paused.
+    status = "measured" if started is None and resolved else "open"
     wait = None
     if opened is not None:
         wait = round(max(0.0, (parse_time(first.at, "at") - parse_time(opened.at, "at")).total_seconds() / 60), 2)

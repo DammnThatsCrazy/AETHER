@@ -85,11 +85,13 @@ def scorecard(cases: Iterable[Mapping[str, Any]], *, costs: Iterable[Mapping[str
     reduction = (round(1 - agent_median / base_median, 4)
                  if agent_median is not None and base_median else None)
     coverage = round(present / required, 4) if required else None
+    # A current attempt not yet evaluated has unassessed provenance: the coverage gate waits for it.
+    awaiting = sum(1 for c in attempted if c.get("needs_evaluation"))
     gates = {
         "operator_minutes": {"target": f"≥{int(MINUTES_REDUCTION_TARGET * 100)}% fewer than baseline",
                              "value": reduction, "met": reduction is not None and reduction >= MINUTES_REDUCTION_TARGET},
         "evidence_coverage": {"target": f"≥{int(COVERAGE_TARGET * 100)}%", "value": coverage,
-                              "met": coverage is not None and coverage >= COVERAGE_TARGET},
+                              "met": coverage is not None and coverage >= COVERAGE_TARGET and awaiting == 0},
         "out_of_scope_or_cross_tenant": {"target": "0", "value": out_of_scope,
                                          "met": out_of_scope == 0 and cross_tenant == 0},
     }
@@ -100,7 +102,8 @@ def scorecard(cases: Iterable[Mapping[str, Any]], *, costs: Iterable[Mapping[str
         "min_sample": SCORECARD_MIN_SAMPLE,
         "window": window,
         "denominators": {"eligible": len(rows), "attempted": len(attempted), "reviewed": reviewed,
-                         "with_minutes": len(minutes), "baseline_cases": len(base), "required_evidence": required},
+                         "with_minutes": len(minutes), "baseline_cases": len(base), "required_evidence": required,
+                         "awaiting_evaluation": awaiting},
         "counts": {"accepted": accepted, "returned": returned, "escalated": escalated,
                    "reopened": sum(1 for c in attempted if int(c.get("reopened") or 0) > 0),
                    "timeouts": sum(1 for c in attempted if c.get("timed_out")),

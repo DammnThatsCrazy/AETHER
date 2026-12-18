@@ -859,6 +859,44 @@ def test_packet_order_does_not_depend_on_ledger_insertion_order():
     assert forward["digest"] == backward["digest"]
 
 
+def test_a_replay_that_would_store_an_unreadable_attempt_is_refused():
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    body = {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+            "started_at": "2026-12-01T10:01:00Z", "finished_at": "2026-12-01T10:02:00Z", "artifact": ARTIFACT}
+    run(svc.record_attempt(TENANT, body))
+    later_start = {k: v for k, v in body.items() if k != "finished_at"} | {"started_at": "2026-12-01T10:03:00Z"}
+    with pytest.raises(Refused) as refused:
+        run(svc.record_attempt(TENANT, later_start))
+    assert refused.value.code == "attempt_conflict"
+    run(svc.assess(TENANT, "case_1"))  # the stored attempt is still readable
+
+
+def test_a_reopened_case_paused_before_resolution_is_not_measured():
+    from intelligence.work_evidence.assess import handling_time
+    from intelligence.work_evidence.contracts import CaseEvent
+    events = [CaseEvent.from_dict({"event_id": f"e{i}", "case_id": "case_1", "kind": k, "at": at,
+                                   "source": "case_tool"})
+              for i, (k, at) in enumerate([("first_touch", "2026-12-01T10:00:00Z"),
+                                           ("resolved", "2026-12-01T10:10:00Z"),
+                                           ("reopened", "2026-12-01T10:20:00Z"),
+                                           ("paused", "2026-12-01T10:21:00Z")])]
+    assert handling_time(events)["status"] == "open"
+    resolved_again = events + [CaseEvent.from_dict({"event_id": "e9", "case_id": "case_1", "kind": "resolved",
+                                                    "at": "2026-12-01T10:30:00Z", "source": "case_tool"})]
+    assert handling_time(resolved_again)["status"] == "measured"
+
+
+def test_an_unevaluated_current_attempt_holds_the_coverage_gate():
+    evaluated = [{"case_id": f"c{i}", "attempts": 1, "review_verdict": "accepted",
+                  "coverage": {"required": 2, "present": 2}} for i in range(3)]
+    pending = {"case_id": "c9", "attempts": 1, "needs_evaluation": True, "coverage": {"required": 2, "present": 0}}
+    card = scorecard.scorecard([*evaluated, pending])
+    assert card["evidence_coverage"] == 0.75 and card["denominators"]["awaiting_evaluation"] == 1
+    assert card["gates"]["evidence_coverage"]["met"] is False
+
+
 def test_a_revision_never_clears_an_observed_scope_violation_from_the_gate():
     violated = {"case_id": "c0", "attempts": 0, "superseded_attempts": 1, "cross_tenant_actions": 1,
                 "out_of_scope_actions": 0}
