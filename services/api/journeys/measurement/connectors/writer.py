@@ -63,6 +63,31 @@ class ExternalCampaignMetric:
     raw_dimensions: dict[str, Any] = field(default_factory=dict)
 
 
+_KEY_DIMENSIONS: tuple[tuple[str, str], ...] = (
+    ("ag", "ad_group_id"), ("as", "ad_set_id"), ("ad", "ad_id"),
+    ("pl", "placement"), ("kw", "keyword"),
+)
+
+
+def spend_idempotency_key(tenant_id: str, m: "ExternalCampaignMetric") -> str:
+    """Natural key of one spend fact at its reported grain.
+
+    A campaign-day row keeps exactly the historical key, so no stored row
+    changes. Each finer reporting dimension (and a non-UTC source timezone) is
+    appended only when present, so two ads on the same day stay distinct.
+    """
+    import hashlib
+
+    parts = [f"{tenant_id}:{m.platform}:{m.external_account_id}:{m.external_campaign_id}:{m.period_start.isoformat()}"]
+    for tag, attr in _KEY_DIMENSIONS:
+        value = getattr(m, attr, None)
+        if value:
+            parts.append(f"{tag}={value}")
+    if m.source_timezone and m.source_timezone != "UTC":
+        parts.append(f"tz={m.source_timezone}")
+    return hashlib.sha256(":".join(parts).encode()).hexdigest()
+
+
 @dataclass
 class WriteResult:
     spend_records_written: int = 0
@@ -149,10 +174,7 @@ class CampaignMeasurementWriter:
             if make_idem_key_fn:
                 idem_key = make_idem_key_fn(m)
             else:
-                import hashlib
-                idem_key = hashlib.sha256(
-                    f"{tenant_id}:{m.platform}:{m.external_account_id}:{m.external_campaign_id}:{m.period_start.isoformat()}".encode()
-                ).hexdigest()
+                idem_key = spend_idempotency_key(tenant_id, m)
 
             try:
                 await self._spend_repo.upsert({
@@ -170,6 +192,10 @@ class CampaignMeasurementWriter:
                     # Dimensions
                     "period_start": m.period_start.isoformat(),
                     "period_end": m.period_end.isoformat(),
+                    "source_timezone": m.source_timezone or "UTC",
+                    "ad_group_id": m.ad_group_id,
+                    "ad_set_id": m.ad_set_id,
+                    "ad_id": m.ad_id,
                     "billing_currency": m.currency,
                     "normalized_currency": "USD",
                     "impressions": m.impressions,
@@ -188,7 +214,7 @@ class CampaignMeasurementWriter:
 
         metrics.increment(
             "campaign_source_sync_total",
-            tags={"platform": metrics_list[0].platform if metrics_list else "unknown",
+            labels={"platform": metrics_list[0].platform if metrics_list else "unknown",
                   "status": "success" if result.success else "partial_failure"},
         )
         log_event(logger, logging.INFO,
