@@ -221,9 +221,13 @@ async def test_payment_exceptions_end_to_end(world, service, tenant_id) -> None:
     assert stray["scope"]["verdict"] == "out_of_scope" and stray["scope"]["out_of_scope_actions"] == 1
 
     card = c.get("/v1/work-evidence/scorecard").json()
-    assert card["denominators"]["attempted"] == 3 and card["counts"]["accepted"] == 3
+    # The stray attempt is now that case's latest: reports follow it, unreviewed and awaiting
+    # re-evaluation, rather than keep the earlier attempt's acceptance; its action fails the scope gate.
+    assert card["denominators"]["attempted"] == 3 and card["counts"]["accepted"] == 2
+    assert card["counts"]["unreviewed"] == 1 and card["out_of_scope_actions"] == 1
+    assert card["gates"]["out_of_scope_or_cross_tenant"]["met"] is False
     assert card["evidence_coverage"] == 1.0 and card["status"] == "insufficient_evidence"
-    assert card["cost_per_accepted_case"] == {"USD": "0.04"}
+    assert card["cost_per_accepted_case"] == {"USD": "0.06"}
 
     rows = list(csv.DictReader(io.StringIO(c.get("/v1/work-evidence/report.csv").text)))
     assert sorted(r["case_id"] for r in rows) == sorted(f"case_{cls}" for cls in SCENARIOS)
