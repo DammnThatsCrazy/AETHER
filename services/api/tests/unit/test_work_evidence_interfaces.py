@@ -97,6 +97,8 @@ def test_erc8004_is_an_external_reference_and_reputation_is_never_an_aether_scor
     rep = out["reputation"]
     assert rep["feedback_count"] == 3 and rep["clients"] == 2 and rep["mean_score_as_reported"] == 70.0
     assert rep["aether_score"] is None and rep["source"].startswith("erc8004:eip155:8453:0x" + "c" * 40)
+    # Feedback joins the agent it is about: the identity registration, not the reputation registry.
+    assert rep["agent_ref"] == out["identity"]["ref"]
     assert out["validations"][0]["kind"] == "validator_claim"
     with pytest.raises(ValueError):
         erc8004.map_record({"registration": {**reg, "owner": "not-an-address"}})

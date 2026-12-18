@@ -446,7 +446,9 @@ class WorkEvidenceService:
         agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
         baseline = [r for r in in_window if r.get("cohort") == "baseline"]
         reviews = await self._live_reviews(tenant_id)
-        summaries = [_with_live_review(_current_summary(r) or {"case_id": r["case_id"], "attempts": 0}, reviews)
+        scope = await self._live_scope(tenant_id)
+        summaries = [_with_live_scope(_with_live_review(_current_summary(r) or {"case_id": r["case_id"], "attempts": 0},
+                                                        reviews), scope.get(r["case_id"]))
                      for r in agent]
         base_minutes = []
         for r in baseline:
@@ -466,6 +468,25 @@ class WorkEvidenceService:
                 grouped.setdefault(v["attempt_id"], []).append(v)
         return grouped
 
+    async def _live_scope(self, tenant_id: str) -> dict[str, dict[str, int]]:
+        """Scope totals per case from the attempts and grants recorded now.
+
+        A replayed attempt may add actions after the case was evaluated; the scope gates count
+        what the agent did, so they never rest on a stored summary that predates those actions.
+        """
+        grants: dict[str, Optional[ObservedGrant]] = {}
+        totals: dict[str, dict[str, int]] = {}
+        for raw in await self.attempts.list_all(tenant_id):
+            attempt = WorkAttempt.from_dict(raw)
+            if attempt.grant_id and attempt.grant_id not in grants:
+                grant_row = await self.grants.get(tenant_id, attempt.grant_id)
+                grants[attempt.grant_id] = ObservedGrant.from_dict(grant_row) if grant_row else None
+            scope = assess_scope(attempt, grants.get(attempt.grant_id or ""), tenant_id=tenant_id)
+            t = totals.setdefault(attempt.case_id, {"out_of_scope_actions": 0, "cross_tenant_actions": 0})
+            t["out_of_scope_actions"] += int(scope["out_of_scope_actions"])
+            t["cross_tenant_actions"] += int(scope["cross_tenant_actions"])
+        return totals
+
     async def export_json(self, tenant_id: str, case_id: str) -> dict[str, Any]:
         result = await self.assess(tenant_id, case_id)
         body = {"export_version": 1, "case": _public_case(result["case"]), "packet": result["packet"],
@@ -481,8 +502,10 @@ class WorkEvidenceService:
         writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         reviews = await self._live_reviews(tenant_id)
+        scope = await self._live_scope(tenant_id)
         for r in sorted(rows, key=lambda r: (r.get("opened_at") or "", r.get("case_id") or "")):
-            s = _with_live_review(_current_summary(r) or {}, reviews)
+            current = _current_summary(r)
+            s = _with_live_scope(_with_live_review(current or {}, reviews), scope.get(r["case_id"]))
             writer.writerow({k: _csv_safe(v) for k, v in {
                 "case_id": r["case_id"], "revision": r.get("revision"), "cohort": r.get("cohort", "agent"),
                 "exception_class": r.get("exception_class"), "evidence_class": s.get("evidence_class"),
@@ -493,7 +516,7 @@ class WorkEvidenceService:
                 "coverage_required": (s.get("coverage") or {}).get("required"),
                 "out_of_scope_actions": s.get("out_of_scope_actions"),
                 "cross_tenant_actions": s.get("cross_tenant_actions"),
-                "packet_digest": (r.get("evaluation") or {}).get("packet_digest") if s else None}.items()})
+                "packet_digest": (r.get("evaluation") or {}).get("packet_digest") if current else None}.items()})
         return out.getvalue()
 
     async def authorize_disclosure(self, tenant_id: str, case_id: str, *, authorized_by: str,
@@ -547,6 +570,12 @@ def _with_live_review(summary: dict[str, Any], reviews: dict[str, list[dict[str,
         return summary
     verdict, source = review_of(reviews.get(attempt_id, []))
     return {**summary, "review_verdict": verdict, "review_source": source}
+
+
+def _with_live_scope(summary: dict[str, Any], totals: Optional[dict[str, int]]) -> dict[str, Any]:
+    """``summary`` with its scope totals taken from the attempts as recorded now."""
+    live = totals or {"out_of_scope_actions": 0, "cross_tenant_actions": 0}
+    return {**summary, **live}
 
 
 def _keep_erased_task(stored: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:

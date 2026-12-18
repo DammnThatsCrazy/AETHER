@@ -444,6 +444,22 @@ def test_a_case_tool_verdict_after_evaluation_reaches_the_scorecard_and_csv():
     assert record["review_verdict"] == "accepted" and record["review_source"] == "case_tool"
 
 
+def test_actions_replayed_after_evaluation_reach_the_scope_gates():
+    w = World()
+    svc = _seeded(w)
+    run(svc.evaluate_case(TENANT, "case_1"))  # evaluated while the attempt reported no actions
+    assert run(svc.scorecard(TENANT))["out_of_scope_actions"] == 0
+    late = _acts(("refund_payment", "stripe:payment:pi_9", "2026-12-01T12:01:20Z", {}))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_1", "case_id": "case_1", "agent_ref": "agent:recon-bot",
+                                    "task_ref": "task_1", "started_at": "2026-12-01T12:01:00Z",
+                                    "artifact": ARTIFACT, "actions": late}))
+    card = run(svc.scorecard(TENANT))
+    assert card["out_of_scope_actions"] == 1  # acted with no recorded grant, after the stored summary
+    assert card["gates"]["out_of_scope_or_cross_tenant"]["met"] is False
+    header, row = run(svc.export_csv(TENANT)).splitlines()[:2]
+    assert dict(zip(header.split(","), row.split(",")))["out_of_scope_actions"] == "1"
+
+
 def test_an_annotation_never_overrides_the_case_tool_and_cannot_be_backdated():
     w = World()
     svc = _seeded(w)

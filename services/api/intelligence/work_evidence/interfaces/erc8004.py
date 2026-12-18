@@ -33,7 +33,13 @@ def map_registration(reg: Mapping[str, Any]) -> dict[str, Any]:
             "grade": "declared"}
 
 
-def map_feedback(chain: str, registry: str, agent_id: str, rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+def map_feedback(chain: str, registry: str, agent_id: str, rows: list[Mapping[str, Any]], *,
+                 identity_registry: str | None = None) -> dict[str, Any]:
+    """Feedback from ``registry`` (the reputation registry) about the agent ``identity_registry`` names.
+
+    The agent reference is the identity registration's (``erc8004:<chain>:<identity registry>:<id>``),
+    so feedback joins the agent it is about; the reputation registry stays in ``source``.
+    """
     by_client: dict[str, list[int]] = {}
     for row in rows:
         score = int(row["score"])
@@ -41,7 +47,7 @@ def map_feedback(chain: str, registry: str, agent_id: str, rows: list[Mapping[st
             raise ValueError("feedback score must be 0-100")
         by_client.setdefault(_address(row["client"], "client"), []).append(score)
     scores = [s for v in by_client.values() for s in v]
-    return {"source": f"erc8004:{chain}:{registry}", "agent_ref": f"erc8004:{chain}:{registry}:{agent_id}",
+    return {"source": f"erc8004:{chain}:{registry}", "agent_ref": f"erc8004:{chain}:{identity_registry or registry}:{agent_id}",
             "kind": "source_qualified_signal", "feedback_count": len(scores), "clients": len(by_client),
             "mean_score_as_reported": round(sum(scores) / len(scores), 2) if scores else None,
             "aether_score": None, "grade": "provider_reported"}
@@ -55,7 +61,8 @@ def map_record(payload: Mapping[str, Any], *, include_content: bool = False) -> 
     signal = None
     if isinstance(payload.get("feedback"), list):
         registry = _address(payload.get("reputationRegistry"), "reputationRegistry")
-        signal = map_feedback(identity["chain"], registry, identity["agent_id"], payload["feedback"])
+        signal = map_feedback(identity["chain"], registry, identity["agent_id"], payload["feedback"],
+                              identity_registry=identity["registry"])
     validations = [{"validator": _address(v["validator"], "validator"), "response": int(v["response"]),
                     "kind": "validator_claim"} for v in payload.get("validations") or [] if isinstance(v, Mapping)]
     return {"identity": identity, "reputation": signal, "validations": validations}
