@@ -380,28 +380,51 @@ class WorkEvidenceService:
         if not wallets:
             raise Refused("wallets_required")
         mine, foreign = owned(batch.tasks, wallets)
-        stored = duplicates = invalid = 0
+        stored = duplicates = invalid = stale = 0
         for raw in mine:
             try:
                 record = normalize_task(raw, fetched_at=batch.fetched_at, label=batch.label, fixture=batch.fixture)
             except AgencError:
                 invalid += 1
                 continue
+            outcome = await self._store_task(tenant_id, record, chain_checks=chain_checks)
+            stored += outcome == "stored"
+            duplicates += outcome == "duplicate"
+            stale += outcome == "stale"
+        return {"source": "agenc", "fixture": batch.fixture, "stored": stored, "duplicates": duplicates,
+                "stale": stale, "skipped_other_creators": foreign, "invalid": invalid}
+
+    async def _store_task(self, tenant_id: str, record: dict[str, Any], *, chain_checks: bool) -> str:
+        """Store one snapshot unless it is a duplicate or older than the stored one; compare-and-swap."""
+        corroborated: Optional[dict[str, Any]] = None
+        for _ in range(20):
             current = await self.marketplace.get(tenant_id, record["task_ref"])
+            if current and instant_key(record.get("source_updated_at")) < instant_key(current.get("source_updated_at")):
+                return "stale"  # an older indexer snapshot never rolls back newer task evidence
             if current and current.get("event_key") == record["event_key"] and \
                     (current.get("receipt") or {}).get("verification") != "claimed":
-                duplicates += 1
-                continue
-            record = await corroborate(tenant_id, record, chain_checks=chain_checks, verify=self.verify)
+                return "duplicate"
+            if corroborated is None:
+                corroborated = await corroborate(tenant_id, record, chain_checks=chain_checks, verify=self.verify)
+            row = corroborated
             if current and current.get("subject_erased"):
-                record = _keep_erased_task(current, record)
-            if current and current.get("event_key") == record["event_key"] and current.get("receipt") == record["receipt"]:
-                duplicates += 1
+                row = _keep_erased_task(current, row)
+            if current and current.get("event_key") == row["event_key"] and current.get("receipt") == row["receipt"]:
+                return "duplicate"
+            if current is None:
+                if await self.marketplace.insert_if_absent(record["task_ref"],
+                                                           {**row, "recorded_at": now_iso(), "row_version": 1},
+                                                           tenant_id):
+                    return "stored"
                 continue
-            await self.marketplace.put(tenant_id, record["task_ref"], {**record, "recorded_at": now_iso()})
-            stored += 1
-        return {"source": "agenc", "fixture": batch.fixture, "stored": stored, "duplicates": duplicates,
-                "skipped_other_creators": foreign, "invalid": invalid}
+            version = current.get("row_version")
+            guard = ({"row_version": version} if version is not None
+                     else {"updated_at": current["updated_at"]} if current.get("updated_at") else {})
+            if await self.marketplace.replace_if_matches(
+                    record["task_ref"], {**row, "recorded_at": now_iso(), "row_version": int(version or 0) + 1},
+                    tenant_id, guard):
+                return "stored"
+        raise Refused("task_contended", {"task_ref": record["task_ref"]})
 
     async def marketplace_tasks(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         rows = await self.marketplace.list(tenant_id, limit=limit)

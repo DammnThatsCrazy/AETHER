@@ -826,3 +826,17 @@ def test_the_reporting_window_sees_cases_beyond_one_page(monkeypatch):
     card = run(svc.scorecard(TENANT, since="2026-01-01T00:00:00Z", until="2026-02-01T00:00:00Z"))
     assert card["denominators"]["eligible"] == 1
     assert len(run(svc.export_csv(TENANT)).strip().splitlines()) == 7  # header + every case
+
+
+def test_a_refund_links_only_its_own_providers_charge():
+    ledger = CommerceOrderPaymentLedger(MemoryStore())
+    run(_seed_ledger(ledger, "shop:1001", payments=(("p1", "100.00", "USD", "completed"),)))
+    run(ledger.record_adjustment(TENANT, commerce_order_ref="shop:1001", provider="paypal", adjustment_id="r1",
+                                 reverses_payment_id="p1", amount="100.00", currency="USD",
+                                 occurred_at="2026-12-01T11:00:00Z"))
+    reasons, _ = packet.derive_reasons(run(ledger.get(TENANT, "shop:1001")))
+    assert "refund_links_charge" not in reasons
+    run(ledger.record_adjustment(TENANT, commerce_order_ref="shop:1001", provider="stripe", adjustment_id="r2",
+                                 reverses_payment_id="p1", amount="100.00", currency="USD",
+                                 occurred_at="2026-12-01T11:05:00Z"))
+    assert "refund_links_charge" in packet.derive_reasons(run(ledger.get(TENANT, "shop:1001")))[0]

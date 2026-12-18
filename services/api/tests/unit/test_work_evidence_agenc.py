@@ -55,7 +55,7 @@ def test_demo_fixture_shows_matched_missing_unknown_and_degraded_receipts():
     chain = Chain()
     svc = _service(chain)
     result = run(svc.sync_agenc(TENANT, agenc.fixture_source(), wallets=[CREATOR], chain_checks=True))
-    assert result == {"source": "agenc", "fixture": True, "stored": 4, "duplicates": 0,
+    assert result == {"source": "agenc", "fixture": True, "stored": 4, "duplicates": 0, "stale": 0,
                       "skipped_other_creators": 1, "invalid": 0}
     tasks = _by_id(run(svc.marketplace_tasks(TENANT)))
     matched = tasks["task-matched"]
@@ -245,3 +245,17 @@ def test_a_resync_after_erasure_does_not_restore_the_wallets():
     assert task["receipt"]["verification"] == "claimed"
     assert task["task_creator"] == ERASED_REF and task["settlement"]["payer"] == ERASED_REF
     assert task["subject_erased"] is True
+
+
+def test_an_older_snapshot_never_rolls_back_newer_task_evidence():
+    tasks = copy.deepcopy(agenc.fixture_source().tasks)
+    newer = tasks[0]
+    older = {**copy.deepcopy(newer), "status": "working", "settlement": None,
+             "updated_at": "2020-01-01T00:00:00Z"}
+    svc = _service()
+    run(svc.sync_agenc(TENANT, _batch([newer]), wallets=[CREATOR], chain_checks=False))
+    before = _by_id(run(svc.marketplace_tasks(TENANT)))[newer["task_id"]]
+    result = run(svc.sync_agenc(TENANT, _batch([older]), wallets=[CREATOR], chain_checks=False))
+    assert result["stale"] == 1 and result["stored"] == 0
+    after = _by_id(run(svc.marketplace_tasks(TENANT)))[newer["task_id"]]
+    assert after["status"] == before["status"] and after["receipt"] == before["receipt"]

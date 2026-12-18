@@ -61,7 +61,7 @@ router = APIRouter(tags=["work-evidence"])
 
 _STATUS = {"case_not_found": 404, "attempt_not_found": 404, "grant_not_found": 404, "not_entitled": 403,
            "annotation_needs_named_user": 403, "signing_unavailable": 503, "monthly_case_allowance_exceeded": 409,
-           "attempt_conflict": 409, "grant_conflict": 409, "cost_conflict": 409, "case_contended": 409, "attempt_contended": 409, "grant_contended": 409,
+           "attempt_conflict": 409, "grant_conflict": 409, "cost_conflict": 409, "case_contended": 409, "attempt_contended": 409, "grant_contended": 409, "task_contended": 409,
            "artifact_digest_mismatch": 409, "unknown_case_revision": 422, "no_attempts": 422}
 
 

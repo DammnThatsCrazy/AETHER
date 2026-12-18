@@ -70,9 +70,11 @@ def derive_reasons(ledger: Optional[Mapping[str, Any]]) -> tuple[list[str], list
             reasons.append("amount_differs")
         if len(completed) > 1:
             reasons.append("two_charges_one_order")
-    ids = {p.get("providerPaymentId") for p in payments}
+    # Payment ids are namespaced by provider: a refund links only its own provider's charge.
+    ids = {(str(p.get("provider") or "").lower(), p.get("providerPaymentId")) for p in payments}
     for adj in (ledger.get("adjustments") or {}).values():
-        if isinstance(adj, dict) and adj.get("adjustmentType") == "refund" and adj.get("reversesPaymentId") in ids:
+        if isinstance(adj, dict) and adj.get("adjustmentType") == "refund" and \
+                (str(adj.get("provider") or "").lower(), adj.get("reversesPaymentId")) in ids:
             reasons.append("refund_links_charge")
             break
     return list(dict.fromkeys(reasons)), contradictions
