@@ -126,8 +126,10 @@ export function createAccessMcpServer(
   // WO-13 agent attribution reads need only `read`; they never write, so the
   // read-only delegated OAuth scope gets them too.
   registerAttributionTools(server, accessEnv);
-  // WO-15 agent communication metadata reads: read-only, never a body.
-  registerCommunicationTools(server, accessEnv);
+  // WO-15 agent communication metadata reads: read-only, never a body. The
+  // API authorizes them with agent_behavior, which the read-only delegated
+  // OAuth scope never carries; advertise them only to API key and session callers.
+  if (!accessEnv.AETHER_MCP_OAUTH_TOKEN) registerCommunicationTools(server, accessEnv);
   // The delegated MCP OAuth token carries a read-only scope. Do not even
   // advertise continuation state tools to that caller; API key and human
   // session callers still receive server-side read/write permission checks.

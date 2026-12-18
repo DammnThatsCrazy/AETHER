@@ -75,7 +75,13 @@ import {
 // ``required_server_permission`` declares the permission the owning API checks
 // (default ``read``); it is documentation of that check, never a grant.
 export const DEFAULT_SERVER_PERMISSION = 'read';
-export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage']);
+export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage', 'agent_behavior']);
+
+// Delegated MCP OAuth tokens carry only ``read``. Operations needing anything
+// more are never offered to that caller: the API would always refuse them.
+export function isDelegatedOAuth(env = process.env) {
+  return Boolean(env?.AETHER_MCP_OAUTH_TOKEN);
+}
 
 const agentRef = z.string().trim().min(1).max(256);
 
@@ -352,6 +358,8 @@ const definitions = [
     description: 'List observed agent ↔ agent messages (WO-15) by run, sender, channel or transport: metadata, decode state and language, never the body. Read-only.',
     api: 'GET /v1/agent-communications/observations',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications list',
     mcp: 'agent_communications_list',
     input: communicationObservationsInput,
@@ -362,6 +370,8 @@ const definitions = [
     description: 'Read one observed agent message\'s metadata record, never the body. Read-only.',
     api: 'GET /v1/agent-communications/observations/{observation_id}',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications get',
     mcp: 'agent_communication_get',
     input: communicationObservationInput,
@@ -372,6 +382,8 @@ const definitions = [
     description: 'Read the Communication 360 detail of one agent message: resolved ends, layers, structural fingerprint and interpretations, without the body or translation. Read-only.',
     api: 'GET /v1/agent-communications/observations/{observation_id}/detail',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications message',
     mcp: 'agent_communication_message',
     input: communicationObservationInput,
@@ -382,6 +394,8 @@ const definitions = [
     description: 'Read the Agent 360 communication view for one canonical Agent: peers, channels, decode states, tool calls, contact assessments and swarms. Read-only.',
     api: 'GET /v1/agent-communications/agents/{agent_entity_id}/contacts',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications contacts',
     mcp: 'agent_communication_contacts',
     input: communicationContactsInput,
@@ -392,6 +406,8 @@ const definitions = [
     description: 'Read the Execution 360 communication view for one run: messages and tool calls in event-time order. Read-only.',
     api: 'GET /v1/agent-communications/runs/{run_id}',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications run',
     mcp: 'agent_communication_run',
     input: communicationRunInput,
@@ -402,6 +418,8 @@ const definitions = [
     description: 'Read the latest structural communication analysis: run trees, swarms, payload clusters and dark channels, as labelled interpretations. Running an analysis is not offered here.',
     api: 'GET /v1/agent-communications/analysis',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications analysis',
     mcp: 'agent_communication_analysis',
     input: communicationAnalysisInput,
@@ -412,6 +430,8 @@ const definitions = [
     description: 'List agent communication interpretations with method, confidence, evidence refs and review state. Reviewing is not offered here.',
     api: 'GET /v1/agent-communications/interpretations',
     owner: 'agent_communication',
+    // services/api/shared/agent_communication/contracts.py METADATA_PERMISSION
+    required_server_permission: 'agent_behavior',
     cli: 'aether communications interpretations',
     mcp: 'agent_communication_interpretations',
     input: communicationInterpretationsInput,
