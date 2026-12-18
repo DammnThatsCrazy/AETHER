@@ -191,35 +191,18 @@ async def list_campaigns(
     Offset-based pagination is no longer supported to avoid deep-scan performance issues.
     """
     tenant = request.state.tenant
-    filters: dict[str, Any] = {"tenant_id": tenant.tenant_id}
-    if status:
-        filters["status"] = status
-    if channel:
-        filters["channel"] = channel
-
-    # Keyset: if cursor provided, fetch only campaigns created after cursor timestamp
-    # cursor is an ISO datetime string (created_at of last item on previous page)
-    offset = 0  # always 0 — cursor replaces offset
-    # Canonical registry campaigns only (legacy rows are migrated, not read).
-    registry_rows = [
-        _registry_view(row)
-        # The channel predicate is part of the query, before its limit, so a
-        # filtered list reaches matching campaigns beyond the newest rows.
-        for row in await _registry_repo.list_campaigns(
-            tenant.tenant_id, status=status, channel=channel or None, limit=limit + 500
-        )
-    ]
-    rows = registry_rows
-    if cursor:
-        try:
-            datetime.fromisoformat(cursor.replace("Z", "+00:00"))
-            rows = [r for r in rows if str(r.get("created_at") or "") > cursor]
-        except (ValueError, TypeError):
-            pass
-    rows.sort(key=lambda r: str(r.get("created_at") or ""))
-    campaigns = rows[:limit]
-
-    next_cursor = campaigns[-1].get("created_at") if len(campaigns) == limit else None
+    scope = _campaign_cursor_scope(tenant.tenant_id, status, channel)
+    after = _decode_campaign_cursor(cursor, scope) if cursor else None
+    # Keyset on (created_at, campaign_id) in the query itself: the page is
+    # exact at any depth and equal timestamps never skip or repeat a row.
+    rows = await _registry_repo.list_campaigns(
+        tenant.tenant_id, status=status, channel=channel or None,
+        limit=limit + 1, after=after, ascending=True,
+    )
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    campaigns = [_registry_view(row) for row in page]
+    next_cursor = _encode_campaign_cursor(page[-1], scope) if has_more and page else None
     return {
         "data": campaigns,
         "pagination": {
@@ -228,6 +211,48 @@ async def list_campaigns(
             "has_more": next_cursor is not None,
         },
     }
+
+
+def _campaign_cursor_scope(tenant_id: str, status: Optional[str], channel: Optional[str]) -> str:
+    import hashlib
+
+    return hashlib.sha256(f"{tenant_id}|{status or ''}|{channel or ''}".encode()).hexdigest()[:16]
+
+
+def _encode_campaign_cursor(row: dict[str, Any], scope: str) -> str:
+    import base64
+
+    created = row.get("created_at")
+    created_iso = created.isoformat() if isinstance(created, datetime) else str(created or "")
+    payload = json.dumps({"c": created_iso, "i": str(row.get("campaign_id")), "f": scope}, separators=(",", ":"))
+    return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
+
+
+def _decode_campaign_cursor(cursor: str, scope: str) -> tuple[datetime, str]:
+    """Return the keyset position, or refuse a cursor from another scope.
+
+    A bare ISO timestamp (the previous cursor format) is still accepted as a
+    position before every campaign created at that instant.
+    """
+    import base64
+
+    try:
+        legacy = datetime.fromisoformat(cursor.replace("Z", "+00:00"))
+    except ValueError:
+        legacy = None
+    if legacy is not None:
+        return (legacy if legacy.tzinfo else legacy.replace(tzinfo=timezone.utc), "")
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
+        created = datetime.fromisoformat(str(payload["c"]).replace("Z", "+00:00"))
+        position = (created if created.tzinfo else created.replace(tzinfo=timezone.utc), str(payload["i"]))
+        matches = payload.get("f") == scope
+    except (ValueError, KeyError, TypeError):
+        raise BadRequestError("invalid_cursor: the cursor is malformed")
+    if not matches:
+        raise BadRequestError("invalid_cursor: the cursor belongs to a different tenant or filter set")
+    return position
 
 
 @router.post("")
