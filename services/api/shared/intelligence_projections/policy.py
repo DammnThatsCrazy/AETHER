@@ -31,6 +31,11 @@ AGENT_COMMUNICATION_READ_SCOPES = frozenset({
     ("communications360", "agent"), ("communications360", "message"),
 })
 
+#: (surface, subject kind) pairs whose frames may attach work evidence (WO-17).
+WORK_EVIDENCE_READ_SCOPES = frozenset({
+    ("agent360", "agent"), ("execution360", "execution"), ("execution360", "workflow_run"),
+})
+
 
 # Authority references are intentionally mapped in code rather than guessed
 # from caller-controlled purpose strings. A new catalog reference must receive
@@ -219,6 +224,34 @@ class RequestAccessPolicyEvaluator:
         return Experience360PolicyDisposition(
             state="allowed" if allowed else "denied",
             policyIds=[f"tenant_permission:{METADATA_PERMISSION}"],
+            reasonCodes=["access_granted" if allowed else "access_denied"],
+            evaluatedAt=_utc_now_iso(),
+        )
+
+    async def evaluate_work_evidence_read(
+        self, frame_request: Experience360FrameRequest
+    ) -> Experience360PolicyDisposition:
+        """Server-derived ``work_evidence`` read decision (WO-17).
+
+        Parity with the ``/v1/work-evidence`` reads: the caller must hold
+        ``analytics`` on the frame's own tenant. Agent and Execution 360 attach
+        work evidence only under this decision; the frame body cannot supply it.
+        """
+        actor = tenant_actor(self._request)
+        if actor.tenant_id != frame_request.tenantId or (
+                frame_request.surfaceId, frame_request.subject.kind) not in WORK_EVIDENCE_READ_SCOPES:
+            raise ValueError("work evidence policy scope mismatch")
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        has_permission = getattr(tenant, "has_permission", None)
+        allowed = bool(
+            tenant is not None
+            and str(getattr(tenant, "tenant_id", "")) == frame_request.tenantId
+            and callable(has_permission)
+            and has_permission("analytics")
+        )
+        return Experience360PolicyDisposition(
+            state="allowed" if allowed else "denied",
+            policyIds=["tenant_permission:analytics"],
             reasonCodes=["access_granted" if allowed else "access_denied"],
             evaluatedAt=_utc_now_iso(),
         )

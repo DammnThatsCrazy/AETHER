@@ -27,6 +27,7 @@ def test_backend_unit_and_seeded_journeys_have_pr_lane_owners():
     roots = ownership.owned_roots()
     assert "services/api/tests/unit" in roots
     assert "tests/unit/experience360" in roots
+    assert "services/api/tests/agent_correlation" in roots
 
 
 def test_the_repository_matches_its_baseline():

@@ -507,6 +507,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "work-evidence",
+      "aether_route": "/work-evidence",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "syndicates",
       "aether_route": "/syndicates",
       "tenant_parity_required": true,

@@ -22,6 +22,8 @@ interface RequestOptions {
   readonly headers?: Record<string, string> | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly timeout?: number | undefined;
+  /** 'text' returns the raw body (CSV and other downloads) validated by the schema as a string. */
+  readonly responseType?: 'json' | 'text' | undefined;
 }
 
 let requestCounter = 0;
@@ -119,7 +121,7 @@ async function request<T>(
 
     log.info(`[REST] ${method} ${path} -> ${response.status} (${duration}ms)`, { correlationId });
 
-    const json: unknown = await response.json();
+    const json: unknown = options?.responseType === 'text' ? await response.text() : await response.json();
     const parsed = schema.safeParse(json);
 
     if (!parsed.success) {

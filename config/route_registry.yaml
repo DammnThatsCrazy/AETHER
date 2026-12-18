@@ -165,6 +165,9 @@ known_prefixes:
   # WO-16 AI visibility (FEATURE_AI_VISIBILITY): reads need analytics, edits
   # write, source credentials admin; probe runs also FEATURE_AI_VISIBILITY_PROBES.
   - /v1/ai-visibility
+  # WO-17 work evidence (FEATURE_WORK_EVIDENCE): reads need analytics, case,
+  # grant, attempt and cost records write, reviewer annotations write.
+  - /v1/work-evidence
   - /v1/analytics
   - /v1/assets
   - /v1/attribution

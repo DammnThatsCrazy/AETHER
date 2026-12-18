@@ -109,3 +109,19 @@ def test_capabilities_ai_visibility_flags_mirror_settings(client, monkeypatch, e
     flags = _get_feature_flags(client)
     assert flags["ai_visibility_enabled"] is enabled
     assert flags["ai_visibility_probes_enabled"] is expect_probes
+
+
+@pytest.mark.parametrize(
+    ("enabled", "marketplace", "expect_marketplace"),
+    [(False, True, False), (True, False, False), (True, True, True)],
+)
+def test_capabilities_work_evidence_flags_mirror_settings(client, monkeypatch, enabled, marketplace,
+                                                          expect_marketplace):
+    from dataclasses import replace
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "work_evidence",
+                        replace(settings.work_evidence, enabled=enabled, marketplace_enabled=marketplace))
+    flags = _get_feature_flags(client)
+    assert flags["work_evidence_enabled"] is enabled
+    assert flags["work_evidence_marketplace_enabled"] is expect_marketplace

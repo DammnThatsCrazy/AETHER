@@ -24,7 +24,7 @@ source_hashes:
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/value/x402/routes.py": "sha256:66e7776f519b954f6202966ec0091cc5e97e20808701f819b901a22cc46e01b3"
   "services/api/value/x402/settlement_observer.py": "sha256:46522979888495ad174b1dae683766579b6376561b456c0c2138fd43316f7a1d"
-  "services/api/value/x402/verification.py": "sha256:61d0ae47bd75ad4b8c1285d75a42501e381149502b8a0db44d79c34963b03757"
+  "services/api/value/x402/verification.py": "sha256:64a88f43f33353a99226eeb22a7961cba7ecbddf9296bbebc5c8fb36eca3dad8"
 ---
 
 # Agentic Commerce — Control Plane (Retired)

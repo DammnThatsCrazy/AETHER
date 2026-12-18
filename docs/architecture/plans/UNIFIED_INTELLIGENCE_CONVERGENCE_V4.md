@@ -81,6 +81,7 @@ Status: **done** (landed and tested on `development`), **partial**, **open**,
 | WO-14 | Repository presentation: README as the front door, root files trimmed to entry points and tool configuration | Release authority | P2 | open — after WO-08, before credentials. The root layout already matches the target on `main` (38 entries, enforced by the root layout validator); remaining work is presentation: a short README (product, honest status, repository map, one quick start, links), moving long-form root guides (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `RELEASES.md`) under `docs/` with root links if their consumers allow, and checking the repo-truth map against the tree. Both lockfiles stay until the npm/pnpm workflows are unified (a build migration, not a cosmetic change) |
 | WO-15 | Tenant surfaces and agent communication: surface context and identity across surfaces; agent ↔ agent messages, opaque payloads, translation and structural analysis | Ingestion / identity / Agent, Execution and Communication 360 / graph | P0 | done in CI — merged to `development` through PR 918 on 2026-12-12 (steps 1–4: contracts, the tenant surface foundation, the communication workstreams 3.1–3.8, and the seeded acceptance journey with Access Kit reads). Round 14 (graph motifs exclude communication edges and shared-resource vertices; monotonic claim stamps) lands with WO-16 on PR 919. The design-partner run happens in the staging pass, together with the WO-13 live chains |
 | WO-16 | AI visibility (answer engine optimisation): how answer engines describe and recommend a tenant, why, and the fixes that would change it; Aether is tenant zero | Intelligence / Visibility 360 / AX harness | P1 | built in CI on draft PR 919 (`development-next` → `development`). Measurement probes are a governed class under [ADR-013](../decisions/ADR-013-measurement-probes.md). Built: contracts, question sets with consented mining, probes (entitled, capped, metered, dry-run estimate), scoring and share of voice, citations and wrong-claim tracing, site and crawler checks, read-only sources (Search Console, Bing, GA4, PostHog, Ahrefs, Semrush, DataForSEO, SerpAPI), AI referrals, drafted fixes with verification, the coding-agent harness, the scheduler, the DSR plane and the Visibility 360 page. Flags on in staging, off in production. See [the WO-16 plan](AI_VISIBILITY_PHASES.md) |
+| WO-17 | Work evidence for the agent labor market: who authorized a piece of agent work, which agent did it, what it cost, how it was checked and accepted, and what followed; first workflow is commerce payment exceptions (Shopify / Stripe) | Intelligence / Case Evidence / Agent and Execution 360 | P1 | in progress on `development-next`, stacked after PR 919. Roles pinned by [ADR-014](../decisions/ADR-014-work-evidence.md) under ADR-012 (the tenant's systems execute, approve and pay; Aether observes, verifies and assesses). Built: contracts and vocabulary, evidence packets graded against the exact-reference order and payment ledger, evaluator and after-the-fact scope checks, case-tool handling time, the pilot scorecard, JSON + digest, signed-summary and CSV exports, entitlement and once-per-revision metering, the DSR plane and the Case Evidence page. Also built: the seeded journey for all three exception classes, Agent 360 and Execution 360 work-evidence views with their panels, the AgenC read connector with Solana corroboration through the tenant's or operator's RPC, and map-only OTel GenAI / x402 V2 / A2A / ERC-8004 adapters. Next: the review and bug-fix round, then the disposition; Value 360 follows its native provider. Plan: [WORK_EVIDENCE_PHASES](WORK_EVIDENCE_PHASES.md) |
 
 ### What's next, in order (2026-12-17)
 
@@ -95,6 +96,11 @@ once, at item 5.
    `make verification-disposition BASE=origin/development EXECUTE=1` passes.
 4. **Merge PR 919.** Gate: the PR is marked ready, the single `ci / verdict`
    is green and review comments are resolved.
+4a. **WO-17 on a new draft PR** (`development-next` → `development`), stacked
+   on the merged PR 919: the remaining slices, a review and bug-fix round, then
+   the disposition. Gate: the same as item 4. WO-17 flags are on in staging and
+   off in production; promotion is planned with the staging pass and needs the
+   user's approval.
 5. **Credentials and staging access.** Gate: the user approves each staging
    step. Staging flag changes also need user approval.
 6. **The staging pass**, as one promotion:
@@ -103,6 +109,8 @@ once, at item 5.
    - WO-15 on a design partner;
    - WO-16 tenant zero (Aether) with live engines, after approval to start
      staging runs;
+   - the WO-17 payment-exception pilot on a design partner (Stripe test mode)
+     and the AgenC read connector against a devnet RPC;
    - WO-02 parity evidence;
    - the WO-05 real-device run;
    - the WO-12 representative scenarios;

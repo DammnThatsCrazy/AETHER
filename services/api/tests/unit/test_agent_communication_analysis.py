@@ -940,15 +940,16 @@ def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():
         frame = SimpleNamespace(baseline={"agent_peer_pairs": [f"known{i}|peer{i}" for i in range(n)]})
         messages = [(T0, f"fresh{i}", f"other{i}", {}) for i in range(n)]
         best, out = None, None
-        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
+        for _ in range(5):  # best of five keeps scheduler noise out of the ratio
             start = time.perf_counter()
             out, _learned = det._new_peers(frame, messages)
             took = time.perf_counter() - start
             best = took if best is None else min(best, took)
         return best, out
 
-    small, out = timed(1_000)
-    large, _ = timed(8_000)
+    # Sizes large enough that the small run is not a few milliseconds of noise.
+    small, out = timed(2_000)
+    large, _ = timed(16_000)
     assert out == []
     assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
 

@@ -160,6 +160,7 @@ FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
 AI_VISIBILITY_COMPONENT = "ai_visibility_records"
+WORK_EVIDENCE_COMPONENT = "work_evidence_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
 SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
@@ -2121,6 +2122,33 @@ async def erase_ai_visibility_plane(subject: ErasureSubject) -> dict[str, Receip
     return {AI_VISIBILITY_COMPONENT: Receipt(records_impacted=removed, policy_decision_id="ai_visibility_source_refs")}
 
 
+async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Replace the subject as reviewer, requester, sponsor, actor or grantor in work evidence.
+
+    Cases, verdicts, events and grants stay countable for the tenant's
+    scorecard; who made them does not survive, and a verdict's note goes with
+    its reviewer. An active legal hold for any subject ref on any table the
+    plane rewrites skips the whole plane.
+    """
+    from intelligence.work_evidence.store import erase_subject_refs, held_tables
+    from shared.storage.lifecycle import StorageLifecycle
+
+    # Work-evidence writers name a signed-in person as ``user:<id>`` (an annotating reviewer,
+    # a disclosure's authorizer), so the subject's user id is matched in that form as well.
+    refs = sorted(set(subject.refs) | {f"user:{subject.user_id}"} if subject.user_id else set(subject.refs))
+    lifecycle = StorageLifecycle()
+    for resource_type, ref in itertools.product(held_tables(), refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, resource_type, ref)
+        if hold is not None:
+            return {WORK_EVIDENCE_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    changed = await erase_subject_refs(subject.tenant_id, refs)
+    return {WORK_EVIDENCE_COMPONENT: Receipt(records_impacted=changed, policy_decision_id="work_evidence_subject_refs")}
+
+
 async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Risk assessments and signals (every source), recommendations with their
     feedback, outcomes, fraud and fleet hypotheses, exploration snapshots and
@@ -2335,6 +2363,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
     ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
     ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
+    ("work_evidence", (WORK_EVIDENCE_COMPONENT,), erase_work_evidence_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
     (
         "activity_session_episodes",

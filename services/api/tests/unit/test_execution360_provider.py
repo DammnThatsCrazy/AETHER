@@ -5319,3 +5319,44 @@ async def test_a_windowed_execution_view_attaches_only_communication_inside_the_
     empty = next(s for s in november.sections if s.id == "interactions").content.get("agentToAgent")
     assert empty is None or not empty.get("steps")
     assert not [c for c in november.claims if c.kind == "agent_communication_observed"]
+
+
+async def test_execution_subject_carries_work_evidence_only_under_the_analytics_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WO-17: interactions.workEvidence lists attempts whose task_ref is the run, gated like the REST reads."""
+    from intelligence.work_evidence import projection as work_evidence
+    from intelligence.work_evidence.store import AttemptRepository
+    from repositories import repos
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setattr(work_evidence, "_enabled", lambda: True)
+    repos.reset_in_memory_stores()
+    await AttemptRepository().put(TENANT, "att-1", {
+        "attempt_id": "att-1", "agent_ref": "agent:recon", "case_id": "case-1", "case_revision": 1,
+        "task_ref": "exec-1", "started_at": "2026-12-01T10:00:00Z", "state": "finished", "actions": []})
+    request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"))
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+    plain = await _context(request)
+    authorized = plain.model_copy(update={"experience360ReadAuthorizations": [ProjectionReadAuthorization(
+        tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+        sourceSlotId="work_evidence", consumerProjectionId="execution360",
+        targetProjectionId="execution360", capabilityKey="work_evidence", policyState="allowed",
+        policyIds=["tenant_permission:analytics"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
+    try:
+        denied = await Execution360Provider(source).project(request, plain)
+        on = await Execution360Provider(source).project(request, authorized)
+    finally:
+        repos.reset_in_memory_stores()
+    hidden = next(section for section in denied.sections if section.id == "interactions")
+    assert hidden.content["workEvidence"]["state"] == "suppressed" and not hidden.content["workEvidence"]["attempts"]
+    shown = next(section for section in on.sections if section.id == "interactions").content["workEvidence"]
+    assert shown["state"] == "available" and [a["attemptId"] for a in shown["attempts"]] == ["att-1"]
