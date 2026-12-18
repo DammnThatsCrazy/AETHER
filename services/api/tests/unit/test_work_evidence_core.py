@@ -255,7 +255,7 @@ def test_reopened_cases_add_their_second_stretch_and_missing_stamps_are_unknown(
 
 def test_scorecard_shows_denominators_and_waits_for_a_minimum_sample():
     cases = [{"case_id": f"c{i}", "attempts": 1, "review_verdict": "accepted" if i % 5 else "returned",
-              "active_minutes": 6.0, "coverage": {"required": 3, "present": 3}} for i in range(10)]
+              "active_minutes": 6.0, "timing_status": "measured", "coverage": {"required": 3, "present": 3}} for i in range(10)]
     s = scorecard.scorecard(cases, baseline_minutes=[10.0, 12.0, 10.0],
                             costs=[{"case_id": "c1", "kind": "model", "asset": "USD", "amount": "0.40",
                                     "stage": "incurred"},
@@ -803,3 +803,26 @@ def test_erasure_rescrubs_a_row_that_changed_under_it():
     assert run(store_mod._scrub_row(repo, TENANT, "case_1", row, ("sponsor_ref", "requester_ref"), {requester}))
     final = run(repo.get(TENANT, "case_1"))
     assert final["requester_ref"] == ERASED_REF and final["cost_cap"] == "5"
+
+
+def test_an_unfinished_handling_time_is_not_compared_with_the_baseline():
+    closed = [{"case_id": f"c{i}", "attempts": 1, "review_verdict": "accepted", "active_minutes": 10.0,
+               "timing_status": "measured"} for i in range(3)]
+    reopened = {"case_id": "c9", "attempts": 1, "review_verdict": "accepted", "active_minutes": 1.0,
+                "timing_status": "open"}
+    s = scorecard.scorecard([*closed, reopened], baseline_minutes=[20.0])
+    assert s["denominators"]["with_minutes"] == 3
+    assert s["median_active_minutes"]["reduction"] == 0.5
+
+
+def test_the_reporting_window_sees_cases_beyond_one_page(monkeypatch):
+    from intelligence.work_evidence import store as store_mod
+    monkeypatch.setattr(store_mod, "PAGE_SIZE", 2)
+    w = World()
+    svc = w.service()
+    run(svc.record_case(TENANT, {**CASE, "case_id": "jan", "opened_at": "2026-01-05T12:00:00Z"}))
+    for i in range(5):
+        run(svc.record_case(TENANT, {**CASE, "case_id": f"dec_{i}", "opened_at": f"2026-12-0{i + 1}T12:00:00Z"}))
+    card = run(svc.scorecard(TENANT, since="2026-01-01T00:00:00Z", until="2026-02-01T00:00:00Z"))
+    assert card["denominators"]["eligible"] == 1
+    assert len(run(svc.export_csv(TENANT)).strip().splitlines()) == 7  # header + every case

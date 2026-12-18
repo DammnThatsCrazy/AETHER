@@ -66,7 +66,10 @@ def scorecard(cases: Iterable[Mapping[str, Any]], *, costs: Iterable[Mapping[str
     returned = sum(1 for v in final if v == "returned")
     escalated = sum(1 for v in final if v == "escalated")
     reviewed = accepted + returned
-    minutes = [float(c["active_minutes"]) for c in attempted if c.get("active_minutes") is not None]
+    # Only closed handling intervals compare against the baseline; an open (reopened, unresolved) case
+    # has a partial total that would overstate the reduction.
+    minutes = [float(c["active_minutes"]) for c in attempted
+               if c.get("timing_status") == "measured" and c.get("active_minutes") is not None]
     base = [float(m) for m in baseline_minutes]
     required = sum(int((c.get("coverage") or {}).get("required") or 0) for c in attempted)
     present = sum(int((c.get("coverage") or {}).get("present") or 0) for c in attempted)

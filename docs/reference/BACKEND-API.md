@@ -52,7 +52,7 @@ source_hashes:
   "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
-  "services/api/intelligence/": "sha256:3828cee4600f3b92586121f27b23aad1d1210a54a1d668f2ba50e80b462a7981"
+  "services/api/intelligence/": "sha256:e0b07a7358d555a07339c90ea5a1659bace876fde09f64a49ecf4f00db80f837"
   "services/api/journeys/": "sha256:dd66af92208191e1c89c5fdcf22bfeb35fb3ea41c2d658780665039da5ab93cc"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
@@ -4985,7 +4985,9 @@ claim with a five-minute lease), so overlapping evaluations bill a revision
 once. A material change to
 a case drops its stored evaluation, so the scorecard and CSV never show one
 revision's result against another. Handling time comes only from
-case-tool timestamps and is `unknown` without them. A cost without a verified
+case-tool timestamps and is `unknown` without them; a case with an open
+interval (reopened and not yet paused or resolved) reports its partial total
+with `timing_status: open` and is left out of the baseline comparison until it closes. A cost without a verified
 receipt is graded `claimed`. In cost totals a settlement naming a
 `source_ref` replaces only the incurred items with that `source_ref`; one
 naming none settles its whole group (case, attempt, kind and asset). The
@@ -5026,7 +5028,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only; each attempt is judged against the correlation chain of its own `task_ref`, and an attempt with none has no observed provenance) with its `packet_digest`, and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
 | GET | `/v1/work-evidence/cases/{case_id}/export` | `analytics`. Canonical JSON export with digest |
 | GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case, with `review_verdict` and `review_source` as recorded now |
-| GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case, accuracy interval, with denominators; `insufficient_evidence` below the minimum sample |
+| GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case, accuracy interval, with denominators; `insufficient_evidence` below the minimum sample. The window filters the tenant's whole case history (paged, never capped before filtering), and the CSV export reads every case |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate/estimate` | `analytics`. Whether evaluating would meter (`would_meter`, and a `reason` when not: `no_attempts`, `already_metered`, `monthly_case_allowance_exceeded`), the month's usage and allowance |
 | POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`). `provider_refs` kinds are `order`, `payment` or `refund` (a charge or payment intent id is a `payment`); another kind is refused |
 | POST | `/v1/work-evidence/cases/{case_id}/events` | `write`. Case-tool timestamps (1–200 events) |

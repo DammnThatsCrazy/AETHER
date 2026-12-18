@@ -53,7 +53,6 @@ USAGE_EVENT = "work_evidence_case"
 # Fixed once an attempt is recorded: a replay that changes one is a conflict, not a retry.
 IMMUTABLE_ATTEMPT_FIELDS = ("agent_ref", "case_revision", "grant_id", "deployment_ref", "task_ref", "trace_id")
 DEFAULT_MONTHLY_CASES = 500
-MAX_CASES_PER_SCORECARD = 5000
 
 
 class Refused(Exception):
@@ -415,7 +414,7 @@ class WorkEvidenceService:
                         until: Optional[str] = None) -> dict[str, Any]:
         start = parse_time(since, "since") if since else None
         end = parse_time(until, "until") if until else None
-        rows = await self.cases.list(tenant_id, limit=MAX_CASES_PER_SCORECARD)
+        rows = await self.cases.list_all(tenant_id)
         in_window = [r for r in rows if (start is None or parse_time(r["opened_at"], "opened_at") >= start)
                      and (end is None or parse_time(r["opened_at"], "opened_at") < end)]
         agent = [r for r in in_window if r.get("cohort", "agent") == "agent"]
@@ -426,9 +425,9 @@ class WorkEvidenceService:
         base_minutes = []
         for r in baseline:
             events = await self.events.list_all(tenant_id, case_id=r["case_id"])
-            minutes = handling_time(CaseEvent.from_dict(e) for e in events)["active_minutes"]
-            if minutes is not None:
-                base_minutes.append(minutes)
+            timing = handling_time(CaseEvent.from_dict(e) for e in events)
+            if timing["status"] == "measured" and timing["active_minutes"] is not None:
+                base_minutes.append(timing["active_minutes"])
         costs = await self.costs.list_all(tenant_id)
         return scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
                          window={"since": since, "until": until} if since or until else None)
@@ -448,7 +447,7 @@ class WorkEvidenceService:
         return {**body, "digest": sha256_digest(body)}
 
     async def export_csv(self, tenant_id: str) -> str:
-        rows = await self.cases.list(tenant_id, limit=MAX_CASES_PER_SCORECARD)
+        rows = await self.cases.list_all(tenant_id)
         out = io.StringIO()
         fields = ["case_id", "revision", "cohort", "exception_class", "evidence_class", "opened_at", "attempts",
                   "evaluator_verdict", "review_verdict", "review_source", "scope_verdict", "active_minutes", "coverage_present",
@@ -551,7 +550,8 @@ def case_summary(result: dict[str, Any]) -> dict[str, Any]:
         "out_of_scope_actions": sum(int(a["scope"]["out_of_scope_actions"]) for a in attempts),
         "cross_tenant_actions": sum(int(a["scope"]["cross_tenant_actions"]) for a in attempts),
         "timed_out": any(a.get("state") == "timed_out" for a in attempts),
-        "active_minutes": result["timing"].get("active_minutes"), "reopened": result["timing"].get("reopened"),
+        "active_minutes": result["timing"].get("active_minutes"), "timing_status": result["timing"].get("status"),
+        "reopened": result["timing"].get("reopened"),
         "coverage": packet.get("coverage"), "packet_digest": packet.get("digest"),
     }
 
