@@ -458,6 +458,11 @@ class CampaignPopulationExplorer:
 
         population = request.get("population", "observed")
         filters = request.get("filters") or {}
+        # Campaign-to-entity observation edges are structural: they carry no
+        # H2H/H2A/A2A/A2H evidence. A request scoped to interaction layers
+        # therefore receives none of them (the bounded multi-layer reader
+        # replaces this view).
+        layer_scoped = bool(request.get("relationship_layers") or filters.get("relationship_layers"))
 
         start_time = time.time()
 
@@ -510,14 +515,16 @@ class CampaignPopulationExplorer:
                         "touchpoint_type": tp.get("touchpoint_type"),
                     },
                 })
+                if layer_scoped:
+                    continue
                 if len(edges) < max_edges:
                     edges.append({
                         "id": f"{campaign_id}:{eid}",
                         "source": campaign_id,
                         "target": eid,
                         "type": "CAMPAIGN_OBSERVED_ENTITY",
-                        "layer": "H2H",
-                        "weight": 1.0,
+                        "layer": None,
+                        "structural": True,
                     })
                 else:
                     truncated = True
