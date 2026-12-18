@@ -70,11 +70,11 @@ def test_demo_fixture_shows_matched_missing_unknown_and_degraded_receipts():
     assert "task-other-creator" not in tasks
     # Only signed, recognized settlements reach the chain, each checked by the transfer's own
     # accounts: the escrow authority and the worker's destination token account.
-    assert sorted(c["reference"] for c in chain.calls) == ["agenc:task:task-matched", "agenc:task:task-unknown-outcome"]
-    call = next(c for c in chain.calls if c["reference"] == "agenc:task:task-matched")
+    assert sorted(c["reference"] for c in chain.calls) == ["agenc:mainnet:task:task-matched", "agenc:mainnet:task:task-unknown-outcome"]
+    call = next(c for c in chain.calls if c["reference"] == "agenc:mainnet:task:task-matched")
     assert call == {"tenant": TENANT, "chain": "solana:mainnet", "tx_hash": matched["settlement"]["signature"],
                     "asset_symbol": "USDC", "amount": "2.5", "payer": "EscrowPda111111111111111111111111111111111111",
-                    "recipient": "WorkerUsdcAta1111111111111111111111111111111", "reference": "agenc:task:task-matched"}
+                    "recipient": "WorkerUsdcAta1111111111111111111111111111111", "reference": "agenc:mainnet:task:task-matched"}
     assert matched["receipt"]["recipient_binding"] == "token_account_as_reported"
 
 
@@ -82,7 +82,7 @@ def test_roles_stay_distinct_with_source_ref_and_freshness():
     svc = _service()
     run(svc.sync_agenc(TENANT, agenc.fixture_source(), wallets=[CREATOR], chain_checks=False))
     task = _by_id(run(svc.marketplace_tasks(TENANT)))["task-matched"]
-    assert task["source_ref"] == "agenc:task:task-matched" and task["label"] == "operator" and task["fixture"] is True
+    assert task["source_ref"] == "agenc:mainnet:task:task-matched" and task["label"] == "operator" and task["fixture"] is True
     assert task["task_creator"] == f"solana:wallet:{CREATOR}"
     assert task["worker_agent"] == "solana:agent:agent-refund-reconciler"
     assert task["signing_wallet"] == "solana:wallet:WorkerSigner11111111111111111111111111111111"
@@ -135,7 +135,7 @@ def test_unknown_mint_is_kept_raw_and_never_sent_to_the_chain():
     assert task["settlement"]["asset"] is None and task["settlement"]["amount"] is None
     assert task["settlement"]["amount_atomic"] == "2500000"
     assert task["receipt"]["reason"] == "unverifiable_asset" and task["receipt"]["verification"] == "claimed"
-    assert all(c["reference"] != "agenc:task:task-matched" for c in chain.calls)
+    assert all(c["reference"] != "agenc:mainnet:task:task-matched" for c in chain.calls)
 
 
 def test_duplicates_tenant_isolation_and_wallets_required():
@@ -259,3 +259,14 @@ def test_an_older_snapshot_never_rolls_back_newer_task_evidence():
     assert result["stale"] == 1 and result["stored"] == 0
     after = _by_id(run(svc.marketplace_tasks(TENANT)))[newer["task_id"]]
     assert after["status"] == before["status"] and after["receipt"] == before["receipt"]
+
+
+def test_the_same_task_id_on_two_clusters_is_two_tasks():
+    mainnet = copy.deepcopy(agenc.fixture_source().tasks[0])
+    devnet = {**copy.deepcopy(mainnet), "cluster": "devnet"}
+    svc = _service()
+    run(svc.sync_agenc(TENANT, _batch([mainnet]), wallets=[CREATOR], chain_checks=False))
+    result = run(svc.sync_agenc(TENANT, _batch([devnet]), wallets=[CREATOR], chain_checks=False))
+    assert result["stored"] == 1 and result["duplicates"] == 0
+    chains = sorted(t["chain"] for t in run(svc.marketplace_tasks(TENANT)))
+    assert chains == ["solana:devnet", "solana:mainnet"]

@@ -840,3 +840,32 @@ def test_a_refund_links_only_its_own_providers_charge():
                                  reverses_payment_id="p1", amount="100.00", currency="USD",
                                  occurred_at="2026-12-01T11:05:00Z"))
     assert "refund_links_charge" in packet.derive_reasons(run(ledger.get(TENANT, "shop:1001")))[0]
+
+
+def test_only_case_tool_events_are_timed():
+    tool = _events(("first_touch", "2026-12-01T10:00:00Z"), ("resolved", "2026-12-01T10:30:00Z"))
+    aether_pause = CaseEvent.from_dict({"case_id": "case_1", "kind": "paused", "at": "2026-12-01T10:01:00Z",
+                                        "source": "aether"})
+    t = assess.handling_time([*tool, aether_pause])
+    assert t["status"] == "measured" and t["active_minutes"] == 30.0
+    only_aether = [CaseEvent.from_dict({"case_id": "case_1", "kind": k, "at": at, "source": "aether"})
+                   for k, at in (("first_touch", "2026-12-01T10:00:00Z"), ("resolved", "2026-12-01T10:30:00Z"))]
+    assert assess.handling_time(only_aether)["status"] == "unknown"
+
+
+def test_the_case_packet_follows_the_current_revisions_attempt():
+    w = World()
+    run(_seed_ledger(w.ledger, "shop:1001", payments=(("pi_1", "90.00", "USD", "completed"),)))
+    svc = w.service()
+    run(svc.record_case(TENANT, CASE))
+    run(svc.record_case(TENANT, {**CASE, "cost_cap": "5"}))  # revision 2
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_new", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "task_ref": "task_1", "case_revision": 2,
+                                    "started_at": "2026-12-01T12:01:00Z", "artifact": ARTIFACT}))
+    run(svc.record_attempt(TENANT, {"attempt_id": "att_old", "case_id": "case_1", "agent_ref": "agent:r",
+                                    "case_revision": 1, "started_at": "2026-12-01T13:00:00Z",
+                                    "artifact": ARTIFACT}))
+    result = run(svc.assess(TENANT, "case_1"))
+    by_id = {a["attempt_id"]: a for a in result["attempts"]}
+    assert result["packet"]["digest"] == by_id["att_new"]["packet_digest"]
+    assert result["packet"]["digest"] != by_id["att_old"]["packet_digest"]

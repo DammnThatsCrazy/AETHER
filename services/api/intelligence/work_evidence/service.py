@@ -294,8 +294,11 @@ class WorkEvidenceService:
             chains[ref] = await self.chain(tenant_id, ref)
         packets = {ref: build_packet(case, ledger, chain=c) for ref, c in chains.items()}
         unlinked = build_packet(case, ledger, chain=None)
-        last = rows["attempts"][-1] if rows["attempts"] else {}
-        packet = packets.get(last.get("task_ref"), unlinked)  # the case view follows its latest attempt
+        # The case view follows its latest attempt on the current revision, the same attempt the
+        # summaries report; with none yet it is the unlinked packet.
+        current_attempts = [a for a in rows["attempts"] if int(a.get("case_revision") or 0) == case.revision]
+        last = current_attempts[-1] if current_attempts else {}
+        packet = packets.get(last.get("task_ref"), unlinked)
         results = []
         for raw in rows["attempts"]:
             attempt = WorkAttempt.from_dict(raw)

@@ -107,7 +107,8 @@ def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixtu
         }
     fetched = _parse_time(fetched_at)
     updated = _parse_time(raw.get("updated_at"))
-    source_ref = f"{SOURCE}:task:{task_id}"
+    # Task ids are unique per cluster only, so the cluster is part of the identity.
+    source_ref = f"{SOURCE}:{chain.split(':')[-1]}:task:{task_id}"
     record = {
         "task_ref": source_ref,
         "source": SOURCE,
@@ -127,7 +128,7 @@ def normalize_task(raw: Mapping[str, Any], *, fetched_at: str, label: str, fixtu
     }
     record["receipt"] = _unchecked_receipt(settlement)
     # Durable dedup key: the same task in the same state with the same settlement is one event.
-    record["event_key"] = sha256_digest([task_id, record["status"], (settlement or {}).get("signature"),
+    record["event_key"] = sha256_digest([source_ref, record["status"], (settlement or {}).get("signature"),
                                          (settlement or {}).get("amount_atomic"), raw.get("updated_at")])
     return record
 

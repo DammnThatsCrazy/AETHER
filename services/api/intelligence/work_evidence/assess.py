@@ -154,8 +154,10 @@ def handling_time(events: Iterable[CaseEvent]) -> dict[str, Any]:
     ``paused`` / ``resolved`` / ``closed``. Events are ordered by time, so
     out-of-order delivery gives the same answer, and duplicates (same id)
     count once. Without a first touch and a resolution the time is unknown.
+    Only ``case_tool`` events are timed: an event from any other source never
+    starts, stops or completes an operator interval.
     """
-    unique = {e.event_id: e for e in events}
+    unique = {e.event_id: e for e in events if e.source == "case_tool"}
     ordered = sorted(unique.values(), key=lambda e: (parse_time(e.at, "at"), e.kind))
     kinds = [e.kind for e in ordered]
     opened = next((e for e in ordered if e.kind == "opened"), None)
