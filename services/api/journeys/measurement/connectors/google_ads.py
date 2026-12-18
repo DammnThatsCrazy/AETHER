@@ -68,6 +68,11 @@ class GoogleAdsConnector(BaseConnector):
 
             metrics_list: list[ExternalCampaignMetric] = []
             for row in rows:
+                currency = str(row.get("currency") or "").strip().upper()
+                if not currency:
+                    # Never assume a billing currency the provider did not report.
+                    errors.append(f"Google Ads row for campaign {row.get('campaign_id')} has no account currency; skipped")
+                    continue
                 period_start = datetime.combine(
                     date.fromisoformat(str(row["date"])), datetime.min.time()
                 ).replace(tzinfo=timezone.utc)
@@ -81,8 +86,9 @@ class GoogleAdsConnector(BaseConnector):
                     period_end=period_end,
                     impressions=int(row.get("impressions", 0)),
                     clicks=int(row.get("clicks", 0)),
-                    spend=Decimal(str(row.get("cost_micros", 0) / 1_000_000)),
-                    currency=row.get("currency", "USD"),
+                    spend=Decimal(int(row.get("cost_micros") or 0)) / Decimal(1_000_000),
+                    currency=currency,
+                    source_timezone=str(row.get("time_zone") or "UTC"),
                     raw_dimensions={"date": str(row.get("date"))},
                 ))
 
@@ -178,11 +184,14 @@ class GoogleAdsConnector(BaseConnector):
                 metrics.impressions,
                 metrics.clicks,
                 metrics.cost_micros,
+                customer.currency_code,
+                customer.time_zone,
                 segments.date
             FROM campaign
             WHERE segments.date BETWEEN '{start_date}' AND '{end_date}'
-              AND campaign.status = 'ENABLED'
         """
+        # No status filter: paused and removed campaigns keep their historical
+        # spend for the requested dates.
         response = ga_service.search(customer_id=customer_id, query=query)
         rows = []
         for row in response:
@@ -193,6 +202,7 @@ class GoogleAdsConnector(BaseConnector):
                 "impressions": row.metrics.impressions,
                 "clicks": row.metrics.clicks,
                 "cost_micros": row.metrics.cost_micros,
-                "currency": "USD",
+                "currency": row.customer.currency_code,
+                "time_zone": row.customer.time_zone,
             })
         return rows
