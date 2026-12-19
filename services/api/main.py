@@ -842,6 +842,7 @@ def create_app() -> FastAPI:
             "X-Quota-Overage",
             "X-Aether-Audit-Event-ID",
             "X-Aether-Usage-Event-ID",
+            "X-Aether-Origin-Receipt",
         ],
     )
 

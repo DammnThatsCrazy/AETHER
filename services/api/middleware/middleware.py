@@ -360,6 +360,22 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         metadata["client_reported"] = client
     references: dict[str, str] = {}
 
+    if outcome == "allowed":
+        # Per-call origin receipt: proves which accepted call a later origin
+        # record refers to. Minted before the audit write so the receipt ID
+        # lands in the same ledger row. Never changes the response.
+        try:
+            from actions.origin.receipts import RECEIPT_HEADER, mint_for_access_call
+
+            receipt = await mint_for_access_call(
+                str(tenant.tenant_id), request_id, request.headers.get("x-aether-task-ref"),
+            )
+            if receipt is not None:
+                references[RECEIPT_HEADER] = receipt.token
+                metadata["origin_receipt_id"] = receipt.receipt_id
+        except Exception as exc:  # telemetry must not change an authorized result
+            logger.warning("origin receipt mint failed (%s)", type(exc).__name__)
+
     try:
         from governance.security.audit_ledger import AuditLedger
         from governance.security.request_context import tenant_actor
