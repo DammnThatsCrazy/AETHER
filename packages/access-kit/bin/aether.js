@@ -46,6 +46,8 @@ Usage:
   aether ads sources [--json]
   aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] [--json]
   aether campaigns show CAMPAIGN_ID [--slots SLOT,SLOT,...] [--as-of RFC3339] [--json]
+  aether visibility overview [--set-id ID] [--days N] [--json]
+  aether visibility gaps --set-id ID [--json]
   aether governed sources|coverage [--json]
   aether governed connection CONNECTION_ID [--json]
   aether governed lineage AGENT_ID [--json]
@@ -289,6 +291,7 @@ async function main() {
     || area === 'doctor'
     || area === 'ads'
     || area === 'campaigns'
+    || area === 'visibility'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -683,6 +686,25 @@ async function main() {
         ...(options.slots !== undefined ? { slots: options.slots.split(',').map((slot) => slot.trim()) } : {}),
         ...(options['as-of'] !== undefined ? { as_of: options['as-of'] } : {}),
       }, json);
+      return;
+    }
+    throw new Error(USAGE);
+  }
+
+  if (area === 'visibility') {
+    const USAGE = `Usage: aether visibility overview [--set-id ID] [--days N] | gaps --set-id ID (see aether --help)\n\n${HELP}`;
+    if (command === 'overview') {
+      if (positionals.length !== 2 || Object.keys(options).some((key) => !['set-id', 'days'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('visibility.overview', {
+        ...(options['set-id'] !== undefined ? { set_id: options['set-id'] } : {}),
+        ...(options.days !== undefined ? { days: Number(options.days) } : {}),
+      }, json);
+      return;
+    }
+    if (command === 'gaps') {
+      if (positionals.length !== 2 || Object.keys(options).some((key) => key !== 'set-id')) throw new Error(USAGE);
+      await writeOperationResult('visibility.gaps',
+        options['set-id'] !== undefined ? { set_id: options['set-id'] } : {}, json);
       return;
     }
     throw new Error(USAGE);

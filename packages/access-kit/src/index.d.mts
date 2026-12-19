@@ -36,7 +36,9 @@ export type AccessOperationId =
   | 'usage.summary'
   | 'ads.sources'
   | 'campaigns.list'
-  | 'campaigns.show';
+  | 'campaigns.show'
+  | 'visibility.overview'
+  | 'visibility.gaps';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
 export type Profile360Identifier =
@@ -285,6 +287,14 @@ export interface AdSourcesView {
   degraded: boolean;
 }
 export function projectAdSources(data: Record<string, unknown>): AdSourcesView;
+/** Group the stored AI visibility overview by evidence kind and label each basis. */
+export function projectVisibilityOverview(data: Record<string, unknown>): {
+  synthetic_probes: Record<'question_sets' | 'claims' | 'sources_cited' | 'agents', { state: string; data: unknown }>;
+  first_party_referrals: { state: string; data: unknown };
+  site_checks: { state: string; data: unknown };
+  gaps: { state: string; data: unknown };
+  basis: Record<'synthetic_probes' | 'first_party_referrals' | 'site_checks' | 'gaps', string>;
+};
 /** The Campaign 360 slots `campaigns.show` offers. */
 export const CAMPAIGN360_OFFERED_SLOTS: readonly ['campaign_identity', 'source_classification', 'signal_sources'];
 /** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */

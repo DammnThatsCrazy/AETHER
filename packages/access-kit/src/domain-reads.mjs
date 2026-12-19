@@ -200,3 +200,74 @@ export async function showCampaign({ campaign_id: campaignId, slots, as_of: asOf
   }
   return { ...result, data: trimCampaignFrame(result.data) };
 }
+
+// ── AI visibility ────────────────────────────────────────────────────────
+// Stored results only: these reads never start a probe run. The routes are
+// mounted only when AI visibility is enabled, so a 404 usually means it is off.
+
+const setId = z.string().trim().min(1).max(128);
+
+export const visibilityOverviewInput = z.object({
+  set_id: setId.optional(),
+  days: z.number().int().min(1).max(365).optional(),
+}).strict();
+
+export const visibilityGapsInput = z.object({ set_id: setId }).strict();
+
+const VISIBILITY_BASIS = Object.freeze({
+  synthetic_probes: 'Synthetic probes: Aether asked AI engines a question set; answers are model output, not real users.',
+  first_party_referrals: 'First-party: visits your own analytics attributed to AI assistants.',
+  site_checks: 'Site checks: Aether crawled your own pages and listings.',
+  gaps: 'Derived: gaps found by combining the probes, site checks and listings above.',
+});
+
+const section = (value) => (isRecord(value) ? value : { state: 'no_data', data: null });
+
+export function projectVisibilityOverview(data = {}) {
+  return {
+    synthetic_probes: {
+      question_sets: section(data.question_sets),
+      claims: section(data.claims),
+      sources_cited: section(data.sources_cited),
+      agents: section(data.agents),
+    },
+    first_party_referrals: section(data.referrals),
+    site_checks: section(data.site),
+    gaps: section(data.gaps),
+    basis: { ...VISIBILITY_BASIS },
+  };
+}
+
+async function visibilityRead(path, query, env, notFoundHint) {
+  try {
+    return await requestAether(path, query, env, { bareResponse: true });
+  } catch (error) {
+    if (!(error instanceof AccessApiError) || error.status !== 404) throw error;
+    throw new AccessApiError(`${error.message} ${notFoundHint}`, {
+      status: error.status,
+      code: 'AI_VISIBILITY_UNAVAILABLE',
+      problemCode: error.problemCode,
+      requestId: error.requestId,
+      apiRequestId: error.apiRequestId,
+      interaction: error.interaction,
+    });
+  }
+}
+
+export async function getVisibilityOverview(input, env = process.env) {
+  const result = await visibilityRead('/v1/ai-visibility/overview', input, env,
+    'AI visibility is not enabled for this workspace.');
+  return { ...result, data: projectVisibilityOverview(result.data) };
+}
+
+export async function getVisibilityGaps(input, env = process.env) {
+  const result = await visibilityRead('/v1/ai-visibility/gaps', input, env,
+    'AI visibility is not enabled for this workspace, or the question set does not exist.');
+  return {
+    ...result,
+    data: {
+      run_id: typeof result.data.run_id === 'string' ? result.data.run_id : null,
+      gaps: Array.isArray(result.data.gaps) ? result.data.gaps : [],
+    },
+  };
+}

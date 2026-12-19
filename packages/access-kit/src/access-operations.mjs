@@ -18,8 +18,12 @@ import {
   campaignsListInput,
   campaignsShowInput,
   getAdSources,
+  getVisibilityGaps,
+  getVisibilityOverview,
   listCampaigns,
   showCampaign,
+  visibilityGapsInput,
+  visibilityOverviewInput,
 } from './domain-reads.mjs';
 import { experience360FrameInput } from './experience360.mjs';
 import {
@@ -525,6 +529,28 @@ const definitions = [
     delegated: false,
     input: campaignsShowInput,
     call: (input, env) => showCampaign(input, env),
+  },
+  {
+    id: 'visibility.overview',
+    description: 'Read the stored AI visibility overview: synthetic probe results (question sets, claims, cited sources, agents), first-party AI referrals, site checks and gaps, each with its state and a label for what kind of evidence it is. Never starts a probe run.',
+    api: 'GET /v1/ai-visibility/overview',
+    owner: 'ai_visibility',
+    required_server_permission: 'analytics',
+    cli: 'aether visibility overview',
+    mcp: 'visibility_overview',
+    input: visibilityOverviewInput,
+    call: (input, env) => getVisibilityOverview(input, env),
+  },
+  {
+    id: 'visibility.gaps',
+    description: 'Read the AI visibility gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.',
+    api: 'GET /v1/ai-visibility/gaps',
+    owner: 'ai_visibility',
+    required_server_permission: 'analytics',
+    cli: 'aether visibility gaps',
+    mcp: 'visibility_gaps',
+    input: visibilityGapsInput,
+    call: (input, env) => getVisibilityGaps(input, env),
   },
 ];
 

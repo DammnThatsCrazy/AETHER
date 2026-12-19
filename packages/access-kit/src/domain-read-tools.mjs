@@ -1,4 +1,10 @@
-import { adSourcesInput, campaignsListInput, campaignsShowInput } from './domain-reads.mjs';
+import {
+  adSourcesInput,
+  campaignsListInput,
+  campaignsShowInput,
+  visibilityGapsInput,
+  visibilityOverviewInput,
+} from './domain-reads.mjs';
 import { getAccessOperation, invokeAccessOperation, offeredToCaller } from './access-operations.mjs';
 import { registerNamedReadTools } from './profile360-tools.mjs';
 
@@ -21,6 +27,16 @@ const TOOLS = [
     name: 'campaigns_show', operation: 'campaigns.show', title: 'Show a campaign',
     description: 'One campaign’s Campaign 360 frame for campaign_identity, source_classification and signal_sources. Read each slot’s state: unknown or degraded means the join behind it is not available yet, not that the value is empty.',
     input: campaignsShowInput, failure: 'The campaign read could not be completed.',
+  },
+  {
+    name: 'visibility_overview', operation: 'visibility.overview', title: 'Read the AI visibility overview',
+    description: 'Stored AI visibility results. synthetic_probes are AI engine answers to a question set (model output, not real users); first_party_referrals are your own analytics; read basis before quoting a number. Never starts a probe run.',
+    input: visibilityOverviewInput, failure: 'The AI visibility overview could not be completed.',
+  },
+  {
+    name: 'visibility_gaps', operation: 'visibility.gaps', title: 'Read AI visibility gaps',
+    description: 'Gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.',
+    input: visibilityGapsInput, failure: 'The AI visibility gaps read could not be completed.',
   },
 ];
 

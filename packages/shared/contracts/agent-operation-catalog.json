@@ -88,7 +88,9 @@
         "profile360_slot_get",
         "record_entity_get",
         "record_relationship_get",
-        "usage_summary"
+        "usage_summary",
+        "visibility_gaps",
+        "visibility_overview"
       ]
     },
     {
@@ -137,7 +139,9 @@
         "profile360_slot_get",
         "record_entity_get",
         "record_relationship_get",
-        "usage_summary"
+        "usage_summary",
+        "visibility_gaps",
+        "visibility_overview"
       ]
     },
     {
@@ -266,7 +270,9 @@
               "usage.summary",
               "ads.sources",
               "campaigns.list",
-              "campaigns.show"
+              "campaigns.show",
+              "visibility.overview",
+              "visibility.gaps"
             ]
           },
           "input": {
@@ -1396,6 +1402,52 @@
         "properties": {},
         "additionalProperties": false
       }
+    },
+    {
+      "name": "visibility_gaps",
+      "title": "Read AI visibility gaps",
+      "description": "Gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "set_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "visibility_overview",
+      "title": "Read the AI visibility overview",
+      "description": "Stored AI visibility results. synthetic_probes are AI engine answers to a question set (model output, not real users); first_party_referrals are your own analytics; read basis before quoting a number. Never starts a probe run.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ],
   "operations": [
@@ -1890,6 +1942,32 @@
       "cli": "aether campaigns show",
       "mcp": "campaigns_show",
       "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "visibility.overview",
+      "description": "Read the stored AI visibility overview: synthetic probe results (question sets, claims, cited sources, agents), first-party AI referrals, site checks and gaps, each with its state and a label for what kind of evidence it is. Never starts a probe run.",
+      "operation": "query",
+      "required_server_permission": "analytics",
+      "api": "GET /v1/ai-visibility/overview",
+      "owner": "ai_visibility",
+      "cli": "aether visibility overview",
+      "mcp": "visibility_overview",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "visibility.gaps",
+      "description": "Read the AI visibility gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.",
+      "operation": "query",
+      "required_server_permission": "analytics",
+      "api": "GET /v1/ai-visibility/gaps",
+      "owner": "ai_visibility",
+      "cli": "aether visibility gaps",
+      "mcp": "visibility_gaps",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     }

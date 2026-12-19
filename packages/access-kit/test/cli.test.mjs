@@ -251,3 +251,12 @@ test('CLI campaigns list maps flags to the bounded campaign list query', () => {
   assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaigns\?limit=10&status=active /);
   assert.notEqual(runCli(['campaigns', 'show', 'cmp-1', '--slots', 'attribution']).status, 0);
 });
+
+test('CLI visibility gaps needs --set-id and reports a disabled workspace on stderr', () => {
+  assert.notEqual(runCli(['visibility', 'gaps']).status, 0);
+  const result = runCli(['visibility', 'gaps', '--set-id', 'qs-1', '--json'], { ACCESS_KIT_MOCK_MODE: 'visibility-off' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/ai-visibility\/gaps\?set_id=qs-1 /);
+  assert.match(result.stderr, /not enabled for this workspace/);
+  assert.equal(`${result.stdout}${result.stderr}`.includes('cli-test-secret'), false);
+});

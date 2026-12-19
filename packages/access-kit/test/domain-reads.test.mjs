@@ -225,3 +225,75 @@ test('the generic experience360 frame operation still rejects campaign360', asyn
     surface: 'campaign360', subject: { kind: 'campaign', id: 'cmp-1' },
   }, keyEnv), /Invalid input/);
 });
+
+const visibilityOverview = {
+  tenant_id: 'tenant-private',
+  own_brand: { name: 'Acme', domains: ['acme.example'] },
+  question_sets: { state: 'available', data: [{ set_id: 'qs-1', questions: 12 }] },
+  sources_cited: { state: 'available', data: { domains: [{ domain: 'review.example', count: 3 }] } },
+  claims: { state: 'no_data', data: [] },
+  site: { state: 'available', data: { score: 71 } },
+  referrals: { state: 'available', data: { first_party: { visits: 40 } } },
+  agents: { state: 'no_data', data: [] },
+  gaps: { state: 'available', data: [{ gap_id: 'gap-1', kind: 'missing_listing' }] },
+  fixes: { state: 'available', data: [{ fix_id: 'fix-1' }] },
+  readiness: { engines: {}, budget: { remaining_usd: 12 }, entitled: true },
+};
+
+test('visibility.overview groups probe-based sections apart from first-party ones and labels each basis', async (t) => {
+  const op = getAccessOperation('visibility.overview');
+  assert.equal(op.required_server_permission, 'analytics');
+  assert.equal(op.cli, 'aether visibility overview');
+  assert.equal(op.mcp, 'visibility_overview');
+  const calls = captureFetch(t, visibilityOverview);
+  const result = await invokeAccessOperation('visibility.overview', { set_id: 'qs-1', days: 14 }, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/ai-visibility/overview');
+  assert.equal(calls[0].url.searchParams.get('set_id'), 'qs-1');
+  assert.equal(calls[0].url.searchParams.get('days'), '14');
+  assert.deepEqual(Object.keys(result.data), ['synthetic_probes', 'first_party_referrals', 'site_checks', 'gaps', 'basis']);
+  assert.deepEqual(Object.keys(result.data.synthetic_probes), ['question_sets', 'claims', 'sources_cited', 'agents']);
+  assert.deepEqual(result.data.synthetic_probes.claims, { state: 'no_data', data: [] });
+  assert.deepEqual(result.data.first_party_referrals, visibilityOverview.referrals);
+  assert.deepEqual(result.data.site_checks, visibilityOverview.site);
+  assert.deepEqual(Object.keys(result.data.basis), ['synthetic_probes', 'first_party_referrals', 'site_checks', 'gaps']);
+  const text = JSON.stringify(result.data);
+  for (const leak of ['tenant-private', 'remaining_usd', 'fix-1']) assert.equal(text.includes(leak), false, leak);
+  for (const bad of [{ days: 0 }, { days: 366 }, { set_id: 'x'.repeat(129) }, { extra: 1 }]) {
+    await assert.rejects(invokeAccessOperation('visibility.overview', bad, keyEnv), /Invalid input/);
+  }
+});
+
+test('visibility.gaps requires a question set and passes the gap list through', async (t) => {
+  assert.equal(getAccessOperation('visibility.gaps').required_server_permission, 'analytics');
+  await assert.rejects(invokeAccessOperation('visibility.gaps', {}, keyEnv), /Invalid input/);
+  const calls = captureFetch(t, { run_id: 'run-1', gaps: [{ gap_id: 'gap-1' }] });
+  const result = await invokeAccessOperation('visibility.gaps', { set_id: 'qs-1' }, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/ai-visibility/gaps');
+  assert.equal(calls[0].url.searchParams.get('set_id'), 'qs-1');
+  assert.deepEqual(result.data, { run_id: 'run-1', gaps: [{ gap_id: 'gap-1' }] });
+});
+
+test('a 404 from AI visibility explains that it may not be enabled for the workspace', async (t) => {
+  captureFetch(t, { detail: 'Not Found' }, { status: 404 });
+  await assert.rejects(invokeAccessOperation('visibility.overview', {}, keyEnv), (error) => {
+    assert.equal(error.status, 404);
+    assert.equal(error.code, 'AI_VISIBILITY_UNAVAILABLE');
+    assert.match(error.message, /AI visibility is not enabled for this workspace/);
+    return true;
+  });
+  await assert.rejects(invokeAccessOperation('visibility.gaps', { set_id: 'qs-x' }, keyEnv),
+    /not enabled for this workspace, or the question set does not exist/);
+});
+
+test('visibility reads are never offered to delegated callers', async (t) => {
+  const delegatedIds = listOfferedOperations(delegatedEnv).map((op) => op.id);
+  assert.equal(delegatedIds.some((id) => id.startsWith('visibility.')), false);
+  const named = toolsFor(delegatedEnv, registerDomainReadTools);
+  assert.equal(named.has('visibility_overview') || named.has('visibility_gaps'), false);
+  assert.ok(toolsFor(keyEnv, registerDomainReadTools).has('visibility_gaps'));
+  const calls = captureFetch(t, {});
+  const refused = await toolsFor(delegatedEnv, registerAccessOperationTools)
+    .get('access_invoke_read').handler({ operation_id: 'visibility.overview' });
+  assert.equal(refused.isError, true);
+  assert.equal(calls.length, 0);
+});

@@ -33,6 +33,12 @@ globalThis.fetch = async (url, init = {}) => {
     }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-campaigns-id' } });
   }
 
+  if (parsedUrl.pathname.startsWith('/v1/ai-visibility/') && mode === 'visibility-off') {
+    return new Response(JSON.stringify({ detail: 'Not Found' }), {
+      status: 404, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-visibility-id' },
+    });
+  }
+
   if (parsedUrl.pathname === '/v1/experience360/frames') {
     if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
       process.stderr.write(`MOCK_BODY ${init.body}\n`);
