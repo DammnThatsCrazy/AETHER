@@ -33,7 +33,8 @@ export type AccessOperationId =
   | 'communications.run'
   | 'communications.analysis'
   | 'communications.interpretations'
-  | 'usage.summary';
+  | 'usage.summary'
+  | 'ads.sources';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
 export type Profile360Identifier =
@@ -261,6 +262,27 @@ export interface AccessDiagnosis {
 export function diagnoseAccess(env?: Record<string, string | undefined>): Promise<AccessDiagnosis>;
 /** Strict exit code for an outcome: clean 0, attention 2, error 1. */
 export function strictExitCode(outcome: AccessDiagnosis['outcome']): 0 | 1 | 2;
+/** Mask an ad account ID to its last four characters (`••••1234`); four or fewer are fully masked. */
+export function maskAccount(value: string | number | null | undefined): string | null;
+export interface AdSourcesView {
+  items: Array<{
+    family: string;
+    account: string | null;
+    account_masked: true;
+    state: string | null;
+    enabled: boolean;
+    health_status: string | null;
+    last_sync_at: string | null;
+    last_success_at: string | null;
+    next_sync_at: string | null;
+    error_count: number;
+  }>;
+  counts: { total: number; active: number; disabled: number; ad_families: number };
+  ad_families: string[];
+  source_status: string | null;
+  degraded: boolean;
+}
+export function projectAdSources(data: Record<string, unknown>): AdSourcesView;
 /** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */
 export function pageOfferedOperations(
   input?: { limit?: number; cursor?: string },

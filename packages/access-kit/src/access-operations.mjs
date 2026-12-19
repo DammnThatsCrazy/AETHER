@@ -13,6 +13,7 @@ import {
   listCapabilities,
   listEntities,
 } from './api.mjs';
+import { adSourcesInput, getAdSources } from './domain-reads.mjs';
 import { experience360FrameInput } from './experience360.mjs';
 import {
   getProfile360,
@@ -482,6 +483,17 @@ const definitions = [
     mcp: 'usage_summary',
     input: z.object({}).strict(),
     call: (_input, env) => getUsageSummary(env),
+  },
+  {
+    id: 'ads.sources',
+    description: 'Read the connected ad sources: family, masked account (last four characters), state, health and sync times. Names, connector IDs, configuration and secret state are never returned; non-ad sources are excluded.',
+    api: 'GET /v1/campaign-sources/overview',
+    owner: 'campaign',
+    required_server_permission: 'campaign:read',
+    cli: 'aether ads sources',
+    mcp: 'ads_sources',
+    input: adSourcesInput,
+    call: (input, env) => getAdSources(input, env),
   },
 ];
 

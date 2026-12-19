@@ -228,3 +228,14 @@ test('CLI access find ranks offered operations locally without calling the API',
   const rejected = runCli(['access', 'find', 'x']);
   assert.notEqual(rejected.status, 0);
 });
+
+test('CLI ads sources prints the masked projection through the overview route', () => {
+  const result = runCli(['ads', 'sources', '--json'], { ACCESS_KIT_MOCK_MODE: 'ads-sources' });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.operation_id, 'ads.sources');
+  assert.equal(output.data.items[0].account, '••••4321');
+  assert.equal(JSON.stringify(output).includes('conn-cli-secret'), false);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaign-sources\/overview /);
+  assert.notEqual(runCli(['ads', 'sources', 'extra']).status, 0);
+});

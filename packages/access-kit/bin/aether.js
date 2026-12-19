@@ -43,6 +43,7 @@ Usage:
                              [--as-of RFC3339] [--json]
   aether records entity ENTITY_ID [--subject-kind entity|agent] [--json]
   aether records relationship SOURCE_ENTITY_ID TARGET_ENTITY_ID [--json]
+  aether ads sources [--json]
   aether governed sources|coverage [--json]
   aether governed connection CONNECTION_ID [--json]
   aether governed lineage AGENT_ID [--json]
@@ -99,6 +100,18 @@ Read and ingestion credentials are separate. Ingestion sends one generic track e
 resolves tenant and site binding; no tenant ID override is accepted. The API's per-event
 accepted/duplicate/rejected decisions are returned.
 `;
+
+async function writeOperationResult(operationId, input, json) {
+  const result = await invokeAccessOperation(operationId, input, process.env);
+  const output = { operation_id: operationId, data: result.data,
+    ...writeRequestIds(result), ...writeInteraction(result) };
+  if (json) writeJson(output);
+  else {
+    process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+    process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+    process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+  }
+}
 
 function parseArgs(args) {
   const parsed = { positionals: [], json: false, options: {} };
@@ -272,6 +285,7 @@ async function main() {
     || area === 'origins'
     || area === 'communications'
     || area === 'doctor'
+    || area === 'ads'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -636,6 +650,13 @@ async function main() {
       process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
       process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
     }
+    return;
+  }
+
+  if (area === 'ads') {
+    const USAGE = `Usage: aether ads sources [--json] (see aether --help)\n\n${HELP}`;
+    if (command !== 'sources' || positionals.length !== 2 || Object.keys(options).length) throw new Error(USAGE);
+    await writeOperationResult('ads.sources', {}, json);
     return;
   }
 

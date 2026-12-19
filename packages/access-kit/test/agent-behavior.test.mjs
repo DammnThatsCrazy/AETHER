@@ -55,12 +55,15 @@ test('operation table keeps read as the default and declares agent:manage only f
     'communications.observations', 'communications.observation', 'communications.message',
     'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
     'usage.summary',
+    'ads.sources',
   ]);
   const permissions = Object.fromEntries(listAccessOperations()
     .map(({ id, required_server_permission }) => [id, required_server_permission]));
   for (const id of accessOperationIds) {
     const expected = id.startsWith('agents.') ? 'agent:manage'
-      : id.startsWith('communications.') ? 'agent_behavior' : 'read';
+      : id.startsWith('communications.') ? 'agent_behavior'
+        : id === 'ads.sources' || id === 'campaigns.list' ? 'campaign:read'
+          : id.startsWith('visibility.') ? 'analytics' : 'read';
     assert.equal(permissions[id], expected, id);
   }
   assert.deepEqual(getAccessOperation('agents.behavior'), {

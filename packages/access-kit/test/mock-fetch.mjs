@@ -18,6 +18,14 @@ globalThis.fetch = async (url, init = {}) => {
     });
   }
 
+  if (parsedUrl.pathname === '/v1/campaign-sources/overview' && mode === 'ads-sources') {
+    return new Response(JSON.stringify({ data: {
+      items: [{ connector_id: 'conn-cli-secret', platform: 'meta_ads', is_ad_platform: true, account_id: '987654321',
+        status: 'active', enabled: true, health_status: 'healthy', error_count: 0 }],
+      counts: { total: 1 }, ad_families: ['meta_ads'], source_status: 'available',
+    } }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-ads-id' } });
+  }
+
   if (parsedUrl.pathname === '/v1/experience360/frames') {
     if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
       process.stderr.write(`MOCK_BODY ${init.body}\n`);

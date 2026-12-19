@@ -60,6 +60,7 @@ export const AGENT_CATALOG = {
         "access_invoke_read",
         "access_operations_list",
         "account_context",
+        "ads_sources",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
         "agent_communication_analysis",
@@ -105,6 +106,7 @@ export const AGENT_CATALOG = {
         "access_invoke_read",
         "access_operations_list",
         "account_context",
+        "ads_sources",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
         "agent_communication_analysis",
@@ -265,7 +267,8 @@ export const AGENT_CATALOG = {
               "communications.run",
               "communications.analysis",
               "communications.interpretations",
-              "usage.summary"
+              "usage.summary",
+              "ads.sources"
             ]
           },
           "input": {
@@ -310,6 +313,19 @@ export const AGENT_CATALOG = {
       "name": "account_context",
       "title": "Read account context",
       "description": "Read the authenticated account name, plan limits, billing status, API key count, and caller admin flag. Uses the existing read-protected /v1/me route; tenant identity comes only from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or the local OS credential store after aether auth login. Omits tenant and graph IDs, contact email, and payment-provider IDs. This is account context, not a readiness or diagnostic assessment.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ads_sources",
+      "title": "Read connected ad sources",
+      "description": "The connected ad sources with family, masked account (last four characters), state, health and sync times. Never returns names, connector IDs, configuration or secret state. Check degraded: true means the overview could not be read.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -1763,6 +1779,19 @@ export const AGENT_CATALOG = {
       "owner": "billing_usage",
       "cli": "aether usage summary",
       "mcp": "usage_summary",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "ads.sources",
+      "description": "Read the connected ad sources: family, masked account (last four characters), state, health and sync times. Names, connector IDs, configuration and secret state are never returned; non-ad sources are excluded.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaign-sources/overview",
+      "owner": "campaign",
+      "cli": "aether ads sources",
+      "mcp": "ads_sources",
       "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
