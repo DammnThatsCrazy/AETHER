@@ -1125,7 +1125,8 @@ def _attribution_reader() -> AttributionReader:
     from journeys.campaign.attribution_proof import AttributionProof
     from shared.graph.graph import get_graph_client
 
-    return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client())
+    return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client(),
+                             touchpoint_repo=TouchpointRepository())
 
 
 def _caller_rights(tenant: Any) -> tuple[str, ...]:

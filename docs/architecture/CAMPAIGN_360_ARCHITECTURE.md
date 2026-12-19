@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
-  "services/api/journeys/campaign/routes.py": "sha256:ed5d1b822047c43f958b502c669dc15bf460b189010dee90d245dd21ca98ef1d"
+  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:82b6088ca090ce182bd2ee40c1c9e2799313b4619dfa84968e9e41c4c15b4614"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
@@ -319,11 +319,15 @@ The opt-in `attribution_v1` graph view (`attribution_graph.py`) seeds from the
 conversion, its credited touchpoints and the proof chain's action records,
 walks up to three hops through tenant-visible edges, and classifies each edge
 into the H2H, H2A, A2H or A2A layer. Credits are virtual
-`ATTRIBUTION_CREDIT` edges with `counted: false`. The walk is done whole under
+`ATTRIBUTION_CREDIT` edges with `counted: false`. A credited touchpoint is a
+Silver ledger row, not a vertex: the view reads it back through
+`TouchpointRepository.get`, shows it as a virtual `Touchpoint` node, and seeds
+the walk from the person and session the row was projected onto (uncounted
+`TOUCHPOINT_SUBJECT` edges). The walk is done whole under
 a 5000-edge ceiling and paged in a stable order; list and graph cursors are
 bound to tenant, rights, filters and a data snapshot (`attribution_cursor.py`),
 so a cursor replayed under other filters is refused (403) and one whose data
-changed is stale (409).
+changed, including the walked edges, is stale (409).
 
 The overview reads credits for its own time window, the same window as spend
 and touchpoints, and reports `credit_state`. Campaign credit summaries carry

@@ -17,7 +17,7 @@ reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 and 336b6e0: structural anchor edges now carry layer null and no weight and are omitted when relationship_layers is requested; campaign list pagination is keyset and filter-bound. Graph truncation limits and node-count diagnosis here are unchanged; no body change.'}
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
-  "services/api/journeys/campaign/routes.py": "sha256:ed5d1b822047c43f958b502c669dc15bf460b189010dee90d245dd21ca98ef1d"
+  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
 ---
 
 # Runbook — Graph Results Disagree With Campaign Totals
@@ -44,7 +44,10 @@ counts.
 > comparable to the Overview population. Its credit rows match the explain
 > route exactly; edges marked `counted: false` (credits and time-window
 > correlations) never enter a total. A `walk_ceiling` gap means the
-> neighbourhood exceeded 5000 edges and the view is partial. `state:
+> neighbourhood exceeded 5000 edges and the view is partial. A
+> `touchpoint_unresolved` gap means a credited touchpoint has no ledger row
+> (check `silver_campaign_touchpoint_facts` for that `touchpoint_id`), so its
+> person and session could not be walked. `state:
 > "unavailable"` with `graph_read_failed` means the graph store failed during
 > the walk; retry, and escalate if it persists — it is not an empty graph.
 

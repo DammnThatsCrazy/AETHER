@@ -126,6 +126,7 @@ class AttributionReader:
         campaign360_source: Any = None,
         proof: Any = None,
         graph_client: Any = None,
+        touchpoint_repo: Any = None,
         clock: Any = None,
     ) -> None:
         if run_repo is None:
@@ -141,6 +142,7 @@ class AttributionReader:
         self._source = campaign360_source
         self._proof = proof
         self._graph = graph_client
+        self._touchpoints = touchpoint_repo
         if clock is None:
             from shared.temporal.clock import SystemClock
 

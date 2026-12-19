@@ -60,12 +60,24 @@ EDGES = [
 ]
 
 
-def _reader(graph: FakeGraph, credits=None) -> AttributionReader:
+class FakeTouchpoints:
+    """The Silver touchpoint ledger: rows keyed by touchpoint_id, never graph vertices."""
+
+    def __init__(self, rows: dict[str, dict]) -> None:
+        self.rows = rows
+
+    async def get(self, tenant_id, touchpoint_id):
+        row = self.rows.get(touchpoint_id)
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+
+def _reader(graph: FakeGraph, credits=None, touchpoints=None) -> AttributionReader:
     return AttributionReader(
         run_repo=FakeRuns(credits or [_credit("cr-1", "conv-1", CAMPAIGN_ID, "1.000000")]),
         conversion_repo=FakeConversions(_conversion()),
         proof=ChainProof(),
         graph_client=graph,
+        touchpoint_repo=touchpoints,
         clock=FixedClock(datetime(2026, 11, 1, tzinfo=timezone.utc)),
     )
 
@@ -264,3 +276,62 @@ async def test_campaign_seed_limit_is_reported_not_silent(monkeypatch) -> None:
         TENANT, CAMPAIGN_ID, {}, rights=("campaign:read",))
     assert "seed_limit" in {g["code"] for g in out["gaps"]}
     assert out["truncated"] is True and out["truncation_reason"] == "seed_limit"
+
+
+def _dangling(out) -> set[str]:
+    ids = {n["id"] for n in out["nodes"]}
+    return {end for e in out["edges"] for end in (e["source"], e["target"])} - ids
+
+
+LEDGER_VERTICES = {k: v for k, v in VERTICES.items() if k != "tp-cr-1"}
+LEDGER_EDGES = [e for e in EDGES if e[2] != "tp-cr-1"]
+
+
+@pytest.mark.asyncio
+async def test_ledger_touchpoints_anchor_on_their_person_and_session() -> None:
+    touchpoints = FakeTouchpoints({"tp-cr-1": {"tenant_id": TENANT, "touchpoint_id": "tp-cr-1",
+                                               "profile_id": "user-1", "session_id": "sess-1", "occurred_at": T}})
+    out = await _graph(_reader(FakeGraph(LEDGER_VERTICES, LEDGER_EDGES), touchpoints=touchpoints))
+
+    assert {"INTERACTS_WITH", "USED_DEVICE"} <= _types(out)
+    node = next(n for n in out["nodes"] if n["id"] == "tp-cr-1")
+    assert node["type"] == "Touchpoint" and node["virtual"] is True
+    anchor = next(e for e in out["edges"] if e["type"] == "TOUCHPOINT_SUBJECT")
+    assert (anchor["source"], anchor["target"], anchor["counted"]) == ("tp-cr-1", "user-1", False)
+    assert _dangling(out) == set()
+
+
+@pytest.mark.asyncio
+async def test_credit_edges_never_dangle_when_the_touchpoint_is_unknown() -> None:
+    out = await _graph(_reader(FakeGraph(LEDGER_VERTICES, LEDGER_EDGES), touchpoints=FakeTouchpoints({})))
+
+    assert _dangling(out) == set()
+    assert "touchpoint_unresolved" in {g["code"] for g in out["gaps"]}
+
+
+@pytest.mark.asyncio
+async def test_cursor_stale_after_graph_change_between_pages() -> None:
+    graph = FakeGraph(VERTICES, EDGES)
+    reader = _reader(graph)
+    page = await _graph(reader, max_edges=2)
+    graph.edges.append(Edge(edge_type="INTERACTS_WITH", from_vertex_id="user-1", to_vertex_id="agent-2",
+                            properties={"tenant_id": TENANT}, created_at=T))
+    with pytest.raises(AttributionCursorStale):
+        await _graph(reader, max_edges=2, continuation_token=page["continuation_token"])
+
+
+@pytest.mark.asyncio
+async def test_a_node_budget_smaller_than_an_edge_still_pages_to_completion() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    full = await _graph(reader)
+    seen: list[str] = []
+    token = None
+    while True:
+        page = await _graph(reader, max_nodes=1, continuation_token=token)
+        assert len(page["edges"]) == 1
+        seen += [e["id"] for e in page["edges"]]
+        if not page["truncated"]:
+            break
+        assert page["truncation_reason"] == "max_nodes"
+        token = page["continuation_token"]
+    assert sorted(seen) == sorted(e["id"] for e in full["edges"])

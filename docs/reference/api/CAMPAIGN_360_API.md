@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
-  "services/api/journeys/campaign/routes.py": "sha256:ed5d1b822047c43f958b502c669dc15bf460b189010dee90d245dd21ca98ef1d"
+  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
@@ -518,7 +518,12 @@ credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
 `continuation_token`. A graph store or credit read failure returns `state:
 "unavailable"` with `reason` `graph_read_failed` or `attribution_read_failed`
 (never a partial count). Each credit appears as a virtual `ATTRIBUTION_CREDIT`
-edge from `conversion:{id}` to its touchpoint with `counted: false`; edges
+edge from `conversion:{id}` to its touchpoint with `counted: false`. A
+credited touchpoint is a ledger row, not a graph vertex: it is shown as a
+virtual `Touchpoint` node, and the person and session it was recorded against
+seed the walk, linked by uncounted `TOUCHPOINT_SUBJECT` edges; a touchpoint
+with neither a ledger row nor a vertex is reported as the gap
+`touchpoint_unresolved`. Edges
 correlated only by time window are shown with `counted: false` and never
 enter a count. Actors are counted by kind: `Entity` vertices are people when
 they carry `entity_type: human` or `identity_resolved`. A campaign-level
@@ -526,7 +531,10 @@ graph walks at most 200 credited touchpoints; beyond that it reports the gap
 `seed_limit` and `truncation_reason: "seed_limit"` (no continuation; explain
 one conversion for its full graph). The whole neighbourhood is walked under a 5000-edge ceiling
 (beyond it the gap `walk_ceiling` is reported) and paged in `(type, id)`
-order, so a resumed page never skips or repeats an edge. A token minted for
+order, so a resumed page never skips or repeats an edge. The snapshot covers
+the walked edges too, so a graph that changes between pages makes the token
+stale. Every page carries at least one edge, even when that edge needs more
+nodes than `max_nodes`. A token minted for
 different filters or rights is `403 ATTRIBUTION_CURSOR_DENIED`; a token whose
 data changed underneath it is `409 ATTRIBUTION_CURSOR_STALE`.
 

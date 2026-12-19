@@ -1,7 +1,10 @@
 """The ``attribution_v1`` campaign graph view: four layers, bounded, resumable.
 
 Seeds are a conversion (virtual vertex), its credited touchpoints, and the
-action records of its agent proof. A breadth-first walk follows tenant-owned
+action records of its agent proof. A credited touchpoint is a Silver ledger
+row, not a graph vertex: it is read back through the touchpoint repository,
+shown as a virtual ``Touchpoint`` node, and its person and session vertices
+seed the walk (linked by uncounted ``TOUCHPOINT_SUBJECT`` edges). A breadth-first walk follows tenant-owned
 edges up to ``depth``. Every edge keeps its stored direction and is
 classified into H2H, H2A, A2H or A2A; excluded edges (cross-source
 correlation, location, ...) are shown with ``counted: false`` and never enter
@@ -10,11 +13,14 @@ correlation, location, ...) are shown with ``counted: false`` and never enter
 The walk is done whole (under a hard ceiling), sorted by ``(type, id)`` and
 paged by offset, so a resumed page neither skips nor repeats an edge. The
 cursor is bound to the tenant, the caller's rights, the filters and the data
-snapshot (see ``attribution_cursor``).
+snapshot, which includes the walked edges (see ``attribution_cursor``). Every
+page carries at least one edge, even when one edge needs more nodes than
+``max_nodes``.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Optional
@@ -31,6 +37,7 @@ MAX_NODES = 500
 MAX_EDGES = 1500
 WALK_CEILING = 5000
 MAX_CAMPAIGN_SEEDS = 200
+TOUCHPOINT_READ_CONCURRENCY = 16
 LAYERS = ("H2H", "H2A", "A2H", "A2A")
 _NON_ACTORS = frozenset({"Device", "DeviceFingerprint", "IpAddress", "IPAddress"})
 _AGENT_TYPES = frozenset({"Agent", "ExternalAgent", "AgentInstance", "SubAgent"})
@@ -101,6 +108,7 @@ async def build_graph(
     nodes: dict[str, dict[str, Any]] = {}
     edges: dict[str, dict[str, Any]] = {}
     seeds: list[str] = []
+    credited: list[str] = []
     credits_out: list[dict[str, Any]] = []
     snapshot_ids: list[str] = []
     seed_limited = False
@@ -117,7 +125,7 @@ async def build_graph(
             touchpoint = credit.get("touchpoint_id")
             if not touchpoint:
                 continue
-            seeds.append(touchpoint)
+            credited.append(str(touchpoint))
             edge_id = _edge_id("ATTRIBUTION_CREDIT", conversion_node, touchpoint, credit["credit_id"])
             edges[edge_id] = {
                 "id": edge_id, "source": conversion_node, "target": touchpoint, "type": "ATTRIBUTION_CREDIT",
@@ -144,7 +152,7 @@ async def build_graph(
         if q["model"]:
             credits = [c for c in credits if c.get("model_type") == q["model"]]
         all_seeds = sorted({str(c["touchpoint_id"]) for c in credits if c.get("touchpoint_id")})
-        seeds = all_seeds[:MAX_CAMPAIGN_SEEDS]
+        credited = all_seeds[:MAX_CAMPAIGN_SEEDS]
         if len(all_seeds) > MAX_CAMPAIGN_SEEDS:
             seed_limited = True
             gaps.append({"code": "seed_limit",
@@ -153,15 +161,22 @@ async def build_graph(
         gaps.append({"code": "proof_chains_need_conversion",
                      "detail": "agent proof chains are walked for one conversion at a time"})
 
+    credited = list(dict.fromkeys(credited))
+    rows: dict[str, Optional[Mapping[str, Any]]] = {}
     if graph_client is None:
         gaps.append({"code": "graph_unavailable", "detail": "no graph backend is configured"})
     else:
         try:
-            await _walk(graph_client, tenant_id, seeds, q, nodes, edges, gaps)
+            rows = await _touchpoint_rows(getattr(reader, "_touchpoints", None), tenant_id, credited)
+            anchors = [a for tp in credited for a in _anchors(rows.get(tp))]
+            await _walk(graph_client, tenant_id, credited + anchors + seeds, q, nodes, edges, gaps)
         except Exception:  # noqa: BLE001 - a partial walk would undercount layers
             return _withheld("graph_read_failed", now)
+    _link_touchpoints(credited, rows, nodes, edges, gaps)
 
-    snapshot = cursors.snapshot_digest(snapshot_ids)
+    # The walked edges are part of the data: a graph that changes between
+    # pages makes the cursor stale instead of skipping or repeating edges.
+    snapshot = cursors.snapshot_digest(snapshot_ids + sorted(edges))
     bound = cursors.binding(
         tenant_id=tenant_id, rights=rights, snapshot=snapshot,
         filters={"campaign": str(campaign_id), **{k: (v.isoformat() if isinstance(v, datetime) else v)
@@ -175,7 +190,7 @@ async def build_graph(
     page = ordered[offset:offset + q["max_edges"]]
     reason = "max_edges" if offset + q["max_edges"] < len(ordered) else None
     page_nodes = _page_nodes(page, nodes)
-    while len(page_nodes) > q["max_nodes"] and page:
+    while len(page_nodes) > q["max_nodes"] and len(page) > 1:
         page = page[:-1]
         page_nodes = _page_nodes(page, nodes)
         reason = "max_nodes"
@@ -214,6 +229,53 @@ async def build_graph(
         "truncation_reason": reason if truncated else None,
         "continuation_token": cursors.encode(next_offset, bound) if truncated and reason != "seed_limit" else None,
     }
+
+
+async def _touchpoint_rows(repo: Any, tenant_id: str,
+                           touchpoint_ids: list[str]) -> dict[str, Optional[Mapping[str, Any]]]:
+    if repo is None or not touchpoint_ids:
+        return {}
+    gate = asyncio.Semaphore(TOUCHPOINT_READ_CONCURRENCY)
+
+    async def one(touchpoint_id: str) -> Optional[Mapping[str, Any]]:
+        async with gate:
+            return await repo.get(tenant_id, touchpoint_id)
+
+    found = await asyncio.gather(*(one(tp) for tp in touchpoint_ids))
+    return dict(zip(touchpoint_ids, found))
+
+
+def _anchors(row: Optional[Mapping[str, Any]]) -> list[str]:
+    """The graph identities a touchpoint row was projected onto: its person and session."""
+    if not row:
+        return []
+    person = row.get("profile_id") or row.get("cluster_id") or row.get("anonymous_id")
+    return [str(v) for v in dict.fromkeys((person, row.get("session_id"))) if v]
+
+
+def _link_touchpoints(credited: list[str], rows: Mapping[str, Optional[Mapping[str, Any]]],
+                      nodes: dict[str, dict[str, Any]], edges: dict[str, dict[str, Any]],
+                      gaps: list[dict[str, str]]) -> None:
+    unresolved = 0
+    for touchpoint in credited:
+        row = rows.get(touchpoint)
+        if touchpoint not in nodes:
+            nodes[touchpoint] = {"id": touchpoint, "type": "Touchpoint", "actor_kind": None, "virtual": True}
+            if row is None:
+                unresolved += 1
+        occurred = coerce_utc_lenient((row or {}).get("occurred_at"))
+        valid_text = occurred.isoformat() if occurred else None
+        for anchor in _anchors(row):
+            if anchor == touchpoint or anchor not in nodes:
+                continue
+            edge_id = _edge_id("TOUCHPOINT_SUBJECT", touchpoint, anchor, valid_text or "")
+            edges.setdefault(edge_id, {
+                "id": edge_id, "source": touchpoint, "target": anchor, "type": "TOUCHPOINT_SUBJECT",
+                "layer": None, "counted": False, "evidence": [touchpoint], "valid_from": valid_text,
+            })
+    if unresolved:
+        gaps.append({"code": "touchpoint_unresolved",
+                     "detail": f"{unresolved} credited touchpoint(s) have no ledger row or graph vertex"})
 
 
 def _page_nodes(page: list[dict[str, Any]], nodes: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
