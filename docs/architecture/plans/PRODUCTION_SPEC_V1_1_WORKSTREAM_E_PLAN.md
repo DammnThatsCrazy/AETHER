@@ -38,7 +38,7 @@ register cases T05–T18.
 | 3 | `executions explain` reader | T08, T09, T14, T16 | ☑ done |
 | 4 | `devices list` inventory | T05 | ☑ done |
 | 5 | Routes, permissions and audit | — | ☑ done |
-| 6 | Access Kit, MCP and CLI | — | ☐ |
+| 6 | Access Kit, MCP and CLI | — | ☑ done |
 | 7 | Web explain page | — | ☐ |
 | 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☐ |
 | 9 | Docs, parity fixture and generated sync | — | ☐ |
@@ -211,15 +211,15 @@ ticks a register case.
   the CLI command map, `packages/shared/contracts/agent-operation-catalog.json`
 - Test: `packages/access-kit/test/runtime-reads.test.mjs`
 
-- [ ] Write failing tests: `executions.explain` and `devices.list` call the
+- [x] Write failing tests: `executions.explain` and `devices.list` call the
   routes, drop tenant IDs and add a deep link; schemas reject unknown keys;
   the MCP tools `execution_explain` and `devices_list` return the same body;
   the CLI maps `aether executions explain ID --run RUN` and
   `aether devices list`.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the full Access Kit suite.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the full Access Kit suite.
+- [x] Commit.
 
 ### Task 7: Web explain page
 

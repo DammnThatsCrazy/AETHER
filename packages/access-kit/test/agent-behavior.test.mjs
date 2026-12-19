@@ -56,6 +56,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
     'usage.summary',
     'ads.sources', 'campaigns.list', 'campaigns.show', 'visibility.overview', 'visibility.gaps',
+    'executions.explain', 'devices.list',
   ]);
   const permissions = Object.fromEntries(listAccessOperations()
     .map(({ id, required_server_permission }) => [id, required_server_permission]));

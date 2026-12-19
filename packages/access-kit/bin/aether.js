@@ -58,6 +58,8 @@ Usage:
   aether attribution finding FINDING_ID [--json]
   aether origins explain REQUEST_REF [--json]
   aether origins coverage [--from ISO_TIME] [--to ISO_TIME] [--json]
+  aether executions explain ACTION_ID --run RUN_ID [--json]
+  aether devices list [--start ISO_TIME --end ISO_TIME] [--cursor C] [--limit N] [--json]
   aether communications list [--run RUN_ID] [--sender REF] [--channel CHANNEL] [--transport TRANSPORT] [--limit N] [--offset N] [--json]
   aether communications get OBSERVATION_ID [--json]
   aether communications message OBSERVATION_ID [--json]
@@ -287,6 +289,8 @@ async function main() {
     || area === 'governed'
     || area === 'attribution'
     || area === 'origins'
+    || area === 'executions'
+    || area === 'devices'
     || area === 'communications'
     || area === 'doctor'
     || area === 'ads'
@@ -689,6 +693,28 @@ async function main() {
       return;
     }
     throw new Error(USAGE);
+  }
+
+  if (area === 'executions') {
+    const USAGE = `Usage: aether executions explain ACTION_ID --run RUN_ID (see aether --help)\n\n${HELP}`;
+    if (command !== 'explain' || positionals.length !== 3
+        || Object.keys(options).some((key) => key !== 'run') || typeof options.run !== 'string') throw new Error(USAGE);
+    await writeOperationResult('executions.explain', { action_id: subcommand, run: options.run }, json);
+    return;
+  }
+
+  if (area === 'devices') {
+    const USAGE = `Usage: aether devices list [--start ISO_TIME --end ISO_TIME] [--cursor C] [--limit N] (see aether --help)\n\n${HELP}`;
+    if (command !== 'list' || positionals.length !== 2
+        || Object.keys(options).some((key) => !['start', 'end', 'cursor', 'limit'].includes(key))
+        || Object.values(options).some((value) => typeof value !== 'string')) throw new Error(USAGE);
+    await writeOperationResult('devices.list', {
+      ...(options.start !== undefined ? { start: options.start } : {}),
+      ...(options.end !== undefined ? { end: options.end } : {}),
+      ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+      ...(options.limit !== undefined ? { limit: Number(options.limit) } : {}),
+    }, json);
+    return;
   }
 
   if (area === 'visibility') {
