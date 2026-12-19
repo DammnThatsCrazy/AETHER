@@ -11,6 +11,7 @@ const s = vi.hoisted(() => ({
   aliases: vi.fn(),
   overview: null as unknown,
   attribution: null as unknown,
+  attributionParams: [] as unknown[],
 }));
 
 vi.mock('@aether-app/lib/api/endpoints', () => ({
@@ -23,7 +24,10 @@ vi.mock('@aether-app/features/campaigns/use-campaign-360', () => {
     useCampaign360Population: () => q({ items: [] }),
     useCampaign360Clusters: () => q({ items: [] }),
     useCampaign360Conversions: () => q({ items: [] }),
-    useCampaign360Attribution: () => s.attribution,
+    useCampaign360Attribution: (_id: string, params: unknown) => {
+      s.attributionParams.push(params);
+      return s.attribution;
+    },
   };
 });
 vi.mock('@aether-app/features/integrations', () => ({
@@ -100,6 +104,28 @@ describe('Campaign 360', () => {
     expect(await screen.findByText('Upgrade Reminder')).toBeInTheDocument();
     expect(await screen.findByText('Campaign aliases are unavailable right now.')).toBeInTheDocument();
     expect(screen.queryByText(/No aliases recorded/)).not.toBeInTheDocument();
+  });
+
+  it('passes the page window and model to the overview attribution read', async () => {
+    s.attributionParams.length = 0;
+    renderPage('/campaigns/c1?start=2026-11-01&end=2026-11-30&attribution_model=linear');
+    expect(await screen.findByRole('heading', { name: 'Spring Upgrade' })).toBeInTheDocument();
+    expect(s.attributionParams).toContainEqual({ model: 'linear', start_date: '2026-11-01', end_date: '2026-11-30' });
+  });
+
+  it('Influence uses the page model and window, not a fixed last touch', async () => {
+    s.attributionParams.length = 0;
+    s.attribution = q({ model: 'linear', conversions: 3, dimension_rollups: [] });
+    renderPage('/campaigns/c1?tab=attribution&start=2026-11-01&end=2026-11-30&attribution_model=linear');
+    expect(await screen.findByText('Attribution credits')).toBeInTheDocument();
+    expect(s.attributionParams).toContainEqual({ model: 'linear', start_date: '2026-11-01', end_date: '2026-11-30' });
+    expect(s.attributionParams).not.toContainEqual(expect.objectContaining({ model: 'last_touch' }));
+  });
+
+  it('Influence shows unavailable when the credit read fails', async () => {
+    s.attribution = { data: null, loading: false, error: 'attribution store down', refetch: vi.fn() };
+    renderPage('/campaigns/c1?tab=attribution');
+    expect(await screen.findByText('Attribution unavailable')).toBeInTheDocument();
   });
 
   it('shows the campaign read failure instead of tabs', async () => {

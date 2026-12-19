@@ -261,7 +261,7 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
     ...(timeEnd !== undefined ? { time_end: timeEnd } : {}),
     attribution_model: attributionModel,
   });
-  const attribution = useCampaign360Attribution(campaignId, { model: attributionModel });
+  const attribution = useCampaign360Attribution(campaignId, attributionScope(attributionModel, timeStart, timeEnd));
 
   const d = (data ?? {}) as AnyRecord;
   const observed = num(d.observed_count);
@@ -1063,9 +1063,23 @@ function MessagesTab({ campaignId }: { campaignId: string }) {
 
 // ── Attribution tab ───────────────────────────────────────────────────────────
 
-function AttributionTab({ campaignId }: { campaignId: string }) {
+/** One filter for the whole page: the credit read takes the page's model and window. */
+function attributionScope(model: string, timeStart?: string, timeEnd?: string) {
+  return {
+    model,
+    ...(timeStart !== undefined ? { start_date: timeStart } : {}),
+    ...(timeEnd !== undefined ? { end_date: timeEnd } : {}),
+  };
+}
+
+function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
+  campaignId: string;
+  attributionModel: string;
+  timeStart?: string;
+  timeEnd?: string;
+}) {
   const timeCtx = useTimeContext();
-  const { data, loading, error } = useCampaign360Attribution(campaignId, { model: 'last_touch' });
+  const { data, loading, error } = useCampaign360Attribution(campaignId, attributionScope(attributionModel, timeStart, timeEnd));
   if (loading) return <LoadingState lines={4} />;
   if (error) return <ErrorState title="Attribution unavailable" message={error} />;
   if (!data) return null;
@@ -1091,7 +1105,7 @@ function AttributionTab({ campaignId }: { campaignId: string }) {
             <Metric label="Net revenue" value={d.attributed_net_revenue != null ? fmtUSD(Number(d.attributed_net_revenue), timeCtx) : '—'} />
           </div>
           <div className="text-xs text-text-muted">
-            Model: <strong>{String(d.model ?? 'last_touch')}</strong>
+            Model: <strong>{String(d.model ?? attributionModel)}</strong>
             {' · '}
             Quality: <strong>{String((d.quality as AnyRecord)?.status ?? d.data_quality ?? '—')}</strong>
           </div>
@@ -1296,7 +1310,16 @@ export function Campaign360Page() {
                   />
                 </div>
               )}
-              {tab === 'attribution' && <div className="ae-legacy"><AttributionTab campaignId={campaignId} /></div>}
+              {tab === 'attribution' && (
+                <div className="ae-legacy">
+                  <AttributionTab
+                    campaignId={campaignId}
+                    attributionModel={attributionModel}
+                    {...(timeStart !== undefined ? { timeStart } : {})}
+                    {...(timeEnd !== undefined ? { timeEnd } : {})}
+                  />
+                </div>
+              )}
               {tab === 'targeting' && <div className="ae-legacy"><CampaignTargetingIntelligenceTab campaignId={campaignId} /></div>}
               {tab === 'card-linked' && <div className="ae-legacy"><CardLinkedOutcomesTab campaignId={campaignId} /></div>}
               {tab === 'outcome360' && <div className="ae-legacy"><ProjectionSurfacePanel surface="outcome360" focus={{ kind: 'campaign', id: campaignId }} /></div>}
