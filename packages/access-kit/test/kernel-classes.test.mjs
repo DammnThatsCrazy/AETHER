@@ -7,7 +7,10 @@ import { listAccessOperations } from '../src/access-operations.mjs';
 // sends observations only through POST /v1/batch, and offers no "act"
 // operation (changing something in the world) until that is decided. The
 // backend kernel refuses anything else a CLI or MCP surface marks as its own.
-const READ_SEMANTIC_POSTS = new Set(['POST /v1/experience360/frames', 'POST /v1/profile/resolve']);
+// The campaign graph is a POST because its limits travel in a body; it reads only.
+const READ_SEMANTIC_POSTS = new Set([
+  'POST /v1/experience360/frames', 'POST /v1/profile/resolve', 'POST /v1/campaigns/{campaign_id}/graph',
+]);
 
 test('every named Access Kit operation is a read', () => {
   const operations = listAccessOperations();
