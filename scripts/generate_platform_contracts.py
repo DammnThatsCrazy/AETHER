@@ -4712,7 +4712,135 @@ def _summary_semantic_core(reg: dict) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Registry: agent-name-registry
+# ---------------------------------------------------------------------------
+
+AGENT_NAME_REGISTRY_JSON = CONTRACTS / "agent-name-registry.json"
+AGENT_NAME_REGISTRY_TS = ROOT / "packages" / "shared" / "agent-name-registry.ts"
+AGENT_NAME_REGISTRY_PY = BACKEND / "shared" / "agents" / "generated_name_registry.py"
+AGENT_NAME_REGISTRY_MD = ROOT / "docs" / "_generated" / "agent-name-registry-table.md"
+
+_AGENT_NAME_FIELDS = ("client_name", "user_agent", "oauth_client_id")
+_AGENT_NAME_KINDS = ("exact", "token")
+_AGENT_NAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def validate_agent_name_registry(reg: dict, ctx: dict) -> None:
+    version = reg.get("mappingVersion")
+    if not isinstance(version, int) or version < 1:
+        _fail("agent-name-registry.mappingVersion must be a positive integer")
+    seen: set[str] = set()
+    for entry in reg.get("entries") or []:
+        entry_id = entry.get("id")
+        if not isinstance(entry_id, str) or not _AGENT_NAME_ID_RE.match(entry_id):
+            _fail(f"agent-name-registry: bad entry id {entry_id!r}")
+        if entry_id in seen:
+            _fail(f"agent-name-registry: duplicate entry id {entry_id!r}")
+        seen.add(entry_id)
+        match = entry.get("match") or {}
+        if match.get("field") not in _AGENT_NAME_FIELDS:
+            _fail(f"agent-name-registry.{entry_id}: match.field must be one of {_AGENT_NAME_FIELDS}")
+        if match.get("kind") not in _AGENT_NAME_KINDS:
+            _fail(f"agent-name-registry.{entry_id}: match.kind must be one of {_AGENT_NAME_KINDS}")
+        if not isinstance(match.get("value"), str) or not match["value"].strip():
+            _fail(f"agent-name-registry.{entry_id}: match.value must be a non-empty string")
+        since, retired = entry.get("since"), entry.get("retired")
+        if not isinstance(since, int) or since < 1 or since > version:
+            _fail(f"agent-name-registry.{entry_id}: since must be 1..mappingVersion")
+        if retired is not None and (not isinstance(retired, int) or retired <= since):
+            _fail(f"agent-name-registry.{entry_id}: retired must be null or greater than since")
+        if not isinstance(entry.get("relay"), bool):
+            _fail(f"agent-name-registry.{entry_id}: relay must be a boolean")
+        if entry["relay"] and (entry.get("product") or entry.get("surface") or entry.get("provider")):
+            _fail(f"agent-name-registry.{entry_id}: a relay names no provider, product or surface")
+        for key in ("provider", "product", "surface"):
+            value = entry.get(key)
+            if value is not None and (not isinstance(value, str) or not _IDENT_RE.match(value)):
+                _fail(f"agent-name-registry.{entry_id}: {key} must be null or a lowercase identifier")
+
+
+def _agent_name_entries(reg: dict) -> list[dict]:
+    return [
+        {
+            "id": e["id"], "field": e["match"]["field"], "kind": e["match"]["kind"],
+            "value": e["match"]["value"], "provider": e.get("provider"), "product": e.get("product"),
+            "surface": e.get("surface"), "relay": e["relay"], "since": e["since"], "retired": e.get("retired"),
+        }
+        for e in reg["entries"]
+    ]
+
+
+def gen_agent_name_registry_py(reg: dict) -> str:
+    lines = _py_header(AGENT_NAME_REGISTRY_JSON, "Generated agent name registry (provider, product, surface).")
+    lines.append(f"AGENT_NAME_MAPPING_VERSION = {reg['mappingVersion']}")
+    lines.append("")
+    lines.append("AGENT_NAME_ENTRIES: tuple[dict, ...] = (")
+    for entry in _agent_name_entries(reg):
+        lines.append(f"    {entry!r},")
+    lines.append(")")
+    lines.append("")
+    lines.append('__all__ = ["AGENT_NAME_MAPPING_VERSION", "AGENT_NAME_ENTRIES"]')
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_agent_name_registry_ts(reg: dict) -> str:
+    lines = _ts_header(AGENT_NAME_REGISTRY_JSON)
+    lines.append(f"export const agentNameMappingVersion = {reg['mappingVersion']} as const;")
+    lines.append("")
+    lines += _ts_interface(
+        "AgentNameEntry",
+        (
+            ("id", "string", True), ("field", "'client_name' | 'user_agent' | 'oauth_client_id'", True),
+            ("kind", "'exact' | 'token'", True), ("value", "string", True),
+            ("provider", "string", False), ("product", "string", False), ("surface", "string", False),
+            ("relay", "boolean", True), ("since", "number", True), ("retired", "number", False),
+        ),
+        "One agent name registry entry (Python twin: shared/agents/generated_name_registry.py).",
+    )
+    lines.append("export const agentNameEntries: readonly AgentNameEntry[] = [")
+    for entry in _agent_name_entries(reg):
+        lines.append(f"  {json.dumps(entry)},")
+    lines.append("] as const;")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_agent_name_registry_md(reg: dict) -> str:
+    lines = _md_header(AGENT_NAME_REGISTRY_JSON)
+    lines.append("# Agent Name Registry")
+    lines.append("")
+    lines.append(f"Mapping version: `{reg['mappingVersion']}`")
+    lines.append("")
+    lines.append("| Entry | Match | Provider | Product | Surface | Relay | Since | Retired |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for e in _agent_name_entries(reg):
+        cells = [
+            f"`{e['id']}`", f"{e['field']} {e['kind']} `{e['value']}`",
+            e["provider"] or "—", e["product"] or "—", e["surface"] or "—",
+            "yes" if e["relay"] else "no", str(e["since"]), str(e["retired"] or "—"),
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _summary_agent_name_registry(reg: dict) -> str:
+    return f"agent-name-registry mapping v{reg['mappingVersion']} — {len(reg['entries'])} entries"
+
+
 REGISTRIES: tuple = (
+    (
+        AGENT_NAME_REGISTRY_JSON,
+        validate_agent_name_registry,
+        (
+            (AGENT_NAME_REGISTRY_TS, gen_agent_name_registry_ts),
+            (AGENT_NAME_REGISTRY_PY, gen_agent_name_registry_py),
+            (AGENT_NAME_REGISTRY_MD, gen_agent_name_registry_md),
+        ),
+        _summary_agent_name_registry,
+    ),
     (
         INTERACTION_VOCAB_JSON,
         validate_interaction_vocabulary,

@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:890abe46d23d25e055b27b6f04617927d76b30247f8de18488fdf52561cf3abf"
+  "apps/aether-web/": "sha256:5642d1391f907c2e8a5a6c3b0a418de2ec1f406cd3abef61a43272cb118f4b24"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -107,8 +107,11 @@ when it is null (no scored identity cluster) the page shows "not scored", never
 0%.
 
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
-as returned: counts come from audit ledger rows, a truncated scan says so, and
-tool names are shown as what each tool reported about itself.
+as returned: counts come from audit ledger rows and cover only the loaded pages
+(the page says older calls are not counted yet, and **Load more** fetches the
+next page by `next_cursor`; a refreshed first page drops the pages loaded
+after it, so totals never mix two snapshots), and tool names are shown as what each tool
+reported about itself.
 
 Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.
 

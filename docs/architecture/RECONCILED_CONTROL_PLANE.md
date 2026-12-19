@@ -29,6 +29,8 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR route and main.py diffs: new Social360 and Workflow tenant routes do not change reconciled-control operator routes, grants, or rollout behavior."
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
 source_hashes:
   "config/route_registry.yaml": "sha256:13e13c2e9a8d90992b9b583ab2fe614c307b890d06ea09335e449188c5a1c9ad"
   "packages/shared/managed-integrations.ts": "sha256:2dda9d93a55a544dcf79b22f810d78003a49ac9593a0ccaedba243d53af1533d"
@@ -46,7 +48,7 @@ source_hashes:
   "services/api/connectors/managed_integrations/": "sha256:ce5f319f27faa25eced6bedd896c1f40d4b99581383c0e7b5ea30602e7dde195"
   "services/api/governance/kyber/access/": "sha256:babb2a6136fe41d4779e8f4d4c68ec7ef29311eb06c69365b7be118c7a83f2aa"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:c86499c86307f7768617ac2492469bef32b53c5598d9830aa62cc7ccae3813f9"
+  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)

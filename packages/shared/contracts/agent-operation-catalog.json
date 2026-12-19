@@ -75,6 +75,8 @@
         "governed_graph_changes",
         "governed_lineage",
         "governed_sources",
+        "origin_coverage",
+        "origin_explain",
         "profile360_evidence_get",
         "profile360_get",
         "profile360_search",
@@ -117,6 +119,8 @@
         "governed_lineage",
         "governed_sources",
         "observe",
+        "origin_coverage",
+        "origin_explain",
         "profile360_evidence_get",
         "profile360_get",
         "profile360_search",
@@ -147,6 +151,8 @@
         "governed_graph_changes",
         "governed_lineage",
         "governed_sources",
+        "origin_coverage",
+        "origin_explain",
         "profile360_evidence_get",
         "profile360_get",
         "profile360_search",
@@ -196,6 +202,8 @@
               "attribution.task_chain",
               "attribution.findings",
               "attribution.finding",
+              "origins.explain",
+              "origins.coverage",
               "communications.observations",
               "communications.observation",
               "communications.message",
@@ -917,6 +925,52 @@
       }
     },
     {
+      "name": "origin_coverage",
+      "title": "Read origin coverage",
+      "description": "For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "origin_explain",
+      "title": "Explain a request's origin",
+      "description": "One request (request ID, entry record ID or receipt ID): its origin chain hop by hop, each field with its own evidence state, and the gaps. Report reported, candidate, conflicting and unknown fields as such; never present them as confirmed, and never infer a person from a name.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "request_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "request_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "profile360_evidence_get",
       "title": "Read Profile360 evidence",
       "description": "Read the evidence trace behind a Profile360 frame or selected slots: evidence references, provenance, claim evidence, freshness and reason codes. Slot content is omitted; use it to audit or cite a profile claim.",
@@ -1490,6 +1544,30 @@
       "owner": "agent_correlation",
       "cli": "aether attribution finding",
       "mcp": "attribution_finding_get",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "origins.explain",
+      "description": "Explain one request's origin: who started it, how it ran, which model produced it, how it entered the application and what it changed. Every field carries its own evidence state (confirmed, reported, candidate, conflicting, unknown or withheld) and the chain lists its gaps. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/origins/requests/{request_ref}/explain",
+      "owner": "agent_correlation",
+      "cli": "aether origins explain",
+      "mcp": "origin_explain",
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "origins.coverage",
+      "description": "Origin coverage for a window of at most 31 days (default 7): per hop, how many requests have each evidence state, plus requests with no initiation, unknown users, children with no model of their own, replayed receipts and unrecognized client labels. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/observability/agent/origins/coverage",
+      "owner": "agent_correlation",
+      "cli": "aether origins coverage",
+      "mcp": "origin_coverage",
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },

@@ -196,6 +196,7 @@ export async function requestAether(
     });
   }
 
+  const originReceipt = response.headers.get('x-aether-origin-receipt') ?? undefined;
   const apiRequestId = typeof payload?.meta?.request_id === 'string'
     ? payload.meta.request_id
     : (typeof payload?.request_id === 'string' ? payload.request_id : undefined);
@@ -224,7 +225,7 @@ export async function requestAether(
           : {}),
         interaction: normalizeInteractionOutcome({
           operation, httpStatus: response.status, requestId: headerRequestId,
-          apiRequestId, responseOk: false, code: errorCode, data: interactionData,
+          apiRequestId, responseOk: false, code: errorCode, data: interactionData, originReceipt,
         }),
       },
     );
@@ -249,7 +250,7 @@ export async function requestAether(
       responseRequestId: undefined,
       interaction: normalizeInteractionOutcome({
         operation, httpStatus: response.status, requestId: headerRequestId,
-        responseOk: true, data: interactionData,
+        responseOk: true, data: interactionData, originReceipt,
       }),
     };
   }
@@ -275,7 +276,7 @@ export async function requestAether(
     responseRequestId,
     interaction: normalizeInteractionOutcome({
       operation, httpStatus: response.status, requestId: headerRequestId,
-      apiRequestId: responseRequestId, responseOk: true, data: interactionData,
+      apiRequestId: responseRequestId, responseOk: true, data: interactionData, originReceipt,
     }),
   };
 }

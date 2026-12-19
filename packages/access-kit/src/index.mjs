@@ -80,6 +80,10 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
       findings: (input = {}) => invoke('attribution.findings', input),
       finding: (findingId) => invoke('attribution.finding', { finding_id: findingId }),
     }),
+    origins: Object.freeze({
+      explain: (requestRef) => invoke('origins.explain', { request_ref: requestRef }),
+      coverage: (input = {}) => invoke('origins.coverage', input),
+    }),
     communications: Object.freeze({
       list: (input = {}) => invoke('communications.observations', input),
       get: (observationId) => invoke('communications.observation', { observation_id: observationId }),

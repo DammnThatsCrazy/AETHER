@@ -49,6 +49,8 @@ Usage:
   aether attribution chain TASK_REF [--json]
   aether attribution findings [--person ENTITY_ID] [--json]
   aether attribution finding FINDING_ID [--json]
+  aether origins explain REQUEST_REF [--json]
+  aether origins coverage [--from ISO_TIME] [--to ISO_TIME] [--json]
   aether communications list [--run RUN_ID] [--sender REF] [--channel CHANNEL] [--transport TRANSPORT] [--limit N] [--offset N] [--json]
   aether communications get OBSERVATION_ID [--json]
   aether communications message OBSERVATION_ID [--json]
@@ -263,6 +265,7 @@ async function main() {
     || area === 'records'
     || area === 'governed'
     || area === 'attribution'
+    || area === 'origins'
     || area === 'communications'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
@@ -512,6 +515,35 @@ async function main() {
       if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
       operationId = command === 'chain' ? 'attribution.task_chain' : 'attribution.finding';
       input = command === 'chain' ? { task_ref: subcommand } : { finding_id: subcommand };
+    } else {
+      throw new Error(USAGE);
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'origins') {
+    const USAGE = `Usage: aether origins explain REQUEST_REF | coverage [--from ISO_TIME] [--to ISO_TIME] (see aether --help)\n\n${HELP}`;
+    const optionKeys = Object.keys(options);
+    let operationId;
+    let input = {};
+    if (command === 'explain') {
+      if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
+      operationId = 'origins.explain';
+      input = { request_ref: subcommand };
+    } else if (command === 'coverage') {
+      if (positionals.length !== 2 || optionKeys.some((k) => !['from', 'to'].includes(k))
+          || Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
+      operationId = 'origins.coverage';
+      input = { ...(options.from ? { from: options.from } : {}), ...(options.to ? { to: options.to } : {}) };
     } else {
       throw new Error(USAGE);
     }

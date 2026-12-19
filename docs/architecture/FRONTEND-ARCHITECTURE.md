@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:f9f0a02210658c444a665a79117c4421d2ac8e6f8077ae05c584b14ff0bc1b71"
+  "apps/aether-web/src/": "sha256:81dd9e9ff9937e5f7925e32ce512c4ed1c9a736a3615b3da6744db5bc945df30"
   "apps/kyber-web/src/": "sha256:3172c938ed1683e5092c13bd2a5c99b42d6453e8a084ccfb960045a65dbdcb62"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -161,7 +161,7 @@ the root.
 - User profile identity confidence renders the server's value, and shows "not scored" when `overall_confidence` is null (no scored cluster). It never shows 0%.
 - Profile360 and Journey Explorer source evidence — journey steps surface AI provider/product, mediation type, verification, confidence, classifier version, attribution eligibility, and attributed net revenue when backed by active credits; excluded crawler/scanner noise remains counted in journey quality metadata. Journey Explorer also renders exact-reference commerce operation links with source roles and relations, and explicitly states that the evidence does not imply settlement or add operation amounts to journey value.
 - API key management, plan management, usage metering
-- Agents (`/agent-access`) adds **Agent tools connected to Aether**: tools that called the workspace through MCP, CLI or the server SDK, with outcomes, what they read and each call's request and audit references, from `GET /v1/agent-interface/activity` (admin only; a non-admin sees why). Tool names are labelled as self-reported.
+- Agents (`/agent-access`) adds **Agent tools connected to Aether**: tools that called the workspace through MCP, CLI or the server SDK, with outcomes, what they read and each call's request and audit references, from `GET /v1/agent-interface/activity` (admin only; a non-admin sees why). Tool names are labelled as self-reported. Results page with **Load more**; the counts say they cover the loaded calls only, and a refreshed first page drops the pages loaded after it so two snapshots are never counted together.
 - Settings → Connections & Data → **AI Agents** (`/settings/agents`) — connect any MCP harness (Claude, ChatGPT, OpenAI Responses, Codex CLI, Gemini CLI and custom Gemini agents, Copilot, Copilot Studio, Grok, Muse, Cursor, Devin). Harnesses, earned status (conformant / unverified), config shapes and transport availability come from the generated agent catalog (`@olympuslabs/aether-shared/agent-catalog`); the endpoint is built from the app's own API origin, and the page never shows or stores a key.
 - Webhook endpoint management — create, signed-test, rotate the write-only
   signing secret, inspect bounded delivery history, and delete tenant-owned

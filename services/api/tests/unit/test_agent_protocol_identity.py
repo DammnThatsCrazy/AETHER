@@ -176,3 +176,20 @@ def test_vendor_label_never_implies_a_product(name, provider, product) -> None:
     v = _declared(name)
     assert v["provider"] == provider
     assert v["product"] == product
+
+
+def test_unknown_declared_name_is_not_a_product() -> None:
+    # An unrecognized client name is a label, never a product.
+    v = _declared("Zeta Agent")
+    assert v["product"] is None and v["provider"] is None
+    assert v["reported_label"] == "zeta agent"
+    assert v["identity_states"]["product"] == "unknown"
+
+
+def test_verdict_carries_mapping_version() -> None:
+    from shared.agents.name_registry import CURRENT_MAPPING_VERSION
+
+    v = _declared("Claude Desktop")
+    assert v["mapping_version"] == CURRENT_MAPPING_VERSION
+    assert v["surface"] == "desktop" and v["relay"] is False
+    assert v["identity_states"]["product"] == "reported"

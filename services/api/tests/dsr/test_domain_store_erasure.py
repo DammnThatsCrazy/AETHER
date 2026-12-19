@@ -145,6 +145,56 @@ async def test_agent_correlation_observations_and_their_keys():
     assert len(rows("agent_correlation_verdicts", t)) == 1  # legal retention stays
 
 
+async def test_agent_correlation_erasure_takes_origin_records_and_account_mappings():
+    w = W()
+    t = w.tenant
+    await put("agent_correlation_observations", "aco1", {"tenant_id": t, "observation_id": "aor_run_r1",
+                                                         "observation": {"actor_refs": [w.agent]}})
+    await put("agent_correlation_observations", "aco2", {"tenant_id": t, "observation_id": "aor_run_r2",
+                                                         "observation": {"actor_refs": ["x"]}})
+    await put("agent_origin_records", "or1", {"tenant_id": t, "record_id": "r1", "observation_id": "aor_run_r1",
+                                              "record": {"kind": "run", "agent": "opaque"}})
+    await put("agent_origin_records", "or2", {"tenant_id": t, "record_id": "r2", "observation_id": "aor_run_r2",
+                                              "record": {"kind": "run", "agent": "x"}})
+    # The record names the person directly even though its observation does not.
+    await put("agent_origin_records", "or3", {"tenant_id": t, "record_id": "i3",
+                                              "observation_id": "aor_initiation_i3",
+                                              "record": {"kind": "initiation", "claimed_user": w.entity}})
+    await put("agent_origin_account_mappings", "m1", {"tenant_id": t, "mapping_ref": "m1",
+                                                      "principal_entity_id": w.entity, "issuer": "idp"})
+    await put("agent_origin_account_mappings", "m2", {"tenant_id": t, "mapping_ref": "m2",
+                                                      "principal_entity_id": w.other_entity, "issuer": "idp"})
+    await put("agent_origin_records", "or-other", {"tenant_id": w.other_tenant, "record_id": "i9",
+                                                   "observation_id": "aor_initiation_i9",
+                                                   "record": {"kind": "initiation", "claimed_user": w.entity}})
+
+    await planes.erase_agent_correlation_plane(w.subject())
+    assert [r["record_id"] for r in rows("agent_origin_records", t)] == ["r2"]
+    assert [r["mapping_ref"] for r in rows("agent_origin_account_mappings", t)] == ["m2"]
+    assert len(rows("agent_origin_records", w.other_tenant)) == 1
+
+
+async def test_agent_correlation_erasure_takes_initiations_bound_through_an_account_mapping():
+    w = W()
+    t = w.tenant
+    await put("agent_origin_account_mappings", "m1", {"tenant_id": t, "mapping_ref": "m1",
+                                                      "principal_entity_id": w.entity, "issuer": "idp",
+                                                      "external_subject": "sub-1"})
+    # Names the person only through the mapping: no claimed user, no entity ref.
+    await put("agent_origin_records", "or1", {"tenant_id": t, "record_id": "i1",
+                                              "observation_id": "aor_initiation_i1", "account_mapping_ref": "m1",
+                                              "record": {"kind": "initiation", "trigger_kind": "human",
+                                                         "account_mapping_ref": "m1", "issuer": "idp",
+                                                         "external_subject": "sub-1"}})
+    await put("agent_origin_records", "or2", {"tenant_id": t, "record_id": "i2",
+                                              "observation_id": "aor_initiation_i2", "account_mapping_ref": "m9",
+                                              "record": {"kind": "initiation", "account_mapping_ref": "m9"}})
+
+    await planes.erase_agent_correlation_plane(w.subject())
+    assert rows("agent_origin_account_mappings", t) == []
+    assert [r["record_id"] for r in rows("agent_origin_records", t)] == ["i2"]
+
+
 async def test_a_legal_hold_skips_the_whole_component():
     from shared.storage.lifecycle import StorageLifecycle
 

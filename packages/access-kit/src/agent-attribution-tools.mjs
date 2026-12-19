@@ -4,6 +4,8 @@ import {
   attributionFindingsInput,
   attributionTaskChainInput,
   attributionTimelineInput,
+  originCoverageInput,
+  originExplainInput,
 } from './agent-attribution.mjs';
 import { registerNamedReadTools } from './profile360-tools.mjs';
 
@@ -36,8 +38,23 @@ const TOOLS = [
   },
 ];
 
+// Workstream B origin reads: graded per-field origin chains and coverage.
+const ORIGIN_TOOLS = [
+  {
+    name: 'origin_explain', operation: 'origins.explain', title: 'Explain a request\'s origin',
+    description: 'One request (request ID, entry record ID or receipt ID): its origin chain hop by hop, each field with its own evidence state, and the gaps. Report reported, candidate, conflicting and unknown fields as such; never present them as confirmed, and never infer a person from a name.',
+    input: originExplainInput, failure: 'The origin explain read could not be completed.',
+  },
+  {
+    name: 'origin_coverage', operation: 'origins.coverage', title: 'Read origin coverage',
+    description: 'For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels.',
+    input: originCoverageInput, failure: 'The origin coverage read could not be completed.',
+  },
+];
+
 export const ATTRIBUTION_TOOL_NAMES = Object.freeze(TOOLS.map(({ name }) => name));
+export const ORIGIN_TOOL_NAMES = Object.freeze(ORIGIN_TOOLS.map(({ name }) => name));
 
 export function registerAttributionTools(server, env = process.env, { invoke = invokeAccessOperation } = {}) {
-  registerNamedReadTools(server, TOOLS, env, { invoke });
+  registerNamedReadTools(server, [...TOOLS, ...ORIGIN_TOOLS], env, { invoke });
 }

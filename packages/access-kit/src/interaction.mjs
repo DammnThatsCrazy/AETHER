@@ -52,6 +52,7 @@ export function normalizeInteractionOutcome({
   contractError = false,
   code,
   data,
+  originReceipt,
 }) {
   if (!['query', 'observe', 'auth', 'write'].includes(operation)) {
     throw new Error('Interaction operation must be query, observe, auth, or write.');
@@ -71,7 +72,18 @@ export function normalizeInteractionOutcome({
     http_status: Number.isInteger(httpStatus) ? httpStatus : null,
     ...(typeof code === 'string' && code ? { error_code: code } : {}),
     references: extractReferences(data),
+    // The per-call origin receipt the API minted for this request, passed on
+    // so a producer can attach it to its application-entry record. Bounded
+    // and token-shaped; anything else is dropped rather than forwarded.
+    ...(isOriginReceipt(originReceipt) ? { origin_receipt: originReceipt } : {}),
   };
+}
+
+const ORIGIN_RECEIPT_MAX = 2048;
+
+function isOriginReceipt(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= ORIGIN_RECEIPT_MAX
+    && /^[A-Za-z0-9._~-]+$/.test(value);
 }
 
 export const interactionStatusClasses = Object.freeze([...STATUS_CLASSES]);

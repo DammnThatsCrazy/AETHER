@@ -85,6 +85,11 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/observability/agent/correlation/tasks/{task_ref}/chain"): "attribution.task_chain.read",
     ("GET", "/v1/observability/agent/correlation/findings"): "attribution.findings.list",
     ("GET", "/v1/observability/agent/correlation/findings/{finding_id}"): "attribution.finding.read",
+    # Origin attribution reads (Workstream B): explain one request's graded
+    # origin chain and the window's origin coverage. Ingesting records and
+    # account mappings are not named, so the CLI and MCP cannot write them.
+    ("GET", "/v1/observability/agent/origins/requests/{request_ref:path}/explain"): "origins.explain.read",
+    ("GET", "/v1/observability/agent/origins/coverage"): "origins.coverage.read",
     # WO-15 agent communication metadata reads. Never a body: the payload,
     # render and translate routes are not named, nor are ingest, analysis runs,
     # interpretation review or retention, so a CLI- or MCP-marked call to them
@@ -359,6 +364,26 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         # Self-reported by the calling agent client; evidence, never identity.
         metadata["client_reported"] = client
     references: dict[str, str] = {}
+
+    if outcome == "allowed":
+        # Per-call origin receipt: proves which accepted call a later origin
+        # record refers to. Minted before the audit write so the receipt ID
+        # lands in the same ledger row. Never changes the response.
+        try:
+            from actions.origin.receipts import RECEIPT_HEADER, mint_for_access_call
+
+            # The authenticated principal is bound as a keyed fingerprint, so
+            # an entry's caller is confirmed only when it names this principal.
+            principal = getattr(tenant, "user_id", None)
+            receipt = await mint_for_access_call(
+                str(tenant.tenant_id), request_id, request.headers.get("x-aether-task-ref"),
+                principal=str(principal) if principal else None,
+            )
+            if receipt is not None:
+                references[RECEIPT_HEADER] = receipt.token
+                metadata["origin_receipt_id"] = receipt.receipt_id
+        except Exception as exc:  # telemetry must not change an authorized result
+            logger.warning("origin receipt mint failed (%s)", type(exc).__name__)
 
     try:
         from governance.security.audit_ledger import AuditLedger

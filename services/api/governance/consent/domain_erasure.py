@@ -205,11 +205,19 @@ FINANCIAL_HOLDINGS_SPECS: tuple[TableSpec, ...] = (
 )
 
 # Agent correlation: observations name actors and objects inside the stored
-# observation; their correlation-key index rows go with them. Verdicts are
+# observation; their correlation-key index rows and, for origin records, the
+# full origin record go with them. An origin record that names the subject
+# itself (a claimed user, an agent) goes even when its observation does not,
+# and so does an origin account mapping to the subject, together with every
+# origin record bound to the person through that mapping. Verdicts are
 # legal-retention and stay.
 AGENT_CORRELATION_SPECS: tuple[TableSpec, ...] = (
     TableSpec("agent_correlation_observations", ("observation_id",), nested=True,
-              children=((TableSpec("agent_correlation_keys", ("observation_id",)), "observation_id"),)),
+              children=((TableSpec("agent_correlation_keys", ("observation_id",)), "observation_id"),
+                        (TableSpec("agent_origin_records", ("record_id",)), "observation_id"))),
+    TableSpec("agent_origin_records", ("record_id",), nested=True),
+    TableSpec("agent_origin_account_mappings", ("mapping_ref",), ("principal_entity_id",),
+              children=((TableSpec("agent_origin_records", ("record_id",)), "account_mapping_ref"),)),
 )
 
 # Agent communication: observations name the subject as sender, recipient or

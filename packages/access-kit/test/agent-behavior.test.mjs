@@ -51,6 +51,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     'governed.sources', 'governed.connection', 'governed.coverage', 'governed.lineage',
     'governed.graph_changes',
     'attribution.timeline', 'attribution.task_chain', 'attribution.findings', 'attribution.finding',
+    'origins.explain', 'origins.coverage',
     'communications.observations', 'communications.observation', 'communications.message',
     'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
     'usage.summary',

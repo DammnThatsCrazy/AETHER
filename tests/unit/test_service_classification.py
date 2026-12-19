@@ -53,6 +53,14 @@ def test_agent_marketplace_is_classified_as_observation_intake():
     assert "observation-only" in entry["reason"]
 
 
+def test_origin_attribution_is_classified_as_observation_only():
+    raw = yaml.safe_load(registry.REGISTRY.read_text(encoding="utf-8"))
+    entry = raw["services"]["origin"]
+    assert entry["class"] == "experimental"
+    assert entry["stage"] == "intelligence"
+    assert "observation-only" in entry["reason"]
+
+
 def test_a_new_unclassified_directory_fails(tmp_path):
     errors = _tree(tmp_path, ["a", "b"], {"a": _svc()})
     assert errors == ["b: backend service directory has no classification"]

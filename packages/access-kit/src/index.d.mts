@@ -24,6 +24,8 @@ export type AccessOperationId =
   | 'attribution.task_chain'
   | 'attribution.findings'
   | 'attribution.finding'
+  | 'origins.explain'
+  | 'origins.coverage'
   | 'communications.observations'
   | 'communications.observation'
   | 'communications.message'
@@ -179,6 +181,13 @@ export interface AccessClient {
     findings(input?: { principal_entity_id?: string }): Promise<AccessResult>;
     /** GET /v1/observability/agent/correlation/findings/{finding_id}: one finding with any reviewer conclusions. */
     finding(findingId: string): Promise<AccessResult>;
+  };
+  /** Workstream B origin attribution reads. Every field carries its own evidence state. */
+  origins: {
+    /** GET /v1/observability/agent/origins/requests/{request_ref}/explain: one request's graded origin chain and its gaps. */
+    explain(requestRef: string): Promise<AccessResult>;
+    /** GET /v1/observability/agent/origins/coverage: per-hop evidence-state counts for a window of at most 31 days. */
+    coverage(input?: { from?: string; to?: string }): Promise<AccessResult>;
   };
   /** WO-15 agent ↔ agent communication metadata reads. None returns a message body. */
   communications: {

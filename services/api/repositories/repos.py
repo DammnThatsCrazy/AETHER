@@ -604,6 +604,66 @@ class BaseRepository(ABC):
             return [json.loads(row["data"]) for row in rows]
         return [self._explicit_record(row, column_types) for row in rows]
 
+    async def find_page_desc(
+        self,
+        filters: Optional[dict[str, Any]] = None,
+        *,
+        before: Optional[tuple[str, str]] = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Keyset page, newest first by ``(created_at, id)``, strictly below ``before``.
+
+        ``before`` is the ``(created_at, id)`` of the last row of the previous
+        page, so equal timestamps never skip or repeat a row. JSONB tables
+        only: ``insert`` always writes ``created_at`` as ISO-8601 UTC, so its
+        text order is its time order. Filters are equality filters, as in
+        ``find_many``.
+        """
+        if not self._jsonb_mode:
+            raise NotImplementedError("find_page_desc supports JSONB repositories only")
+        limit = max(1, min(int(limit), 1000))
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [r for r in self._store.values() if not filters or _matches_filters(r, filters)]
+
+            def position(row: dict) -> tuple[str, str]:
+                return (str(row.get("created_at") or ""), str(row.get("id") or ""))
+
+            rows.sort(key=position, reverse=True)
+            if before is not None:
+                rows = [r for r in rows if position(r) < (str(before[0]), str(before[1]))]
+            return rows[:limit]
+
+        await self._ensure_table()
+        conditions = ["1=1"]
+        params: list[Any] = []
+        idx = 1
+        for key, value in (filters or {}).items():
+            if key == "tenant_id":
+                conditions.append(f"tenant_id = ${idx}")
+            else:
+                if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
+                    raise ValueError(f"Invalid filter key: {key!r}")
+                if value is None:
+                    conditions.append(f"data->>'{key}' IS NULL")
+                    continue
+                conditions.append(f"data->>'{key}' = ${idx}")
+            params.append(_jsonb_text(value) if key != "tenant_id" else value)
+            idx += 1
+        if before is not None:
+            conditions.append(f"(COALESCE(data->>'created_at', ''), id) < (${idx}, ${idx + 1})")
+            params.extend([str(before[0]), str(before[1])])
+            idx += 2
+        query = f"""
+            SELECT data FROM {self.table_name}
+            WHERE {' AND '.join(conditions)}
+            ORDER BY COALESCE(data->>'created_at', '') DESC, id DESC
+            LIMIT ${idx}
+        """
+        params.append(limit)
+        rows = await pool.fetch(query, *params)
+        return [json.loads(row["data"]) for row in rows]
+
     async def count(self, filters: Optional[dict[str, Any]] = None) -> int:
         pool = await self._ensure_pool()
         if pool is None:
