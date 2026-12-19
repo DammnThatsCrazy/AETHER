@@ -35,7 +35,7 @@ register cases T05–T18.
 | 0 | Design and plan | — | ☑ approved |
 | 1 | Client observation intake | T10, T11, T12 | ☑ done |
 | 2 | Per-attempt model-call fields | T14, T16 | ☑ done |
-| 3 | `executions explain` reader | T08, T09, T14, T16 | ☐ |
+| 3 | `executions explain` reader | T08, T09, T14, T16 | ☑ done |
 | 4 | `devices list` inventory | T05 | ☐ |
 | 5 | Routes, permissions and audit | — | ☐ |
 | 6 | Access Kit, MCP and CLI | — | ☐ |
@@ -142,22 +142,22 @@ ticks a register case.
   workflow_run_id) -> dict` with `state`, `reason`, `action`, `agent`
   (`creator`, `owner`, `operator`, `parent` with grades), `request_origin`,
   `attempts[]` (ordered by retry chain: `invocation_id`, `requested_model`,
-  `served_model_revision`, `compute_site`, `executing_installation`,
+  `model`, `model_version`, `compute_site`, `executing_installation`,
   `status`, `cost`, `currency`, `grades`), `cost_total`, `total_state`,
   `grant`, `outcome`, `gaps[]`, `snapshot`.
 
-- [ ] Write failing tests: the brief's T14 case (local timeout, cloud retry
+- [x] Write failing tests: the brief's T14 case (local timeout, cloud retry
   at $0.012) gives two attempts, one action, `cost_total: null`,
   `total_state: "partial"`; an alias switch keeps each attempt's served
-  revision; an undisclosed OS model is `unavailable`, not guessed; a client
+  version; an undisclosed OS model is `unavailable`, not guessed; a client
   report beside a server fact stays `declared`; a missing middle attempt is
   a gap; clones and concurrent instances are not new agents; another tenant
   is a 404, never an empty explanation; a failed source read is
   `unavailable`.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the tests and the Execution 360 suite.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the tests and the Execution 360 suite.
+- [x] Commit.
 
 ### Task 4: `devices list` inventory
 
