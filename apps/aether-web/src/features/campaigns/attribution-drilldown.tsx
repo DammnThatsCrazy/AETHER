@@ -7,6 +7,7 @@
  * proof and the gaps. A failed or model-mismatched read says so; it never
  * shows zero.
  */
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState } from '@aether/ui';
 import { useAttributedConversions, useConversionExplanation } from './use-campaign-360';
@@ -32,10 +33,14 @@ export function AttributionDrilldown({ campaignId, model, timeStart, timeEnd }: 
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selected = searchParams.get('conversion');
+  // The server cursor is bound to campaign, model and window: start over when they change.
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  useEffect(() => { setCursor(undefined); }, [campaignId, model, timeStart, timeEnd]);
   const { data, loading, error } = useAttributedConversions(campaignId, {
     model,
     ...(timeStart ? { start_date: timeStart } : {}),
     ...(timeEnd ? { end_date: timeEnd } : {}),
+    ...(cursor ? { cursor } : {}),
   });
 
   const select = (conversionId: string) => {
@@ -75,12 +80,24 @@ export function AttributionDrilldown({ campaignId, model, timeStart, timeEnd }: 
                       <span className="font-mono">{id}</span>
                       <span className="text-text-muted">{str(c.occurred_at)}</span>
                       <span>weight {str(c.campaign_weight)}</span>
-                      <span>{str(c.attributed_net)}</span>
+                      <span>{money(c.attributed_net, c.currency)}</span>
                     </button>
                   </li>
                 );
               })}
             </ul>
+          )}
+          {(cursor || typeof page.next_cursor === 'string') && (
+            <div className="flex gap-2 pt-2 text-xs">
+              {cursor && (
+                <button type="button" className="underline" onClick={() => setCursor(undefined)}>First conversions</button>
+              )}
+              {typeof page.next_cursor === 'string' && page.next_cursor && (
+                <button type="button" className="underline" onClick={() => setCursor(String(page.next_cursor))}>
+                  Next conversions
+                </button>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>

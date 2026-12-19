@@ -483,17 +483,11 @@ async def get_attribution(
 
 
 def _attribution_boundary(value: Optional[str], *, exclusive_end: bool) -> Optional[datetime]:
-    if not value:
-        return None
-    date_only = len(value) == 10
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    else:
-        parsed = parsed.astimezone(timezone.utc)
-    if exclusive_end and date_only:
-        parsed += timedelta(days=1)
-    return parsed
+    # One window rule for the legacy attribution route, the reader routes and
+    # the attribution graph view.
+    from journeys.campaign.attribution_reader import attribution_boundary
+
+    return attribution_boundary(value, exclusive_end=exclusive_end)
 
 
 @router.post("/{campaign_id}/touchpoints")

@@ -17,8 +17,15 @@ const list = (value: unknown): AnyRecord[] => (Array.isArray(value) ? value.filt
 const str = (value: unknown, fallback = '—'): string => (value === null || value === undefined || value === '' ? fallback : String(value));
 
 export function AttributionGraphPanel({ campaignId, conversionId }: { campaignId: string; conversionId: string | null }) {
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
-  const [selected, setSelected] = useState<string | null>(null);
+  // The cursor and selection belong to one campaign and conversion; the server
+  // refuses a cursor minted for another, so they never carry across.
+  const scope = `${campaignId}:${conversionId ?? ''}`;
+  const [paging, setPaging] = useState<{ scope: string; cursor?: string; selected: string | null }>({ scope, selected: null });
+  const current = paging.scope === scope ? paging : { scope, selected: null };
+  const cursor = current.cursor;
+  const selected = current.selected;
+  const setCursor = (next: string) => setPaging({ scope, cursor: next, selected: null });
+  const setSelected = (id: string) => setPaging({ ...current, selected: id });
   const { data, isLoading, error } = useQuery({
     key: `campaign-attribution-graph:${campaignId}:${conversionId ?? ''}:${cursor ?? ''}`,
     fetcher: () => api.campaigns.attributionGraph(campaignId, {

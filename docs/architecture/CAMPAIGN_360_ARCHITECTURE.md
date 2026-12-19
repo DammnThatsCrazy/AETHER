@@ -13,8 +13,8 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
-  "services/api/journeys/campaign/routes.py": "sha256:341803c81729e19fed1f8cea2b46eb714e92154f4730dcbb751198260865db36"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
+  "services/api/journeys/campaign/routes.py": "sha256:ed5d1b822047c43f958b502c669dc15bf460b189010dee90d245dd21ca98ef1d"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:82b6088ca090ce182bd2ee40c1c9e2799313b4619dfa84968e9e41c4c15b4614"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
@@ -326,7 +326,13 @@ so a cursor replayed under other filters is refused (403) and one whose data
 changed is stale (409).
 
 The overview reads credits for its own time window, the same window as spend
-and touchpoints, and reports `credit_state`.
+and touchpoints, and reports `credit_state`. Campaign credit summaries carry
+the conversion's `occurred_at` (`conversion_occurred_at`), so the reader
+orders and windows conversions without a per-conversion lookup; list amounts
+follow the same normalized-currency rule as explain. One window rule
+(`attribution_boundary`: a date-only end includes that day) serves the legacy
+attribution route, the reader routes and the graph view, and a graph or credit
+store failure in the view is `unavailable`, never a partial graph.
 
 ---
 

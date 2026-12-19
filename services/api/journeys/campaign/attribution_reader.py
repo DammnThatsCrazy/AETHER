@@ -18,7 +18,8 @@ decimal string with its currency.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import asyncio
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Optional
 
@@ -35,6 +36,7 @@ from shared.temporal.instant import assume_utc
 Window = Optional[tuple[Optional[datetime], Optional[datetime]]]
 
 MAX_LIST_LIMIT = 200
+PROOF_CONCURRENCY = 16
 MAX_PROOF_SAMPLE = 200
 _WEIGHT = Decimal("0.000001")
 _TOLERANCE = Decimal("0.001")
@@ -52,6 +54,22 @@ def _text(value: Any) -> Optional[str]:
     if isinstance(value, datetime):
         return assume_utc(value).isoformat()
     return str(value)
+
+
+def attribution_boundary(value: Optional[str], *, exclusive_end: bool) -> Optional[datetime]:
+    """Parse a window edge the same way on every surface.
+
+    A calendar date as the end includes that whole day (the boundary becomes
+    the next midnight, exclusive); a timestamp without an offset is UTC.
+    Raises ``ValueError`` for anything unparseable.
+    """
+    if not value:
+        return None
+    text = str(value)
+    parsed = assume_utc(datetime.fromisoformat(text.replace("Z", "+00:00"))).astimezone(timezone.utc)
+    if exclusive_end and len(text) == 10:
+        parsed += timedelta(days=1)
+    return parsed
 
 
 def _instant(value: Any) -> Optional[str]:
@@ -315,6 +333,20 @@ class AttributionReader:
             ordered = [e for e in ordered if (e["occurred_at"], e["conversion_id"]) > after]
         page, rest = ordered[:limit], ordered[limit:]
 
+        # Amounts follow explain's rule: shown only with a normalized currency.
+        async def money_of(cid: str) -> tuple[str, Optional[str]]:
+            try:
+                row = await self._conversions.get(tenant_id, cid)
+            except Exception:  # noqa: BLE001 - an unread currency is unavailable, never assumed
+                return "unavailable", None
+            if not row:
+                return "unavailable", None
+            state = _conversion_monetary_state(row)
+            return state, (_currency_code(row.get("normalized_currency")) if state == "normalized" else None)
+
+        money = dict(zip((e["conversion_id"] for e in page),
+                         await asyncio.gather(*(money_of(e["conversion_id"]) for e in page))))
+
         def total(values: list[Optional[str]]) -> Optional[str]:
             if not values or any(v is None for v in values):
                 return None
@@ -330,8 +362,10 @@ class AttributionReader:
                 "attribution_run_id": e["attribution_run_id"],
                 "model_type": e["model_type"],
                 "campaign_weight": _fmt_weight(e["_weight"]),
-                "attributed_gross": total(e["_gross"]),
-                "attributed_net": total(e["_net"]),
+                "attributed_gross": total(e["_gross"]) if money[e["conversion_id"]][1] else None,
+                "attributed_net": total(e["_net"]) if money[e["conversion_id"]][1] else None,
+                "currency": money[e["conversion_id"]][1],
+                "monetary_state": money[e["conversion_id"]][0],
             } for e in page],
             "next_cursor": cursors.encode([page[-1]["occurred_at"], page[-1]["conversion_id"]], bound)
             if rest and page else None,
@@ -464,12 +498,17 @@ class AttributionReader:
         if self._proof is None or not usable:
             return {**counts, "state": "unavailable", "complete": False}
         ids = sorted({str(c.get("conversion_id")) for c in credits})
-        for conversion_id in ids[:MAX_PROOF_SAMPLE]:
-            try:
-                row = await self._conversions.get(tenant_id, conversion_id)
-                result = await self._proof.for_conversion(tenant_id, row or {})
-                state = result.get("state")
-            except Exception:  # noqa: BLE001
-                state = "unavailable"
+        gate = asyncio.Semaphore(PROOF_CONCURRENCY)
+
+        async def one(conversion_id: str) -> str:
+            async with gate:
+                try:
+                    row = await self._conversions.get(tenant_id, conversion_id)
+                    result = await self._proof.for_conversion(tenant_id, row or {})
+                    return result.get("state")
+                except Exception:  # noqa: BLE001
+                    return "unavailable"
+
+        for state in await asyncio.gather(*(one(cid) for cid in ids[:MAX_PROOF_SAMPLE])):
             counts[state if state in counts else "unavailable"] += 1
         return {**counts, "state": "available" if ids else "empty", "complete": len(ids) <= MAX_PROOF_SAMPLE}

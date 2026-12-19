@@ -16,6 +16,7 @@ const s = vi.hoisted(() => ({
   conversions: null as unknown,
   explanation: null as unknown,
   explainCalls: [] as unknown[],
+  listParams: [] as Array<Record<string, unknown> | undefined>,
 }));
 
 vi.mock('@aether-app/lib/api/endpoints', () => ({
@@ -32,7 +33,10 @@ vi.mock('@aether-app/features/campaigns/use-campaign-360', () => {
       s.attributionParams.push(params);
       return s.attribution;
     },
-    useAttributedConversions: () => s.conversions,
+    useAttributedConversions: (_id: string, params?: Record<string, unknown>) => {
+      s.listParams.push(params);
+      return s.conversions;
+    },
     useConversionExplanation: (_id: string, conversionId: string | null) => {
       s.explainCalls.push(conversionId);
       return conversionId ? s.explanation : q(null);
@@ -199,6 +203,25 @@ describe('Campaign 360', () => {
       expect(within(panel).getByText(/conversion changed after its attribution run/)).toBeInTheDocument();
       expect(within(panel).getByRole('link', { name: 'Open in graph' }))
         .toHaveAttribute('href', '/graph?overlay=campaign&campaign=c1&conversion=conv-1');
+      vi.unstubAllEnvs();
+    });
+
+    it('the conversion list shows currency and pages with the server cursor', async () => {
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{"attribution_graph_v1":true}');
+      s.listParams.length = 0;
+      s.conversions = q({ state: 'available', next_cursor: 'cur-2', conversions: [
+        { conversion_id: 'conv-1', occurred_at: '2026-11-05T10:00:00Z', campaign_weight: '0.600000',
+          attributed_gross: '72.00', attributed_net: '60.00', currency: 'USD', monetary_state: 'normalized' },
+        { conversion_id: 'conv-2', occurred_at: '2026-11-06T10:00:00Z', campaign_weight: '1.000000',
+          attributed_gross: null, attributed_net: null, currency: null, monetary_state: 'unknown' },
+      ] });
+      renderPage('/campaigns/c1?tab=attribution');
+      const list = await screen.findByTestId('attribution-drilldown');
+      expect(within(list).getByRole('button', { name: /conv-1/ })).toHaveTextContent('60.00 USD');
+      expect(within(list).getByRole('button', { name: /conv-2/ })).toHaveTextContent('—');
+      expect(s.listParams.at(-1)?.cursor).toBeUndefined();
+      await userEvent.click(within(list).getByRole('button', { name: 'Next conversions' }));
+      expect(s.listParams.at(-1)?.cursor).toBe('cur-2');
       vi.unstubAllEnvs();
     });
 

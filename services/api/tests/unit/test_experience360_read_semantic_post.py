@@ -55,13 +55,23 @@ def test_other_posts_still_require_write(monkeypatch):
     assert denial is not None
 
 
+def test_campaign_graph_post_needs_only_read(monkeypatch):
+    _enforced(monkeypatch)
+    path = "/v1/campaigns/{campaign_id}/graph"
+    assert mw._evaluate_route_policy(_request(path=path), path, _Ctx(["read"])) is None
+
+
 def test_read_semantic_set_is_exact_and_mcp_allowlisted():
     assert mw._READ_SEMANTIC_POST_ROUTES == {
         ("POST", "/v1/experience360/frames"),
         # Identifier lookup with the identifier in the body, not the URL.
         ("POST", "/v1/profile/resolve"),
+        # Bounded campaign graph query (legacy and the attribution_v1 view).
+        ("POST", "/v1/campaigns/{campaign_id}/graph"),
     }
     assert "/v1/experience360/frames" in mw._MCP_OAUTH_READ_ROUTES
+    # campaign:read reads are kept off delegated sessions even when read-semantic.
+    assert "/v1/campaigns/{campaign_id}/graph" not in mw._MCP_OAUTH_READ_ROUTES
     assert "/v1/profile/resolve" in mw._MCP_OAUTH_READ_ROUTES
     # write-capable POSTs must never join the delegated-MCP read allowlist
     assert "/v1/continuations" not in mw._MCP_OAUTH_READ_ROUTES

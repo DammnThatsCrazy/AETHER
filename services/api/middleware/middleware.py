@@ -196,6 +196,9 @@ def _access_kit_refusal(request: Request, route_template: str) -> Optional[Aethe
 _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
     ("POST", "/v1/profile/resolve"),
+    # Campaign graph (legacy and the attribution_v1 view): a bounded query
+    # whose limits sit in the body; it changes nothing.
+    ("POST", "/v1/campaigns/{campaign_id}/graph"),
 })
 # A signed-in person's own account security: two-step verification and their
 # own sessions. These handlers change only the caller's own user record or the

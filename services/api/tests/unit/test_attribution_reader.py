@@ -322,3 +322,43 @@ async def test_offset_timestamps_print_in_utc() -> None:
     reader = _reader(SPLIT, _conversion(occurred_at="2026-10-05T12:05:00+02:00"))
     explained = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
     assert explained["conversion"]["occurred_at"] == "2026-10-05T10:05:00Z"
+
+
+@pytest.mark.asyncio
+async def test_list_money_follows_the_explain_currency_rule() -> None:
+    """A conversion without a normalized currency shows no bare amounts in the list."""
+    credits = [_credit("cr-a", "conv-1", CAMPAIGN_ID, "1.000000", gross="120.00", net="100.00"),
+               _credit("cr-b", "conv-2", CAMPAIGN_ID, "1.000000", gross="50.00", net="50.00",
+                       occurred="2026-10-06T10:05:00Z")]
+    reader = _reader(credits, _conversion("conv-1", normalized_currency=None),
+                     _conversion("conv-2"))
+    rows = {r["conversion_id"]: r for r in (await reader.list_conversions(TENANT, CAMPAIGN_ID))["conversions"]}
+
+    assert (rows["conv-1"]["attributed_gross"], rows["conv-1"]["currency"]) == (None, None)
+    assert rows["conv-1"]["monetary_state"] == "unknown"
+    assert (rows["conv-2"]["attributed_gross"], rows["conv-2"]["currency"]) == ("50.00", "USD")
+    explained = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    assert explained["campaign_share"]["gross"] is None
+
+
+@pytest.mark.asyncio
+async def test_proof_counts_read_conversions_concurrently() -> None:
+    import asyncio as _asyncio
+
+    state = {"in_flight": 0, "peak": 0}
+
+    class SlowProof:
+        async def for_conversion(self, tenant_id, conversion):
+            state["in_flight"] += 1
+            state["peak"] = max(state["peak"], state["in_flight"])
+            await _asyncio.sleep(0.01)
+            state["in_flight"] -= 1
+            return {"state": "not_proven"}
+
+    credits = [_credit(f"cr-{i}", f"conv-{i}", CAMPAIGN_ID, "1.000000") for i in range(20)]
+    reader = _reader(credits, *(_conversion(f"conv-{i}") for i in range(20)))
+    reader._proof = SlowProof()
+    counts = await reader._proof_counts(TENANT, credits, usable=True)
+
+    assert counts["not_proven"] == 20
+    assert 1 < state["peak"] <= 16

@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
-  "services/api/journeys/campaign/routes.py": "sha256:341803c81729e19fed1f8cea2b46eb714e92154f4730dcbb751198260865db36"
+  "services/api/journeys/campaign/routes.py": "sha256:ed5d1b822047c43f958b502c669dc15bf460b189010dee90d245dd21ca98ef1d"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
@@ -509,13 +509,15 @@ in four directed layers: `H2H`, `H2A`, `A2H`, `A2A`.
 | `depth` | integer | 3 | **3** | Hops from each seed |
 | `max_nodes` / `max_edges` | integer | 200 / 600 | **500 / 1500** | Page size |
 | `relationship_layers` | array | all four | — | Subset of `H2H`, `H2A`, `A2H`, `A2A` |
-| `time_range` | object | — | — | Keeps edges whose `valid_from` is inside the window |
+| `time_range` | object | — | — | Keeps edges whose `valid_from` is inside the window; a date-only `end` includes that day, as on the list and coverage routes; an unparseable value is `400` |
 | `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot |
 
 The response carries `view`, `state`, `nodes`, `edges`, `credits` (the same
 credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
 (`human`, `agent`), `as_of`, `snapshot`, `truncated`, `truncation_reason` and
-`continuation_token`. Each credit appears as a virtual `ATTRIBUTION_CREDIT`
+`continuation_token`. A graph store or credit read failure returns `state:
+"unavailable"` with `reason` `graph_read_failed` or `attribution_read_failed`
+(never a partial count). Each credit appears as a virtual `ATTRIBUTION_CREDIT`
 edge from `conversion:{id}` to its touchpoint with `counted: false`; edges
 correlated only by time window are shown with `counted: false` and never
 enter a count. The whole neighbourhood is walked under a 5000-edge ceiling
@@ -548,7 +550,11 @@ conversion_id)`.
 | `cursor` | string | — | From `next_cursor`; bound to the campaign, model, window and snapshot |
 
 Each row has `conversion_id`, `occurred_at`, `attribution_run_id`,
-`model_type`, `campaign_weight`, `attributed_gross` and `attributed_net`. The
+`model_type`, `campaign_weight`, `attributed_gross`, `attributed_net`,
+`currency` and `monetary_state`. Amounts follow the explain rule: they are
+`null` (with `currency: null`) unless the conversion has a normalized
+currency, and `monetary_state` says why (`unknown`, `unpriced`, or
+`unavailable` when the conversion could not be read). The
 body also carries `state` (`available | empty | no_run_for_model |
 unavailable`), `next_cursor` and `snapshot`. Cursor errors are `403
 ATTRIBUTION_CURSOR_DENIED` and `409 ATTRIBUTION_CURSOR_STALE`.

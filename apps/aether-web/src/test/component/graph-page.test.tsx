@@ -209,6 +209,20 @@ describe('GraphPage — path API integration', () => {
     vi.unstubAllEnvs();
   });
 
+  it('the attribution panel drops its cursor when the conversion changes', async () => {
+    const { api } = await import('@aether-app/lib/api/endpoints');
+    const { AttributionGraphPanel } = await import('@aether-app/features/campaigns/attribution-graph-panel');
+    const graph = vi.mocked(api.campaigns.attributionGraph);
+    const base = await graph.getMockImplementation()?.('c1', {});
+    graph.mockResolvedValue({ ...(base as object), truncated: true, continuation_token: 'tok-conv-1' } as never);
+    const { rerender } = render(<AttributionGraphPanel campaignId="c9" conversionId="conv-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(graph.mock.calls.at(-1)?.[1]).toMatchObject({ continuation_token: 'tok-conv-1' }));
+    rerender(<AttributionGraphPanel campaignId="c9" conversionId="conv-2" />);
+    await waitFor(() => expect(graph.mock.calls.at(-1)?.[1]).toMatchObject({ conversion_id: 'conv-2' }));
+    expect(graph.mock.calls.at(-1)?.[1]).not.toHaveProperty('continuation_token');
+  });
+
   it('graph overlay stays off without the flag', async () => {
     vi.stubEnv('VITE_FEATURE_FLAGS', '{}');
     renderWithRouter(['/graph?overlay=campaign&campaign=c1&conversion=conv-1']);

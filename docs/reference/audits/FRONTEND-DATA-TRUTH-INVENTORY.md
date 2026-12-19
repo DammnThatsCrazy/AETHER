@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:02b81aa0c6f78b8e0bc044a3a49361e3bc390b0eec0f18baed547eb9ac33e06f"
+  "apps/aether-web/": "sha256:a510d9bbd27cdfe2e0a831b1d78469e11ebe3f43acdd7160eabf1db437beb4ca"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -140,7 +140,8 @@ The Campaign 360 attribution drill-down and the graph page's attribution
 overlay (both behind the `attribution_graph_v1` flag) render the shared
 attribution reader's responses as sent: credit weights and amounts are the
 server's decimal strings, a withheld or failed read shows its reason rather
-than zero, and a task principal is labelled declared, not proof. They add no
+than zero, a list amount without a normalized currency shows as "—", and a
+task principal is labelled declared, not proof. They add no
 static data.
 
 The generated artifact distinguishes:

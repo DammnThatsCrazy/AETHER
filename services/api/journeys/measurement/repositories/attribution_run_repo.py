@@ -882,7 +882,8 @@ class AttributionRunRepository:
                 ac.*,
                 ar.model_type,
                 ar.model_version,
-                ar.completed_at AS run_completed_at
+                ar.completed_at AS run_completed_at,
+                cc.occurred_at AS conversion_occurred_at
             FROM attribution_credits ac
             JOIN attribution_runs ar
               ON ar.tenant_id = ac.tenant_id

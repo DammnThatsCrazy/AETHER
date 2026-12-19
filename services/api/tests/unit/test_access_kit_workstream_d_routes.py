@@ -30,3 +30,11 @@ def test_attribution_routes_are_served():
     served = {(m, r.path) for r in campaign_routes.router.routes for m in getattr(r, "methods", set()) or set()}
     for key in ATTRIBUTION_READS:
         assert key in served, key
+
+
+def test_attribution_graph_post_is_a_read_for_route_policy_and_audit():
+    """A read-only key must reach the graph view; POST here is a query."""
+    key = ("POST", "/v1/campaigns/{campaign_id}/graph")
+    assert key in mw._READ_SEMANTIC_POST_ROUTES
+    # Still never offered to delegated OAuth sessions.
+    assert key[1] not in mw._MCP_OAUTH_READ_ROUTES

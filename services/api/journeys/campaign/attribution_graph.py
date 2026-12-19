@@ -21,6 +21,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from actions.agent_correlation.projection import action_record_id
 from journeys.campaign import attribution_cursor as cursors
+from journeys.campaign.attribution_reader import attribution_boundary
 from shared.graph.graph import tenant_of
 from shared.graph.relationship_layers import RelationshipLayer, UnknownEdgeTypeError, classify_edge_type
 from shared.temporal.instant import coerce_utc_lenient
@@ -61,8 +62,11 @@ def _validated(request: Mapping[str, Any]) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"unknown relationship layers: {', '.join(map(str, unknown))}")
     window = request.get("time_range") or {}
-    start = coerce_utc_lenient(window.get("start")) if window.get("start") else None
-    end = coerce_utc_lenient(window.get("end")) if window.get("end") else None
+    try:
+        start = attribution_boundary(window.get("start"), exclusive_end=False)
+        end = attribution_boundary(window.get("end"), exclusive_end=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"invalid time_range: {exc}") from None
     return {
         "depth": depth, "max_nodes": max_nodes, "max_edges": max_edges,
         "layers": sorted(set(layers)), "start": start, "end": end,
@@ -123,7 +127,13 @@ async def build_graph(
         if listed["state"] == "unavailable":
             return _withheld(listed["reason"], now)
         snapshot_ids.append(listed["snapshot"] or "")
-        credits = await reader._campaign_credits(tenant_id, campaign_id, q["model"], None)  # noqa: SLF001
+        try:
+            credits = await reader._campaign_credits(  # noqa: SLF001
+                tenant_id, campaign_id, q["model"], (q["start"], q["end"]))
+        except Exception:  # noqa: BLE001 - a failed read is unavailable, never an empty graph
+            return _withheld("attribution_read_failed", now)
+        if q["model"]:
+            credits = [c for c in credits if c.get("model_type") == q["model"]]
         seeds = sorted({str(c["touchpoint_id"]) for c in credits if c.get("touchpoint_id")})[:MAX_CAMPAIGN_SEEDS]
         gaps.append({"code": "proof_chains_need_conversion",
                      "detail": "agent proof chains are walked for one conversion at a time"})
@@ -131,7 +141,10 @@ async def build_graph(
     if graph_client is None:
         gaps.append({"code": "graph_unavailable", "detail": "no graph backend is configured"})
     else:
-        await _walk(graph_client, tenant_id, seeds, q, nodes, edges, gaps)
+        try:
+            await _walk(graph_client, tenant_id, seeds, q, nodes, edges, gaps)
+        except Exception:  # noqa: BLE001 - a partial walk would undercount layers
+            return _withheld("graph_read_failed", now)
 
     snapshot = cursors.snapshot_digest(snapshot_ids)
     bound = cursors.binding(

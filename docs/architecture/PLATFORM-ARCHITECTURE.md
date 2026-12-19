@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
-  "services/api/middleware/middleware.py": "sha256:9af87ece3ab826ce1d6134f52409c8e2df3d6f9318670c8ac7f1857ab1d1969b"
+  "services/api/middleware/middleware.py": "sha256:6c8f1ea3591e577875fc807c4057dee6734e2983be5c563225e2ed5c18f613b6"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
@@ -245,7 +245,8 @@ For campaign attribution (Workstream D) it gets four reads that need
 `attribution.coverage` and `attribution.campaign_graph`. They call the shared
 Campaign 360 attribution reader (`/v1/campaigns/{id}/attribution/...` and the
 opt-in `attribution_v1` view of `POST /v1/campaigns/{id}/graph`, a query whose
-limits sit in the body), drop tenant IDs from responses and add a deep link to
+limits sit in the body and which the middleware treats as read-semantic, so a
+read-only key reaches it and it is audited as a read), drop tenant IDs from responses and add a deep link to
 the Campaign 360 drill-down or the graph overlay.
 Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,

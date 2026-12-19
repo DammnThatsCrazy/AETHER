@@ -183,3 +183,57 @@ async def test_limits_are_enforced() -> None:
     for bad in ({"depth": 4}, {"max_edges": 1501}, {"max_nodes": 501}, {"relationship_layers": ["X2Y"]}):
         with pytest.raises(ValueError):
             await _graph(reader, **bad)
+
+
+class BrokenGraph(FakeGraph):
+    async def get_edges(self, vertex_id, edge_type=None, direction="out", include_revoked=False):
+        raise TimeoutError("graph store timed out")
+
+
+@pytest.mark.asyncio
+async def test_graph_store_failure_is_unavailable_not_an_error() -> None:
+    out = await _graph(_reader(BrokenGraph(VERTICES, EDGES)))
+    assert out["state"] == "unavailable" and out["reason"] == "graph_read_failed"
+    assert out["edges"] == [] and out["layer_counts"] == {}
+
+
+@pytest.mark.asyncio
+async def test_campaign_level_credit_failure_after_listing_is_unavailable() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    calls = {"n": 0}
+    original = reader._runs.campaign_credit_summary
+
+    async def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("store hiccup")
+        return await original(*args, **kwargs)
+
+    reader._runs.campaign_credit_summary = flaky
+    out = await reader.campaign_graph(TENANT, CAMPAIGN_ID, {}, rights=("campaign:read",))
+    assert out["state"] == "unavailable" and out["reason"] == "attribution_read_failed"
+
+
+@pytest.mark.asyncio
+async def test_date_only_end_includes_that_day_like_list_and_coverage() -> None:
+    out = await _graph(_reader(FakeGraph(VERTICES, EDGES)),
+                       time_range={"start": "2026-10-05", "end": "2026-10-05"})
+    assert "INTERACTS_WITH" in _types(out)
+
+
+@pytest.mark.asyncio
+async def test_unparseable_time_range_is_rejected() -> None:
+    with pytest.raises(ValueError):
+        await _graph(_reader(FakeGraph(VERTICES, EDGES)), time_range={"end": "yesterday"})
+
+
+@pytest.mark.asyncio
+async def test_campaign_level_seeds_follow_the_requested_model() -> None:
+    credits = [_credit("cr-1", "conv-1", CAMPAIGN_ID, "1.000000"),
+               _credit("cr-9", "conv-9", CAMPAIGN_ID, "1.000000", model="last_touch", run="run-9")]
+    graph = FakeGraph({**VERTICES, "tp-cr-9": "Touchpoint", "user-9": "User"},
+                      EDGES + [("VIEWED_PAGE", "user-9", "tp-cr-9", T)])
+    out = await _reader(graph, credits).campaign_graph(TENANT, CAMPAIGN_ID, {"model": "linear"},
+                                                       rights=("campaign:read",))
+    touched = {e["source"] for e in out["edges"]} | {e["target"] for e in out["edges"]}
+    assert "tp-cr-1" in touched and "tp-cr-9" not in touched
