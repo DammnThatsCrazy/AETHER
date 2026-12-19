@@ -52,7 +52,7 @@ source_hashes:
   "services/api/journeys/traffic/protocol_identity.py": "sha256:87d48a0583617ba311c8be46bae038f55d24bf675950315a52d7d83a133bcbc5"
   "services/api/journeys/traffic/referral_links.py": "sha256:a50ba8985185c48e664b906c06b7a753457f4daf7731d3cf6c5433f9937bf7c5"
   "services/api/journeys/traffic/web_bot_auth.py": "sha256:adc124afaa9894d0ae67064ab4bd72e1a9a279ba81d5b04a759b7f71e6c3bf20"
-  "services/api/shared/agents/name_registry.py": "sha256:a81dfcdf4d964909d7f556ec539b5a950482f2643915f69c278a5435024e09eb"
+  "services/api/shared/agents/name_registry.py": "sha256:0e30914d074f871fededb0200331417b3d98123fbebf66cf5568e8767f4f552d"
 ---
 
 # Agent Detection Reliability — Assessment and Remediation
@@ -270,7 +270,9 @@ contract; see `docs/architecture/ORIGIN-ATTRIBUTION.md`) by whole-token
 matching, not substrings: `Claude-Desktop/1.2` and `claude desktop` resolve to
 the same entry, and `claudette` matches nothing. Each verdict carries provider,
 product, surface, relay, the reported label, the `mapping_version` and a state
-per field. A name the registry does not know gives `product: null`. A bare
+per field. A name the registry does not know gives `product: null`. A relay
+named anywhere in the label (OpenRouter, LiteLLM) sets `relay` and leaves the
+product unknown, and tied names that disagree make the field `conflicting`. A bare
 vendor label (`anthropic`, `openai`) names only the provider and never implies
 a product, so `openai-agents` is not reported as ChatGPT. The hashed OAuth subject is recorded as
 `principal_subject_hash`: a pseudonymous reference to the user who authorized

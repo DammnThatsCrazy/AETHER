@@ -2,9 +2,11 @@
 
 Aether mints one receipt for each call it accepts. A receipt names the tenant
 (bound into the MAC, never carried in clear), the destination audience, the
-request, the optional task reference, and a short expiry. An application entry
-record that presents a valid receipt proves which call it was; a receipt ID
-seen again on a different request is a replay and stays ``conflicting``.
+request, the optional task reference, a keyed fingerprint of the principal the
+server authenticated, and a short expiry. An application entry record that
+presents a valid receipt proves which call it was; its caller is confirmed only
+when it matches the bound principal. A receipt presented on a different
+request is a replay and stays ``conflicting``.
 
 Format: ``aor1.<b64url(json payload)>.<b64url(mac)>``. The MAC is
 HMAC-SHA256 under the correlation keyring (``AGENT_CORRELATION_TOKEN_KEYS``:
@@ -55,6 +57,8 @@ class ReceiptCheck:
     receipt_id: Optional[str] = None
     request_id: Optional[str] = None
     task_ref: Optional[str] = None
+    key_id: Optional[str] = None
+    principal_fp: Optional[str] = None
 
 
 def _b64e(raw: bytes) -> str:
@@ -78,6 +82,27 @@ def _tenant_fingerprint(secret: bytes, tenant_id: str) -> str:
                           hashlib.sha256).digest()[:9])
 
 
+def _principal_fingerprint(secret: bytes, tenant_id: str, principal: str) -> str:
+    """A keyed, non-reversible tag of the authenticated principal.
+
+    The payload is readable by whoever holds the receipt, so the principal is
+    never carried in clear; only someone presenting the same principal string
+    can be matched against it.
+    """
+    message = _DOMAIN + b"principal\x00" + tenant_id.encode("utf-8") + b"\x00" + principal.encode("utf-8")
+    return _b64e(hmac.new(bytes(secret), message, hashlib.sha256).digest()[:18])
+
+
+def principal_matches(keyring, check: "ReceiptCheck", tenant_id: str, principal: Optional[str]) -> bool:
+    """``True`` only when ``principal`` is the one the receipt was minted for."""
+    if keyring is None or not principal or not check.principal_fp or not check.key_id:
+        return False
+    secret = keyring.keys.get(check.key_id)
+    if secret is None:
+        return False
+    return hmac.compare_digest(_principal_fingerprint(secret, tenant_id, principal), check.principal_fp)
+
+
 def receipt_keyring():
     """The configured correlation keyring, or ``None`` (no receipts minted)."""
     from actions.agent_correlation.keys import configured_keyring
@@ -92,6 +117,7 @@ def mint_receipt(
     audience: str,
     request_id: str,
     task_ref: Optional[str] = None,
+    principal: Optional[str] = None,
     ttl: timedelta = DEFAULT_RECEIPT_TTL,
     now: Optional[datetime] = None,
 ) -> IssuedReceipt:
@@ -106,7 +132,8 @@ def mint_receipt(
     receipt_id = "orc_" + secrets.token_urlsafe(20)[:26]
     secret = keyring.secret(keyring.signing_key_id)
     payload = {"aud": audience[:128], "tfp": _tenant_fingerprint(secret, tenant_id), "exp": int(expires.timestamp()), "iat": int(issued.timestamp()),
-               "kid": keyring.signing_key_id, "req": request_id[:128], "rid": receipt_id, "task": task_ref}
+               "kid": keyring.signing_key_id, "req": request_id[:128], "rid": receipt_id, "task": task_ref,
+               "prn": _principal_fingerprint(secret, tenant_id, principal) if principal else None}
     payload_b64 = _b64e(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
     token = f"{RECEIPT_PREFIX}.{payload_b64}.{_mac(secret, tenant_id, payload_b64)}"
     return IssuedReceipt(token=token, receipt_id=receipt_id, expires_at=expires)
@@ -133,7 +160,8 @@ def verify_receipt(keyring, token: str, *, tenant_id: str, audience: str,
     secret = keyring.keys.get(payload["kid"])
     if secret is None:
         return ReceiptCheck(valid=False, reason="signature")
-    ids = {"receipt_id": payload.get("rid"), "request_id": payload.get("req"), "task_ref": payload.get("task")}
+    ids = {"receipt_id": payload.get("rid"), "request_id": payload.get("req"), "task_ref": payload.get("task"),
+           "key_id": payload["kid"], "principal_fp": payload.get("prn") if isinstance(payload.get("prn"), str) else None}
     if not hmac.compare_digest(_mac(secret, tenant_id, payload_b64), mac):
         other_tenant = payload.get("tfp") != _tenant_fingerprint(secret, tenant_id)
         return ReceiptCheck(valid=False, reason="tenant" if other_tenant else "signature")
@@ -158,15 +186,17 @@ async def record_receipt_use(keys_repo, tenant_id: str, receipt_id: str, observa
     return all(user == marker for user in users)
 
 
-async def mint_for_access_call(tenant_id: str, request_id: str, task_ref_header: Optional[str]) -> Optional[IssuedReceipt]:
+async def mint_for_access_call(tenant_id: str, request_id: str, task_ref_header: Optional[str],
+                               principal: Optional[str] = None) -> Optional[IssuedReceipt]:
     keyring = receipt_keyring()
     if keyring is None:
         return None
     return mint_receipt(keyring, tenant_id=tenant_id, audience=ACCESS_AUDIENCE, request_id=request_id,
-                        task_ref=task_ref_header if task_ref_header and _TASK_REF.fullmatch(task_ref_header) else None)
+                        task_ref=task_ref_header if task_ref_header and _TASK_REF.fullmatch(task_ref_header) else None,
+                        principal=principal)
 
 
 __all__ = [
     "ACCESS_AUDIENCE", "IssuedReceipt", "RECEIPT_HEADER", "ReceiptCheck", "mint_for_access_call",
-    "mint_receipt", "record_receipt_use", "receipt_keyring", "verify_receipt",
+    "mint_receipt", "principal_matches", "record_receipt_use", "receipt_keyring", "verify_receipt",
 ]

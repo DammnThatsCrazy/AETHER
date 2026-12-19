@@ -4,8 +4,8 @@ Counts, per hop kind, the identity-field state of every request (an
 application entry and the chain behind it), plus the gaps that matter most:
 no initiation, unknown user, children with no model of their own, replayed
 receipts, and registry labels that resolved to nothing (so they can be added).
-Resolution is bounded: at most ``MAX_ENTRIES`` requests per call, beyond which
-the result says ``sampled``.
+Resolution is bounded: at most ``MAX_ENTRIES`` requests and ``MAX_READS_PER_CALL``
+store reads per call, beyond either of which the result says ``sampled``.
 """
 
 from __future__ import annotations
@@ -21,6 +21,9 @@ from shared.temporal.instant import coerce_utc_lenient
 
 MAX_ENTRIES = 5000
 MAX_SCAN = 50_000
+#: Store reads spent resolving chains in one call (each chain is itself capped
+#: by the resolver's per-chain budget).
+MAX_READS_PER_CALL = 250_000
 PAGE = 500
 MAX_WINDOW = timedelta(days=31)
 DEFAULT_WINDOW = timedelta(days=7)
@@ -56,6 +59,7 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
     labels: Counter = Counter()
     counts = Counter()
     considered = 0
+    reads = 0
     sampled = False
     scanned = 0
     covered: set[str] = set()
@@ -72,7 +76,7 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
             occurred = coerce_utc_lenient(row.get("occurred_at"))
             if occurred is None or not (start <= occurred < end) or row["record_id"] in covered:
                 continue
-            if considered >= MAX_ENTRIES:
+            if considered >= MAX_ENTRIES or reads >= MAX_READS_PER_CALL:
                 sampled = True
                 break
             considered += 1
@@ -80,6 +84,7 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
                 counts["receipts_replayed"] += 1
             chain = await resolve_chain(tenant_id, row["record_id"], caller_is_admin=caller_is_admin,
                                         records_repo=records_repo)
+            reads += chain.reads if chain else 1
             data = chain.to_dict() if chain else {"hops": [], "effects": []}
             covered.update(h["record_id"] for h in data["hops"] if h["kind"] == "application_entry")
             kinds = {h["kind"] for h in data["hops"]}

@@ -13,10 +13,10 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
-  "services/api/actions/origin/": "sha256:228e363adfb1e65e3b3af430d56d58a1cc0936820f0e03d99d6ce26f25d9821c"
+  "services/api/actions/origin/": "sha256:18348cc9233609baca42fcda7cba98e004eac45c4eb6dcc50025a25207ba778c"
   "services/api/shared/agents/field_states.py": "sha256:9c718f8b0b40a9bc8906cbc85e956ca6bcde7f8e0ee4b771d134cf0814d8749d"
-  "services/api/shared/agents/name_registry.py": "sha256:a81dfcdf4d964909d7f556ec539b5a950482f2643915f69c278a5435024e09eb"
-  "services/api/shared/integration_contracts/origin.py": "sha256:9519df2f2ec29e5052b12d4486ad1ec75a0978bb49b85878f2523581846d5343"
+  "services/api/shared/agents/name_registry.py": "sha256:0e30914d074f871fededb0200331417b3d98123fbebf66cf5568e8767f4f552d"
+  "services/api/shared/integration_contracts/origin.py": "sha256:0276a5b0470afefcb6d93114f9f3d4769dad6c66406ce21c652122f75d89a48d"
 ---
 
 # Origin Attribution
@@ -45,7 +45,9 @@ Each field is graded on its own, from its own hop's evidence, at read time
 
 A chain's `summary.weakest_state` is the weakest state of any graded field.
 One strong field never upgrades a neighbour: a confirmed caller does not make
-the user confirmed.
+the user confirmed. A request has one true user and one true caller, so when
+two records at the same hop disagree on either, every copy of that field is
+`conflicting` and lists all the values.
 
 ## 2. The agent name registry
 
@@ -60,8 +62,11 @@ platform contract: `scripts/generate_platform_contracts.py` writes the Python
 lowercase alphanumeric tokens and matches whole token runs; the longest match
 wins. `Claude-Desktop/1.2 (mac)` and `claude desktop` resolve to the same entry,
 and `claudette` matches nothing. A bare vendor label (`anthropic`, `openai`)
-names the provider and never a product. Relays (OpenRouter, LiteLLM) are
-reported as the relay, not as the model behind it. A self-reported label is
+names the provider and never a product. A relay (OpenRouter, LiteLLM) anywhere
+in a label sets `relay` and leaves product and surface unknown, so
+`OpenRouter Claude` never reports Claude as the product. Entries tied for the
+longest match that disagree are all kept, so `Anthropic ChatGPT bridge` gives a
+`conflicting` provider instead of whichever entry is listed first. A self-reported label is
 `reported`; an OAuth client the server authenticated is `confirmed`. Every
 result names the `mapping_version` it was resolved under.
 
@@ -95,12 +100,16 @@ Every allowed Access Kit call returns `X-Aether-Origin-Receipt`
 (`actions/origin/receipts.py`): `aor1.<payload>.<mac>`, an HMAC under the agent
 correlation keyring (`AGENT_CORRELATION_TOKEN_KEYS`) with domain
 `aether-origin-receipt:v1`, bound to the tenant, audience `aether-api`, request
-ID and task reference. It lives 300 seconds by default and at most 900. An
-`application_entry` that presents a valid receipt for its own request gets a
-`confirmed` caller. A receipt for another tenant, another request, another
-audience, or one that has expired or been forged is `reported` at best. The
-first use is recorded; a second entry presenting the same receipt is
-`conflicting`.
+ID, task reference and a keyed fingerprint of the principal the server
+authenticated (never the principal itself). It lives 300 seconds by default and
+at most 900. An `application_entry` that presents a valid receipt for its own
+request gets a `confirmed` caller only when its `authenticated_caller` is the
+principal the receipt was minted for; a different caller is `conflicting`, and
+a receipt minted without a principal confirms no caller. A receipt for another
+tenant or audience, or one that has expired or been forged, is `reported` at
+best. A genuine receipt presented on a different request is a replay: the use
+is recorded and the caller is `conflicting` (counted as `receipts_replayed`).
+An ingest that fails part-way is finished by redelivering the same record.
 
 ### Child references
 
@@ -112,9 +121,13 @@ the reference verifies.
 
 An admin declares which issuer account maps to which person
 (`PUT /v1/observability/agent/origins/account-mappings/{mapping_ref}`,
-`GET .../account-mappings`). The user on a `human` initiation is `confirmed`
-only through a mapping whose issuer matches. A `claimed_user` alone is
-`reported` to admins and `withheld` from everyone else.
+`GET .../account-mappings`) and can revoke one (`DELETE .../{mapping_ref}`,
+audited); revoking it stops every initiation that named it from binding a
+person on the next read. The user on a `human` initiation is `confirmed` only
+through a mapping whose issuer and `external_subject` both match the
+initiation's own; the mapping ref alone binds nobody. A person bound this way,
+or named only by a `claimed_user` (`reported`), is shown to admins and
+`withheld` from everyone else.
 
 ## 4. Reading a chain
 
@@ -122,8 +135,10 @@ only through a mapping whose issuer matches. A `claimed_user` alone is
 accepts a request ID, an entry record ID or a receipt ID, and walks parent
 references at most 64 hops (`actions/origin/resolver.py`). It returns `hops`,
 `effects`, `summary` (`weakest_state`, `hop_kinds_present`,
-`hop_kinds_missing`) and `gaps` (`dangling_ref`, `cycle`, `hop_limit`). No
-match in this workspace is `404`. The run's model comes only from its own
+`hop_kinds_missing`) and `gaps` (`dangling_ref`, `cycle`, `hop_limit`, and
+`read_budget` or `candidates_truncated` when the walk's 2,000-read budget or a
+key lookup's 200-candidate cap cut it short). No match in this workspace is
+`404`. The run's model comes only from its own
 `invoked_in` invocations. An effect's result is `confirmed` only when it is
 linked and an independent source reported it; a candidate correlation verdict
 makes it `candidate`.
@@ -135,7 +150,8 @@ the next read after the parent arrives links it.
 window of at most 31 days (default 7), per-hop state counts plus
 `no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed` and
 `unknown_labels` (`actions/origin/coverage.py`). It resolves at most 5,000
-entries and says `sampled: true` beyond that.
+entries and spends at most 250,000 store reads, and says `sampled: true`
+beyond either.
 
 Every read is tenant-scoped. The routes mount only when agent correlation is
 enabled.

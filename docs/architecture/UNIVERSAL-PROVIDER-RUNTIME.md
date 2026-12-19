@@ -32,7 +32,7 @@ source_hashes:
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
   "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/": "sha256:c34833c81e7935a8a7f05a7139e608dbf051296518e5e8408c724ccb491c189b"
+  "services/api/shared/integration_contracts/": "sha256:53dfd166e4b6bddedf89e1e41f40909d1787939b704acf6334b89a7cfd194cc8"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
 ---
 

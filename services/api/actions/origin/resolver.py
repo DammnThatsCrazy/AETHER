@@ -22,6 +22,12 @@ from shared.agents.name_registry import resolve_agent_name
 from shared.temporal.instant import coerce_utc_lenient
 
 MAX_HOPS = 64
+#: Upper bound on store reads (record gets and key lookups) for one chain.
+#: Beyond it the walk stops and the chain reports a ``read_budget`` gap.
+MAX_READS_PER_CHAIN = 2000
+#: Fields that one request has a single true value for: two records at the
+#: same hop that disagree make every copy ``conflicting``.
+_HOP_LEVEL_FIELDS = (("initiation", "user"), ("application_entry", "authenticated_caller"))
 HOP_ORDER = ("initiation", "run", "model_invocation", "application_entry")
 _KINDS = ("initiation", "run", "model_invocation", "application_entry", "effect")
 IDENTITY_FIELD = {
@@ -39,6 +45,7 @@ class OriginChain:
     hops: list[dict[str, Any]] = field(default_factory=list)
     effects: list[dict[str, Any]] = field(default_factory=list)
     gaps: list[dict[str, str]] = field(default_factory=list)
+    reads: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         present = sorted({h["kind"] for h in self.hops}, key=HOP_ORDER.index)
@@ -84,11 +91,34 @@ class _Resolver:
         self.verdicts = verdicts
         self.keys = keys
         self.cache: dict[str, Optional[dict]] = {}
+        self.reads = 0
+        self.exhausted = False
+        self.truncated_keys: list[str] = []
+
+    def _spend(self) -> bool:
+        if self.reads >= MAX_READS_PER_CHAIN:
+            self.exhausted = True
+            return False
+        self.reads += 1
+        return True
 
     async def get(self, record_id: str) -> Optional[dict]:
         if record_id not in self.cache:
+            if not self._spend():
+                return None
             self.cache[record_id] = await self.records.get(self.tenant_id, record_id)
         return self.cache[record_id]
+
+    async def lookup(self, kind: str, value: str) -> list[str]:
+        from actions.agent_correlation.repository import MAX_CANDIDATES_PER_KEY
+
+        if not self._spend():
+            return []
+        found = await self.keys.observations_for(self.tenant_id, kind, value)
+        if len(found) > MAX_CANDIDATES_PER_KEY:
+            self.truncated_keys.append(f"{kind}:{value}")
+            found = found[:MAX_CANDIDATES_PER_KEY]
+        return found
 
     async def entries_for(self, ref: str) -> list[dict]:
         direct = await self.get(ref)
@@ -96,7 +126,7 @@ class _Resolver:
             return [direct]
         found: list[dict] = []
         for kind in ("origin_request", "origin_receipt_entry"):
-            for obs_id in await self.keys.observations_for(self.tenant_id, kind, ref):
+            for obs_id in await self.lookup(kind, ref):
                 record_id = _record_id(obs_id)
                 row = await self.get(record_id) if record_id else None
                 if row is not None and row["kind"] == "application_entry" and row not in found:
@@ -105,7 +135,7 @@ class _Resolver:
 
     async def children(self, record_id: str) -> list[dict]:
         rows = []
-        for obs_id in await self.keys.observations_for(self.tenant_id, "origin_parent", record_id):
+        for obs_id in await self.lookup("origin_parent", record_id):
             child_id = _record_id(obs_id)
             row = await self.get(child_id) if child_id else None
             if row is not None:
@@ -121,11 +151,18 @@ class _Resolver:
         mapping = None
         if rec.get("trigger_kind") == "human" and rec.get("account_mapping_ref"):
             mapping = await self.mappings.get(self.tenant_id, rec["account_mapping_ref"])
-            if mapping is not None and mapping.get("issuer") != rec.get("issuer"):
+            # The mapping ref is producer-chosen; it binds only when the
+            # issuer account it names is the one the record reports.
+            if mapping is not None and not (
+                mapping.get("issuer") == rec.get("issuer")
+                and mapping.get("external_subject")
+                and mapping.get("external_subject") == rec.get("external_subject")
+            ):
                 mapping = None
         if mapping is not None:
             user = field_from_evidence([_ev(rid, mapping["principal_entity_id"], "confirmed",
-                                            "permitted_account_mapping", reporter="tenant_admin", observed_at=at)])
+                                            "permitted_account_mapping", reporter="tenant_admin", observed_at=at)],
+                                       visible=self.admin)
         elif rec.get("trigger_kind") == "human" and rec.get("claimed_user"):
             user = field_from_evidence([_ev(rid, rec["claimed_user"], "reported", "producer_claim",
                                             observed_at=at)], visible=self.admin)
@@ -183,9 +220,14 @@ class _Resolver:
         if caller_value and receipt.get("replayed"):
             caller = OriginField(value=None, state="conflicting", evidence_ids=(f"origin:{rid}",),
                                  validation_method="origin_receipt_replayed", conflicting_values=(caller_value,))
-        elif caller_value and receipt.get("valid"):
+        elif caller_value and receipt.get("valid") and receipt.get("caller_matches"):
             caller = field_from_evidence([_ev(rid, caller_value, "confirmed", "origin_receipt",
                                               reporter="aether", observed_at=at)])
+        elif caller_value and receipt.get("valid") and receipt.get("principal_bound"):
+            # The receipt names a different authenticated principal.
+            caller = OriginField(value=None, state="conflicting", evidence_ids=(f"origin:{rid}",),
+                                 validation_method="origin_receipt_principal_mismatch",
+                                 conflicting_values=(caller_value, "receipt_principal"))
         else:
             caller = _reported(rid, caller_value, at)
         return {
@@ -264,6 +306,8 @@ async def resolve_chain(
                 return
             parent_row = await r.get(ref)
             if parent_row is None:
+                if r.exhausted:
+                    return
                 gap("dangling_ref", ref)
                 continue
             visited[ref] = parent_row
@@ -307,9 +351,33 @@ async def resolve_chain(
         fields = await grader(row)
         chain.hops.append({"kind": kind, "record_id": rid, "observation_id": row["observation_id"],
                            "fields": {k: v.to_dict() for k, v in fields.items()}, "parents": parents})
+    _merge_hop_conflicts(chain.hops)
+    if r.exhausted:
+        gap("read_budget", str(MAX_READS_PER_CHAIN))
+    for key in r.truncated_keys:
+        gap("candidates_truncated", key)
+    chain.reads = r.reads
     chain.hops.sort(key=lambda h: (HOP_ORDER.index(h["kind"]), h["record_id"]))
     chain.effects.sort(key=lambda e: e["record_id"])
     return chain
 
 
-__all__ = ["MAX_HOPS", "OriginChain", "resolve_chain"]
+def _merge_hop_conflicts(hops: list[dict[str, Any]]) -> None:
+    """Make a single-valued field ``conflicting`` wherever its hop disagrees."""
+    for kind, name in _HOP_LEVEL_FIELDS:
+        fields = [h["fields"][name] for h in hops if h["kind"] == kind
+                  and h["fields"][name]["state"] not in ("unknown", "withheld")]
+        values: list[Any] = []
+        for item in fields:
+            for value in ([item["value"]] if item["value"] is not None else []) + list(item["conflicting_values"]):
+                if value not in values:
+                    values.append(value)
+        if len(values) < 2:
+            continue
+        evidence = list(dict.fromkeys(e for item in fields for e in item["evidence_ids"]))
+        for item in fields:
+            item.update(value=None, state="conflicting", conflicting_values=list(values),
+                        evidence_ids=evidence, validation_method="hop_disagreement")
+
+
+__all__ = ["MAX_HOPS", "MAX_READS_PER_CHAIN", "OriginChain", "resolve_chain"]

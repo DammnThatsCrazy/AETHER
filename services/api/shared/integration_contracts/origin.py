@@ -59,6 +59,9 @@ class InitiationRecord(_Record):
     turn: Optional[Text] = None
     effective_at: Optional[datetime] = None
     account_mapping_ref: Optional[RecordId] = None
+    #: The issuer's subject for the human (for example an OAuth ``sub``). An
+    #: account mapping binds a person only when issuer and subject both match.
+    external_subject: Optional[Text] = None
     claimed_user: Optional[Text] = None
     evidence_ref: Optional[Text] = None
 

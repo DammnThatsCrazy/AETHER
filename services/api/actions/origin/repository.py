@@ -35,6 +35,10 @@ class OriginRecordRepository(BaseRepository):
         row = await self.find_by_id(self.row_id(tenant_id, record_id))
         return row if row and row.get("tenant_id") == tenant_id else None
 
+    async def mark_complete(self, tenant_id: str, row: dict[str, Any]) -> None:
+        """Record that the row's keys are indexed and its observation correlated."""
+        await self.insert(self.row_id(tenant_id, row["record_id"]), {**row, "tenant_id": tenant_id, "complete": True})
+
 
 class OriginAccountMappingRepository(BaseRepository):
     """Admin-declared account mappings (agent_origin_account_mappings)."""
@@ -57,6 +61,13 @@ class OriginAccountMappingRepository(BaseRepository):
     async def get(self, tenant_id: str, mapping_ref: str) -> Optional[dict[str, Any]]:
         row = await self.find_by_id(self.row_id(tenant_id, mapping_ref))
         return row if row and row.get("tenant_id") == tenant_id else None
+
+    async def delete_mapping(self, tenant_id: str, mapping_ref: str) -> bool:
+        """``False`` when no such mapping exists for this tenant."""
+        if await self.get(tenant_id, mapping_ref) is None:
+            return False
+        await self.delete(self.row_id(tenant_id, mapping_ref))
+        return True
 
     async def list(self, tenant_id: str, limit: int = 200) -> list[dict[str, Any]]:
         rows = await self.find_many({"tenant_id": tenant_id}, limit=limit)

@@ -3,6 +3,7 @@
     POST /v1/observability/agent/origins/records                     one origin record (write)
     PUT  /v1/observability/agent/origins/account-mappings/{ref}      declare an account mapping (admin)
     GET  /v1/observability/agent/origins/account-mappings            list account mappings (admin)
+    DELETE /v1/observability/agent/origins/account-mappings/{ref}    revoke an account mapping (admin)
     GET  /v1/observability/agent/origins/requests/{ref}/explain      one request's graded origin chain (read)
     GET  /v1/observability/agent/origins/coverage?from=&to=          origin coverage for a window (read)
 
@@ -11,6 +12,7 @@ Observation only (ADR-012): nothing here gates a request.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Path, Query, Request
@@ -21,6 +23,8 @@ from actions.origin.ingest import OriginConflict, ingest_origin_record
 from actions.origin.repository import OriginAccountMappingRepository, OriginRecordRepository
 from shared.common.common import APIResponse
 from shared.integration_contracts.origin import parse_origin_record
+
+logger = logging.getLogger(__name__)
 
 PREFIX = "/v1/observability/agent/origins"
 router = APIRouter(prefix=PREFIX, tags=["Origin Attribution"])
@@ -88,6 +92,32 @@ async def list_account_mappings(request: Request) -> dict[str, Any]:
     rows = await OriginAccountMappingRepository().list(active_tenant_id(request))
     return _ok({"mappings": [{k: r.get(k) for k in ("mapping_ref", "principal_entity_id", "issuer",
                                                      "external_subject", "declared_at")} for r in rows]})
+
+
+@router.delete("/account-mappings/{mapping_ref}")
+async def delete_account_mapping(
+    request: Request,
+    mapping_ref: str = Path(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$"),
+) -> dict[str, Any]:
+    """Revoke a mapping. Every initiation that named it stops binding a person
+    on its next read; nothing graded earlier is stored to undo."""
+    require_permission(request, "admin")
+    tenant_id = active_tenant_id(request)
+    if not await OriginAccountMappingRepository().delete_mapping(tenant_id, mapping_ref):
+        raise HTTPException(status_code=404, detail="No account mapping with this reference in this workspace.")
+    try:
+        from governance.security.audit_ledger import AuditLedger
+        from governance.security.request_context import tenant_actor
+
+        actor = tenant_actor(request)
+        await AuditLedger().record(
+            actor_id=actor.actor_id, actor_type=actor.actor_type, tenant_id=tenant_id,
+            event_type="origin.account_mapping.revoked", resource_type="origin_account_mapping",
+            resource_id=mapping_ref, action="revoke", outcome="allowed", metadata={"mapping_ref": mapping_ref},
+        )
+    except Exception as exc:  # the revocation stands even if the audit write fails
+        logger.warning("origin account mapping revoke audit failed (%s)", type(exc).__name__)
+    return _ok({"mapping_ref": mapping_ref, "deleted": True})
 
 
 def _is_admin(request: Request) -> bool:

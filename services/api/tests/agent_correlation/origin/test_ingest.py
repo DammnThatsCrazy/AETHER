@@ -73,7 +73,8 @@ def test_unknown_kind_and_extra_fields_rejected(origin_client):
 async def test_entry_with_valid_receipt_is_signed_request_verified(service, keyring, tenant_id):
     receipt = mint_receipt(keyring, tenant_id=tenant_id, audience="shop-app", request_id="req-1")
     out = await _ingest(service, keyring, tenant_id, rec("application_entry", "e1", receipt=receipt.token))
-    assert out["receipt"] == {"valid": True, "reason": None, "replayed": False, "receipt_id": receipt.receipt_id}
+    assert out["receipt"] == {"valid": True, "reason": None, "replayed": False, "receipt_id": receipt.receipt_id,
+                              "caller_matches": False, "principal_bound": False}
     obs = await service.observations.get_observation(tenant_id, out["observation_id"])
     assert obs.signed_request.request_id == f"receipt:{receipt.receipt_id}" and obs.signed_request.signature_verified
 

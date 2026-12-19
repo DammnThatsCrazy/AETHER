@@ -80,10 +80,18 @@ def _active(entry: dict, version: int) -> bool:
     return entry["since"] <= version and (retired is None or version < retired)
 
 
-def _best_match(entries: list[dict], signal_field: str, value: str) -> Optional[dict]:
-    """The entry matching ``value`` with the longest token run (exact beats token)."""
+def _matches(entries: list[dict], signal_field: str, value: str) -> tuple[list[dict], list[dict]]:
+    """Every relay entry matching ``value``, and the non-relay entries tied for
+    the longest token run (exact beats token).
+
+    A relay anywhere in the label means the model behind it is unknown; tied
+    entries that disagree are all kept, so the field becomes ``conflicting``
+    instead of going to whichever entry is listed first.
+    """
     tokens = _tokens(value)
-    best: Optional[tuple[int, dict]] = None
+    relays: list[dict] = []
+    best_score = -1
+    best: list[dict] = []
     for entry in entries:
         applies = entry["field"] == signal_field or (
             entry["field"] == "client_name" and signal_field == "user_agent"
@@ -96,9 +104,15 @@ def _best_match(entries: list[dict], signal_field: str, value: str) -> Optional[
             score = 10_000 if hit else -1
         else:
             score = len(needle) if _contains_run(tokens, needle) else -1
-        if score >= 0 and (best is None or score > best[0]):
-            best = (score, entry)
-    return best[1] if best else None
+        if score < 0:
+            continue
+        if entry["relay"]:
+            relays.append(entry)
+        elif score > best_score:
+            best_score, best = score, [entry]
+        elif score == best_score:
+            best.append(entry)
+    return relays, best
 
 
 def resolve_agent_name(
@@ -127,20 +141,20 @@ def resolve_agent_name(
     relay = False
     matched: list[str] = []
     for signal_field, value, method in signals:
-        entry = _best_match(active, signal_field, value)
-        if entry is None:
-            continue
-        matched.append(entry["id"])
-        if entry["relay"]:
+        relays, entries_hit = _matches(active, signal_field, value)
+        matched.extend(e["id"] for e in relays + entries_hit)
+        if relays:
             relay = True
-            continue
         strength = "confirmed" if method == SERVER_AUTHENTICATED else "reported"
-        for key in evidence:
-            evidence[key].append(Evidence(
-                evidence_id=f"name:{entry['id']}:{signal_field}", value=entry.get(key),
-                reporter="client" if method == SELF_REPORTED else "server",
-                validation_method=method, strength=strength, scope="tenant", observed_at=None,
-            ))
+        for entry in entries_hit:
+            # Behind a relay the product and surface are the relay's guess,
+            # never the client's; only the provider claim is kept.
+            for key in (("provider",) if relays else tuple(evidence)):
+                evidence[key].append(Evidence(
+                    evidence_id=f"name:{entry['id']}:{signal_field}", value=entry.get(key),
+                    reporter="client" if method == SELF_REPORTED else "server",
+                    validation_method=method, strength=strength, scope="tenant", observed_at=None,
+                ))
 
     label_source = client_name or user_agent
     reported_label = " ".join(_tokens(label_source))[:_LABEL_MAX] or None if label_source else None

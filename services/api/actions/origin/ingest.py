@@ -14,7 +14,7 @@ import hmac
 import json
 from typing import Any, Optional
 
-from actions.origin.receipts import record_receipt_use, verify_receipt
+from actions.origin.receipts import principal_matches, record_receipt_use, verify_receipt
 from shared.integration_contracts.correlation import CorrelationObservation, SignedRequestRef
 
 PROVIDER_FAMILY = "aether_origin"
@@ -63,11 +63,19 @@ async def _check_receipt(record, tenant_id: str, keyring, keys_repo, observation
         return None
     check = verify_receipt(keyring, record.receipt, tenant_id=tenant_id, audience=record.destination)
     result = {"valid": check.valid, "reason": check.reason, "replayed": False, "receipt_id": check.receipt_id}
-    if check.valid and check.request_id != record.request_id:
-        result.update(valid=False, reason="request_mismatch")
-    if result["valid"]:
-        fresh = await record_receipt_use(keys_repo, tenant_id, check.receipt_id, observation_id, record.request_id)
-        result["replayed"] = not fresh
+    if not check.valid:
+        return result
+    # A genuine receipt presented for another request is a replay: record the
+    # use, so the request it was minted for also sees the reuse.
+    fresh = await record_receipt_use(keys_repo, tenant_id, check.receipt_id, observation_id, record.request_id)
+    if check.request_id != record.request_id:
+        result.update(valid=False, reason="request_mismatch", replayed=True)
+        return result
+    result["replayed"] = not fresh
+    # Whether the entry's caller is the principal the server authenticated.
+    # Stored as a verdict only; the principal itself is never stored.
+    result["caller_matches"] = principal_matches(keyring, check, tenant_id, record.authenticated_caller)
+    result["principal_bound"] = check.principal_fp is not None
     return result
 
 
@@ -108,8 +116,7 @@ async def ingest_origin_record(tenant_id: str, record, *, service, records_repo,
     if existing is not None:
         if existing.get("body_digest") != digest:
             raise OriginConflict(f"origin record {record.record_id!r} already exists with a different body")
-        return {"record_id": record.record_id, "observation_id": existing["observation_id"], "duplicate": True,
-                "receipt": existing.get("receipt_check"), "links": []}
+        return await _resume(tenant_id, record, existing, service=service, records_repo=records_repo)
 
     receipt = await _check_receipt(record, tenant_id, keyring, service.keys, observation_id)
     row = {
@@ -117,19 +124,38 @@ async def ingest_origin_record(tenant_id: str, record, *, service, records_repo,
         "body_digest": digest, "receipt_check": receipt,
         "child_ref_valid": _child_ref_valid(keyring, tenant_id, record),
         "occurred_at": record.occurred_at.isoformat(),
+        # Set once the keys are indexed and the observation correlated, so a
+        # redelivery after a failure part-way through finishes the work.
+        "complete": False,
     }
     if not await records_repo.create(tenant_id, row):
         stored = await records_repo.get(tenant_id, record.record_id)
         if stored is None or stored.get("body_digest") != digest:
             raise OriginConflict(f"origin record {record.record_id!r} already exists with a different body")
-        return {"record_id": record.record_id, "observation_id": observation_id, "duplicate": True,
-                "receipt": stored.get("receipt_check"), "links": []}
+        return await _resume(tenant_id, record, stored, service=service, records_repo=records_repo)
 
+    links = await _index_and_correlate(tenant_id, record, row, service=service, records_repo=records_repo)
+    return {"record_id": record.record_id, "observation_id": observation_id, "duplicate": False,
+            "receipt": receipt, "links": links}
+
+
+async def _index_and_correlate(tenant_id: str, record, row: dict, *, service, records_repo) -> list:
+    """Index the record's keys and correlate its observation; both are idempotent."""
+    receipt = row.get("receipt_check")
+    observation_id = row["observation_id"]
     await service.keys.index(tenant_id, observation_id, _index_keys(record, receipt))
     result = await service.engine.ingest(_observation(tenant_id, record, observation_id, receipt),
                                          provider=PROVIDER_FAMILY, kind=record.kind)
-    return {"record_id": record.record_id, "observation_id": observation_id, "duplicate": False,
-            "receipt": receipt, "links": result.summary()["links"]}
+    await records_repo.mark_complete(tenant_id, row)
+    return result.summary()["links"]
+
+
+async def _resume(tenant_id: str, record, stored: dict, *, service, records_repo) -> dict[str, Any]:
+    links: list = []
+    if stored.get("complete") is False:
+        links = await _index_and_correlate(tenant_id, record, stored, service=service, records_repo=records_repo)
+    return {"record_id": record.record_id, "observation_id": stored["observation_id"], "duplicate": True,
+            "receipt": stored.get("receipt_check"), "links": links}
 
 
 __all__ = ["OriginConflict", "PROVIDER_FAMILY", "SOURCE_ROLES", "child_ref", "ingest_origin_record",

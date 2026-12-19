@@ -30,8 +30,8 @@ def hop(data, kind, record_id=None):
     return next(h for h in data["hops"] if h["kind"] == kind and (record_id is None or h["record_id"] == record_id))
 
 
-async def _basic(service, keyring, tenant_id, *, mapping=None, claimed=None):
-    init = rec("initiation", "i1", account_mapping_ref=mapping, claimed_user=claimed)
+async def _basic(service, keyring, tenant_id, *, mapping=None, claimed=None, subject=None):
+    init = rec("initiation", "i1", account_mapping_ref=mapping, claimed_user=claimed, external_subject=subject)
     await put(service, keyring, tenant_id, {k: v for k, v in init.items() if v is not None})
     await put(service, keyring, tenant_id, rec("application_entry", "e1", parent_refs=[{"relation": "initiated_by", "ref": "i1"}]))
 
@@ -45,7 +45,7 @@ async def test_name_without_mapping_never_binds_user(service, keyring, tenant_id
 async def test_mapping_with_matching_issuer_confirms_user(service, keyring, tenant_id):
     await OriginAccountMappingRepository().put(tenant_id, "m1", principal_entity_id="person-1", issuer=ISSUER,
                                                external_subject="s", declared_by="admin")
-    await _basic(service, keyring, tenant_id, mapping="m1")
+    await _basic(service, keyring, tenant_id, mapping="m1", subject="s")
     user = hop(await chain(tenant_id, "e1"), "initiation")["fields"]["user"]
     assert user["state"] == "confirmed" and user["value"] == "person-1"
     assert user["validation_method"] == "permitted_account_mapping"
@@ -54,14 +54,15 @@ async def test_mapping_with_matching_issuer_confirms_user(service, keyring, tena
 async def test_mapping_with_other_issuer_does_not_bind(service, keyring, tenant_id):
     await OriginAccountMappingRepository().put(tenant_id, "m2", principal_entity_id="person-1",
                                                issuer="https://evil.example", external_subject="s", declared_by="a")
-    await _basic(service, keyring, tenant_id, mapping="m2")
+    await _basic(service, keyring, tenant_id, mapping="m2", subject="s")
     assert hop(await chain(tenant_id, "e1"), "initiation")["fields"]["user"]["state"] == "unknown"
 
 
 async def test_scheduled_trigger_never_binds_user(service, keyring, tenant_id):
     await OriginAccountMappingRepository().put(tenant_id, "m3", principal_entity_id="person-1", issuer=ISSUER,
                                                external_subject="s", declared_by="a")
-    await put(service, keyring, tenant_id, rec("initiation", "i9", trigger_kind="schedule", account_mapping_ref="m3"))
+    await put(service, keyring, tenant_id, rec("initiation", "i9", trigger_kind="schedule", account_mapping_ref="m3",
+                                               external_subject="s"))
     await put(service, keyring, tenant_id, rec("application_entry", "e9", parent_refs=[{"relation": "initiated_by", "ref": "i9"}]))
     assert hop(await chain(tenant_id, "e9"), "initiation")["fields"]["user"]["state"] == "unknown"
 
@@ -100,7 +101,8 @@ async def test_child_task_confirmed_only_with_valid_scoped_ref(service, keyring,
 
 
 async def test_one_confirmed_hop_does_not_promote_chain(service, keyring, tenant_id):
-    receipt = mint_receipt(keyring, tenant_id=tenant_id, audience="shop-app", request_id="req-1")
+    receipt = mint_receipt(keyring, tenant_id=tenant_id, audience="shop-app", request_id="req-1",
+                           principal="client-1")
     await put(service, keyring, tenant_id, rec("initiation", "i1"))
     await put(service, keyring, tenant_id, rec("application_entry", "e1", receipt=receipt.token,
                                                authenticated_caller="client-1",

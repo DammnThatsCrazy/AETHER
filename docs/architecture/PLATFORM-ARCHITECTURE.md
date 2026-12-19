@@ -112,7 +112,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
-  "services/api/middleware/middleware.py": "sha256:451211cc9d3ac7e3a40a2b5ec4b188ad09bf0be177724e659207b1f6d8f35d87"
+  "services/api/middleware/middleware.py": "sha256:8096ce1c83336453e6bf6d14a03e512bd4daa84221d0bcb98cba2d090622f1be"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
@@ -212,7 +212,8 @@ copy of at most 128 characters. It is evidence of what the client claims, never
 identity or authorization. `GET /v1/agent-interface/activity` groups these rows
 for the Agents page, one keyset page at a time (`limit` ≤ 500, `cursor`), and
 resolves each client label through the agent name registry. Every allowed call
-also returns an `X-Aether-Origin-Receipt` that an origin record can present
+also returns an `X-Aether-Origin-Receipt`, bound to the authenticated principal
+by a keyed fingerprint, that an origin record can present
 (`docs/architecture/ORIGIN-ATTRIBUTION.md`). The agent operation catalog, `llms.txt` and the TypeScript
 twin `packages/shared/agent-catalog.ts` are generated from a live `tools/list`
 by `packages/access-kit/scripts/generate-agent-catalog.mjs` and drift-tested.

@@ -372,8 +372,12 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         try:
             from actions.origin.receipts import RECEIPT_HEADER, mint_for_access_call
 
+            # The authenticated principal is bound as a keyed fingerprint, so
+            # an entry's caller is confirmed only when it names this principal.
+            principal = getattr(tenant, "user_id", None)
             receipt = await mint_for_access_call(
                 str(tenant.tenant_id), request_id, request.headers.get("x-aether-task-ref"),
+                principal=str(principal) if principal else None,
             )
             if receipt is not None:
                 references[RECEIPT_HEADER] = receipt.token
