@@ -6,6 +6,7 @@ import {
   INSTALLATION_RECEIPT_KEY,
   parseInstallationReceipt,
   selectOwnInstallation,
+  selectOwnPrincipalId,
 } from '../installation-select';
 
 function inst(overrides: Partial<MobileInstallation>): MobileInstallation {
@@ -134,6 +135,50 @@ describe('selectOwnInstallation', () => {
         bundleId: 'com.other.app',
       }),
     ).toBeNull();
+  });
+});
+
+describe('server-shaped rows', () => {
+  // The installations API returns `tenant_scope: "t:<tenant>"` and no `tenant_id`.
+  function serverRow(overrides: Record<string, unknown>): MobileInstallation {
+    const row: Record<string, unknown> = { ...inst({ id: 'inst_b' }), tenant_scope: 't:tenant_1', ...overrides };
+    delete row.tenant_id;
+    return row as unknown as MobileInstallation;
+  }
+
+  it('matches the receipt tenant against tenant_scope', () => {
+    expect(
+      selectOwnInstallation([serverRow({})], { appKind: 'aether', environment: 'production', receipt })?.id,
+    ).toBe('inst_b');
+  });
+
+  it('rejects a receipt for another tenant_scope', () => {
+    expect(
+      selectOwnInstallation([serverRow({ tenant_scope: 't:tenant_2' })], {
+        appKind: 'aether',
+        environment: 'production',
+        receipt,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('selectOwnPrincipalId', () => {
+  const expectation = { appKind: 'aether' as const, environment: 'production' };
+
+  it('returns the shared principal of several active devices', () => {
+    const list = [inst({ id: 'inst_a' }), inst({ id: 'inst_b', platform: 'android' })];
+    expect(selectOwnPrincipalId(list, expectation)).toBe('user_1');
+  });
+
+  it('returns null when active installations disagree on the principal', () => {
+    const list = [inst({ id: 'inst_a' }), inst({ id: 'inst_b', principal_id: 'user_2' })];
+    expect(selectOwnPrincipalId(list, expectation)).toBeNull();
+  });
+
+  it('ignores revoked installations and other app kinds', () => {
+    expect(selectOwnPrincipalId([inst({ revoked_at: '2026-02-01T00:00:00Z' })], expectation)).toBeNull();
+    expect(selectOwnPrincipalId([inst({ app_kind: 'kyber' })], expectation)).toBeNull();
   });
 });
 

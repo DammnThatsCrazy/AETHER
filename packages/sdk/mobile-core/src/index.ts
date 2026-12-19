@@ -121,4 +121,5 @@ export {
   INSTALLATION_RECEIPT_KEY,
   parseInstallationReceipt,
   selectOwnInstallation,
+  selectOwnPrincipalId,
 } from './installation-select';

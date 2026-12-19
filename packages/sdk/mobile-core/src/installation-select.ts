@@ -53,6 +53,17 @@ function matchesApp(installation: MobileInstallation, expect: InstallationExpect
   );
 }
 
+/**
+ * The tenant an installation belongs to. The installations API returns
+ * `tenant_scope` (`"t:<tenant>"`) rather than the contract's `tenant_id`, so
+ * both shapes are read.
+ */
+function installationTenant(installation: MobileInstallation): string | null {
+  if (installation.tenant_id) return installation.tenant_id;
+  const scope = (installation as unknown as { tenant_scope?: unknown }).tenant_scope;
+  return typeof scope === 'string' && scope.startsWith('t:') ? scope.slice(2) : null;
+}
+
 export function selectOwnInstallation(
   installations: MobileInstallation[],
   expect: InstallationExpectation,
@@ -62,7 +73,7 @@ export function selectOwnInstallation(
     const own = installations.find(installation => installation.id === receipt.id);
     if (!own || !isActive(own) || !matchesApp(own, expect)) return null;
     if (own.principal_id !== receipt.principalId || own.platform !== receipt.platform) return null;
-    if (receipt.tenantId !== undefined && (own.tenant_id ?? null) !== (receipt.tenantId ?? null)) {
+    if (receipt.tenantId !== undefined && installationTenant(own) !== (receipt.tenantId ?? null)) {
       return null;
     }
     return own;
@@ -94,4 +105,22 @@ export function parseInstallationReceipt(raw: string | null | undefined): Instal
   const receipt: InstallationReceipt = { id, principalId, platform: platform as InstallationPlatform };
   if (tenantId !== undefined) receipt.tenantId = tenantId as string | null;
   return receipt;
+}
+
+/**
+ * The signed-in principal, read from the installation list. Every listed
+ * installation is the caller's own (the API scopes the list to the session
+ * principal), so several devices are not ambiguous here: the principal is
+ * returned when all active installations of this app agree on it.
+ */
+export function selectOwnPrincipalId(
+  installations: MobileInstallation[],
+  expect: Omit<InstallationExpectation, 'receipt'>,
+): string | null {
+  const principals = new Set(
+    installations
+      .filter(installation => isActive(installation) && matchesApp(installation, expect))
+      .map(installation => installation.principal_id),
+  );
+  return principals.size === 1 ? [...principals][0] : null;
 }

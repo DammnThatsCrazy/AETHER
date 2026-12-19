@@ -16,6 +16,7 @@ import {
   INSTALLATION_RECEIPT_KEY,
   parseInstallationReceipt,
   selectOwnInstallation,
+  selectOwnPrincipalId,
   type ContinuationContext,
   type DeepLinkResolution,
   type MobileInstallation,
@@ -41,8 +42,17 @@ export async function currentInstallationId(): Promise<string | null> {
  * projection is scoped by this value (`user_id` query param).
  */
 export async function currentPrincipalId(): Promise<string | null> {
-  const own = await currentInstallation();
-  return own?.principal_id ?? null;
+  // Every listed installation belongs to the session principal, so a second
+  // device does not make the principal ambiguous (unlike the installation id).
+  try {
+    const installations = await client.listInstallations();
+    return selectOwnPrincipalId(installations, {
+      appKind: config.appKind,
+      environment: config.environment,
+    });
+  } catch {
+    return null;
+  }
 }
 
 /**
