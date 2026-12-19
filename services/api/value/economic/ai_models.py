@@ -28,6 +28,9 @@ COST_BASES: tuple[str, ...] = ("billed", "provider_reported", "calculated", "est
 
 AIInvocationStatus = Literal["succeeded", "failed", "cancelled", "timeout"]
 AI_INVOCATION_STATUSES: tuple[str, ...] = ("succeeded", "failed", "cancelled", "timeout")
+# Where a model call actually ran. Unknown stays unknown: never defaulted.
+ComputeSite = Literal["device", "edge", "cloud", "unknown"]
+COMPUTE_SITES: tuple[str, ...] = ("device", "edge", "cloud", "unknown")
 
 AIDataQualityStatus = Literal["complete", "partial", "estimated", "suspect"]
 AI_DATA_QUALITY_STATUSES: tuple[str, ...] = ("complete", "partial", "estimated", "suspect")
@@ -128,6 +131,15 @@ class AIInvocationObserved(BaseModel):
     deployment_id: Optional[str] = None
     region: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
 
+    # Per-attempt context (Workstream E). ``model``/``model_version`` are what
+    # served the call; ``requested_model`` is the alias that was asked for.
+    requested_model: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    compute_site: Optional[ComputeSite] = None
+    executing_installation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    request_installation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    retry_of_invocation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    routing_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
     prompt_id: Optional[str] = None
     prompt_version: Optional[str] = None
     prompt_hash: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
@@ -195,10 +207,6 @@ class AIInvocationObserved(BaseModel):
         return any(getattr(self, dim) is not None for dim in USAGE_DIMENSIONS)
 
 
-ComputeSite = Literal["device", "edge", "cloud", "unknown"]
-COMPUTE_SITES: tuple[str, ...] = ("device", "edge", "cloud", "unknown")
-
-
 class AIInvocationClientObserved(BaseModel):
     """A client app's own report of a model call (``ai.client.v1``).
 
@@ -225,7 +233,7 @@ class AIInvocationClientObserved(BaseModel):
     requested_model: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     provider: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     model: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
-    served_model_revision: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    model_version: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     compute_site: Optional[ComputeSite] = None
     routing_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
 

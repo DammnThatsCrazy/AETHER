@@ -34,7 +34,7 @@ register cases T05–T18.
 |---|------|----------|--------|
 | 0 | Design and plan | — | ☑ approved |
 | 1 | Client observation intake | T10, T11, T12 | ☑ done |
-| 2 | Per-attempt model-call fields | T14, T16 | ☐ |
+| 2 | Per-attempt model-call fields | T14, T16 | ☑ done |
 | 3 | `executions explain` reader | T08, T09, T14, T16 | ☐ |
 | 4 | `devices list` inventory | T05 | ☐ |
 | 5 | Routes, permissions and audit | — | ☐ |
@@ -113,20 +113,21 @@ ticks a register case.
 
 **Files:**
 - Modify: `services/api/value/economic/ai_models.py` — optional
-  `requested_model`, `served_model_revision`, `compute_site`,
+  `requested_model`, `compute_site` (served model stays `model` +
+  `model_version`),
   `executing_installation_id`, `request_installation_id`,
   `retry_of_invocation_id`, `routing_reason` on `AIInvocationObserved` and
-  `AIExecutionFact`.
+  `AIExecutionFact`; mirrored in `packages/shared/ai-execution.ts`.
 - Modify: `services/api/ingestion/silver/projectors/ai_invocation_projector.py`
 - Test: `services/api/tests/unit/test_ai_invocation_attempt_fields.py`
 
-- [ ] Write failing tests: fields round-trip; omitted fields stay `None`
+- [x] Write failing tests: fields round-trip; omitted fields stay `None`
   (never defaulted to `cloud` or the alias); `compute_site` rejects other
   values; the duplicate digest still covers the new fields.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the tests and the AI economics suite.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the tests and the AI economics suite.
+- [x] Commit.
 
 ### Task 3: `executions explain` reader (T08, T09, T14, T16)
 

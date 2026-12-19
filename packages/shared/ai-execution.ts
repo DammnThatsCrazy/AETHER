@@ -28,6 +28,10 @@ export const aiInvocationStatuses = [
 ] as const;
 export type AIInvocationStatus = typeof aiInvocationStatuses[number];
 
+/** Where a model call actually ran. Never defaulted. */
+export const aiComputeSites = ['device', 'edge', 'cloud', 'unknown'] as const;
+export type AIComputeSite = typeof aiComputeSites[number];
+
 export interface AIInvocationProvenance {
   /** Emitting source, e.g. 'noesis', 'sdk', 'internal_recorder'. */
   source: string;
@@ -72,6 +76,15 @@ export interface AIInvocationObserved {
   model_version?: string;
   deployment_id?: string;
   region?: string;
+
+  // Per-attempt context (Workstream E). `model`/`model_version` served the
+  // call; `requested_model` is the alias asked for. Unknown stays absent.
+  requested_model?: string;
+  compute_site?: AIComputeSite;
+  executing_installation_id?: string;
+  request_installation_id?: string;
+  retry_of_invocation_id?: string;
+  routing_reason?: string;
 
   prompt_id?: string;
   prompt_version?: string;
