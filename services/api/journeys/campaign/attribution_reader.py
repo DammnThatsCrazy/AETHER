@@ -72,6 +72,20 @@ def attribution_boundary(value: Optional[str], *, exclusive_end: bool) -> Option
     return parsed
 
 
+def _normalized(conversion: Mapping[str, Any], field: str, currency: Optional[str]) -> Optional[str]:
+    if currency is None:
+        return None
+    from journeys.measurement.repositories.conversion_repo import normalized_money
+
+    amount = normalized_money(dict(conversion), field)
+    native = _finite_decimal(conversion.get(field))
+    if amount is None or native is None:
+        return None
+    # Keep the stored amount's precision (100.00 * 1.2 is 120.00, not 120.000).
+    exponent = native.as_tuple().exponent
+    return _money(amount.quantize(Decimal(1).scaleb(exponent)) if isinstance(exponent, int) else amount)
+
+
 def _instant(value: Any) -> Optional[str]:
     """One printed form for every timestamp a surface shows: UTC with ``Z``."""
     when = _parse_temporal_value(value)
@@ -164,7 +178,7 @@ class AttributionReader:
             raise AttributionNotFound(conversion_id)
         if model and run.get("model_type") != model:
             return self._withheld(conversion_id, "no_run_for_model", run=run)
-        if run.get("status") not in (None, "completed"):
+        if run.get("status") not in (None, "complete"):
             return self._withheld(conversion_id, "run_incomplete", run=run)
 
         monetary_state = _conversion_monetary_state(conversion)
@@ -210,11 +224,13 @@ class AttributionReader:
                 "conversion_id": str(conversion_id),
                 "occurred_at": _instant(conversion.get("occurred_at")),
                 "state": conversion.get("conversion_status"),
+                # Amounts in the currency they are labelled with: converted at
+                # the stored, evidenced rate, or withheld when not normalized.
                 "money": {
-                    "gross": _money(conversion.get("gross_value")),
-                    "net": _money(conversion.get("net_value")),
-                    "refund": _money(conversion.get("refund_value")),
-                    "chargeback": _money(conversion.get("chargeback_value")),
+                    "gross": _normalized(conversion, "gross_value", currency),
+                    "net": _normalized(conversion, "net_value", currency),
+                    "refund": _normalized(conversion, "refund_value", currency),
+                    "chargeback": _normalized(conversion, "chargeback_value", currency),
                     "currency": currency,
                     "monetary_state": monetary_state,
                 },

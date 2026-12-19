@@ -237,3 +237,30 @@ async def test_campaign_level_seeds_follow_the_requested_model() -> None:
                                                        rights=("campaign:read",))
     touched = {e["source"] for e in out["edges"]} | {e["target"] for e in out["edges"]}
     assert "tp-cr-1" in touched and "tp-cr-9" not in touched
+
+
+@pytest.mark.asyncio
+async def test_canonical_person_entities_count_as_humans() -> None:
+    graph = FakeGraph({"tp-cr-1": "Touchpoint", "person-1": "Entity", "person-2": "Entity",
+                       "system-1": "Entity", "agent-1": "Agent"},
+                      [("VIEWED_PAGE", "person-1", "tp-cr-1", T), ("INTERACTS_WITH", "person-1", "agent-1", T),
+                       ("NOTIFIES", "agent-1", "person-2", T), ("INTERACTS_WITH", "system-1", "agent-1", T)])
+    graph.vertices["person-1"].properties["entity_type"] = "human"
+    graph.vertices["person-2"].properties["identity_resolved"] = True
+    graph.vertices["system-1"].properties["entity_type"] = "system"
+    out = await _graph(_reader(graph))
+    kinds = {n["id"]: n["actor_kind"] for n in out["nodes"]}
+    assert kinds["person-1"] == "human" and kinds["person-2"] == "human" and kinds["system-1"] is None
+    assert out["actor_counts"] == {"human": 2, "agent": 1}
+
+
+@pytest.mark.asyncio
+async def test_campaign_seed_limit_is_reported_not_silent(monkeypatch) -> None:
+    from journeys.campaign import attribution_graph
+
+    monkeypatch.setattr(attribution_graph, "MAX_CAMPAIGN_SEEDS", 2)
+    credits = [_credit(f"cr-{i}", f"conv-{i}", CAMPAIGN_ID, "1.000000", run=f"run-{i}") for i in range(3)]
+    out = await _reader(FakeGraph(VERTICES, EDGES), credits).campaign_graph(
+        TENANT, CAMPAIGN_ID, {}, rights=("campaign:read",))
+    assert "seed_limit" in {g["code"] for g in out["gaps"]}
+    assert out["truncated"] is True and out["truncation_reason"] == "seed_limit"

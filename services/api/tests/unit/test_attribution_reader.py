@@ -48,7 +48,7 @@ def _conversion(conversion_id: str = "conv-1", **extra) -> dict:
 
 
 class FakeRuns:
-    def __init__(self, credits: list[dict], *, fail: bool = False, status: str = "completed") -> None:
+    def __init__(self, credits: list[dict], *, fail: bool = False, status: str = "complete") -> None:
         self.credits = credits
         self.fail = fail
         self.status = status
@@ -96,7 +96,7 @@ class FakeProof:
                 "gaps": [{"code": "no_reference", "detail": "x"}]}
 
 
-def _reader(credits, *conversions, fail=False, source=None, status="completed") -> AttributionReader:
+def _reader(credits, *conversions, fail=False, source=None, status="complete") -> AttributionReader:
     return AttributionReader(
         run_repo=FakeRuns(credits, fail=fail, status=status),
         conversion_repo=FakeConversions(*(conversions or (_conversion(),))),
@@ -362,3 +362,53 @@ async def test_proof_counts_read_conversions_concurrently() -> None:
 
     assert counts["not_proven"] == 20
     assert 1 < state["peak"] <= 16
+
+
+@pytest.mark.asyncio
+async def test_a_run_completed_by_the_real_repository_is_explained(monkeypatch) -> None:
+    """The status word comes from the repository, not a fake: a finished run is explained."""
+    from journeys.measurement.repositories import attribution_run_repo
+    from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
+
+    monkeypatch.setattr(attribution_run_repo, "_local_runs", {})
+    monkeypatch.setattr(attribution_run_repo, "_local_credits", [])
+    repo = AttributionRunRepository()
+
+    async def no_pool():
+        return None
+
+    repo._pool = no_pool  # type: ignore[method-assign]
+    run = await repo.create_run({"tenant_id": TENANT, "conversion_id": "conv-1", "model_type": "linear",
+                                 "model_version": "v1"})
+    await repo.complete_run_atomically(run["attribution_run_id"], TENANT, "conv-1", [
+        {"campaign_id": CAMPAIGN_ID, "touchpoint_id": "tp-1", "channel": "email", "credit_weight": "1.000000",
+         "attributed_conversion_count": "1", "attributed_gross_revenue": "120.00", "attributed_net_revenue": "100.00"},
+    ], {"completed_at": RUN_DONE})
+
+    reader = AttributionReader(run_repo=repo, conversion_repo=FakeConversions(_conversion()), proof=FakeProof())
+    out = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+
+    assert out["state"] == "available", out["reason"]
+    assert out["campaign_share"]["gross"] == "120.00"
+
+
+@pytest.mark.asyncio
+async def test_foreign_conversion_money_is_shown_in_its_normalized_currency() -> None:
+    """EUR 100 priced to USD at 1.2 is USD 120, matching a full-weight credit."""
+    fx = _conversion(currency="EUR", normalized_currency="USD", exchange_rate="1.2",
+                     gross_value="100.00", net_value="100.00", refund_value="0.00", chargeback_value="0.00",
+                     provenance={"fx_conversion": {"priced": True, "exchange_rate": "1.2"}})
+    credits = [_credit("cr-a", "conv-1", CAMPAIGN_ID, "1.000000", gross="120.00", net="120.00")]
+    out = await _reader(credits, fx).explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+
+    money = out["conversion"]["money"]
+    assert (money["gross"], money["net"], money["currency"]) == ("120.00", "120.00", "USD")
+    assert out["campaign_share"]["gross"] == money["gross"]
+
+
+@pytest.mark.asyncio
+async def test_unpriced_conversion_money_is_withheld_not_mislabelled() -> None:
+    raw = _conversion(currency="EUR", normalized_currency="USD", gross_value="100.00")
+    out = await _reader(SPLIT, raw).explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    money = out["conversion"]["money"]
+    assert (money["gross"], money["currency"], money["monetary_state"]) == (None, None, "unpriced")

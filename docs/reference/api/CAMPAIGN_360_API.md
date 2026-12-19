@@ -520,7 +520,11 @@ credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
 (never a partial count). Each credit appears as a virtual `ATTRIBUTION_CREDIT`
 edge from `conversion:{id}` to its touchpoint with `counted: false`; edges
 correlated only by time window are shown with `counted: false` and never
-enter a count. The whole neighbourhood is walked under a 5000-edge ceiling
+enter a count. Actors are counted by kind: `Entity` vertices are people when
+they carry `entity_type: human` or `identity_resolved`. A campaign-level
+graph walks at most 200 credited touchpoints; beyond that it reports the gap
+`seed_limit` and `truncation_reason: "seed_limit"` (no continuation; explain
+one conversion for its full graph). The whole neighbourhood is walked under a 5000-edge ceiling
 (beyond it the gap `walk_ceiling` is reported) and paged in `(type, id)`
 order, so a resumed page never skips or repeats an edge. A token minted for
 different filters or rights is `403 ATTRIBUTION_CURSOR_DENIED`; a token whose
@@ -583,6 +587,13 @@ Explains one conversion from its active attribution run. Optional `model`.
   "snapshot": "string"
 }
 ```
+
+Conversion amounts are in the labelled `currency`: a priced foreign-currency
+conversion is converted at its stored, evidenced rate (EUR 100 at 1.2 is USD
+120.00), and amounts are `null` with `currency: null` when the conversion is
+not normalized (`monetary_state` `unknown` or `unpriced`). Only a completed
+active run (`status: complete`) is explained; any other status is
+`run_incomplete`.
 
 `credits` lists every campaign's credit on the run (highest weight first),
 with `this_campaign` marking this campaign's rows. `proof` is `proven` only

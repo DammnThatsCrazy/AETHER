@@ -37,9 +37,17 @@ _AGENT_TYPES = frozenset({"Agent", "ExternalAgent", "AgentInstance", "SubAgent"}
 _HUMAN_TYPES = frozenset({"User", "Customer", "Person", "Contact"})
 
 
-def _actor_kind(vertex_type: str) -> Optional[str]:
+def _actor_kind(vertex_type: str, properties: Optional[Mapping[str, Any]] = None) -> Optional[str]:
     if vertex_type in _NON_ACTORS or "Model" in vertex_type:
         return None
+    if vertex_type == "Entity":
+        # Canonical entities carry their kind as a property: people created by
+        # the entity API (entity_type=human) or by identity resolution.
+        props = properties or {}
+        kind = str(props.get("entity_type") or "").lower()
+        if kind == "human" or (not kind and props.get("identity_resolved") is True):
+            return "human"
+        return "agent" if kind == "agent" else None
     if vertex_type in _AGENT_TYPES:
         return "agent"
     if vertex_type in _HUMAN_TYPES:
@@ -95,6 +103,7 @@ async def build_graph(
     seeds: list[str] = []
     credits_out: list[dict[str, Any]] = []
     snapshot_ids: list[str] = []
+    seed_limited = False
 
     if q["conversion_id"]:
         explained = await reader.explain_conversion(tenant_id, campaign_id, str(q["conversion_id"]), model=q["model"])
@@ -134,7 +143,13 @@ async def build_graph(
             return _withheld("attribution_read_failed", now)
         if q["model"]:
             credits = [c for c in credits if c.get("model_type") == q["model"]]
-        seeds = sorted({str(c["touchpoint_id"]) for c in credits if c.get("touchpoint_id")})[:MAX_CAMPAIGN_SEEDS]
+        all_seeds = sorted({str(c["touchpoint_id"]) for c in credits if c.get("touchpoint_id")})
+        seeds = all_seeds[:MAX_CAMPAIGN_SEEDS]
+        if len(all_seeds) > MAX_CAMPAIGN_SEEDS:
+            seed_limited = True
+            gaps.append({"code": "seed_limit",
+                         "detail": f"walked {MAX_CAMPAIGN_SEEDS} of {len(all_seeds)} credited touchpoints; "
+                                   "explain one conversion to see its full graph"})
         gaps.append({"code": "proof_chains_need_conversion",
                      "detail": "agent proof chains are walked for one conversion at a time"})
 
@@ -180,6 +195,9 @@ async def build_graph(
             actor_counts[node["actor_kind"]] = actor_counts.get(node["actor_kind"], 0) + 1
 
     truncated = reason is not None and bool(page)
+    if seed_limited and not truncated:
+        # The last page of a capped walk: complete for the walked seeds only.
+        truncated, reason = True, "seed_limit"
     return {
         "view": "attribution_v1",
         "state": "available",
@@ -194,7 +212,7 @@ async def build_graph(
         "snapshot": snapshot,
         "truncated": truncated,
         "truncation_reason": reason if truncated else None,
-        "continuation_token": cursors.encode(next_offset, bound) if truncated else None,
+        "continuation_token": cursors.encode(next_offset, bound) if truncated and reason != "seed_limit" else None,
     }
 
 
@@ -213,7 +231,7 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
         if vertex is None:
             return None
         nodes[vertex_id] = {"id": vertex_id, "type": vertex.vertex_type,
-                            "actor_kind": _actor_kind(vertex.vertex_type), "virtual": False}
+                            "actor_kind": _actor_kind(vertex.vertex_type, vertex.properties), "virtual": False}
         return nodes[vertex_id]
 
     visited: set[str] = set()
