@@ -11,14 +11,14 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from governance.security.request_context import tenant_actor
 
 from shared.common.common import (
-    APIResponse, BadRequestError, ConflictError, NotFoundError,
+    APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError,
     ServiceUnavailableError, PaginatedResponse, PaginationMeta,
 )
 from shared.events.events import Event, EventProducer, Topic
@@ -36,6 +36,8 @@ from journeys.campaign.ad_source_links import (
     set_source_enabled,
 )
 from journeys.campaign.exploration import CampaignPopulationExplorer
+from journeys.campaign.attribution_cursor import AttributionCursorError, AttributionCursorStale
+from journeys.campaign.attribution_reader import AttributionNotFound, AttributionReader
 from journeys.campaign.campaign_population_links import (
     CampaignPopulationLinkAuthority,
     CampaignPopulationLinkAuthorityError,
@@ -173,6 +175,12 @@ class CampaignGraphRequest(BaseModel):
     filters: Optional[dict[str, Any]] = None
     continuation_token: Optional[str] = None
     properties: dict[str, Any] = Field(default_factory=dict)
+    # Opt-in: "attribution_v1" returns the four-layer attribution view for one
+    # conversion (or the campaign's credited touchpoints). Omitted, the
+    # response is the legacy campaign graph, unchanged.
+    view: Optional[Literal["attribution_v1"]] = None
+    conversion_id: Optional[str] = Field(default=None, max_length=128)
+    model: Optional[str] = Field(default=None, max_length=64)
 
 
 # ── CRUD Routes ──────────────────────────────────────────────────────
@@ -1089,12 +1097,121 @@ async def get_campaign_graph(
         tenant.tenant_id, campaign_id, body.depth,
     )
 
+    if body.view == "attribution_v1":
+        try:
+            result = await _attribution_reader().campaign_graph(
+                tenant.tenant_id, campaign_id, body.model_dump(), rights=_caller_rights(tenant),
+            )
+        except AttributionNotFound:
+            raise NotFoundError("Attributed conversion", details={"reason": "not_attributed_to_campaign"})
+        except AttributionCursorError as exc:
+            raise _cursor_error(exc)
+        except ValueError as exc:
+            raise BadRequestError(str(exc))
+        emit_latency("campaign_graph", ctx.elapsed_ms(), labels={"depth": str(body.depth), "view": "attribution_v1"})
+        metrics.increment("campaign_graph_queries")
+        return APIResponse(data=result).to_dict()
+
+    legacy = body.model_dump(exclude={"view", "conversion_id", "model"})
     result = await _explorer.get_graph_anchor(
         tenant.tenant_id, campaign_id,
-        request=body.model_dump(),
+        request=legacy,
     )
     emit_latency("campaign_graph", ctx.elapsed_ms(), labels={"depth": str(body.depth)})
     metrics.increment("campaign_graph_queries")
+    return APIResponse(data=result).to_dict()
+
+
+# =============================================================================
+# Attribution reads: one reader for Campaign 360, the graph, MCP and the CLI
+# =============================================================================
+
+def _attribution_reader() -> AttributionReader:
+    from actions.agent_correlation.routes import get_service
+    from journeys.campaign.attribution_proof import AttributionProof
+    from shared.graph.graph import get_graph_client
+
+    return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client())
+
+
+def _caller_rights(tenant: Any) -> tuple[str, ...]:
+    return tuple(sorted({str(p) for p in (getattr(tenant, "permissions", None) or [])}))
+
+
+def _cursor_error(exc: AttributionCursorError):
+    details = {"code": exc.code}
+    if isinstance(exc, AttributionCursorStale):
+        return ConflictError(str(exc), details=details)
+    return ForbiddenError(str(exc), details=details)
+
+
+def _attribution_window(start_date: Optional[str], end_date: Optional[str]):
+    try:
+        start = _attribution_boundary(start_date, exclusive_end=False)
+        end = _attribution_boundary(end_date, exclusive_end=True)
+    except ValueError as exc:
+        raise BadRequestError(f"Invalid attribution date: {exc}")
+    return (start, end) if start or end else None
+
+
+@router.get("/{campaign_id}/attribution/conversions")
+async def list_attributed_conversions(
+    campaign_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    cursor: Optional[str] = Query(default=None, max_length=2048),
+):
+    """Conversions with an active credit for this campaign, oldest first."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    window = _attribution_window(start_date, end_date)
+    try:
+        result = await _attribution_reader().list_conversions(
+            tenant.tenant_id, campaign_id, model=model, window=window, limit=limit, cursor=cursor,
+        )
+    except AttributionCursorError as exc:
+        raise _cursor_error(exc)
+    return APIResponse(data=result).to_dict()
+
+
+@router.get("/{campaign_id}/attribution/conversions/{conversion_id}")
+async def explain_attributed_conversion(
+    campaign_id: str,
+    conversion_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+):
+    """Every credit on the conversion's active run, its money, and the agent proof."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    try:
+        result = await _attribution_reader().explain_conversion(
+            tenant.tenant_id, campaign_id, conversion_id, model=model,
+        )
+    except AttributionNotFound:
+        raise NotFoundError("Attributed conversion", details={"reason": "not_attributed_to_campaign"})
+    return APIResponse(data=result).to_dict()
+
+
+@router.get("/{campaign_id}/attribution/coverage")
+async def attribution_coverage(
+    campaign_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+):
+    """Spend coverage and ROAS by Campaign 360's rules, with conversion and proof counts."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    window = _attribution_window(start_date, end_date)
+    result = await _attribution_reader().coverage(tenant.tenant_id, campaign_id, model=model, window=window)
     return APIResponse(data=result).to_dict()
 
 

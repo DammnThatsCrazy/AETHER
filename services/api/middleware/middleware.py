@@ -107,12 +107,20 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/campaigns"): "campaigns.list",
     ("GET", "/v1/ai-visibility/overview"): "visibility.overview.read",
     ("GET", "/v1/ai-visibility/gaps"): "visibility.gaps.read",
+    # Workstream D attribution reads, through the one shared conversion reader.
+    # The graph route is a POST query (a body of limits), never a write.
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions"): "attribution.conversions.list",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
+    ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
 }
 # Capabilities whose owning route needs more than ``read``. A delegated MCP
 # OAuth token carries only ``read``, so these routes are never accepted for it:
 # naming a read for the CLI or MCP must not widen what a delegated session reaches.
 _NOT_DELEGATED_CAPABILITIES = frozenset({
     "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
+    "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
+    "attribution.graph.read",
 })
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
