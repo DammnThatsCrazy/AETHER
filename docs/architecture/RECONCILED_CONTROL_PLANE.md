@@ -32,7 +32,7 @@ reviewed_source_commits:
   - commit: "7a8c1db94"
     reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; the control plane, its flags and scheduler wiring are unchanged.'}
-  - {'commit': 'b3a248404', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
+  - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
 source_hashes:
   "config/route_registry.yaml": "sha256:6c373f3b9e63458de921e2748652e4fddcfa133e0d091059f91aa5f456993c63"
   "packages/shared/managed-integrations.ts": "sha256:2dda9d93a55a544dcf79b22f810d78003a49ac9593a0ccaedba243d53af1533d"
