@@ -44,6 +44,8 @@ Usage:
   aether records entity ENTITY_ID [--subject-kind entity|agent] [--json]
   aether records relationship SOURCE_ENTITY_ID TARGET_ENTITY_ID [--json]
   aether ads sources [--json]
+  aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] [--json]
+  aether campaigns show CAMPAIGN_ID [--slots SLOT,SLOT,...] [--as-of RFC3339] [--json]
   aether governed sources|coverage [--json]
   aether governed connection CONNECTION_ID [--json]
   aether governed lineage AGENT_ID [--json]
@@ -286,6 +288,7 @@ async function main() {
     || area === 'communications'
     || area === 'doctor'
     || area === 'ads'
+    || area === 'campaigns'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -658,6 +661,31 @@ async function main() {
     if (command !== 'sources' || positionals.length !== 2 || Object.keys(options).length) throw new Error(USAGE);
     await writeOperationResult('ads.sources', {}, json);
     return;
+  }
+
+  if (area === 'campaigns') {
+    const USAGE = `Usage: aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] | show CAMPAIGN_ID [--slots ...] [--as-of T] (see aether --help)\n\n${HELP}`;
+    if (command === 'list') {
+      if (positionals.length !== 2
+          || Object.keys(options).some((key) => !['limit', 'cursor', 'status', 'channel'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('campaigns.list', {
+        ...(options.limit !== undefined ? { limit: Number(options.limit) } : {}),
+        ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+        ...(options.status !== undefined ? { status: options.status } : {}),
+        ...(options.channel !== undefined ? { channel: options.channel } : {}),
+      }, json);
+      return;
+    }
+    if (command === 'show') {
+      if (positionals.length !== 3 || Object.keys(options).some((key) => !['slots', 'as-of'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('campaigns.show', {
+        campaign_id: subcommand,
+        ...(options.slots !== undefined ? { slots: options.slots.split(',').map((slot) => slot.trim()) } : {}),
+        ...(options['as-of'] !== undefined ? { as_of: options['as-of'] } : {}),
+      }, json);
+      return;
+    }
+    throw new Error(USAGE);
   }
 
   if (area === 'records') {

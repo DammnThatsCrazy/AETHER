@@ -34,7 +34,9 @@ export type AccessOperationId =
   | 'communications.analysis'
   | 'communications.interpretations'
   | 'usage.summary'
-  | 'ads.sources';
+  | 'ads.sources'
+  | 'campaigns.list'
+  | 'campaigns.show';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
 export type Profile360Identifier =
@@ -283,6 +285,8 @@ export interface AdSourcesView {
   degraded: boolean;
 }
 export function projectAdSources(data: Record<string, unknown>): AdSourcesView;
+/** The Campaign 360 slots `campaigns.show` offers. */
+export const CAMPAIGN360_OFFERED_SLOTS: readonly ['campaign_identity', 'source_classification', 'signal_sources'];
 /** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */
 export function pageOfferedOperations(
   input?: { limit?: number; cursor?: string },

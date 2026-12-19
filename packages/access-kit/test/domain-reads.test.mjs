@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import { getAccessOperation, invokeAccessOperation } from '../src/access-operations.mjs';
 import { registerAccessOperationTools } from '../src/access-operation-tools.mjs';
-import { maskAccount, projectAdSources } from '../src/domain-reads.mjs';
+import { listOfferedOperations } from '../src/access-operations.mjs';
+import { findAccessOperations } from '../src/access-find.mjs';
+import { CAMPAIGN360_OFFERED_SLOTS, maskAccount, projectAdSources } from '../src/domain-reads.mjs';
 import { registerDomainReadTools } from '../src/domain-read-tools.mjs';
 
 const keyEnv = { AETHER_API_KEY: 'read-key-for-tests', AETHER_API_URL: 'https://api.example.test' };
@@ -95,4 +97,131 @@ test('the ads_sources named tool is offered to key callers and never to delegate
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /ACCESS_KIT_CAPABILITY_UNAVAILABLE/);
   assert.equal(calls.length, 0);
+});
+
+test('campaigns.list passes filters and cursor through and returns a projected page', async (t) => {
+  const op = getAccessOperation('campaigns.list');
+  assert.equal(op.required_server_permission, 'campaign:read');
+  assert.equal(op.cli, 'aether campaigns list');
+  assert.equal(op.mcp, 'campaigns_list');
+  const calls = captureFetch(t, {
+    data: [{ campaign_id: 'cmp-1', tenant_id: 'tenant-private', name: 'Spring', channel: 'search', status: 'active',
+      origin: 'google_ads', start_date: '2026-03-01', end_date: null, budget_usd: 1200, utm_params: { utm_source: 'g' },
+      properties: { owner_email: 'owner@example.com' }, owner_email: 'owner@example.com',
+      created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-02T00:00:00Z' }],
+    pagination: { limit: 25, next_cursor: 'cur-2', has_more: true },
+  });
+  const result = await invokeAccessOperation('campaigns.list',
+    { limit: 25, cursor: 'cur-1', status: 'active', channel: 'search' }, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/campaigns');
+  assert.equal(calls[0].url.searchParams.get('limit'), '25');
+  assert.equal(calls[0].url.searchParams.get('cursor'), 'cur-1');
+  assert.equal(calls[0].url.searchParams.get('status'), 'active');
+  assert.equal(calls[0].url.searchParams.get('channel'), 'search');
+  assert.equal(result.data.next_cursor, 'cur-2');
+  assert.equal(result.data.has_more, true);
+  assert.deepEqual(Object.keys(result.data.campaigns[0]), [
+    'campaign_id', 'name', 'channel', 'status', 'origin', 'start_date', 'end_date', 'budget_usd', 'utm_params',
+    'created_at', 'updated_at',
+  ]);
+  const text = JSON.stringify(result.data);
+  assert.equal(text.includes('tenant-private'), false);
+  assert.equal(text.includes('owner@example.com'), false);
+  for (const bad of [{ limit: 0 }, { limit: 201 }, { cursor: 'x'.repeat(513) }, { status: 's'.repeat(65) }]) {
+    await assert.rejects(invokeAccessOperation('campaigns.list', bad, keyEnv), /Invalid input/);
+  }
+});
+
+function campaignFrame(body) {
+  const stateContent = {
+    temporalScope: { mode: 'window' },
+    slots: [{ id: 'campaign_identity', state: 'available' }, { id: 'conversions', state: 'available' }],
+    domainContexts: {
+      source_classification: { state: 'unknown' },
+      signal_sources: { state: 'unknown' },
+      conversions: { items: [{ conversion: { grossValue: 999 } }] },
+      journeys: { items: [{ journeyId: 'jrn-1' }] },
+    },
+  };
+  return {
+    surfaceId: body.surfaceId, tenantId: 'tenant-private', subject: body.subject,
+    surfaceCatalogVersion: '0.2.0', contractVersion: '1.0.0', generatedAt: '2026-12-19T00:00:00Z', state: 'partial',
+    slots: body.requestedSlotIds.map((id) => ({
+      id, requirement: 'required', state: 'available',
+      content: {
+        sections: [
+          { projectionId: 'campaign360', sectionId: 'state', state: 'available', content: stateContent },
+          { projectionId: 'campaign360', sectionId: 'summary', state: 'available',
+            content: { campaign: { campaignId: 'cmp-1' }, tenantScope: { tenantId: 'tenant-private' } } },
+          { projectionId: 'campaign360', sectionId: 'evidence', state: 'available',
+            content: { items: [{ id: 'ev-1' }], touchpoints: [{ touchpoint: { touchpointId: 'tp-1' } }] } },
+        ],
+        claims: [],
+      },
+      provenance: [{ projectionId: 'campaign360', tenantId: 'tenant-private', evidenceRefs: [] }],
+      evidenceRefs: [], policyDisposition: { state: 'allowed' }, limitations: [], reasonCodes: [],
+    })),
+    degradation: { degraded: false }, warnings: [], ownsCanonicalTruth: false,
+  };
+}
+
+function captureFrame(t) {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url: new URL(url), body });
+    return new Response(JSON.stringify(campaignFrame(body)), {
+      status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'req-frame' },
+    });
+  };
+  return calls;
+}
+
+test('campaigns.show requests only the offered Campaign 360 slots and trims everything else', async (t) => {
+  assert.deepEqual([...CAMPAIGN360_OFFERED_SLOTS], ['campaign_identity', 'source_classification', 'signal_sources']);
+  const op = getAccessOperation('campaigns.show');
+  assert.equal(op.required_server_permission, 'read');
+  assert.equal(op.delegated, false);
+  const calls = captureFrame(t);
+  const result = await invokeAccessOperation('campaigns.show', { campaign_id: 'cmp-1' }, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/experience360/frames');
+  assert.equal(calls[0].body.surfaceId, 'campaign360');
+  assert.deepEqual(calls[0].body.subject, { kind: 'campaign', id: 'cmp-1' });
+  assert.deepEqual(calls[0].body.requestedSlotIds, [...CAMPAIGN360_OFFERED_SLOTS]);
+  const text = JSON.stringify(result.data);
+  for (const leak of ['tenant-private', 'grossValue', 'jrn-1', 'tp-1', '"conversions"']) {
+    assert.equal(text.includes(leak), false, leak);
+  }
+  const state = result.data.slots[0].content.sections.find((section) => section.sectionId === 'state').content;
+  assert.deepEqual(Object.keys(state.domainContexts), ['source_classification', 'signal_sources']);
+  assert.deepEqual(state.slots.map((slot) => slot.id), ['campaign_identity']);
+  await assert.rejects(invokeAccessOperation('campaigns.show', { campaign_id: 'cmp-1', slots: ['attribution'] }, keyEnv),
+    /Invalid input/);
+  await invokeAccessOperation('campaigns.show', { campaign_id: 'cmp-1', slots: ['signal_sources'] }, keyEnv);
+  assert.deepEqual(calls[1].body.requestedSlotIds, ['signal_sources']);
+});
+
+test('campaign reads are hidden from delegated discovery and refused by name', async (t) => {
+  const delegatedIds = listOfferedOperations(delegatedEnv).map((op) => op.id);
+  for (const id of ['campaigns.list', 'campaigns.show', 'ads.sources']) {
+    assert.equal(delegatedIds.includes(id), false, id);
+  }
+  assert.equal(findAccessOperations({ query: 'campaigns' }, delegatedEnv).results
+    .some((match) => match.id.startsWith('campaigns.')), false);
+  const named = toolsFor(delegatedEnv, registerDomainReadTools);
+  assert.equal(named.has('campaigns_list') || named.has('campaigns_show'), false);
+  assert.ok(toolsFor(keyEnv, registerDomainReadTools).has('campaigns_show'));
+  const calls = captureFetch(t, { data: {} });
+  const refused = await toolsFor(delegatedEnv, registerAccessOperationTools)
+    .get('access_invoke_read').handler({ operation_id: 'campaigns.show', input: { campaign_id: 'cmp-1' } });
+  assert.equal(refused.isError, true);
+  assert.equal(calls.length, 0);
+});
+
+test('the generic experience360 frame operation still rejects campaign360', async () => {
+  await assert.rejects(invokeAccessOperation('experience360.frame.get', {
+    surface: 'campaign360', subject: { kind: 'campaign', id: 'cmp-1' },
+  }, keyEnv), /Invalid input/);
 });

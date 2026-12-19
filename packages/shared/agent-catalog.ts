@@ -76,6 +76,8 @@ export const AGENT_CATALOG = {
         "attribution_findings_list",
         "attribution_task_chain",
         "attribution_timeline",
+        "campaigns_list",
+        "campaigns_show",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -122,6 +124,8 @@ export const AGENT_CATALOG = {
         "attribution_findings_list",
         "attribution_task_chain",
         "attribution_timeline",
+        "campaigns_list",
+        "campaigns_show",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -268,7 +272,9 @@ export const AGENT_CATALOG = {
               "communications.analysis",
               "communications.interpretations",
               "usage.summary",
-              "ads.sources"
+              "ads.sources",
+              "campaigns.list",
+              "campaigns.show"
             ]
           },
           "input": {
@@ -716,6 +722,79 @@ export const AGENT_CATALOG = {
             "maxLength": 256
           }
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_list",
+      "title": "List campaigns",
+      "description": "Campaigns oldest first, filtered by status or channel. Pass next_cursor back as cursor for the next page; has_more says whether one exists.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_show",
+      "title": "Show a campaign",
+      "description": "One campaign’s Campaign 360 frame for campaign_identity, source_classification and signal_sources. Read each slot’s state: unknown or degraded means the join behind it is not available yet, not that the value is empty.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slots": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "campaign_identity",
+                "source_classification",
+                "signal_sources"
+              ]
+            }
+          },
+          "as_of": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -1793,6 +1872,32 @@ export const AGENT_CATALOG = {
       "cli": "aether ads sources",
       "mcp": "ads_sources",
       "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.list",
+      "description": "List campaigns, oldest first, with cursor paging and optional status and channel filters. Returns identity, channel, status, origin, dates, budget and UTM parameters; never the tenant or free-form properties.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns",
+      "owner": "campaign",
+      "cli": "aether campaigns list",
+      "mcp": "campaigns_list",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.show",
+      "description": "Read one campaign's Campaign 360 frame limited to its identity, source classification and signal sources, each with its own state, evidence and limitations. Conversions, journeys and attribution are not offered.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360",
+      "cli": "aether campaigns show",
+      "mcp": "campaigns_show",
+      "delegated": false,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     }

@@ -26,6 +26,13 @@ globalThis.fetch = async (url, init = {}) => {
     } }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-ads-id' } });
   }
 
+  if (parsedUrl.pathname === '/v1/campaigns' && mode === 'campaigns-list') {
+    return new Response(JSON.stringify({
+      data: [{ campaign_id: 'cmp-cli', tenant_id: 'tenant-private', name: 'CLI', status: 'active' }],
+      pagination: { limit: 10, next_cursor: null, has_more: false },
+    }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-campaigns-id' } });
+  }
+
   if (parsedUrl.pathname === '/v1/experience360/frames') {
     if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
       process.stderr.write(`MOCK_BODY ${init.body}\n`);

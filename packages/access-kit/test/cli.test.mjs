@@ -239,3 +239,15 @@ test('CLI ads sources prints the masked projection through the overview route', 
   assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaign-sources\/overview /);
   assert.notEqual(runCli(['ads', 'sources', 'extra']).status, 0);
 });
+
+test('CLI campaigns list maps flags to the bounded campaign list query', () => {
+  const result = runCli(['campaigns', 'list', '--limit', '10', '--status', 'active', '--json'],
+    { ACCESS_KIT_MOCK_MODE: 'campaigns-list' });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.operation_id, 'campaigns.list');
+  assert.equal(output.data.campaigns[0].campaign_id, 'cmp-cli');
+  assert.equal(output.data.next_cursor, null);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaigns\?limit=10&status=active /);
+  assert.notEqual(runCli(['campaigns', 'show', 'cmp-1', '--slots', 'attribution']).status, 0);
+});

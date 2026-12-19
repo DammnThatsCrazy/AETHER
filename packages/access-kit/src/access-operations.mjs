@@ -13,7 +13,14 @@ import {
   listCapabilities,
   listEntities,
 } from './api.mjs';
-import { adSourcesInput, getAdSources } from './domain-reads.mjs';
+import {
+  adSourcesInput,
+  campaignsListInput,
+  campaignsShowInput,
+  getAdSources,
+  listCampaigns,
+  showCampaign,
+} from './domain-reads.mjs';
 import { experience360FrameInput } from './experience360.mjs';
 import {
   getProfile360,
@@ -494,6 +501,30 @@ const definitions = [
     mcp: 'ads_sources',
     input: adSourcesInput,
     call: (input, env) => getAdSources(input, env),
+  },
+  {
+    id: 'campaigns.list',
+    description: 'List campaigns, oldest first, with cursor paging and optional status and channel filters. Returns identity, channel, status, origin, dates, budget and UTM parameters; never the tenant or free-form properties.',
+    api: 'GET /v1/campaigns',
+    owner: 'campaign',
+    required_server_permission: 'campaign:read',
+    cli: 'aether campaigns list',
+    mcp: 'campaigns_list',
+    input: campaignsListInput,
+    call: (input, env) => listCampaigns(input, env),
+  },
+  {
+    id: 'campaigns.show',
+    description: 'Read one campaign\'s Campaign 360 frame limited to its identity, source classification and signal sources, each with its own state, evidence and limitations. Conversions, journeys and attribution are not offered.',
+    api: 'POST /v1/experience360/frames',
+    owner: 'experience360',
+    cli: 'aether campaigns show',
+    mcp: 'campaigns_show',
+    // The frame route checks only `read`, but these slots are offered to
+    // key and session callers only until a delegated audit exists.
+    delegated: false,
+    input: campaignsShowInput,
+    call: (input, env) => showCampaign(input, env),
   },
 ];
 
