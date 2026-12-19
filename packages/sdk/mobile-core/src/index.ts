@@ -123,3 +123,13 @@ export {
   selectOwnInstallation,
   selectOwnPrincipalId,
 } from './installation-select';
+
+// The device's own session: registration receipt, scoped cache, sign-out purge.
+export type { DeviceScope } from './device-session';
+export {
+  createScopedProjectionCache,
+  projectionCacheNamespace,
+  purgeDeviceSession,
+  receiptFromInstallation,
+  registerAndRemember,
+} from './device-session';

@@ -5,12 +5,13 @@
  * GET /v1/mobile/profile (profile summary) via the typed projection client. Both
  * routes are scoped: `config` is keyed by the device installation id and `profile`
  * by the principal user id, each discovered read-only from the device's own
- * installation record. Read-only — no profile editing, no sign-out mutation. When
+ * installation record. No profile editing. Workstream E adds device registration
+ * (which stores the installation receipt) and sign-out (a local purge). When
  * the device has no registered installation yet, the account surfaces degrade to
  * the empty state rather than fabricating an identity.
  */
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Card, theme } from '@aether/mobile-ui';
 
@@ -19,6 +20,7 @@ import { projections, type MobileConfigWire, type ProfileProjection } from '../p
 import { useProjection, type ProjectionStatus } from '../useProjection';
 import { currentInstallationId, currentPrincipalId } from '../continuations';
 import { ContinueOnDesktopPanel } from '../components/ContinueOnDesktopPanel';
+import { registerThisDevice, signOut } from '../registration-receipt';
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ScreenStatus';
 
 /** Profile-360 counts the Account surface shows — a bounded presentation subset. */
@@ -85,7 +87,36 @@ function AccountContent({
   );
 }
 
-export default function AccountScreen(): React.JSX.Element {
+function DeviceActions({ onOpenDevices }: { onOpenDevices?: () => void }): React.JSX.Element {
+  const [message, setMessage] = useState<string | null>(null);
+  const run = (label: string, action: () => Promise<unknown>) => async (): Promise<void> => {
+    try {
+      await action();
+      setMessage(`${label}: done.`);
+    } catch {
+      setMessage(`${label} did not finish. Try again.`);
+    }
+  };
+  return (
+    <Card style={styles.card}>
+      <Text style={styles.cardTitle}>This device</Text>
+      <Pressable accessibilityRole="button" onPress={run('Register this device', registerThisDevice)}>
+        <Text style={styles.action}>Register this device</Text>
+      </Pressable>
+      {onOpenDevices ? (
+        <Pressable accessibilityRole="button" onPress={onOpenDevices}>
+          <Text style={styles.action}>My devices</Text>
+        </Pressable>
+      ) : null}
+      <Pressable accessibilityRole="button" onPress={run('Sign out', signOut)}>
+        <Text style={styles.action}>Sign out and clear this device</Text>
+      </Pressable>
+      {message ? <Text style={styles.readOnlyNote}>{message}</Text> : null}
+    </Card>
+  );
+}
+
+export default function AccountScreen({ onOpenDevices }: { onOpenDevices?: () => void } = {}): React.JSX.Element {
   const configProj = useProjection<MobileConfigWire | null>('config', async () => {
     const installationId = await currentInstallationId();
     if (!installationId) return null;
@@ -126,6 +157,7 @@ export default function AccountScreen(): React.JSX.Element {
       ) : (
         <EmptyState message="Account details aren’t available right now." />
       )}
+      <DeviceActions onOpenDevices={onOpenDevices} />
     </Screen>
   );
 }
@@ -134,6 +166,7 @@ const styles = StyleSheet.create({
   content: { padding: theme.spacing.lg, gap: theme.spacing.md },
   card: { gap: theme.spacing.sm },
   cardTitle: { color: theme.colors.text, fontSize: theme.type.subtitle.fontSize, fontWeight: '600' },
+  action: { color: theme.colors.accent, fontSize: theme.type.body.fontSize, paddingVertical: theme.spacing.xs },
   fieldRow: { flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.md },
   fieldLabel: { color: theme.colors.muted, fontSize: theme.type.body.fontSize, textTransform: 'capitalize' },
   fieldValue: { color: theme.colors.text, fontSize: theme.type.body.fontSize },

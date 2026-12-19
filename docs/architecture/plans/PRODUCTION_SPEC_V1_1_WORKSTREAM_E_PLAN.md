@@ -40,7 +40,7 @@ register cases T05–T18.
 | 5 | Routes, permissions and audit | — | ☑ done |
 | 6 | Access Kit, MCP and CLI | — | ☑ done |
 | 7 | Web explain page | — | ☑ done |
-| 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☐ |
+| 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☑ done |
 | 9 | Docs, parity fixture and generated sync | — | ☐ |
 | 10 | Whole-branch review, fix pass, disposition, PR | — | ☐ |
 
@@ -249,17 +249,16 @@ ticks a register case.
   `apps/aether-mobile/src/continuations.ts`,
   `apps/aether-mobile/src/navigator.ts`, `apps/aether-mobile/src/routes.ts`,
   `apps/aether-mobile/src/screens/AccountScreen.tsx`
-- Test: `apps/aether-mobile/src/__tests__/registration-receipt.test.ts`,
-  `apps/aether-mobile/src/__tests__/cache-scope.test.ts`
+- Test: `packages/sdk/mobile-core/src/__tests__/device-session.test.ts` (the app has no test runner; the logic lives in mobile-core)
 
-- [ ] Write failing tests: registration stores a receipt and the selector
+- [x] Write failing tests: registration stores a receipt and the selector
   uses it; the cache namespace includes tenant, principal and installation;
   logout purges the cache, continuations and receipt; a second user sees
   nothing from the first.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the mobile tests and `tsc`.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the mobile tests and `tsc`.
+- [x] Commit.
 
 ### Task 9: Docs, parity fixture and generated sync
 

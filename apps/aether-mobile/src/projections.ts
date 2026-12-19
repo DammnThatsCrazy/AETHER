@@ -118,6 +118,65 @@ export class ProjectionClient {
   getAlerts(): Promise<AlertsProjection> {
     return this.http.request<AlertsProjection>('GET', '/v1/mobile/alerts');
   }
+
+  /** GET /v1/devices: the signed-in person's own installations (Workstream E). */
+  getDevices(start: string, end: string): Promise<DevicesProjection> {
+    return this.http.request<DevicesProjection>('GET', withQuery('/v1/devices', { start, end }));
+  }
+
+  /** GET /v1/executions/{id}/explain?run=: one action's graded runtime story. */
+  getExecutionExplain(actionId: string, run: string): Promise<ExecutionExplainProjection> {
+    return this.http.request<ExecutionExplainProjection>(
+      'GET',
+      withQuery(`/v1/executions/${encodeURIComponent(actionId)}/explain`, { run }),
+    );
+  }
+}
+
+// ── Workstream E runtime reads (services/api/actions/agent/execution_explain_routes.py) ──
+
+export interface DeviceRow {
+  installation_id: string;
+  platform: string | null;
+  app_kind: string | null;
+  environment: string | null;
+  app_version: string | null;
+  roles: string[];
+  registered_at: string | null;
+  last_evidence_at: string | null;
+  state: 'registered' | 'revoked';
+  gaps: string[];
+}
+
+export interface DevicesProjection {
+  state: string;
+  devices: DeviceRow[];
+  coverage: { with_evidence: number | null; eligible: number | null; ratio: number | null };
+  next_cursor: string | null;
+}
+
+export interface ExplainAttempt {
+  invocation_id: string;
+  requested_model: string | null;
+  provider: string | null;
+  model: string | null;
+  model_version: string | null;
+  compute_site: string | null;
+  status: string | null;
+  cost: string | null;
+  currency: string | null;
+  grades: Record<string, string>;
+}
+
+export interface ExecutionExplainProjection {
+  state: string;
+  action: { action_id: string; workflow_run_id?: string | null; status?: string | null; grade: string };
+  agent: { agent_id: string | null; operator: { id: string | null; grade: string }; owner: { id: string | null; grade: string } };
+  attempts: ExplainAttempt[];
+  cost_total: { amount: string; currency: string } | null;
+  total_state: string;
+  known_cost_by_currency: Record<string, string>;
+  gaps: Array<{ code: string } & Record<string, unknown>>;
 }
 
 /** Shared instance bound to the app's config + auth. */
