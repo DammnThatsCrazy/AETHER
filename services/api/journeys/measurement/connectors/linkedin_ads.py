@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from decimal import Decimal
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, has_configured_currency, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.linkedin_ads")
@@ -92,11 +92,30 @@ class LinkedInAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(start, end)
 
     async def backfill(self, start: date, end: date) -> SyncResult:
         return await self._live_backfill(start, end)
+
+    async def _account_currency_once(
+        self, memo: dict[str, Any], client: Any, headers: dict[str, str], ad_account_id: str
+    ) -> Optional[str]:
+        """The ad account's billing currency, fetched at most once per sync.
+
+        ``adAnalytics`` never echoes a currency, so without configured account
+        settings the code comes from ``GET /rest/adAccounts/{id}`` (``currency``).
+        """
+        if "value" not in memo:
+            memo["value"] = None
+            if not has_configured_currency(self._config):
+                try:
+                    resp = await client.get(f"{_BASE_URL}/adAccounts/{ad_account_id}", headers=headers)
+                    resp.raise_for_status()
+                    memo["value"] = (resp.json() or {}).get("currency") or None
+                except Exception as exc:  # noqa: BLE001 - lookup is best effort
+                    logger.warning("LinkedIn account currency lookup failed: %s", exc)
+        return memo["value"]
 
     async def _live_backfill(self, start: date, end: date) -> SyncResult:
         try:
@@ -146,6 +165,7 @@ class LinkedInAdsConnector(BaseConnector):
                 elements = data.get("elements", [])
 
                 metrics_list: list[ExternalCampaignMetric] = []
+                account_currency: dict[str, Any] = {}
                 for el in elements:
                     date_range = el.get("dateRange", {})
                     dr_start = date_range.get("start", {})
@@ -153,8 +173,15 @@ class LinkedInAdsConnector(BaseConnector):
                     campaign_urn = el.get("pivotValue", "")
                     spend = el.get("costInLocalCurrency", 0)
                     currency, currency_is_default = _resolve_billing_currency(
-                        self._config, row_currency=el.get("currency")
+                        self._config,
+                        row_currency=el.get("currency")
+                        or await self._account_currency_once(account_currency, client, headers, ad_account_id),
                     )
+                    if currency_is_default:
+                        # Never assume a billing currency: a row the provider and the
+                        # account settings leave unpriced is rejected, not written as USD.
+                        note_unpriced_row(errors, "linkedin_ads")
+                        continue
                     source_tz = _resolve_source_timezone(self._config)
                     raw_dimensions: dict[str, Any] = {
                         "pivotValue": campaign_urn,
@@ -188,7 +215,7 @@ class LinkedInAdsConnector(BaseConnector):
         return self._sync_result(
             spend_records_written=rows_upserted,
             errors=errors,
-            cursor_state={"last_sync_date": str(end)},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": str(end)}),
         )
 
     async def health_check(self) -> ConnectorHealth:

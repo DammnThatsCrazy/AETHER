@@ -155,3 +155,24 @@ def test_verified_web_bot_auth_outranks_protocol_identity() -> None:
                            "provider": None, "product": "x"},
     })
     assert row["verification_level"] == "web_bot_auth"
+
+
+def _declared(name: str) -> dict:
+    return evaluate_agent_protocol(capture_mcp_client_identity(client_info={"name": name}))
+
+
+@pytest.mark.parametrize(
+    ("name", "provider", "product"),
+    [
+        ("openai-agents", "openai", None),
+        ("anthropic-sdk", "anthropic", None),
+        ("OpenAI ChatGPT", "openai", "chatgpt"),
+        ("Claude Desktop", "anthropic", "claude"),
+    ],
+)
+def test_vendor_label_never_implies_a_product(name, provider, product) -> None:
+    # A provider name alone (an SDK, an agents framework, a CLI) is not
+    # evidence of the consumer product; only the product's own name is.
+    v = _declared(name)
+    assert v["provider"] == provider
+    assert v["product"] == product

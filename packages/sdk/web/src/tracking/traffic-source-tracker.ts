@@ -9,7 +9,7 @@ import { sanitizeUrl, isClickToken, CLICK_TOKEN_PARAM } from '../utils';
 const CLICK_ID_PARAMS = [
   'gclid', 'msclkid', 'fbclid', 'ttclid', 'twclid',
   'li_fat_id', 'rdt_cid', 'scid', 'dclid', 'epik',
-  'irclickid', 'aff_id',
+  'irclickid', 'aff_id', 'gbraid', 'wbraid',
 ];
 
 export interface TrafficSourceData {

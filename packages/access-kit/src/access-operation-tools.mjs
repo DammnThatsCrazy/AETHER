@@ -3,7 +3,10 @@ import * as z from 'zod/v4';
 import { AccessApiError } from './api.mjs';
 import {
   accessOperationIds,
+  DEFAULT_SERVER_PERMISSION,
+  getAccessOperation,
   invokeAccessOperation,
+  isDelegatedOAuth,
   listAccessOperations,
   SERVER_PERMISSIONS,
 } from './access-operations.mjs';
@@ -45,6 +48,19 @@ function toolResult(output) {
   };
 }
 
+function offeredOperations(env) {
+  const all = listAccessOperations();
+  if (!isDelegatedOAuth(env)) return all;
+  return all.filter((op) => (op.required_server_permission ?? DEFAULT_SERVER_PERMISSION) === 'read');
+}
+
+function unavailableResult() {
+  return errorResult(new AccessApiError(
+    'This operation needs a permission the delegated OAuth scope does not carry.',
+    { code: 'ACCESS_KIT_CAPABILITY_UNAVAILABLE' },
+  ));
+}
+
 export function registerAccessOperationTools(server, env = process.env) {
   server.registerTool(
     'access_operations_list',
@@ -60,7 +76,7 @@ export function registerAccessOperationTools(server, env = process.env) {
     },
     async () => toolResult({
       catalog_kind: 'adapter_supported_operations',
-      operations: listAccessOperations(),
+      operations: offeredOperations(env),
     }),
   );
 
@@ -83,6 +99,11 @@ export function registerAccessOperationTools(server, env = process.env) {
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ operation_id, input }) => {
+      const descriptor = getAccessOperation(operation_id);
+      if (isDelegatedOAuth(env)
+        && (descriptor?.required_server_permission ?? DEFAULT_SERVER_PERMISSION) !== 'read') {
+        return unavailableResult();
+      }
       try {
         const result = await invokeAccessOperation(operation_id, input ?? {}, env);
         return toolResult({

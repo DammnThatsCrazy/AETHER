@@ -48,7 +48,7 @@ source_hashes:
   "services/api/journeys/traffic/classifier.py": "sha256:c438ff05ee5da57b954ed47c7c7301f6d9aeb24e5e8e3bee1454d57b9cf55199"
   "services/api/journeys/traffic/forwarded_evidence.py": "sha256:cfed0417980530581d6b1c7697e3459b0c3a397775214916ee480cc51ef9758d"
   "services/api/journeys/traffic/metrics.py": "sha256:6f6a97826153619931bf04d7c3c865c2896d976b4cb834c14444989ed4ac1cc4"
-  "services/api/journeys/traffic/protocol_identity.py": "sha256:44599b2e75658cda9cedb4f37648a97c01c4a385ca3cb6329690e83db9883920"
+  "services/api/journeys/traffic/protocol_identity.py": "sha256:3b1a342ea75d50f887ffddcb3bc2d4eda8052b8a965a07f21db515f7b7f9cc59"
   "services/api/journeys/traffic/referral_links.py": "sha256:a50ba8985185c48e664b906c06b7a753457f4daf7731d3cf6c5433f9937bf7c5"
   "services/api/journeys/traffic/web_bot_auth.py": "sha256:adc124afaa9894d0ae67064ab4bd72e1a9a279ba81d5b04a759b7f71e6c3bf20"
 ---
@@ -263,7 +263,9 @@ signature and above user-agent claims.
 | A2A Agent Card only | `declared` | `a2a_agent_card_declared` | 0.6 |
 
 Known client names map to providers (Claude → anthropic, ChatGPT → openai,
-Cursor, Gemini, Copilot, Perplexity). The hashed OAuth subject is recorded as
+Cursor, Gemini, Copilot, Perplexity). A bare vendor label (`anthropic`,
+`openai`) names only the provider and never implies a product, so
+`openai-agents` is not reported as ChatGPT. The hashed OAuth subject is recorded as
 `principal_subject_hash`: a pseudonymous reference to the user who authorized
 the client. The agent execution projector turns it into a principal *claim*
 (`reported_principal_namespace = "mcp_oauth:<issuer>"`, where `<issuer>` is the

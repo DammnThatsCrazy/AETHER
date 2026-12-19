@@ -12,7 +12,9 @@ from journeys.measurement.connectors.writer import CampaignMeasurementWriter, Ex
 logger = logging.getLogger("aether.measurement.connectors.meta_ads")
 
 _CONNECTOR_TYPE = "meta_ads"
-_API_VERSION = "v19.0"
+#: Graph API v19.0 is retired. Pin a supported release; override per connector
+#: with config ``api_version`` when Meta deprecates this one.
+DEFAULT_API_VERSION = "v26.0"
 
 
 class MetaAdsConnector(BaseConnector):
@@ -46,7 +48,7 @@ class MetaAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(
             datetime(start.year, start.month, start.day, tzinfo=timezone.utc),
             datetime(end.year, end.month, end.day, 23, 59, 59, tzinfo=timezone.utc),
@@ -64,6 +66,11 @@ class MetaAdsConnector(BaseConnector):
             rows = await self._fetch_spend(start.date(), end.date())
             metrics_list: list[ExternalCampaignMetric] = []
             for row in rows:
+                currency = str(row.get("account_currency") or "").strip().upper()
+                if not currency:
+                    # Never assume a billing currency the provider did not report.
+                    errors.append(f"Meta Ads row for campaign {row.get('campaign_id')} has no account currency; skipped")
+                    continue
                 period_start = datetime.combine(
                     date.fromisoformat(str(row["date_start"])), datetime.min.time()
                 ).replace(tzinfo=timezone.utc)
@@ -78,7 +85,7 @@ class MetaAdsConnector(BaseConnector):
                     impressions=int(row.get("impressions", 0)),
                     clicks=int(row.get("clicks", 0)),
                     spend=Decimal(str(row.get("spend", "0"))),
-                    currency=row.get("currency", "USD"),
+                    currency=currency,
                     raw_dimensions={"date_start": str(row.get("date_start"))},
                 ))
 
@@ -100,7 +107,7 @@ class MetaAdsConnector(BaseConnector):
             conversion_records_written=0,
             touchpoint_records_written=0,
             errors=errors,
-            cursor_state={"last_sync_date": end.date().isoformat()},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": end.date().isoformat()}),
             started_at=started_at,
             completed_at=datetime.now(timezone.utc),
         )
@@ -141,10 +148,11 @@ class MetaAdsConnector(BaseConnector):
 
         token = self._config.get("access_token")
         ad_account_id = self._config.get("ad_account_id")
-        url = f"https://graph.facebook.com/{_API_VERSION}/{ad_account_id}/insights"
+        api_version = str(self._config.get("api_version") or DEFAULT_API_VERSION)
+        url = f"https://graph.facebook.com/{api_version}/{ad_account_id}/insights"
         params = {
             "access_token": token,
-            "fields": "campaign_id,campaign_name,impressions,clicks,spend,date_start,date_stop",
+            "fields": "campaign_id,campaign_name,impressions,clicks,spend,account_currency,date_start,date_stop",
             "level": "campaign",
             "time_range": f'{{"since":"{start_date}","until":"{end_date}"}}',
             "time_increment": 1,

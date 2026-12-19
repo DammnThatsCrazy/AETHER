@@ -30,6 +30,7 @@ from uuid import UUID
 
 from repositories.repos import get_pool
 from shared.logger.logger import get_logger
+from shared.temporal.instant import MIN_INSTANT, coerce_utc_lenient
 
 logger = get_logger("aether.campaign.repository")
 
@@ -123,6 +124,11 @@ class _PoolBackedRepository:
 
 def _row_to_dict(row: Any) -> dict:
     return dict(row)
+
+
+def _as_datetime(value: Any) -> datetime:
+    """A comparable UTC instant for a stored or serialized ``created_at``."""
+    return coerce_utc_lenient(value) or MIN_INSTANT
 
 
 def _now() -> datetime:
@@ -288,7 +294,15 @@ class CampaignRegistryRepository(_PoolBackedRepository):
         channel: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        after: Optional[tuple[datetime, str]] = None,
+        ascending: bool = False,
     ) -> list[dict]:
+        """List a tenant's campaigns.
+
+        Default order is newest first with ``offset``. With ``ascending=True``
+        rows are ordered by ``(created_at, campaign_id)`` and ``after`` is an
+        exclusive keyset position, so equal timestamps never skip or repeat.
+        """
         pool = await self._acquire_pool()
         if pool is None:
             rows = [
@@ -300,6 +314,13 @@ class CampaignRegistryRepository(_PoolBackedRepository):
                 and (not platform or record.get("primary_platform") == platform)
                 and (not channel or record.get("channel") == channel)
             ]
+            if ascending:
+                def _pos(record: dict) -> tuple[datetime, str]:
+                    return (_as_datetime(record.get("created_at")), str(record.get("campaign_id")))
+                rows.sort(key=_pos)
+                if after is not None:
+                    rows = [record for record in rows if _pos(record) > after]
+                return rows[offset:offset + limit]
             rows.sort(key=lambda record: record.get("created_at") or _now(), reverse=True)
             return rows[offset:offset + limit]
         conditions = ["tenant_id = $1", "archived_at IS NULL"]
@@ -321,11 +342,16 @@ class CampaignRegistryRepository(_PoolBackedRepository):
             conditions.append(f"channel = ${idx}")
             params.append(channel)
             idx += 1
+        if ascending and after is not None:
+            conditions.append(f"(created_at, campaign_id::text) > (${idx}, ${idx + 1})")
+            params.extend([after[0], after[1]])
+            idx += 2
+        order = "created_at ASC, campaign_id ASC" if ascending else "created_at DESC"
         params.extend([limit, offset])
         rows = await pool.fetch(
             f"""
             SELECT * FROM campaigns WHERE {' AND '.join(conditions)}
-            ORDER BY created_at DESC LIMIT ${idx} OFFSET ${idx + 1}
+            ORDER BY {order} LIMIT ${idx} OFFSET ${idx + 1}
             """,
             *params,
         )

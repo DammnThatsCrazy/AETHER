@@ -33,7 +33,8 @@ test('the communication operations are read-only metadata GETs', () => {
   for (const id of IDS) {
     const op = getAccessOperation(id);
     assert.equal(op.operation, 'query', id);
-    assert.equal(op.required_server_permission, 'read', id);
+    // The server authorizes these with agent_behavior, not plain read.
+    assert.equal(op.required_server_permission, 'agent_behavior', id);
     assert.equal(op.owner, 'agent_communication', id);
     assert.match(op.api, new RegExp(`^GET ${BASE}/`), id);
     assert.doesNotMatch(op.api, /\/(payload|render|translate)$/, id);
@@ -103,8 +104,33 @@ test('tools and the Node client delegate to the same operations', async (t) => {
     [`${BASE}/agents/agent-1/contacts`, `${BASE}/observations/obs-1/detail`, `${BASE}/analysis`]);
 });
 
-test('the read-only delegated OAuth MCP caller is offered the communication reads', () => {
+test('the read-only delegated OAuth MCP caller is not offered communication reads', () => {
+  // Delegated OAuth carries only `read`; the API always refuses these routes
+  // to it, so advertising them leads a caller straight to a denial.
   const server = createAccessMcpServer({ ...env, AETHER_API_KEY: '', AETHER_MCP_OAUTH_TOKEN: 'oauth-token' });
   const names = Object.keys(server._registeredTools ?? {});
+  for (const name of COMMUNICATION_TOOL_NAMES) assert.ok(!names.includes(name), name);
+});
+
+test('an API key MCP caller is still offered every communication read', () => {
+  const server = createAccessMcpServer(env);
+  const names = Object.keys(server._registeredTools ?? {});
   for (const name of COMMUNICATION_TOOL_NAMES) assert.ok(names.includes(name), name);
+});
+
+test('delegated generic list and invoke offer only read operations', async (t) => {
+  const calls = installFetch(t);
+  const server = createAccessMcpServer({ ...env, AETHER_API_KEY: '', AETHER_MCP_OAUTH_TOKEN: 'oauth-token' });
+  const tools = server._registeredTools;
+  const listed = await tools.access_operations_list.handler({}, {});
+  const ids = listed.structuredContent.operations.map((op) => op.id);
+  for (const id of IDS) assert.ok(!ids.includes(id), id);
+  assert.ok(!ids.includes('agents.behavior'));
+  assert.ok(listed.structuredContent.operations.every((op) => op.required_server_permission === 'read'));
+  const invoked = await tools.access_invoke_read.handler(
+    { operation_id: 'communications.observations', input: {} }, {},
+  );
+  assert.equal(invoked.isError, true);
+  assert.match(invoked.content[0].text, /ACCESS_KIT_CAPABILITY_UNAVAILABLE/);
+  assert.equal(calls.length, 0);
 });

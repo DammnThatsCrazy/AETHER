@@ -8,7 +8,8 @@ Microsoft — rounding money through ``float``.
 These tests prove each connector now:
   * preserves a non-USD provider/account currency (EUR/GBP/JPY/CAD) instead of
     hardcoding USD,
-  * marks records that genuinely fall back to the documented USD default,
+  * rejects a row whose currency neither the provider nor the account reports
+    (no implicit USD),
   * preserves the source/account timezone, and
   * (Microsoft) parses the native spend string straight to ``Decimal`` without
     float rounding.
@@ -369,3 +370,258 @@ async def test_microsoft_end_to_end_currency_and_no_float_rounding(monkeypatch):
     # Money preserved to full native precision (float would have rounded).
     assert m.spend == Decimal("12345678901234567.89")
     assert m.spend != Decimal(str(float("12345678901234567.89")))
+
+
+# ---------------------------------------------------------------------------
+# No implicit billing currency: a row with no provider/account currency is
+# rejected with an error, never written as USD (v1.1 Workstream A, item 3).
+# ---------------------------------------------------------------------------
+
+
+def _assert_rejected(result, captured):
+    assert captured == []
+    assert any("currency" in e for e in result.errors), result.errors
+
+
+async def test_tiktok_row_without_currency_is_rejected(monkeypatch):
+    from datetime import datetime, timezone
+
+    conn = tiktok_ads.TikTokAdsConnector(
+        "c-tt", "t1", {"access_token": "tok", "advertiser_id": "adv1"}, {}
+    )
+
+    async def _fake_fetch(start_date, end_date):
+        return [{"campaign_id": "cmp1", "stat_time_day": "2026-01-15", "spend": "12.34"}]
+
+    async def _no_currency():
+        return None
+
+    monkeypatch.setattr(conn, "_fetch_spend", _fake_fetch)
+    monkeypatch.setattr(conn, "_fetch_account_currency", _no_currency)
+    captured = _install_capture(conn)
+    result = await conn.backfill(
+        datetime(2026, 1, 15, tzinfo=timezone.utc),
+        datetime(2026, 1, 15, 23, 59, 59, tzinfo=timezone.utc),
+    )
+    _assert_rejected(result, captured)
+
+
+async def test_linkedin_without_account_currency_is_rejected(monkeypatch):
+    element = {
+        "dateRange": {"start": {"year": 2026, "month": 1, "day": 15}},
+        "pivotValue": "urn:li:sponsoredCampaign:99",
+        "costInLocalCurrency": "12.34",
+    }
+    resp = _Resp(json_data={"elements": [element]})
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _SingleGetClient(resp))
+    conn = linkedin_ads.LinkedInAdsConnector(
+        "c-li", "t1", {"access_token": "tok", "ad_account_id": "123"}, {}
+    )
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    _assert_rejected(result, captured)
+
+
+async def test_x_without_account_currency_is_rejected(monkeypatch):
+    resp = _Resp(
+        json_data={
+            "data": [{"id_data": [{"metrics": {"billed_charge_local_micro": [12_340_000]}}]}]
+        }
+    )
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _SingleGetClient(resp))
+    conn = x_ads.XAdsConnector("c-x", "t1", {"access_token": "tok", "account_id": "acc1"}, {})
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    _assert_rejected(result, captured)
+
+
+async def test_reddit_row_without_currency_is_rejected(monkeypatch):
+    campaigns_resp = _Resp(json_data={"data": {"campaigns": [{"id": "cmp1", "name": "R1"}]}})
+    report_resp = _Resp(json_data={"data": {"rows": [{"date": "2026-01-15", "spend": 1234}]}})
+
+    class _RedditClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, headers=None, params=None):
+            return report_resp if url.endswith("/report") else campaigns_resp
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _RedditClient())
+    conn = reddit_ads.RedditAdsConnector(
+        "c-rd", "t1", {"access_token": "tok", "account_id": "acc1"}, {}
+    )
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    _assert_rejected(result, captured)
+
+
+async def test_microsoft_row_without_currency_is_rejected(monkeypatch):
+    import asyncio
+
+    csv_report = (
+        "TimePeriod,CampaignId,CampaignName,CurrencyCode,Impressions,Clicks,Spend\n"
+        "2026-01-15,111,Camp One,,1000,50,12.34\n"
+    )
+
+    class _MSClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, headers=None, json=None, data=None):
+            if "SubmitGenerateReport" in url:
+                return _Resp(json_data={"ReportRequestId": "rid-1"})
+            return _Resp(json_data={"access_token": "tok"})
+
+        async def get(self, url, headers=None, params=None):
+            if "PollGenerateReport" in url:
+                return _Resp(
+                    json_data={
+                        "ReportRequestStatus": {
+                            "Status": "Success",
+                            "ReportDownloadUrl": "https://dl.example/report",
+                        }
+                    }
+                )
+            return _Resp(text=csv_report)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _MSClient())
+
+    async def _noop_sleep(*a, **k):
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", _noop_sleep)
+    conn = microsoft_ads.MicrosoftAdsConnector(
+        "c-ms", "t1", {"account_id": "acc1", "customer_id": "cust1", "developer_token": "dev"}, {}
+    )
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    _assert_rejected(result, captured)
+
+
+# ---------------------------------------------------------------------------
+# Account-currency lookup: providers whose report rows omit a currency code
+# (LinkedIn, X, Reddit, TikTok) take the billing currency from the account
+# endpoint once per sync before any row is rejected.
+# ---------------------------------------------------------------------------
+
+
+class _RoutedClient:
+    def __init__(self, routes):
+        self._routes = routes
+        self.urls: list[str] = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, headers=None, params=None):
+        self.urls.append(url)
+        for suffix, resp in self._routes:
+            if url.endswith(suffix):
+                return resp
+        return _Resp(json_data={})
+
+
+async def test_linkedin_takes_currency_from_ad_account(monkeypatch):
+    element = {
+        "dateRange": {"start": {"year": 2026, "month": 1, "day": 15}},
+        "pivotValue": "urn:li:sponsoredCampaign:99",
+        "costInLocalCurrency": "12.34",
+    }
+    client = _RoutedClient([
+        ("/adAnalytics", _Resp(json_data={"elements": [element, dict(element)]})),
+        ("/adAccounts/123", _Resp(json_data={"id": 123, "currency": "EUR"})),
+    ])
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: client)
+    conn = linkedin_ads.LinkedInAdsConnector(
+        "c-li", "t1", {"access_token": "tok", "ad_account_id": "123"}, {}
+    )
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    assert result.errors == []
+    assert [m.currency for m in captured] == ["EUR", "EUR"]
+    assert sum(u.endswith("/adAccounts/123") for u in client.urls) == 1
+
+
+async def test_x_takes_currency_from_funding_instrument(monkeypatch):
+    stats = _Resp(
+        json_data={"data": [{"id_data": [{"metrics": {"billed_charge_local_micro": [12_340_000]}}]}]}
+    )
+    client = _RoutedClient([
+        ("/funding_instruments", _Resp(json_data={"data": [{"id": "fi1", "currency": "JPY"}]})),
+        ("/stats/accounts/acc1", stats),
+    ])
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: client)
+    conn = x_ads.XAdsConnector("c-x", "t1", {"access_token": "tok", "account_id": "acc1"}, {})
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    assert result.errors == []
+    assert [m.currency for m in captured] == ["JPY"]
+
+
+async def test_reddit_takes_currency_from_account(monkeypatch):
+    client = _RoutedClient([
+        ("/campaigns", _Resp(json_data={"data": {"campaigns": [{"id": "cmp1", "name": "R1"}]}})),
+        ("/report", _Resp(json_data={"data": {"rows": [{"date": "2026-01-15", "spend": 1234}]}})),
+        ("/accounts/acc1", _Resp(json_data={"data": {"id": "acc1", "currency": "CAD"}})),
+    ])
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: client)
+    conn = reddit_ads.RedditAdsConnector(
+        "c-rd", "t1", {"access_token": "tok", "account_id": "acc1"}, {}
+    )
+    captured = _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    assert result.errors == []
+    assert [m.currency for m in captured] == ["CAD"]
+
+
+async def test_tiktok_takes_currency_from_advertiser_info(monkeypatch):
+    from datetime import datetime, timezone
+
+    conn = tiktok_ads.TikTokAdsConnector(
+        "c-tt", "t1", {"access_token": "tok", "advertiser_id": "adv1"}, {}
+    )
+
+    async def _fake_fetch(start_date, end_date):
+        return [{"campaign_id": "cmp1", "stat_time_day": "2026-01-15", "spend": "12.34"}]
+
+    calls: list[int] = []
+
+    async def _fake_currency():
+        calls.append(1)
+        return "GBP"
+
+    monkeypatch.setattr(conn, "_fetch_spend", _fake_fetch)
+    monkeypatch.setattr(conn, "_fetch_account_currency", _fake_currency)
+    captured = _install_capture(conn)
+    result = await conn.backfill(
+        datetime(2026, 1, 15, tzinfo=timezone.utc),
+        datetime(2026, 1, 15, 23, 59, 59, tzinfo=timezone.utc),
+    )
+    assert result.errors == []
+    assert [m.currency for m in captured] == ["GBP"]
+    assert calls == [1]
+
+
+async def test_unpriced_rows_report_one_error_per_sync(monkeypatch):
+    element = {
+        "dateRange": {"start": {"year": 2026, "month": 1, "day": 15}},
+        "pivotValue": "urn:li:sponsoredCampaign:99",
+        "costInLocalCurrency": "12.34",
+    }
+    resp = _Resp(json_data={"elements": [element, dict(element), dict(element)]})
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: _SingleGetClient(resp))
+    conn = linkedin_ads.LinkedInAdsConnector(
+        "c-li", "t1", {"access_token": "tok", "ad_account_id": "123"}, {}
+    )
+    _install_capture(conn)
+    result = await conn._live_backfill(date(2026, 1, 15), date(2026, 1, 15))
+    assert len(result.errors) == 1

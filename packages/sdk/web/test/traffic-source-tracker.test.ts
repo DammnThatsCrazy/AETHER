@@ -43,6 +43,16 @@ describe('TrafficSourceTracker referral evidence', () => {
     expect(afterNavigation.landingPage).not.toContain('aether_ref');
   });
 
+  it('captures Google app and web conversion click IDs (gbraid, wbraid)', () => {
+    window.history.replaceState({}, '', '/landing?gbraid=g-1&wbraid=w-1');
+
+    const detected = new TrafficSourceTracker().detect();
+
+    expect(detected.clickIds).toMatchObject({ gbraid: 'g-1', wbraid: 'w-1' });
+    expect(detected.landingPage).not.toContain('gbraid');
+    expect(detected.landingPage).not.toContain('wbraid');
+  });
+
   it('strips aether_ref and other sensitive params from the transmitted landing page', () => {
     window.history.replaceState(
       {},

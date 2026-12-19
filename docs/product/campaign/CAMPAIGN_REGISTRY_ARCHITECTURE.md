@@ -10,7 +10,7 @@ source_files: [services/api/journeys/campaign/registry.py, services/api/journeys
 source_hashes:
   "services/api/alembic/versions/20260627_campaign_registry.py": "sha256:0e241e5ddb71cf5843ae307ee6c3cb5f5bc2d6d10d0a0f268c5e9c9df36af7d1"
   "services/api/journeys/campaign/registry.py": "sha256:265c863bbc9752efb8874c4a34a2c651dbb18d275c29510bb2d52dbeaad908b0"
-  "services/api/journeys/campaign/repository.py": "sha256:a00a3fd1b452c67a610507ee48b79f1e52f823891e53b5413e625a2be74c2c01"
+  "services/api/journeys/campaign/repository.py": "sha256:e690198d7d7fd08ed94e8b4b85d55d76ed0569d2fc5939b938378a46e9be283c"
 ---
 
 # Campaign Registry Architecture
@@ -103,6 +103,7 @@ Unique constraint: `(tenant_id, evidence_hash, status='open')` prevents duplicat
 8. Every manual mapping mutation is permission-gated and audited.
 9. External campaign rename retains the Aether UUID.
 10. External archive retains all historical measurement data.
+11. Campaign listing pages on the stable key `(created_at, campaign_id)` with status and channel filters applied in the query, in both the PostgreSQL and local stores, so equal timestamps neither skip nor repeat a campaign.
 
 ## Legacy campaign store
 

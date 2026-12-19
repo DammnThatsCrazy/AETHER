@@ -2584,6 +2584,33 @@
       "canonical_owner": "architecture@aether"
     },
     {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_PROGRAM.md",
+      "title": "Production Specification v1.1 — Delivery Program",
+      "slug": "plans/production-spec-v1-1-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_A_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream A Implementation Plan",
+      "slug": "plans/production-spec-v1-1-workstream-a-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/PUBLIC-AGENT-REGISTRY.md",
       "title": "Public Agent Registry — Zero-Install Agent, Principal and Relationship Resolution",
       "slug": "plans/public-agent-registry",
