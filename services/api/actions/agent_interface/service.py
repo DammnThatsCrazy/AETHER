@@ -1,6 +1,6 @@
 """Agent Interface (AX): what agents did through Aether, with the evidence.
 
-A read over the tamper-evident audit ledger. Every Access Kit call (MCP, CLI,
+A keyset-paged read over the tamper-evident audit ledger. Every Access Kit call (MCP, CLI,
 server SDK) already writes one ``access.interaction`` row there, carrying the
 actor, protocol, capability, operation, outcome and request id. This module
 adds no store and no inference. It groups those rows by the calling client so
@@ -9,18 +9,46 @@ blocked, and the audit and request references behind each call.
 
 ``client_reported`` is the label the calling client sent (the harness
 User-Agent). It is evidence of what the client claims to be, never identity.
+Each recent row also carries the name registry's reading of that label
+(provider, product, surface, each with its evidence state and the mapping
+version used). Totals and client groups cover the returned page only
+(``summary_scope: "page"``); ``next_cursor`` continues the read.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
-from shared.temporal.instant import coerce_utc_lenient
+from datetime import datetime
 from typing import Any, Iterable, Optional
 
+from shared.temporal.instant import coerce_utc_lenient
+
 EVENT_TYPE = "access.interaction"
-SCAN_LIMIT = 2000
 UNREPORTED = "unreported"
+DEFAULT_LIMIT = 100
+MAX_LIMIT = 500
+BATCH = 500
+MAX_SCAN = 5000
+
+
+def encode_cursor(created_at: str, row_id: str) -> str:
+    raw = json.dumps([created_at, row_id], separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def decode_cursor(cursor: str) -> tuple[str, str]:
+    """Inverse of ``encode_cursor``; ``ValueError`` on anything else."""
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        value = json.loads(raw)
+    except (ValueError, binascii.Error, UnicodeDecodeError) as exc:
+        raise ValueError("invalid cursor") from exc
+    if not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) and v for v in value)):
+        raise ValueError("invalid cursor")
+    return value[0], value[1]
 
 
 def _parse(ts: Any) -> Optional[datetime]:
@@ -63,7 +91,7 @@ def _matches(row: dict[str, Any], filters: dict[str, Optional[str]], since: Opti
 
 
 def summarize(records: Iterable[dict[str, Any]], *, filters: Optional[dict[str, Optional[str]]] = None,
-              since: Optional[str] = None, limit: int = 50, scanned_limit: int = SCAN_LIMIT) -> dict[str, Any]:
+              since: Optional[str] = None, limit: int = 50) -> dict[str, Any]:
     """Group ledger rows by client and protocol; newest first."""
     filters = filters or {}
     since_dt = _parse(since)
@@ -101,20 +129,78 @@ def summarize(records: Iterable[dict[str, Any]], *, filters: Optional[dict[str, 
     return {
         "source": "audit_ledger:access.interaction",
         "scanned": len(raw),
-        "truncated": len(raw) >= scanned_limit,
+        "truncated": False,
         "matched": len(rows),
         "totals": {"interactions": len(rows), **{k: outcomes.get(k, 0) for k in ("allowed", "blocked", "failed")}},
         "clients": client_list,
-        "recent": rows[: max(1, min(limit, 200))],
+        "recent": rows[: max(1, min(limit, MAX_LIMIT))],
         "client_label_basis": "client_reported (the calling tool's own User-Agent); not verified identity",
     }
 
 
+def _identity(row: dict[str, Any]) -> None:
+    from shared.agents.name_registry import resolve_agent_name
+
+    label = row.get("client_reported")
+    names = resolve_agent_name(user_agent=None if label == UNREPORTED else label)
+    row["identity"] = {
+        "provider": names.provider.to_dict(),
+        "product": names.product.to_dict(),
+        "surface": names.surface.to_dict(),
+        "relay": names.relay,
+    }
+    row["mapping_version"] = names.mapping_version
+
+
 async def agent_activity(tenant_id: str, *, repo: Any = None, filters: Optional[dict[str, Optional[str]]] = None,
-                         since: Optional[str] = None, limit: int = 50) -> dict[str, Any]:
+                         since: Optional[str] = None, limit: int = DEFAULT_LIMIT,
+                         cursor: Optional[str] = None) -> dict[str, Any]:
+    """One page of access interactions, newest first, continuing from ``cursor``.
+
+    Reads batches until ``limit`` rows match the filters or ``MAX_SCAN`` rows
+    were read, so a sparse filter still advances: the page may be empty while
+    ``next_cursor`` is set. Rows older than ``since`` end the read.
+    """
     if repo is None:
         from governance.security.repositories import SecurityAuditEventRepository
         repo = SecurityAuditEventRepository()
-    records = await repo.find_many(filters={"tenant_id": tenant_id, "event_type": EVENT_TYPE},
-                                   limit=SCAN_LIMIT, sort_by="created_at", sort_order="desc")
-    return summarize(records, filters=filters, since=since, limit=limit)
+    filters = filters or {}
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    since_dt = _parse(since)
+    before = decode_cursor(cursor) if cursor else None
+    matched: list[dict[str, Any]] = []
+    scanned = 0
+    last: Optional[tuple[str, str]] = None
+    exhausted = False
+    while len(matched) < limit and scanned < MAX_SCAN and not exhausted:
+        requested = min(BATCH, MAX_SCAN - scanned)
+        page = await repo.find_page_desc({"tenant_id": tenant_id, "event_type": EVENT_TYPE}, before=before,
+                                         limit=requested)
+        consumed = 0
+        for record in page:
+            consumed += 1
+            scanned += 1
+            last = (str(record.get("created_at") or ""), str(record.get("id") or ""))
+            if since_dt is not None:
+                occurred = _parse(record.get("created_at"))
+                if occurred is None or occurred < since_dt:
+                    exhausted = True
+                    break
+            if record.get("tenant_id") == tenant_id and _matches(_row(record), filters, None):
+                matched.append(record)
+                if len(matched) >= limit:
+                    break
+        if not exhausted and consumed == len(page) and len(page) < requested:
+            exhausted = True  # the store has nothing past this page
+        before = last
+    out = summarize(matched, filters=filters, since=since, limit=limit)
+    for row in out["recent"]:
+        _identity(row)
+    next_cursor = encode_cursor(*last) if (last is not None and not exhausted) else None
+    out.update({
+        "scanned": scanned,
+        "next_cursor": next_cursor,
+        "truncated": next_cursor is not None,
+        "summary_scope": "page",
+    })
+    return out

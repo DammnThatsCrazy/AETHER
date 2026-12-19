@@ -53,12 +53,12 @@ async def test_activity_reads_only_the_tenants_access_interactions():
     calls = []
 
     class _Repo:
-        async def find_many(self, filters, limit, sort_by, sort_order):
+        async def find_page_desc(self, filters, *, before, limit):
             calls.append(filters)
-            return [_rec(1)]
+            return [] if before else [{**_rec(1), "id": "audit-1"}]
 
     out = await S.agent_activity("t1", repo=_Repo())
-    assert calls == [{"tenant_id": "t1", "event_type": "access.interaction"}]
+    assert calls[0] == {"tenant_id": "t1", "event_type": "access.interaction"}
     assert out["matched"] == 1
 
 
@@ -84,7 +84,7 @@ async def test_route_requires_admin(monkeypatch):
         await routes.get_agent_activity(SimpleNamespace(state=SimpleNamespace(tenant=_Tenant(False))))
     body = await routes.get_agent_activity(SimpleNamespace(state=SimpleNamespace(tenant=_Tenant(True))),
                                            outcome="blocked", protocol=None, client=None, capability=None,
-                                           since=None, limit=10)
+                                           since=None, limit=10, cursor=None)
     assert body["data"]["tenant"] == "t1" and body["data"]["filters"]["outcome"] == "blocked"
 
 

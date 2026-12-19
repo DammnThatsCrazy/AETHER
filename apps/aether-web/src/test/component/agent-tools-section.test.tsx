@@ -67,4 +67,39 @@ describe('Agent tools connected to Aether', () => {
     expect(await screen.findByText('No agent tool has called this workspace yet')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Connect a tool →' })).toHaveAttribute('href', '/settings/agents');
   });
+
+  it('page totals labelled as this page', async () => {
+    mocks.get.mockImplementation(async (_p: string, schema: { parse: (v: unknown) => unknown }) =>
+      schema.parse(envelope({ ...ACTIVITY, truncated: true, next_cursor: 'c1', summary_scope: 'page' })));
+    renderSection();
+    expect(await screen.findByText(/on this page/)).toBeInTheDocument();
+  });
+
+  it('shows Load more when next_cursor present', async () => {
+    const second = {
+      ...ACTIVITY, truncated: false, next_cursor: null, summary_scope: 'page',
+      totals: { interactions: 1, allowed: 1, blocked: 0, failed: 0 },
+      clients: [{ ...ACTIVITY.clients[0], interactions: 1, allowed: 1 }],
+      recent: [{ ...ACTIVITY.recent[0], request_id: 'req-9', audit_event_id: 'audit-9' }],
+    };
+    mocks.get.mockImplementation(async (path: string, schema: { parse: (v: unknown) => unknown }) =>
+      schema.parse(envelope(path.includes('cursor=c1') ? second
+        : { ...ACTIVITY, truncated: true, next_cursor: 'c1', summary_scope: 'page' })));
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText(/^4 calls/)).toBeInTheDocument();
+    expect(mocks.get.mock.calls.some(([path]) => String(path).includes('cursor=c1'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    await userEvent.click(screen.getByText('Recent calls and their evidence'));
+    expect(screen.getByText(/request req-9 · audit audit-9/)).toBeInTheDocument();
+  });
+
+  it('an empty first page with more to read offers Load more, not the empty state', async () => {
+    mocks.get.mockImplementation(async (_p: string, schema: { parse: (v: unknown) => unknown }) =>
+      schema.parse(envelope({ ...ACTIVITY, clients: [], recent: [], matched: 0, truncated: true, next_cursor: 'c1',
+        totals: { interactions: 0, allowed: 0, blocked: 0, failed: 0 } })));
+    renderSection();
+    expect(await screen.findByRole('button', { name: 'Load more' })).toBeInTheDocument();
+    expect(screen.queryByText('No agent tool has called this workspace yet')).toBeNull();
+  });
 });

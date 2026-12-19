@@ -471,6 +471,8 @@ const agentActivitySchema = z.object({
   clients: z.array(agentToolClientSchema),
   recent: z.array(agentToolCallSchema),
   client_label_basis: z.string(),
+  next_cursor: z.string().nullish(),
+  summary_scope: z.string().nullish(),
 }).passthrough();
 
 export type AgentActivity = z.infer<typeof agentActivitySchema>;
@@ -481,7 +483,9 @@ const agentActivityResponse = z.preprocess(
   agentActivitySchema,
 ) as unknown as z.ZodType<AgentActivity>;
 
-export function fetchAgentActivity(params: { outcome?: string; limit?: number } = {}): Promise<AgentActivity> {
+export function fetchAgentActivity(
+  params: { outcome?: string; limit?: number; cursor?: string } = {},
+): Promise<AgentActivity> {
   return restClient.get(`/v1/agent-interface/activity${buildQS(params)}`, agentActivityResponse);
 }
 
