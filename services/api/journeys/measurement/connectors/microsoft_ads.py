@@ -9,7 +9,7 @@ from typing import Any
 
 from decimal import Decimal, InvalidOperation
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.microsoft_ads")
@@ -110,7 +110,7 @@ class MicrosoftAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(start, end)
 
     async def backfill(self, start: date, end: date) -> SyncResult:
@@ -246,7 +246,7 @@ class MicrosoftAdsConnector(BaseConnector):
                         if currency_is_default:
                             # Never assume a billing currency: a row the provider and the
                             # account settings leave unpriced is rejected, not written as USD.
-                            errors.append("microsoft_ads: row skipped, provider reported no billing currency")
+                            note_unpriced_row(errors, "microsoft_ads")
                             continue
                         source_tz = _resolve_source_timezone(self._config)
                         raw_dimensions: dict[str, Any] = {

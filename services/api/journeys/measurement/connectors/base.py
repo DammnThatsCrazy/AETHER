@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 
@@ -33,6 +33,27 @@ class ConnectorHealth:
     status_message: str
     last_success_at: Optional[datetime] = None
     lag_minutes: Optional[int] = None
+
+
+#: Largest date range one incremental sync fetches. A cursor held by failed
+#: syncs would otherwise widen every run until provider limits time it out.
+MAX_INCREMENTAL_WINDOW_DAYS = 31
+
+_CONFIGURED_CURRENCY_KEYS = ("currency", "account_currency", "billing_currency")
+
+UNPRICED_ROW_ERROR = "{connector}: rows skipped, provider reported no billing currency"
+
+
+def has_configured_currency(config: dict[str, Any]) -> bool:
+    """True when connector config names the account's billing currency."""
+    return any(str(config.get(key) or "").strip() for key in _CONFIGURED_CURRENCY_KEYS)
+
+
+def note_unpriced_row(errors: list[str], connector: str) -> None:
+    """Record a skipped unpriced row once per sync, not once per row."""
+    message = UNPRICED_ROW_ERROR.format(connector=connector)
+    if message not in errors:
+        errors.append(message)
 
 
 class BaseConnector(ABC):
@@ -64,6 +85,12 @@ class BaseConnector(ABC):
         self.tenant_id = tenant_id
         self._config = config
         self._cursor_state = cursor_state
+
+    def incremental_end(self, start: date) -> date:
+        """End of an incremental window: today, capped so a run never spans more
+        than ``MAX_INCREMENTAL_WINDOW_DAYS``. A successful capped run commits its
+        end as the cursor, so a backlog drains in chunks."""
+        return min(date.today(), start + timedelta(days=MAX_INCREMENTAL_WINDOW_DAYS - 1))
 
     def committed_cursor(self, errors: list[str], advanced: dict[str, Any]) -> dict[str, Any]:
         """The cursor to persist after a sync.

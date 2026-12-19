@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from decimal import Decimal
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, has_configured_currency, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.x_ads")
@@ -95,11 +95,35 @@ class XAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(start, end)
 
     async def backfill(self, start: date, end: date) -> SyncResult:
         return await self._live_backfill(start, end)
+
+    async def _account_currency_once(
+        self, memo: dict[str, Any], client: Any, headers: dict[str, str], account_id: str
+    ) -> Optional[str]:
+        """The account's billing currency, fetched at most once per sync.
+
+        Account stats report local micros without a code, so without configured
+        account settings the code comes from the account's funding instruments.
+        """
+        if "value" not in memo:
+            memo["value"] = None
+            if not has_configured_currency(self._config):
+                try:
+                    resp = await client.get(
+                        f"{_BASE_URL}/accounts/{account_id}/funding_instruments", headers=headers
+                    )
+                    resp.raise_for_status()
+                    for instrument in (resp.json() or {}).get("data", []) or []:
+                        if isinstance(instrument, dict) and instrument.get("currency"):
+                            memo["value"] = instrument["currency"]
+                            break
+                except Exception as exc:  # noqa: BLE001 - lookup is best effort
+                    logger.warning("X Ads account currency lookup failed: %s", exc)
+        return memo["value"]
 
     async def _live_backfill(self, start: date, end: date) -> SyncResult:
         try:
@@ -137,15 +161,18 @@ class XAdsConnector(BaseConnector):
                 resp.raise_for_status()
                 data = resp.json()
                 data_items = data.get("data", [])
+                account_currency: dict[str, Any] = {}
 
                 for item in data_items:
                     currency, currency_is_default = _resolve_billing_currency(
-                        self._config, row_currency=item.get("currency")
+                        self._config,
+                        row_currency=item.get("currency")
+                        or await self._account_currency_once(account_currency, client, headers, account_id),
                     )
                     if currency_is_default:
                         # Never assume a billing currency: a row the provider and the
                         # account settings leave unpriced is rejected, not written as USD.
-                        errors.append("x_ads: row skipped, provider reported no billing currency")
+                        note_unpriced_row(errors, "x_ads")
                         continue
                     source_tz = _resolve_source_timezone(self._config)
                     exchange_rate = self._config.get("exchange_rate")

@@ -67,7 +67,7 @@ displayed in Campaign 360 may be stale by hours or days.
 | Import job crashed | Trigger a manual backfill via `POST /v1/spend/imports` |
 | No spend in window (campaign paused) | Expected behavior — verify with tenant |
 | Platform API rate-limited | Wait for rate limit reset; job will auto-retry |
-| Sync errors say `row skipped, provider reported no billing currency` | The provider row and the connector's account settings carry no currency, so the row is rejected rather than written as USD and the sync cursor stays put. Set the account currency in the connector config (`currency`) and re-run the sync; the same window is retried. |
+| Sync errors say `rows skipped, provider reported no billing currency` | Neither the provider rows, the connector config nor the provider's account lookup returned a currency, so those rows are rejected rather than written as USD and the sync cursor stays put. Check the connector's account-read permission, or set the account currency in the connector config (`currency`), and re-run the sync; the same window is retried. |
 | Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and left out of `spend_usd`; see `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
 
 ### Campaign Sources self-service surface (additive)

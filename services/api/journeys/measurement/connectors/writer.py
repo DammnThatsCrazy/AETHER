@@ -73,8 +73,11 @@ def spend_idempotency_key(tenant_id: str, m: "ExternalCampaignMetric") -> str:
     """Natural key of one spend fact at its reported grain.
 
     A campaign-day row keeps exactly the historical key, so no stored row
-    changes. Each finer reporting dimension (and a non-UTC source timezone) is
-    appended only when present, so two ads on the same day stay distinct.
+    changes. Each finer reporting dimension is appended only when present, so
+    two ads on the same day stay distinct. The source timezone is an account
+    attribute, not a grain, and is deliberately left out: adapters already
+    reported it before this key existed, so including it would re-key stored
+    campaign-day rows and double-count their spend.
     """
     import hashlib
 
@@ -83,8 +86,6 @@ def spend_idempotency_key(tenant_id: str, m: "ExternalCampaignMetric") -> str:
         value = getattr(m, attr, None)
         if value:
             parts.append(f"{tag}={value}")
-    if m.source_timezone and m.source_timezone != "UTC":
-        parts.append(f"tz={m.source_timezone}")
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
 

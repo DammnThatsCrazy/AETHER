@@ -72,8 +72,11 @@ class ExternalCampaignMetric:
 
 - **Billing currency is never assumed.** Each row takes the currency the
   provider reports (Google `customer.currency_code`, Meta `account_currency`,
-  report columns elsewhere) or the account currency in connector config. A row
-  with neither is skipped with an error rather than written as USD.
+  report columns elsewhere), then the account currency in connector config,
+  then the account's own billing currency fetched once per sync (LinkedIn
+  `adAccounts`, X funding instruments, Reddit account, TikTok
+  `advertiser/info`). A row with none of these is skipped rather than written
+  as USD, and the sync reports one error for all such rows.
   `SpendRepository` converts billing currency to the USD reporting currency
   with recorded FX provenance.
 - **Exact money.** Google `cost_micros` converts with `Decimal`, not `float`.
@@ -83,10 +86,13 @@ class ExternalCampaignMetric:
   with config `api_version`.
 - **Cursors commit only on success.** A sync that records any error returns its
   incoming cursor unchanged, so the next run retries the same window.
+- **Bounded windows.** An incremental sync spans at most 31 days. A held cursor
+  therefore costs the same each run, and a backlog drains in 31-day chunks
+  once syncs succeed.
 - **Idempotency grain.** A campaign-day row keeps its existing key. Rows that
-  carry ad group, ad set, ad, placement or keyword (and a non-UTC source
-  timezone) extend the key with those dimensions so finer rows do not
-  overwrite each other.
+  carry ad group, ad set, ad, placement or keyword extend the key with those
+  dimensions so finer rows do not overwrite each other. The source timezone is
+  stored on the row but never keyed, so existing rows are not re-keyed.
 
 ## Tracking templates
 

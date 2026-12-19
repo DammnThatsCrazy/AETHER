@@ -49,7 +49,7 @@ class GoogleAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=7)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(
             datetime(start.year, start.month, start.day, tzinfo=timezone.utc),
             datetime(end.year, end.month, end.day, 23, 59, 59, tzinfo=timezone.utc),

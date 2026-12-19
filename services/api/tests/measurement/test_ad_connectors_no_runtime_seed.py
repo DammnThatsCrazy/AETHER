@@ -155,3 +155,30 @@ async def test_successful_sync_advances_cursor():
     )
     assert result.errors == []
     assert result.cursor_state == {"last_sync_date": "2026-01-02"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("connector_type", "uses_datetime"), _ALL_AD_CONNECTORS)
+async def test_incremental_window_is_bounded(connector_type, uses_datetime, monkeypatch):
+    # A cursor held by repeated failures must not make each run fetch a larger
+    # range: the window is capped and advances in chunks once syncs succeed.
+    from datetime import timedelta
+
+    from journeys.measurement.connectors.base import MAX_INCREMENTAL_WINDOW_DAYS
+
+    seen: list[tuple] = []
+
+    async def _capture(start, end):
+        seen.append((start, end))
+        return connector._sync_result()
+
+    old = (date.today() - timedelta(days=200)).isoformat()
+    connector = connector_type("connector-1", "tenant-1", {}, {"last_sync_date": old})
+    monkeypatch.setattr(connector, "backfill", _capture)
+    await connector.sync_incremental({"last_sync_date": old})
+
+    start, end = seen[0]
+    if uses_datetime:
+        start, end = start.date(), end.date()
+    assert (end - start).days + 1 <= MAX_INCREMENTAL_WINDOW_DAYS
+    assert start < date.today() - timedelta(days=150)

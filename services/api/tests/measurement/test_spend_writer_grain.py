@@ -78,7 +78,20 @@ def test_each_sub_dimension_changes_the_key():
     base = spend_idempotency_key("t-1", _metric())
     variants = [
         _metric(ad_group_id="g"), _metric(ad_set_id="s"), _metric(ad_id="a"),
-        _metric(placement="feed"), _metric(keyword="shoes"), _metric(source_timezone="Europe/Berlin"),
+        _metric(placement="feed"), _metric(keyword="shoes"),
     ]
     keys = {spend_idempotency_key("t-1", v) for v in variants}
     assert base not in keys and len(keys) == len(variants)
+
+
+def test_non_utc_campaign_day_key_unchanged():
+    """A campaign-day row from a non-UTC account keeps its historical key.
+
+    Adapters already reported source_timezone before the grain change, so a
+    timezone in the key would re-key stored rows and double-count spend.
+    """
+    m = _metric(source_timezone="America/Los_Angeles")
+    legacy = hashlib.sha256(
+        f"t-1:{m.platform}:{m.external_account_id}:{m.external_campaign_id}:{m.period_start.isoformat()}".encode()
+    ).hexdigest()
+    assert spend_idempotency_key("t-1", m) == legacy
