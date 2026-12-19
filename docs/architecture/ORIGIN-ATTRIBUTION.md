@@ -110,6 +110,9 @@ tenant or audience, or one that has expired or been forged, is `reported` at
 best. A genuine receipt presented on a different request is a replay: the use
 is recorded and the caller is `conflicting` (counted as `receipts_replayed`).
 An ingest that fails part-way is finished by redelivering the same record.
+The Access Kit passes the receipt on as `interaction.origin_receipt` in every
+CLI, MCP and Node result, so a producer using the supported clients can attach
+it to its application-entry record.
 
 ### Child references
 
@@ -127,17 +130,20 @@ person on the next read. The user on a `human` initiation is `confirmed` only
 through a mapping whose issuer and `external_subject` both match the
 initiation's own; the mapping ref alone binds nobody. A person bound this way,
 or named only by a `claimed_user` (`reported`), is shown to admins and
-`withheld` from everyone else.
+`withheld` from everyone else. Erasing a person erases their mappings and
+every origin record bound to them through one (the stored row carries
+`account_mapping_ref` at the top level for this).
 
 ## 4. Reading a chain
 
 `GET /v1/observability/agent/origins/requests/{request_ref}/explain` (read)
-accepts a request ID, an entry record ID or a receipt ID, and walks parent
-references at most 64 hops (`actions/origin/resolver.py`). It returns `hops`,
+accepts a request ID (which may contain `/`), an entry record ID or a receipt
+ID, and walks parent references at most 64 hops (`actions/origin/resolver.py`). It returns `hops`,
 `effects`, `summary` (`weakest_state`, `hop_kinds_present`,
 `hop_kinds_missing`) and `gaps` (`dangling_ref`, `cycle`, `hop_limit`, and
 `read_budget` or `candidates_truncated` when the walk's 2,000-read budget or a
-key lookup's 200-candidate cap cut it short). No match in this workspace is
+key lookup's 200-candidate cap cut it short). A later attempt or effect found
+on the way down brings its own parents too, under the same limits. No match in this workspace is
 `404`. The run's model comes only from its own
 `invoked_in` invocations. An effect's result is `confirmed` only when it is
 linked and an independent source reported it; a candidate correlation verdict
@@ -148,10 +154,12 @@ the next read after the parent arrives links it.
 
 `GET /v1/observability/agent/origins/coverage?from=&to=` (read) reports, for a
 window of at most 31 days (default 7), per-hop state counts plus
-`no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed` and
-`unknown_labels` (`actions/origin/coverage.py`). It resolves at most 5,000
-entries and spends at most 250,000 store reads, and says `sampled: true`
-beyond either.
+`no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed`,
+`chains_truncated` and `unknown_labels` (`actions/origin/coverage.py`). A chain
+the resolver cut short counts under `chains_truncated`: the hops it never
+reached are `unresolved`, not `missing`, and it adds nothing to
+`no_initiation` or `user_unknown`. It resolves at most 5,000 entries and spends
+at most 250,000 store reads, and says `sampled: true` beyond either.
 
 Every read is tenant-scoped. The routes mount only when agent correlation is
 enabled.

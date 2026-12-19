@@ -9,6 +9,7 @@ export const interactionSchema = z.object({
   http_status: z.number().int().nullable(),
   error_code: z.string().min(1).optional(),
   references: z.record(z.string().max(64), z.string().max(256)),
+  origin_receipt: z.string().min(1).max(2048).optional(),
 });
 
 export const accountContextSchema = z.object({

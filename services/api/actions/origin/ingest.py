@@ -124,6 +124,9 @@ async def ingest_origin_record(tenant_id: str, record, *, service, records_repo,
         "body_digest": digest, "receipt_check": receipt,
         "child_ref_valid": _child_ref_valid(keyring, tenant_id, record),
         "occurred_at": record.occurred_at.isoformat(),
+        # Top-level so subject erasure can cascade from an account mapping to
+        # the initiations bound through it.
+        "account_mapping_ref": getattr(record, "account_mapping_ref", None),
         # Set once the keys are indexed and the observation correlated, so a
         # redelivery after a failure part-way through finishes the work.
         "complete": False,

@@ -9,7 +9,7 @@
  * non-admin sees why, not an empty list. The read is paged: totals cover the
  * pages loaded so far, and "Load more" follows `next_cursor`.
  */
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState, formatDateTime, useTimeContext } from '@aether/ui';
 import { Eyebrow, Panel, TonePill, type Tone } from '@aether-app/components/ae-ui';
@@ -73,7 +73,14 @@ function mergePages(first: AgentActivity, more: AgentActivity[]): AgentActivity 
 export function AgentToolsSection() {
   const activity = useAgentActivity({ limit: PAGE_SIZE });
   const timeCtx = useTimeContext();
-  const [more, setMore] = useState<AgentActivity[]>([]);
+  // Continuation pages belong to the first page they continued from. When that
+  // page is replaced (a refetch moves its boundary), they are dropped, and a
+  // continuation still in flight for the old first page never appends.
+  const [more, setMore] = useState<{ base: AgentActivity | null | undefined; pages: AgentActivity[] }>(
+    { base: undefined, pages: [] },
+  );
+  const currentFirst = useRef<AgentActivity | null | undefined>(undefined);
+  currentFirst.current = activity.data;
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
 
@@ -89,7 +96,8 @@ export function AgentToolsSection() {
     );
   }
   if (!activity.data) return null;
-  const data = mergePages(activity.data, more);
+  const first = activity.data;
+  const data = mergePages(first, more.base === first ? more.pages : []);
   const nextCursor = data.next_cursor ?? null;
 
   async function loadMore() {
@@ -98,7 +106,11 @@ export function AgentToolsSection() {
     setMoreError(null);
     try {
       const page = await fetchAgentActivity({ limit: PAGE_SIZE, cursor: nextCursor });
-      setMore((pages) => [...pages, page]);
+      setMore((prev) => {
+        if (currentFirst.current !== first) return prev; // continued a page that is gone
+        const pages = prev.base === first ? prev.pages : [];
+        return { base: first, pages: [...pages, page] };
+      });
     } catch (err) {
       setMoreError(String(err));
     } finally {

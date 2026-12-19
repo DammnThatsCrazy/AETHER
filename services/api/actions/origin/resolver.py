@@ -334,6 +334,9 @@ async def resolve_chain(
                 break
             seen_down.add(cid)
             visited.setdefault(cid, child)
+            # A retry or effect can name parents of its own (another run, its
+            # initiation); resolve them under the same cycle and read limits.
+            await walk_up(child, (cid,))
             queue.append(cid)
 
     entry_obs = {observation_id_for("application_entry", rid) for rid, row in visited.items()

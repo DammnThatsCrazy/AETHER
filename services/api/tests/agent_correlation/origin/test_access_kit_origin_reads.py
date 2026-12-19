@@ -9,7 +9,7 @@ from tests.unit.test_access_kit_interaction_accounting import _request
 
 P = origin_routes.PREFIX
 READS = {
-    ("GET", f"{P}/requests/{{request_ref}}/explain"): "origins.explain.read",
+    ("GET", f"{P}/requests/{{request_ref:path}}/explain"): "origins.explain.read",
     ("GET", f"{P}/coverage"): "origins.coverage.read",
 }
 

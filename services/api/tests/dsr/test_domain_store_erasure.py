@@ -174,6 +174,27 @@ async def test_agent_correlation_erasure_takes_origin_records_and_account_mappin
     assert len(rows("agent_origin_records", w.other_tenant)) == 1
 
 
+async def test_agent_correlation_erasure_takes_initiations_bound_through_an_account_mapping():
+    w = W()
+    t = w.tenant
+    await put("agent_origin_account_mappings", "m1", {"tenant_id": t, "mapping_ref": "m1",
+                                                      "principal_entity_id": w.entity, "issuer": "idp",
+                                                      "external_subject": "sub-1"})
+    # Names the person only through the mapping: no claimed user, no entity ref.
+    await put("agent_origin_records", "or1", {"tenant_id": t, "record_id": "i1",
+                                              "observation_id": "aor_initiation_i1", "account_mapping_ref": "m1",
+                                              "record": {"kind": "initiation", "trigger_kind": "human",
+                                                         "account_mapping_ref": "m1", "issuer": "idp",
+                                                         "external_subject": "sub-1"}})
+    await put("agent_origin_records", "or2", {"tenant_id": t, "record_id": "i2",
+                                              "observation_id": "aor_initiation_i2", "account_mapping_ref": "m9",
+                                              "record": {"kind": "initiation", "account_mapping_ref": "m9"}})
+
+    await planes.erase_agent_correlation_plane(w.subject())
+    assert rows("agent_origin_account_mappings", t) == []
+    assert [r["record_id"] for r in rows("agent_origin_records", t)] == ["i2"]
+
+
 async def test_a_legal_hold_skips_the_whole_component():
     from shared.storage.lifecycle import StorageLifecycle
 

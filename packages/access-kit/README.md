@@ -338,7 +338,8 @@ the Node client has `access.origins.{explain,coverage}`. Every field in a chain
 carries its own state (`confirmed`, `reported`, `candidate`, `conflicting`,
 `unknown`, `withheld`); report it as such, and never present a reported or
 candidate field as confirmed. Every allowed call returns an
-`X-Aether-Origin-Receipt` header your application can attach to the origin
+`X-Aether-Origin-Receipt` header, passed on as `interaction.origin_receipt` in
+CLI JSON, MCP and Node results, that your application can attach to the origin
 record it posts. Recording origins is not offered through the kit.
 
 ## Agent communication reads

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -92,6 +92,28 @@ describe('Agent tools connected to Aether', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     await userEvent.click(screen.getByText('Recent calls and their evidence'));
     expect(screen.getByText(/request req-9 · audit audit-9/)).toBeInTheDocument();
+  });
+
+  it('drops loaded pages when the first page is replaced, so totals never mix two snapshots', async () => {
+    const second = {
+      ...ACTIVITY, truncated: false, next_cursor: null, summary_scope: 'page',
+      totals: { interactions: 1, allowed: 1, blocked: 0, failed: 0 },
+      clients: [{ ...ACTIVITY.clients[0], interactions: 1, allowed: 1 }],
+      recent: [{ ...ACTIVITY.recent[0], request_id: 'req-9', audit_event_id: 'audit-9' }],
+    };
+    let firstTotal = 3;
+    mocks.get.mockImplementation(async (path: string, schema: { parse: (v: unknown) => unknown }) =>
+      schema.parse(envelope(path.includes('cursor=c1') ? second : {
+        ...ACTIVITY, truncated: true, next_cursor: 'c1', summary_scope: 'page',
+        totals: { ...ACTIVITY.totals, interactions: firstTotal },
+      })));
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText(/^4 calls/)).toBeInTheDocument();
+    firstTotal = 7;
+    await act(async () => { queryCache.invalidatePrefix(''); });
+    expect(await screen.findByText(/^7 calls/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
   });
 
   it('an empty first page with more to read offers Load more, not the empty state', async () => {

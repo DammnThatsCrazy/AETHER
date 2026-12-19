@@ -6,6 +6,10 @@ no initiation, unknown user, children with no model of their own, replayed
 receipts, and registry labels that resolved to nothing (so they can be added).
 Resolution is bounded: at most ``MAX_ENTRIES`` requests and ``MAX_READS_PER_CALL``
 store reads per call, beyond either of which the result says ``sampled``.
+A chain the resolver cut off (hop limit, read budget, truncated candidates)
+counts under ``chains_truncated``: the hops it never reached are
+``unresolved``, not ``missing``, and it adds nothing to ``no_initiation`` or
+``user_unknown``.
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ MAX_READS_PER_CALL = 250_000
 PAGE = 500
 MAX_WINDOW = timedelta(days=31)
 DEFAULT_WINDOW = timedelta(days=7)
+#: Resolver gaps that mean the chain was not fully walked.
+TRUNCATION_GAPS = frozenset({"hop_limit", "read_budget", "candidates_truncated"})
 
 
 def parse_window(start: Optional[str], end: Optional[str], *, now: Optional[datetime] = None) -> tuple[datetime, datetime]:
@@ -85,12 +91,15 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
             chain = await resolve_chain(tenant_id, row["record_id"], caller_is_admin=caller_is_admin,
                                         records_repo=records_repo)
             reads += chain.reads if chain else 1
-            data = chain.to_dict() if chain else {"hops": [], "effects": []}
+            data = chain.to_dict() if chain else {"hops": [], "effects": [], "gaps": []}
+            truncated = any(g["type"] in TRUNCATION_GAPS for g in data.get("gaps", []))
+            if truncated:
+                counts["chains_truncated"] += 1
             covered.update(h["record_id"] for h in data["hops"] if h["kind"] == "application_entry")
             kinds = {h["kind"] for h in data["hops"]}
             for kind in HOP_ORDER:
                 if kind not in kinds:
-                    by_hop[kind]["missing"] += 1
+                    by_hop[kind]["unresolved" if truncated else "missing"] += 1
             for hop in data["hops"]:
                 by_hop[hop["kind"]][hop["fields"][IDENTITY_FIELD[hop["kind"]]]["state"]] += 1
                 if hop["kind"] == "run" and hop["fields"]["child_task"]["value"] is not None \
@@ -103,6 +112,8 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
             for effect in data["effects"]:
                 by_hop["effect"][effect["fields"]["result"]["state"]] += 1
             initiations = [h for h in data["hops"] if h["kind"] == "initiation"]
+            if truncated and not initiations:
+                continue  # the initiation may lie beyond the limit: unresolved, not absent
             if not initiations:
                 counts["no_initiation"] += 1
             if not any(h["fields"]["user"]["state"] == "confirmed" for h in initiations):
@@ -120,6 +131,7 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
         "user_unknown": counts["user_unknown"],
         "child_model_unknown": counts["child_model_unknown"],
         "receipts_replayed": counts["receipts_replayed"],
+        "chains_truncated": counts["chains_truncated"],
         "unknown_labels": [{"label": label, "count": n} for label, n in labels.most_common(20)],
     }
 

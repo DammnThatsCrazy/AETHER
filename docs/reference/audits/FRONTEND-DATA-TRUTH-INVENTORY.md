@@ -109,7 +109,8 @@ when it is null (no scored identity cluster) the page shows "not scored", never
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
 as returned: counts come from audit ledger rows and cover only the loaded pages
 (the page says older calls are not counted yet, and **Load more** fetches the
-next page by `next_cursor`), and tool names are shown as what each tool
+next page by `next_cursor`; a refreshed first page drops the pages loaded
+after it, so totals never mix two snapshots), and tool names are shown as what each tool
 reported about itself.
 
 Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.

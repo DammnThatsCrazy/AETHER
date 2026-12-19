@@ -45,6 +45,14 @@ async def test_each_kind_round_trips_and_maps_role(service, keyring, tenant_id, 
     assert stored["kind"] == kind and stored["record"]["record_id"] == f"r-{kind}"
 
 
+async def test_initiation_row_carries_its_account_mapping_ref_for_erasure(service, keyring, tenant_id):
+    await _ingest(service, keyring, tenant_id, rec("initiation", "im1", account_mapping_ref="map-1",
+                                                   external_subject="sub-1"))
+    await _ingest(service, keyring, tenant_id, rec("run", "rm1"))
+    assert (await OriginRecordRepository().get(tenant_id, "im1"))["account_mapping_ref"] == "map-1"
+    assert (await OriginRecordRepository().get(tenant_id, "rm1"))["account_mapping_ref"] is None
+
+
 async def test_duplicate_same_body_is_idempotent(service, keyring, tenant_id):
     await _ingest(service, keyring, tenant_id, rec("run", "dup"))
     assert (await _ingest(service, keyring, tenant_id, rec("run", "dup")))["duplicate"] is True

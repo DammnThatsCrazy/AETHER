@@ -128,7 +128,7 @@ def _is_admin(request: Request) -> bool:
         return False
 
 
-@router.get("/requests/{request_ref}/explain")
+@router.get("/requests/{request_ref:path}/explain")
 async def explain_request(
     request: Request,
     request_ref: str = Path(min_length=1, max_length=256),

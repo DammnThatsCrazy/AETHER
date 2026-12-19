@@ -130,6 +130,30 @@ async def test_disagreeing_initiations_make_the_user_conflicting(service, keyrin
     assert data["summary"]["weakest_state"] == "conflicting"
 
 
+# Codex P2: a retry found on the way down brings its own ancestors with it.
+async def test_retry_entry_found_downward_resolves_its_other_parents(service, keyring, tenant_id):
+    repo = OriginAccountMappingRepository()
+    await repo.put(tenant_id, "alice", principal_entity_id="person-alice", issuer=ISSUER,
+                   external_subject="sub-alice", declared_by="admin")
+    await repo.put(tenant_id, "bob", principal_entity_id="person-bob", issuer=ISSUER,
+                   external_subject="sub-bob", declared_by="admin")
+    await put(service, keyring, tenant_id, rec("initiation", "i1", account_mapping_ref="alice",
+                                               external_subject="sub-alice"))
+    await put(service, keyring, tenant_id, rec("initiation", "i2", account_mapping_ref="bob",
+                                               external_subject="sub-bob"))
+    await put(service, keyring, tenant_id, rec("run", "r2", parent_refs=[{"relation": "initiated_by", "ref": "i2"}]))
+    await put(service, keyring, tenant_id, rec("application_entry", "e1", parent_refs=[
+        {"relation": "initiated_by", "ref": "i1"}]))
+    await put(service, keyring, tenant_id, rec("application_entry", "e2", status="retried", parent_refs=[
+        {"relation": "child_of", "ref": "e1"}, {"relation": "entered_from", "ref": "r2"}]))
+    from_first = await chain(tenant_id, "e1")
+    from_retry = await chain(tenant_id, "e2")
+    ids = lambda data: sorted(h["record_id"] for h in data["hops"])  # noqa: E731
+    assert ids(from_first) == ids(from_retry) == ["e1", "e2", "i1", "i2", "r2"]
+    for rid in ("i1", "i2"):
+        assert hop(from_first, "initiation", rid)["fields"]["user"]["state"] == "conflicting"
+
+
 # I5: a failure after the row is stored resumes on redelivery.
 async def test_ingest_failure_after_store_resumes_on_redelivery(service, keyring, tenant_id, monkeypatch):
     original = service.keys.index
@@ -198,3 +222,38 @@ def test_admin_can_delete_an_account_mapping(service, keyring, tenant_id, monkey
 def test_deleting_a_mapping_requires_admin(service, keyring, tenant_id, monkeypatch):
     client = make_client(service, keyring, tenant_id, monkeypatch, perms=("read", "write"))
     assert client.delete(f"{BASE}/account-mappings/m1").status_code == 403
+
+
+# Codex P2: a request ID the contract accepts, slash included, stays explainable.
+def test_explain_route_accepts_a_request_id_with_a_slash(service, keyring, tenant_id, monkeypatch):
+    client = make_client(service, keyring, tenant_id, monkeypatch)
+    entry = rec("application_entry", "es1", request_id="req/1")
+    assert client.post(f"{BASE}/records", json=entry).status_code == 201
+    response = client.get(f"{BASE}/requests/req%2F1/explain")
+    assert response.status_code == 200
+    assert response.json()["data"]["request_ref"] == "req/1"
+    assert client.get(f"{BASE}/requests/es1/explain").status_code == 200
+
+
+def test_middleware_caps_the_slash_tolerant_explain_route():
+    from middleware.middleware import _ACCESS_KIT_CAPABILITIES
+
+    key = ("GET", "/v1/observability/agent/origins/requests/{request_ref:path}/explain")
+    assert _ACCESS_KIT_CAPABILITIES[key] == "origins.explain.read"
+
+
+# Codex P2: a chain cut off by a traversal limit is not an attribution gap.
+async def test_coverage_reports_truncated_chains_as_unresolved_not_missing(service, keyring, tenant_id, monkeypatch):
+    await put(service, keyring, tenant_id, rec("initiation", "i0"))
+    for i in range(6):
+        parent = [{"relation": "child_of", "ref": f"r{i - 1}"}] if i else [{"relation": "initiated_by", "ref": "i0"}]
+        await put(service, keyring, tenant_id, rec("run", f"r{i}", parent_refs=parent))
+    await put(service, keyring, tenant_id, rec("application_entry", "e1",
+                                               parent_refs=[{"relation": "entered_from", "ref": "r5"}]))
+    monkeypatch.setattr(resolver_mod, "MAX_HOPS", 3)
+    assert any(g["type"] == "hop_limit" for g in (await chain(tenant_id, "e1"))["gaps"])
+    out = await origin_coverage(tenant_id, start=START, end=END, caller_is_admin=True)
+    assert out["chains_truncated"] == 1
+    assert out["no_initiation"] == 0 and out["user_unknown"] == 0
+    assert "missing" not in out["by_hop"].get("initiation", {})
+    assert out["by_hop"]["initiation"]["unresolved"] == 1
