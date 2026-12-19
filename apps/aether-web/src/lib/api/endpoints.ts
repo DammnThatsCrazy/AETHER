@@ -971,6 +971,19 @@ export const api = {
     attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/attribution${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
+    /** The one conversion reader (v1.1 Workstream D): list, explain, coverage and the attribution_v1 graph. */
+    attributedConversions: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; limit?: number; cursor?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    explainConversion: (campaignId: string, conversionId: string, params?: { model?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions/${encodeURIComponent(conversionId)}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/coverage${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string }) =>
+      restClient.post(`/v1/campaigns/${encodeURIComponent(campaignId)}/graph`, wrap(unknownSchema), { view: 'attribution_v1', ...body }).then(r => r.data),
+
     // ── Campaign 360 Exploration ──────────────────────────────────────────────
 
     overview: (campaignId: string, params?: { time_start?: string; time_end?: string; attribution_model?: string; attribution_run_id?: string }) =>

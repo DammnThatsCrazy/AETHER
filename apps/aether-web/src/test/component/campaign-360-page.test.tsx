@@ -12,6 +12,9 @@ const s = vi.hoisted(() => ({
   overview: null as unknown,
   attribution: null as unknown,
   attributionParams: [] as unknown[],
+  conversions: null as unknown,
+  explanation: null as unknown,
+  explainCalls: [] as unknown[],
 }));
 
 vi.mock('@aether-app/lib/api/endpoints', () => ({
@@ -27,6 +30,11 @@ vi.mock('@aether-app/features/campaigns/use-campaign-360', () => {
     useCampaign360Attribution: (_id: string, params: unknown) => {
       s.attributionParams.push(params);
       return s.attribution;
+    },
+    useAttributedConversions: () => s.conversions,
+    useConversionExplanation: (_id: string, conversionId: string | null) => {
+      s.explainCalls.push(conversionId);
+      return conversionId ? s.explanation : q(null);
     },
   };
 });
@@ -133,5 +141,74 @@ describe('Campaign 360', () => {
     renderPage();
     expect(await screen.findByText('Failed to load campaign')).toBeInTheDocument();
     expect(screen.queryByTestId('campaign-overview')).not.toBeInTheDocument();
+  });
+
+  describe('attribution drill-down (attribution_graph_v1)', () => {
+    const explanation = {
+      state: 'available', reason: null,
+      conversion: { conversion_id: 'conv-1', occurred_at: '2026-11-05T10:00:00Z', state: 'confirmed',
+        money: { gross: '120.00', net: '100.00', refund: '20.00', chargeback: '0.00', currency: 'USD', monetary_state: 'normalized' } },
+      run: { attribution_run_id: 'run-1', model_type: 'linear', model_version: 'v1', completed_at: '2026-11-06T00:00:00Z' },
+      credits: [
+        { credit_id: 'cr-a', campaign_id: 'c1', channel: 'email', touchpoint_id: 'tp-a', weight: '0.600000', gross: '72.00', net: '60.00', currency: 'USD', this_campaign: true },
+        { credit_id: 'cr-b', campaign_id: 'c-other', channel: 'search', touchpoint_id: 'tp-b', weight: '0.300000', gross: '36.00', net: '30.00', currency: 'USD', this_campaign: false },
+      ],
+      campaign_share: { weight: '0.600000', gross: '72.00', net: '60.00', currency: 'USD' },
+      unattributed_weight: '0.100000',
+      proof: { state: 'proven', reason: null, references: [{ kind: 'payment_id', provider_family: 'stripe', object_type: 'payment_intent', ref_digest: 'abc' }],
+        chain: { observations: [], proven_links: [{ verdict_id: 'v-1', evidence_class: 'CRYPTOGRAPHICALLY_ATTESTED', key_kind: 'aether_correlation_token' }],
+          unproven_links: [], task: { task_ref: 't-1', agent_platform: 'openai', declared_principal: { ref: 'user:alice', basis: 'declared' } }, gaps: [] },
+        gaps: [] },
+      gaps: [{ code: 'run_stale_to_conversion', detail: 'the conversion changed after its attribution run completed' }],
+      snapshot: 'snap',
+    };
+
+    beforeEach(() => {
+      s.explainCalls.length = 0;
+      s.conversions = q({ state: 'available', conversions: [
+        { conversion_id: 'conv-1', occurred_at: '2026-11-05T10:00:00Z', model_type: 'linear', campaign_weight: '0.600000', attributed_gross: '72.00', attributed_net: '60.00' },
+      ], next_cursor: null });
+      s.explanation = q(explanation);
+    });
+
+    it("flag off keeps today's Influence", async () => {
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{}');
+      renderPage('/campaigns/c1?tab=attribution');
+      expect(await screen.findByText('Attribution credits')).toBeInTheDocument();
+      expect(screen.queryByTestId('attribution-drilldown')).not.toBeInTheDocument();
+      vi.unstubAllEnvs();
+    });
+
+    it('drill-down shows credits, proof and gaps from one response', async () => {
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{"attribution_graph_v1":true}');
+      renderPage('/campaigns/c1?tab=attribution');
+      const list = await screen.findByTestId('attribution-drilldown');
+      await userEvent.click(within(list).getByRole('button', { name: /conv-1/ }));
+      expect(screen.getByTestId('where')).toHaveTextContent('conversion=conv-1');
+      const panel = await screen.findByTestId('conversion-explanation');
+      expect(s.explainCalls).toContain('conv-1');
+      const rows = within(panel).getAllByTestId('credit-row');
+      expect(rows[0]).toHaveAttribute('data-this-campaign', 'true');
+      expect(rows[1]).toHaveAttribute('data-this-campaign', 'false');
+      expect(within(panel).getByText('Unattributed')).toBeInTheDocument();
+      expect(within(panel).getByText('0.100000')).toBeInTheDocument();
+      expect(within(panel).getByText(/Proven/)).toBeInTheDocument();
+      expect(within(panel).getByText(/user:alice/)).toBeInTheDocument();
+      expect(within(panel).getByText(/declared, not proof/i)).toBeInTheDocument();
+      expect(within(panel).getByText(/conversion changed after its attribution run/)).toBeInTheDocument();
+      expect(within(panel).getByRole('link', { name: 'Open in graph' }))
+        .toHaveAttribute('href', '/graph?overlay=campaign&campaign=c1&conversion=conv-1');
+      vi.unstubAllEnvs();
+    });
+
+    it('a deep-linked conversion opens directly and an unavailable read says so', async () => {
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{"attribution_graph_v1":true}');
+      s.explanation = q({ ...explanation, state: 'unavailable', reason: 'no_run_for_model', credits: [], campaign_share: null,
+        conversion: { conversion_id: 'conv-1', money: null }, proof: null, gaps: [] });
+      renderPage('/campaigns/c1?tab=attribution&conversion=conv-1');
+      const panel = await screen.findByTestId('conversion-explanation');
+      expect(within(panel).getByText(/No attribution run for this model/)).toBeInTheDocument();
+      vi.unstubAllEnvs();
+    });
   });
 });

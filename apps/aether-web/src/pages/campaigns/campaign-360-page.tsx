@@ -34,6 +34,8 @@ import {
 } from '@aether-app/components/ae-campaigns-geo-ui';
 import { asList, asRecord, num, pct, ratio, shortDate, statusTone, text, usd } from './campaign-model';
 import { PatternLensPanel } from '@aether-app/features/pattern-discovery';
+import { AttributionDrilldown } from '@aether-app/features/campaigns/attribution-drilldown';
+import { isFeatureEnabled } from '@aether-app/lib/featureFlags';
 
 type AnyRecord = Record<string, unknown>;
 
@@ -1094,8 +1096,18 @@ function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
         : []
   ) as AnyRecord[];
 
+  const drilldown = isFeatureEnabled('attribution_graph_v1');
+
   return (
     <div className="space-y-4">
+      {drilldown && (
+        <AttributionDrilldown
+          campaignId={campaignId}
+          model={attributionModel}
+          {...(timeStart !== undefined ? { timeStart } : {})}
+          {...(timeEnd !== undefined ? { timeEnd } : {})}
+        />
+      )}
       <Card>
         <CardHeader><CardTitle className="text-sm">Attribution credits</CardTitle></CardHeader>
         <CardContent>

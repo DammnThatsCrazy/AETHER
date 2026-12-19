@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { RelationshipPath } from '@olympuslabs/aether-shared/operational-intelligence';
@@ -40,6 +40,24 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
     },
     investigations: {
       create: vi.fn().mockResolvedValue({ data: { id: 'case-1' } }),
+    },
+    campaigns: {
+      attributionGraph: vi.fn().mockResolvedValue({
+        view: 'attribution_v1', state: 'available', reason: null,
+        nodes: [
+          { id: 'conversion:conv-1', type: 'Conversion', actor_kind: null, virtual: true },
+          { id: 'user-1', type: 'User', actor_kind: 'human', virtual: false },
+          { id: 'agent-1', type: 'Agent', actor_kind: 'agent', virtual: false },
+        ],
+        edges: [
+          { id: 'e_int', source: 'user-1', target: 'agent-1', type: 'INTERACTS_WITH', layer: 'H2A', counted: true,
+            evidence: ['ev-9'], valid_from: '2026-11-05T09:00:00+00:00' },
+          { id: 'e_corr', source: 'user-1', target: 'agent-1', type: 'CORRELATED_ACROSS_SOURCES', layer: 'EXCLUDED', counted: false,
+            evidence: [], valid_from: null },
+        ],
+        credits: [], gaps: [], layer_counts: { H2A: 1 }, actor_counts: { human: 1, agent: 1 },
+        as_of: '2026-11-10T00:00:00+00:00', snapshot: 's', truncated: false, truncation_reason: null, continuation_token: null,
+      }),
     },
   },
 }));
@@ -174,5 +192,28 @@ describe('GraphPage — path API integration', () => {
     renderWithRouter(['/graph?cluster=does-not-exist']);
     await screen.findByText('Entity Graph');
     expect(screen.queryByText(/member entities/)).not.toBeInTheDocument();
+  });
+
+  it('graph overlay renders the attribution view', async () => {
+    vi.stubEnv('VITE_FEATURE_FLAGS', '{"attribution_graph_v1":true}');
+    renderWithRouter(['/graph?overlay=campaign&campaign=c1&conversion=conv-1']);
+    const panel = await screen.findByTestId('attribution-graph-panel');
+    expect(await within(panel).findByText('INTERACTS_WITH')).toBeInTheDocument();
+    expect(within(panel).getByText(/H2A: 1/)).toBeInTheDocument();
+    expect(within(panel).getByText(/not counted/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: /INTERACTS_WITH/ }));
+    const detail = within(panel).getByTestId('attribution-edge-detail');
+    expect(detail).toHaveTextContent('ev-9');
+    expect(detail).toHaveTextContent('2026-11-05T09:00:00+00:00');
+    expect(detail).toHaveTextContent('user-1');
+    vi.unstubAllEnvs();
+  });
+
+  it('graph overlay stays off without the flag', async () => {
+    vi.stubEnv('VITE_FEATURE_FLAGS', '{}');
+    renderWithRouter(['/graph?overlay=campaign&campaign=c1&conversion=conv-1']);
+    expect(await screen.findByText('Entity Graph')).toBeInTheDocument();
+    expect(screen.queryByTestId('attribution-graph-panel')).not.toBeInTheDocument();
+    vi.unstubAllEnvs();
   });
 });
