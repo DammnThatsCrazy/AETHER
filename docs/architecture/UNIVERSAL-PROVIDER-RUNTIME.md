@@ -21,14 +21,18 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - commit: "7a8c1db94"
+    reason: "Reviewed 7a8c1db94 (Workstream B origin records): shared/integration_contracts/ only gains origin.py, the origin record models for agent origin attribution; no provider runtime contract changed, so no body change was required."
 source_hashes:
   "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
   "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
-  "services/api/main.py": "sha256:c86499c86307f7768617ac2492469bef32b53c5598d9830aa62cc7ccae3813f9"
+  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/": "sha256:9baa21e2ab7bb89b55cc075ac5d5623571f0a65540c06016d3a7a9cb17fcd1b6"
+  "services/api/shared/integration_contracts/": "sha256:c34833c81e7935a8a7f05a7139e608dbf051296518e5e8408c724ccb491c189b"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
 ---
 

@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior, exec]
 status: experimental
 since_version: 0.1.0
-source_files: [services/api/journeys/traffic/classifier.py, services/api/journeys/traffic/agent_verification.py, services/api/journeys/traffic/web_bot_auth.py, services/api/journeys/traffic/forwarded_evidence.py, services/api/journeys/traffic/protocol_identity.py, packages/sdk/server/src/protocol-identity.ts, packages/sdk/python/aether_agentic/protocol_identity.py, packages/sdk/ios/Sources/AetherSDK/AutomationSignals.swift, packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt, config/release/feature_flags/staging.yaml, config/release/feature_flags/production.yaml, infra/aws/terraform/modules/ecs/main.tf, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/actions/agent/agent360_provider.py, services/api/ingestion/device_integrity/app_attest.py, services/api/ingestion/device_integrity/play_integrity.py, services/api/ingestion/device_integrity/tokens.py, services/api/ingestion/device_integrity/routes.py, packages/sdk/ios/Sources/AetherSDK/DeviceIntegrity.swift, packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt, packages/sdk/server/src/request-evidence.ts, packages/sdk/python/aether_agentic/request_evidence.py, services/api/journeys/traffic/referral_links.py, services/api/journeys/traffic/metrics.py, services/api/ingestion/ingestion/batch.py, services/api/ingestion/silver/dispatcher.py, services/api/ingestion/silver/projectors/touchpoint_projector.py, services/api/journeys/measurement/engine/attribution_engine.py, services/api/journeys/measurement/engine/journey_compiler.py, services/api/journeys/measurement/silver_adapters.py, packages/sdk/web/src/utils/index.ts, packages/sdk/web/src/types.ts, packages/sdk/server/src/agentic.ts, services/api/actions/agent/attestation.py, services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/evidence.py, services/api/config/settings.py]
+source_files: [services/api/journeys/traffic/classifier.py, services/api/journeys/traffic/agent_verification.py, services/api/journeys/traffic/web_bot_auth.py, services/api/journeys/traffic/forwarded_evidence.py, services/api/journeys/traffic/protocol_identity.py, packages/sdk/server/src/protocol-identity.ts, packages/sdk/python/aether_agentic/protocol_identity.py, packages/sdk/ios/Sources/AetherSDK/AutomationSignals.swift, packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt, config/release/feature_flags/staging.yaml, config/release/feature_flags/production.yaml, infra/aws/terraform/modules/ecs/main.tf, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/actions/agent/agent360_provider.py, services/api/ingestion/device_integrity/app_attest.py, services/api/ingestion/device_integrity/play_integrity.py, services/api/ingestion/device_integrity/tokens.py, services/api/ingestion/device_integrity/routes.py, packages/sdk/ios/Sources/AetherSDK/DeviceIntegrity.swift, packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt, packages/sdk/server/src/request-evidence.ts, packages/sdk/python/aether_agentic/request_evidence.py, services/api/journeys/traffic/referral_links.py, services/api/journeys/traffic/metrics.py, services/api/ingestion/ingestion/batch.py, services/api/ingestion/silver/dispatcher.py, services/api/ingestion/silver/projectors/touchpoint_projector.py, services/api/journeys/measurement/engine/attribution_engine.py, services/api/journeys/measurement/engine/journey_compiler.py, services/api/journeys/measurement/silver_adapters.py, packages/sdk/web/src/utils/index.ts, packages/sdk/web/src/types.ts, packages/sdk/server/src/agentic.ts, services/api/actions/agent/attestation.py, services/api/actions/agent_lineage/engine.py, services/api/actions/agent_lineage/evidence.py, services/api/config/settings.py, services/api/shared/agents/name_registry.py, packages/shared/contracts/agent-name-registry.json]
 related: [operations/agent-layer-production, plans/public-agent-registry]
 canonical_owner: platform@aether
 estimated_read_minutes: 10
@@ -28,6 +28,7 @@ source_hashes:
   "packages/sdk/server/src/request-evidence.ts": "sha256:0c6673b18f400d3e73e36d004650d8a915e38652839aab168a638263a20fcdf9"
   "packages/sdk/web/src/types.ts": "sha256:0b12cb075729098df014e453361ce3d42c47b016db643350bc8a44dfd03344a9"
   "packages/sdk/web/src/utils/index.ts": "sha256:69d575c70eba14c95cd7f0b82659bf7db7c8c3151dbb63d05fefcb4b137412ce"
+  "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:1259d9e14c1872d705c07f75faa4ee64cab226a909788c6a2911839b8a406ee4"
@@ -48,9 +49,10 @@ source_hashes:
   "services/api/journeys/traffic/classifier.py": "sha256:c438ff05ee5da57b954ed47c7c7301f6d9aeb24e5e8e3bee1454d57b9cf55199"
   "services/api/journeys/traffic/forwarded_evidence.py": "sha256:cfed0417980530581d6b1c7697e3459b0c3a397775214916ee480cc51ef9758d"
   "services/api/journeys/traffic/metrics.py": "sha256:6f6a97826153619931bf04d7c3c865c2896d976b4cb834c14444989ed4ac1cc4"
-  "services/api/journeys/traffic/protocol_identity.py": "sha256:3b1a342ea75d50f887ffddcb3bc2d4eda8052b8a965a07f21db515f7b7f9cc59"
+  "services/api/journeys/traffic/protocol_identity.py": "sha256:87d48a0583617ba311c8be46bae038f55d24bf675950315a52d7d83a133bcbc5"
   "services/api/journeys/traffic/referral_links.py": "sha256:a50ba8985185c48e664b906c06b7a753457f4daf7731d3cf6c5433f9937bf7c5"
   "services/api/journeys/traffic/web_bot_auth.py": "sha256:adc124afaa9894d0ae67064ab4bd72e1a9a279ba81d5b04a759b7f71e6c3bf20"
+  "services/api/shared/agents/name_registry.py": "sha256:a81dfcdf4d964909d7f556ec539b5a950482f2643915f69c278a5435024e09eb"
 ---
 
 # Agent Detection Reliability — Assessment and Remediation
@@ -262,10 +264,15 @@ signature and above user-agent claims.
 | MCP `clientInfo` only | `declared` | `mcp_client_info_declared` | 0.6 |
 | A2A Agent Card only | `declared` | `a2a_agent_card_declared` | 0.6 |
 
-Known client names map to providers (Claude → anthropic, ChatGPT → openai,
-Cursor, Gemini, Copilot, Perplexity). A bare vendor label (`anthropic`,
-`openai`) names only the provider and never implies a product, so
-`openai-agents` is not reported as ChatGPT. The hashed OAuth subject is recorded as
+Client names resolve through the versioned agent name registry
+(`packages/shared/contracts/agent-name-registry.json`, a generated platform
+contract; see `docs/architecture/ORIGIN-ATTRIBUTION.md`) by whole-token
+matching, not substrings: `Claude-Desktop/1.2` and `claude desktop` resolve to
+the same entry, and `claudette` matches nothing. Each verdict carries provider,
+product, surface, relay, the reported label, the `mapping_version` and a state
+per field. A name the registry does not know gives `product: null`. A bare
+vendor label (`anthropic`, `openai`) names only the provider and never implies
+a product, so `openai-agents` is not reported as ChatGPT. The hashed OAuth subject is recorded as
 `principal_subject_hash`: a pseudonymous reference to the user who authorized
 the client. The agent execution projector turns it into a principal *claim*
 (`reported_principal_namespace = "mcp_oauth:<issuer>"`, where `<issuer>` is the

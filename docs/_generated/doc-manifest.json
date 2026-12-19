@@ -727,6 +727,22 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/ORIGIN-ATTRIBUTION.md",
+      "title": "Origin Attribution — Who Started a Request, and How Sure We Are",
+      "slug": "architecture/origin-attribution",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/OUTCOME-LEDGER.md",
       "title": "Outcome Ledger",
       "slug": "ai/outcome-ledger",
@@ -2601,6 +2617,32 @@
       "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_A_PLAN.md",
       "title": "Production Specification v1.1 — Workstream A Implementation Plan",
       "slug": "plans/production-spec-v1-1-workstream-a-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_B_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream B Design (Origin Attribution)",
+      "slug": "plans/production-spec-v1-1-workstream-b-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_B_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream B Implementation Plan",
+      "slug": "plans/production-spec-v1-1-workstream-b-plan",
       "section": "architecture",
       "visibility": "I",
       "audience": [

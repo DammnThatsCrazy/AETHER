@@ -24,6 +24,9 @@ source_files:
   - services/api/workers/runtime/consumer_specs.py
   - services/api/shared/plans/service_catalog.py
   - config/storage_policies.yaml
+reviewed_source_commits:
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
 source_hashes:
   "config/readiness/features/agentic-x402.yaml": "sha256:ec203e0b0e415c0687560b3789381b3a3a299f3aa9191f7e80455457cb6fd6d1"
   "config/readiness/features/card-linked-payments.yaml": "sha256:9ca83bcafa071741b917fc51ed0aa254df4edd16e08a32f444b01062b413454a"
@@ -32,10 +35,10 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:d83d51f0dc66289018ebe48e6a05dfdb7b677ecc16ad5b83ca162394f035c062"
+  "config/storage_policies.yaml": "sha256:ce18348adf3b91341e38cfcac2de1db1675f4faeb1e9277d1cc10c56103995ee"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
-  "services/api/main.py": "sha256:c86499c86307f7768617ac2492469bef32b53c5598d9830aa62cc7ccae3813f9"
+  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"

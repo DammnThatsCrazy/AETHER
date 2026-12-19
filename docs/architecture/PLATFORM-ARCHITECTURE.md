@@ -81,7 +81,7 @@ reviewed_source_commits:
   - {'commit': '3999e7b2', 'reason': 'Support case escalations and reopens are observed operational Risk360 signals on the case; documented in the risk and authority join wave.'}
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
 source_hashes:
-  "packages/shared/": "sha256:71cbd58e85305bd79f35f8c8ea029f5857013c8d265c2b8eaeb970e7268b972f"
+  "packages/shared/": "sha256:91aa2e20fbd44d5ea1c45dacde4021b77be1892f0e3d825d82b86a936ab0e2d3"
   "scripts/generate_feature_surface_manifest.py": "sha256:14334adc1228bf081e67ec1328f7f812c28582056d9d4fda7d08c6750b1fc10d"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -111,9 +111,9 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:c86499c86307f7768617ac2492469bef32b53c5598d9830aa62cc7ccae3813f9"
-  "services/api/middleware/middleware.py": "sha256:35c6cdb2870898e705c7978f9aaa29dd36f3ce52953e5d77935b69397198c93a"
-  "services/api/repositories/repos.py": "sha256:aa97fd45dd7d5746076631d1a4efc431f5f1b56e4e4be9d53a04aa5475dff7ec"
+  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
+  "services/api/middleware/middleware.py": "sha256:451211cc9d3ac7e3a40a2b5ec4b188ad09bf0be177724e659207b1f6d8f35d87"
+  "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
@@ -210,7 +210,10 @@ sent one, a `client_reported` label: the hosted MCP forwards the harness's own
 User-Agent as `x-aether-access-client`, and the middleware keeps a printable
 copy of at most 128 characters. It is evidence of what the client claims, never
 identity or authorization. `GET /v1/agent-interface/activity` groups these rows
-for the Agents page. The agent operation catalog, `llms.txt` and the TypeScript
+for the Agents page, one keyset page at a time (`limit` ≤ 500, `cursor`), and
+resolves each client label through the agent name registry. Every allowed call
+also returns an `X-Aether-Origin-Receipt` that an origin record can present
+(`docs/architecture/ORIGIN-ATTRIBUTION.md`). The agent operation catalog, `llms.txt` and the TypeScript
 twin `packages/shared/agent-catalog.ts` are generated from a live `tools/list`
 by `packages/access-kit/scripts/generate-agent-catalog.mjs` and drift-tested.
 The Access Kit can read one governed 360 frame through the existing
@@ -225,6 +228,8 @@ brings gets exactly four named reads (`attribution.timeline`,
 existing agent correlation `GET` routes. The kit offers no write to that graph,
 so CLI- or MCP-marked calls to open or review a finding, register a task or
 report an observation are refused (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+For origin attribution it gets two reads (`origins.explain`, `origins.coverage`);
+recording origins and declaring account mappings are refused the same way.
 For WO-15 agent communication it gets seven metadata reads
 (`communications.observations`, `.observation`, `.message`, `.contacts`,
 `.run`, `.analysis`, `.interpretations`). No body, translation, ingest,
@@ -464,7 +469,8 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/activation/*` | GET/POST | Self-serve tenant activation FSM (flag-gated `AETHER_ACTIVATION_ENABLED`, default OFF) |
 | `/v1/activation/readiness` | GET | One readiness chain (always mounted, whatever `AETHER_ACTIVATION_ENABLED`; the frontend's only readiness source): ordered stages, per-app SDK entries, one state per product 360 surface, blocking reasons (unmeasured authorities listed, never assumed), plus a launch-check view (`checks`, `ready`, `blocking`) where measured evidence decides the checks it covers and the recorded launch snapshot fills the rest |
 | `/v1/profile/{entity_id}/record` | GET | Entity Record (`subject_kind=entity\|agent`) composed from governed 360 frames; activity split direct / delegated / downstream |
-| `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows; the client name is the tool's self-reported User-Agent, never identity |
+| `/v1/agent-interface/activity` | GET | Agent Interface (admin): agent tools that called this workspace, grouped by client and protocol, from the audit ledger's `access.interaction` rows, one keyset page at a time; the client name is the tool's self-reported User-Agent, never identity |
+| `/v1/observability/agent/origins/*` | POST/PUT/GET | Origin attribution: record origin hops, declare account mappings (admin), explain one request's graded origin chain and report coverage; mounted with agent correlation |
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis. Both Records are listed in `GET /v1/experience360/catalog` (`records`) and are named Access Kit reads (CLI, MCP, Node) |
 | `/v1/governed-reads/*` | GET | Governed reads (WO-09): source health, connection detail, coverage gaps, lineage traversal and graph changes, each rights-gated with its own state and limitations, and named Access Kit reads |
 | `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |

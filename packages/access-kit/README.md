@@ -324,6 +324,23 @@ finding, registering a task, reporting an observation and the agents' own
 correlation MCP endpoint are not offered, and the API refuses a CLI- or
 MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 
+## Origin attribution reads
+
+Explain where one request came from, or how well origins are covered:
+
+```sh
+aether origins explain req_0123456789 --json   # request ID, entry record ID or receipt ID
+aether origins coverage --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --json
+```
+
+MCP hosts get `origin_explain` and `origin_coverage` (delegated OAuth included);
+the Node client has `access.origins.{explain,coverage}`. Every field in a chain
+carries its own state (`confirmed`, `reported`, `candidate`, `conflicting`,
+`unknown`, `withheld`); report it as such, and never present a reported or
+candidate field as confirmed. Every allowed call returns an
+`X-Aether-Origin-Receipt` header your application can attach to the origin
+record it posts. Recording origins is not offered through the kit.
+
 ## Agent communication reads
 
 A model you bring can read what your agents said to each other as metadata:

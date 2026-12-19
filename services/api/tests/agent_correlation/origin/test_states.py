@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from actions.origin.states import FIELD_STATES, Evidence, field_from_evidence, weakest
+from shared.agents.field_states import FIELD_STATES, Evidence, field_from_evidence, weakest
 
 T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
