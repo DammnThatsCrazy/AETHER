@@ -1,0 +1,185 @@
+"""The opt-in attribution_v1 graph view: four layers, bounded, resumable.
+
+Seeds are the conversion's credited touchpoints and the action records of its
+agent proof. The walk keeps one direction per edge, classifies every edge into
+its relationship layer, shows excluded edges without counting them, and pages
+in a stable order behind a cursor bound to tenant, rights, filters and data.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from actions.agent_correlation.projection import action_record_id
+from journeys.campaign.attribution_cursor import AttributionCursorDenied, AttributionCursorStale
+from journeys.campaign.attribution_reader import AttributionReader
+from shared.graph.graph import Edge, Vertex
+from shared.temporal.clock import FixedClock
+from tests.unit.test_attribution_reader import CAMPAIGN_ID, TENANT, FakeConversions, FakeRuns, _conversion, _credit
+
+AR1 = action_record_id(TENANT, "obs-1")
+AR2 = action_record_id(TENANT, "obs-2")
+
+
+class FakeGraph:
+    def __init__(self, vertices: dict[str, str], edges: list[tuple[str, str, str, str]]) -> None:
+        self.vertices = {vid: Vertex(vertex_type=vtype, vertex_id=vid, properties={"tenant_id": TENANT})
+                         for vid, vtype in vertices.items()}
+        self.edges = [Edge(edge_type=t, from_vertex_id=a, to_vertex_id=b,
+                           properties={"tenant_id": TENANT}, created_at=when)
+                      for t, a, b, when in edges]
+
+    async def get_edges(self, vertex_id, edge_type=None, direction="out", include_revoked=False):
+        return [e for e in self.edges if vertex_id in (e.from_vertex_id, e.to_vertex_id)]
+
+    async def get_vertex_for_tenant(self, tenant_id, vertex_id):
+        v = self.vertices.get(vertex_id)
+        return v if v and v.properties.get("tenant_id") == tenant_id else None
+
+
+class ChainProof:
+    async def for_conversion(self, tenant_id, conversion):
+        return {"state": "proven", "reason": None, "references": [], "gaps": [],
+                "chain": {"observations": [{"observation_id": "obs-1"}, {"observation_id": "obs-2"}],
+                          "proven_links": [{"verdict_id": "v-1"}], "unproven_links": [], "task": None, "gaps": []}}
+
+
+T = "2026-10-05T10:00:00+00:00"
+VERTICES = {"tp-cr-1": "Touchpoint", "user-1": "User", "agent-1": "Agent", "user-2": "User",
+            "agent-2": "Agent", "device-1": "Device", AR1: "ActionRecord", AR2: "ActionRecord",
+            "other-tenant": "User"}
+EDGES = [
+    ("VIEWED_PAGE", "user-1", "tp-cr-1", T),
+    ("USED_DEVICE", "user-1", "device-1", T),
+    ("INTERACTS_WITH", "user-1", "agent-1", T),
+    ("NOTIFIES", "agent-1", "user-2", T),
+    ("CALLED", "agent-1", "agent-2", "2026-10-20T00:00:00+00:00"),
+    ("CORRELATED_ACROSS_SOURCES", AR1, AR2, T),
+]
+
+
+def _reader(graph: FakeGraph, credits=None) -> AttributionReader:
+    return AttributionReader(
+        run_repo=FakeRuns(credits or [_credit("cr-1", "conv-1", CAMPAIGN_ID, "1.000000")]),
+        conversion_repo=FakeConversions(_conversion()),
+        proof=ChainProof(),
+        graph_client=graph,
+        clock=FixedClock(datetime(2026, 11, 1, tzinfo=timezone.utc)),
+    )
+
+
+async def _graph(reader, rights=("campaign:read",), **request):
+    return await reader.campaign_graph(TENANT, CAMPAIGN_ID, {"conversion_id": "conv-1", **request}, rights=rights)
+
+
+def _types(out) -> set[str]:
+    return {e["type"] for e in out["edges"]}
+
+
+@pytest.mark.asyncio
+async def test_t26_four_layers_each_one_direction() -> None:
+    out = await _graph(_reader(FakeGraph(VERTICES, EDGES)))
+
+    assert out["view"] == "attribution_v1" and out["state"] == "available"
+    assert out["layer_counts"] == {"H2H": 2, "H2A": 1, "A2H": 1, "A2A": 1}
+    by_type = {e["type"]: e for e in out["edges"]}
+    assert (by_type["NOTIFIES"]["source"], by_type["NOTIFIES"]["target"]) == ("agent-1", "user-2")
+    assert by_type["INTERACTS_WITH"]["layer"] == "H2A"
+    assert len([e for e in out["edges"] if e["type"] == "NOTIFIES"]) == 1
+    # Devices are shown but are not actors.
+    assert out["actor_counts"] == {"human": 2, "agent": 2}
+    assert out["as_of"] == "2026-11-01T00:00:00+00:00"
+    assert out["credits"][0]["credit_id"] == "cr-1"
+
+
+@pytest.mark.asyncio
+async def test_correlated_across_sources_not_counted() -> None:
+    out = await _graph(_reader(FakeGraph(VERTICES, EDGES)))
+
+    corr = next(e for e in out["edges"] if e["type"] == "CORRELATED_ACROSS_SOURCES")
+    assert corr["counted"] is False and corr["layer"] == "EXCLUDED"
+    assert "EXCLUDED" not in out["layer_counts"]
+    credit_edge = next(e for e in out["edges"] if e["type"] == "ATTRIBUTION_CREDIT")
+    assert credit_edge["counted"] is False and credit_edge["evidence"] == ["cr-1"]
+
+
+@pytest.mark.asyncio
+async def test_t29_cycle_terminates() -> None:
+    edges = EDGES + [("CALLED", "agent-2", "agent-1", T), ("CALLED", "agent-1", "agent-2", T)]
+    out = await _graph(_reader(FakeGraph(VERTICES, edges)), depth=3)
+
+    ids = [e["id"] for e in out["edges"]]
+    assert len(ids) == len(set(ids))
+    assert out["layer_counts"]["A2A"] == 3
+
+
+@pytest.mark.asyncio
+async def test_t29_depth_and_layer_filter() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    shallow = await _graph(reader, depth=1)
+    human = await _graph(reader, relationship_layers=["H2H", "H2A"])
+    windowed = await _graph(reader, time_range={"start": "2026-10-01T00:00:00Z", "end": "2026-10-10T00:00:00Z"})
+
+    assert _types(shallow) == {"VIEWED_PAGE", "CORRELATED_ACROSS_SOURCES", "ATTRIBUTION_CREDIT"}
+    assert {"NOTIFIES", "CALLED"}.isdisjoint(_types(human))
+    assert {"VIEWED_PAGE", "USED_DEVICE", "INTERACTS_WITH"} <= _types(human)
+    assert "CALLED" not in _types(windowed) and "NOTIFIES" in _types(windowed)
+
+
+@pytest.mark.asyncio
+async def test_t29_truncate_and_resume_is_complete() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    full = await _graph(reader)
+    seen: list[str] = []
+    token = None
+    pages = 0
+    while True:
+        page = await _graph(reader, max_edges=2, continuation_token=token)
+        seen += [e["id"] for e in page["edges"]]
+        pages += 1
+        assert len(page["edges"]) <= 2
+        if not page["truncated"]:
+            assert page["continuation_token"] is None
+            break
+        assert page["truncation_reason"] == "max_edges"
+        token = page["continuation_token"]
+    assert pages > 1
+    assert len(seen) == len(set(seen))
+    assert sorted(seen) == sorted(e["id"] for e in full["edges"])
+
+
+@pytest.mark.asyncio
+async def test_t30_cursor_denied_after_rights_change() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    page = await _graph(reader, max_edges=2)
+    with pytest.raises(AttributionCursorDenied):
+        await _graph(reader, rights=("campaign:read", "admin"), max_edges=2, continuation_token=page["continuation_token"])
+    with pytest.raises(AttributionCursorDenied):
+        await _graph(reader, max_edges=2, depth=1, continuation_token=page["continuation_token"])
+
+
+@pytest.mark.asyncio
+async def test_cursor_stale_after_credit_change() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    page = await _graph(reader, max_edges=2)
+    reader._runs.credits.append(_credit("cr-2", "conv-1", "c-other", "0.100000"))
+    with pytest.raises(AttributionCursorStale):
+        await _graph(reader, max_edges=2, continuation_token=page["continuation_token"])
+
+
+@pytest.mark.asyncio
+async def test_other_tenant_vertices_never_appear() -> None:
+    graph = FakeGraph(VERTICES, EDGES + [("VIEWED_PAGE", "other-tenant", "tp-cr-1", T)])
+    graph.vertices["other-tenant"].properties["tenant_id"] = "tenant-b"
+    out = await _graph(_reader(graph))
+    assert "other-tenant" not in {n["id"] for n in out["nodes"]}
+
+
+@pytest.mark.asyncio
+async def test_limits_are_enforced() -> None:
+    reader = _reader(FakeGraph(VERTICES, EDGES))
+    for bad in ({"depth": 4}, {"max_edges": 1501}, {"max_nodes": 501}, {"relationship_layers": ["X2Y"]}):
+        with pytest.raises(ValueError):
+            await _graph(reader, **bad)

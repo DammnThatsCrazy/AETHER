@@ -1,0 +1,260 @@
+"""The ``attribution_v1`` campaign graph view: four layers, bounded, resumable.
+
+Seeds are a conversion (virtual vertex), its credited touchpoints, and the
+action records of its agent proof. A breadth-first walk follows tenant-owned
+edges up to ``depth``. Every edge keeps its stored direction and is
+classified into H2H, H2A, A2H or A2A; excluded edges (cross-source
+correlation, location, ...) are shown with ``counted: false`` and never enter
+``layer_counts``. Devices and models are shown but are not actors.
+
+The walk is done whole (under a hard ceiling), sorted by ``(type, id)`` and
+paged by offset, so a resumed page neither skips nor repeats an edge. The
+cursor is bound to the tenant, the caller's rights, the filters and the data
+snapshot (see ``attribution_cursor``).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from datetime import datetime
+from typing import Any, Iterable, Mapping, Optional
+
+from actions.agent_correlation.projection import action_record_id
+from journeys.campaign import attribution_cursor as cursors
+from shared.graph.graph import tenant_of
+from shared.graph.relationship_layers import RelationshipLayer, UnknownEdgeTypeError, classify_edge_type
+from shared.temporal.instant import coerce_utc_lenient
+
+MAX_DEPTH = 3
+MAX_NODES = 500
+MAX_EDGES = 1500
+WALK_CEILING = 5000
+MAX_CAMPAIGN_SEEDS = 200
+LAYERS = ("H2H", "H2A", "A2H", "A2A")
+_NON_ACTORS = frozenset({"Device", "DeviceFingerprint", "IpAddress", "IPAddress"})
+_AGENT_TYPES = frozenset({"Agent", "ExternalAgent", "AgentInstance", "SubAgent"})
+_HUMAN_TYPES = frozenset({"User", "Customer", "Person", "Contact"})
+
+
+def _actor_kind(vertex_type: str) -> Optional[str]:
+    if vertex_type in _NON_ACTORS or "Model" in vertex_type:
+        return None
+    if vertex_type in _AGENT_TYPES:
+        return "agent"
+    if vertex_type in _HUMAN_TYPES:
+        return "human"
+    return None
+
+
+def _validated(request: Mapping[str, Any]) -> dict[str, Any]:
+    depth = int(request.get("depth") or MAX_DEPTH)
+    max_nodes = int(request.get("max_nodes") or 200)
+    max_edges = int(request.get("max_edges") or 600)
+    if not 1 <= depth <= MAX_DEPTH:
+        raise ValueError(f"depth must be between 1 and {MAX_DEPTH}")
+    if not 1 <= max_nodes <= MAX_NODES:
+        raise ValueError(f"max_nodes must be between 1 and {MAX_NODES}")
+    if not 1 <= max_edges <= MAX_EDGES:
+        raise ValueError(f"max_edges must be between 1 and {MAX_EDGES}")
+    layers = request.get("relationship_layers") or list(LAYERS)
+    unknown = [layer for layer in layers if layer not in LAYERS]
+    if unknown:
+        raise ValueError(f"unknown relationship layers: {', '.join(map(str, unknown))}")
+    window = request.get("time_range") or {}
+    start = coerce_utc_lenient(window.get("start")) if window.get("start") else None
+    end = coerce_utc_lenient(window.get("end")) if window.get("end") else None
+    return {
+        "depth": depth, "max_nodes": max_nodes, "max_edges": max_edges,
+        "layers": sorted(set(layers)), "start": start, "end": end,
+        "conversion_id": request.get("conversion_id"), "model": request.get("model"),
+    }
+
+
+def _edge_id(edge_type: str, source: str, target: str, valid_from: str) -> str:
+    return "e_" + cursors.digest(edge_type, source, target, valid_from)
+
+
+async def build_graph(
+    reader: Any,
+    graph_client: Any,
+    tenant_id: str,
+    campaign_id: str,
+    request: Mapping[str, Any],
+    *,
+    rights: Iterable[str],
+    now: datetime,
+) -> dict[str, Any]:
+    q = _validated(request)
+    gaps: list[dict[str, str]] = []
+    nodes: dict[str, dict[str, Any]] = {}
+    edges: dict[str, dict[str, Any]] = {}
+    seeds: list[str] = []
+    credits_out: list[dict[str, Any]] = []
+    snapshot_ids: list[str] = []
+
+    if q["conversion_id"]:
+        explained = await reader.explain_conversion(tenant_id, campaign_id, str(q["conversion_id"]), model=q["model"])
+        if explained["state"] != "available":
+            return _withheld(explained["reason"], now)
+        conversion_node = f"conversion:{q['conversion_id']}"
+        nodes[conversion_node] = {"id": conversion_node, "type": "Conversion", "actor_kind": None, "virtual": True}
+        credits_out = explained["credits"]
+        snapshot_ids.append(explained["snapshot"])
+        for credit in credits_out:
+            touchpoint = credit.get("touchpoint_id")
+            if not touchpoint:
+                continue
+            seeds.append(touchpoint)
+            edge_id = _edge_id("ATTRIBUTION_CREDIT", conversion_node, touchpoint, credit["credit_id"])
+            edges[edge_id] = {
+                "id": edge_id, "source": conversion_node, "target": touchpoint, "type": "ATTRIBUTION_CREDIT",
+                "layer": None, "counted": False, "evidence": [credit["credit_id"]], "valid_from": None,
+                "weight": credit["weight"], "campaign_id": credit["campaign_id"],
+            }
+        proof = explained.get("proof") or {}
+        chain = proof.get("chain") or {}
+        for obs in chain.get("observations") or []:
+            seeds.append(action_record_id(tenant_id, obs["observation_id"]))
+        snapshot_ids += [link["verdict_id"] for link in chain.get("proven_links") or []]
+        if proof.get("state") == "unavailable":
+            gaps.append({"code": "proof_unavailable", "detail": "the agent proof could not be read"})
+    else:
+        listed = await reader.list_conversions(tenant_id, campaign_id, model=q["model"], limit=MAX_CAMPAIGN_SEEDS)
+        if listed["state"] == "unavailable":
+            return _withheld(listed["reason"], now)
+        snapshot_ids.append(listed["snapshot"] or "")
+        credits = await reader._campaign_credits(tenant_id, campaign_id, q["model"], None)  # noqa: SLF001
+        seeds = sorted({str(c["touchpoint_id"]) for c in credits if c.get("touchpoint_id")})[:MAX_CAMPAIGN_SEEDS]
+        gaps.append({"code": "proof_chains_need_conversion",
+                     "detail": "agent proof chains are walked for one conversion at a time"})
+
+    if graph_client is None:
+        gaps.append({"code": "graph_unavailable", "detail": "no graph backend is configured"})
+    else:
+        await _walk(graph_client, tenant_id, seeds, q, nodes, edges, gaps)
+
+    snapshot = cursors.snapshot_digest(snapshot_ids)
+    bound = cursors.binding(
+        tenant_id=tenant_id, rights=rights, snapshot=snapshot,
+        filters={"campaign": str(campaign_id), **{k: (v.isoformat() if isinstance(v, datetime) else v)
+                                                   for k, v in q.items() if k != "max_edges"}},
+    )
+    offset = 0
+    if request.get("continuation_token"):
+        offset = int(cursors.decode(str(request["continuation_token"]), bound))
+
+    ordered = sorted(edges.values(), key=lambda e: (e["type"], e["id"]))
+    page = ordered[offset:offset + q["max_edges"]]
+    reason = "max_edges" if offset + q["max_edges"] < len(ordered) else None
+    page_nodes = _page_nodes(page, nodes)
+    while len(page_nodes) > q["max_nodes"] and page:
+        page = page[:-1]
+        page_nodes = _page_nodes(page, nodes)
+        reason = "max_nodes"
+    if offset + len(page) >= len(ordered):
+        reason = None
+    elif not page:
+        reason = reason or "max_nodes"
+    next_offset = offset + len(page)
+
+    layer_counts: dict[str, int] = {}
+    for edge in ordered:
+        if edge["counted"]:
+            layer_counts[edge["layer"]] = layer_counts.get(edge["layer"], 0) + 1
+    actor_counts: dict[str, int] = {}
+    for node in nodes.values():
+        if node["actor_kind"]:
+            actor_counts[node["actor_kind"]] = actor_counts.get(node["actor_kind"], 0) + 1
+
+    truncated = reason is not None and bool(page)
+    return {
+        "view": "attribution_v1",
+        "state": "available",
+        "reason": None,
+        "nodes": page_nodes,
+        "edges": page,
+        "credits": credits_out,
+        "gaps": gaps,
+        "layer_counts": layer_counts,
+        "actor_counts": actor_counts,
+        "as_of": now.isoformat(),
+        "snapshot": snapshot,
+        "truncated": truncated,
+        "truncation_reason": reason if truncated else None,
+        "continuation_token": cursors.encode(next_offset, bound) if truncated else None,
+    }
+
+
+def _page_nodes(page: list[dict[str, Any]], nodes: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    ids = {e["source"] for e in page} | {e["target"] for e in page}
+    return [nodes[i] for i in sorted(ids) if i in nodes]
+
+
+async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[str, Any],
+                nodes: dict[str, dict[str, Any]], edges: dict[str, dict[str, Any]],
+                gaps: list[dict[str, str]]) -> None:
+    async def visible(vertex_id: str) -> Optional[dict[str, Any]]:
+        if vertex_id in nodes:
+            return nodes[vertex_id]
+        vertex = await graph_client.get_vertex_for_tenant(tenant_id, vertex_id)
+        if vertex is None:
+            return None
+        nodes[vertex_id] = {"id": vertex_id, "type": vertex.vertex_type,
+                            "actor_kind": _actor_kind(vertex.vertex_type), "virtual": False}
+        return nodes[vertex_id]
+
+    visited: set[str] = set()
+    queue = deque((s, 0) for s in dict.fromkeys(seeds))
+    unknown_types: set[str] = set()
+    while queue:
+        vertex_id, depth = queue.popleft()
+        if vertex_id in visited or depth >= q["depth"]:
+            continue
+        visited.add(vertex_id)
+        if await visible(vertex_id) is None:
+            continue
+        for edge in await graph_client.get_edges(vertex_id, direction="both"):
+            if tenant_of(edge.properties) != str(tenant_id):
+                continue
+            try:
+                layer = classify_edge_type(edge.edge_type)
+            except UnknownEdgeTypeError:
+                unknown_types.add(edge.edge_type)
+                continue
+            if layer is not RelationshipLayer.EXCLUDED and layer.value not in q["layers"]:
+                continue
+            valid_from_raw = edge.properties.get("valid_from") or edge.created_at
+            valid_from = coerce_utc_lenient(valid_from_raw)
+            if valid_from is not None and (
+                (q["start"] is not None and valid_from < q["start"])
+                or (q["end"] is not None and valid_from >= q["end"])
+            ):
+                continue
+            other = edge.to_vertex_id if edge.from_vertex_id == vertex_id else edge.from_vertex_id
+            if await visible(other) is None:
+                continue
+            valid_text = valid_from.isoformat() if valid_from else None
+            edge_id = _edge_id(edge.edge_type, edge.from_vertex_id, edge.to_vertex_id, valid_text or "")
+            if edge_id not in edges:
+                edges[edge_id] = {
+                    "id": edge_id, "source": edge.from_vertex_id, "target": edge.to_vertex_id,
+                    "type": edge.edge_type, "layer": layer.value,
+                    "counted": layer is not RelationshipLayer.EXCLUDED,
+                    "evidence": [str(x) for x in (edge.properties.get("evidence_ids") or [])][:10],
+                    "valid_from": valid_text,
+                }
+            if len(edges) >= WALK_CEILING:
+                gaps.append({"code": "walk_ceiling", "detail": f"the walk stopped at {WALK_CEILING} edges"})
+                return
+            queue.append((other, depth + 1))
+    if unknown_types:
+        gaps.append({"code": "unclassified_edge_types", "detail": ", ".join(sorted(unknown_types))})
+
+
+def _withheld(reason: Optional[str], now: datetime) -> dict[str, Any]:
+    return {
+        "view": "attribution_v1", "state": "unavailable", "reason": reason,
+        "nodes": [], "edges": [], "credits": [], "gaps": [], "layer_counts": {}, "actor_counts": {},
+        "as_of": now.isoformat(), "snapshot": None, "truncated": False, "truncation_reason": None,
+        "continuation_token": None,
+    }

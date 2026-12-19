@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from journeys.campaign import attribution_cursor as cursors
 from journeys.campaign.campaign360_provider import (
@@ -87,7 +87,8 @@ class AttributionReader:
         conversion_repo: Any = None,
         campaign360_source: Any = None,
         proof: Any = None,
-        clock: Optional[Callable[[], datetime]] = None,
+        graph_client: Any = None,
+        clock: Any = None,
     ) -> None:
         if run_repo is None:
             from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
@@ -101,7 +102,22 @@ class AttributionReader:
         self._conversions = conversion_repo
         self._source = campaign360_source
         self._proof = proof
+        self._graph = graph_client
+        if clock is None:
+            from shared.temporal.clock import SystemClock
+
+            clock = SystemClock()
         self._clock = clock
+
+    # ── graph ────────────────────────────────────────────────────────────
+
+    async def campaign_graph(
+        self, tenant_id: str, campaign_id: str, request: Mapping[str, Any], *, rights: Iterable[str]
+    ) -> dict[str, Any]:
+        from journeys.campaign.attribution_graph import build_graph
+
+        return await build_graph(self, self._graph, tenant_id, campaign_id, request,
+                                 rights=tuple(rights), now=self._clock.now())
 
     # ── explain ──────────────────────────────────────────────────────────
 
