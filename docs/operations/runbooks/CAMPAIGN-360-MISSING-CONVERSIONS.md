@@ -10,8 +10,10 @@ canonical_owner: platform@aether
 estimated_read_minutes: 5
 toc_depth: 2
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/conversion_repo.py]
+reviewed_source_commits:
+  - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges, no fabricated relationship layer): conversion ingestion, attribution runs and FX handling diagnosed here are unchanged; no body change.'}
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
+  "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
 ---
 

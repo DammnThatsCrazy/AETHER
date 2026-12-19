@@ -12,7 +12,7 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"
-  "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:b7951a75cfb47b19da22cae331399bb32a29e0545699cb8a49d63a1ee34fc3f9"
+  "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
@@ -475,7 +475,7 @@ The SDK automatically captures on init:
 - `document.referrer` — full referrer URL
 - `referrerDomain` — parsed hostname with `www.` stripped (e.g. `google.com`, `t.co`)
 - All UTM parameters (`utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`)
-- 12 click IDs (`gclid`, `msclkid`, `fbclid`, `ttclid`, `twclid`, `li_fat_id`, `rdt_cid`, `scid`, `dclid`, `epik`, `irclickid`, `aff_id`)
+- 14 click IDs (`gclid`, `msclkid`, `fbclid`, `ttclid`, `twclid`, `li_fat_id`, `rdt_cid`, `scid`, `dclid`, `epik`, `irclickid`, `aff_id`, and Google's iOS app-campaign `gbraid` / `wbraid`)
 - The opaque `aether_ref` value as `referralToken`
 - A signed per-recipient email click token (`ae=v<ver>.<payload>.<sig>`) as
   `clickToken`. Values without that shape are ignored and left in the URL.

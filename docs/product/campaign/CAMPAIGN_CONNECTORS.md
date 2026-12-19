@@ -8,13 +8,13 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/journeys/measurement/connectors/google_ads.py, services/api/journeys/measurement/connectors/meta_ads.py, services/api/journeys/measurement/connectors/tiktok_ads.py, services/api/journeys/measurement/connectors/linkedin_ads.py, services/api/journeys/measurement/connectors/x_ads.py, services/api/journeys/measurement/connectors/reddit_ads.py, services/api/journeys/measurement/connectors/microsoft_ads.py]
 source_hashes:
-  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:d8f63eff297fe16ac18433f7d6e13c3ae3b1a01ff00b32602181fe01cf413b2d"
-  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:c13c468a6f29d450314a70dea3ffabdad47638a149742dde846c7c6f7d867706"
-  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:470b73fbeea77c0e8471e7ca3919b530b5cb0c7e50d070af84b7a7f0a850e431"
-  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:d86ce469708e5297db0cdc04272589ff234943c5795155fc89c5a1c6d8290cfc"
-  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:93e4f76b421a4041f9f4edc85e23c29990c534e2438ad6196b9c4ba38be3833b"
-  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:4fc09c94676cf884d8414d1ab6d813fae6ebb648dc62f3828317288330489d87"
-  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:2838c6ca8665f97e9e0619478850bb59e3cec762d1f06f3d53ca2e98d1d01f97"
+  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:a7b5bb4f76b7c56595628cbe4f5506d9be1c65b0d94029730929a5a58886d828"
+  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:bd26e81b9fc9c28f1ce3804062288c2f75fffc0ff3c35d6e45721da14c0b51cf"
+  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:ef5a499a650525b41aa1d3dd1b9fc1ab8f7ad8474b1242d8b397809402a90d92"
+  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:084ca9ab163b4f753bde4e04d7ec5a895326f8963ebfa2a181b2c27801753637"
+  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:98a3d148c6279aa9f31a38bd38bb0630ad4622b9d256593547be8a9edce22178"
+  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:ef8caadfd68347e4a87ea17743b4f24bafaf5a8af08c560b0009d43794dd9525"
+  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:e9f57f315d78493ecf6f54f6d445d80c6d53bed35afc3808861ffa0b1d852e21"
 ---
 
 # Campaign Source Connectors
@@ -55,12 +55,38 @@ class ExternalCampaignMetric:
     external_campaign_name: str
     period_start: datetime
     period_end: datetime
+    source_timezone: str            # Account/report timezone (default "UTC")
     impressions: int
     clicks: int
     spend: Decimal
-    currency: str
+    currency: str                   # Provider/account billing currency
+    ad_group_id: str | None         # Optional finer grain
+    ad_set_id: str | None
+    ad_id: str | None
+    placement: str | None
+    keyword: str | None
     raw_dimensions: dict
 ```
+
+## Sync behavior
+
+- **Billing currency is never assumed.** Each row takes the currency the
+  provider reports (Google `customer.currency_code`, Meta `account_currency`,
+  report columns elsewhere) or the account currency in connector config. A row
+  with neither is skipped with an error rather than written as USD.
+  `SpendRepository` converts billing currency to the USD reporting currency
+  with recorded FX provenance.
+- **Exact money.** Google `cost_micros` converts with `Decimal`, not `float`.
+- **History is kept.** Google reads every campaign status, so paused and removed
+  campaigns keep their historical spend.
+- **Meta Graph API version** defaults to `v26.0` and can be set per connector
+  with config `api_version`.
+- **Cursors commit only on success.** A sync that records any error returns its
+  incoming cursor unchanged, so the next run retries the same window.
+- **Idempotency grain.** A campaign-day row keeps its existing key. Rows that
+  carry ad group, ad set, ad, placement or keyword (and a non-UTC source
+  timezone) extend the key with those dimensions so finer rows do not
+  overwrite each other.
 
 ## Tracking templates
 

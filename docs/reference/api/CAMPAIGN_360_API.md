@@ -12,8 +12,8 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
+  "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
+  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
@@ -56,6 +56,13 @@ All list endpoints support keyset cursor pagination:
 - `limit` — number of items per page (default: 50, max: 500)
 - `cursor` — opaque string returned as `next_cursor` in the previous response
 - Response shape: `{ data: { items: [...], pagination: { limit, next_cursor, has_more } }, status, timestamp }`
+
+`GET /v1/campaigns` pages on the stable key `(created_at, campaign_id)`, so
+campaigns created in the same instant are neither skipped nor repeated, and
+filters are applied in the query rather than after it. Its `next_cursor` is
+bound to the tenant and the `status` / `channel` filters it was issued for;
+reusing it with different filters returns `400` (`invalid_cursor`). A legacy
+timestamp-only cursor is still accepted and may repeat one row once.
 
 > **Envelope note:** All responses are wrapped in the standard API envelope. The `data` key
 > contains the payload shown in the examples below. The `status` field is `"ok"` on success
@@ -414,6 +421,10 @@ credit field.
 ---
 
 ### POST `/{campaign_id}/graph`
+
+Edges that only tie the campaign anchor to its population are returned with
+`layer: null`, `structural: true` and no weight, and are omitted when the
+request names `relationship_layers`.
 
 Build a bounded campaign-centered graph query. Returns nodes, edges, and
 truncation status when limits are hit.

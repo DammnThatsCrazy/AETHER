@@ -14,8 +14,8 @@ reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR campaign routes diff: the additive population-link write endpoint does not change connector freshness or spend reads diagnosed by this runbook."
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:c29843ab3da3284df8a4563cc11200553a8594814ad4966dc4bdc215f11a3c40"
-  "services/api/journeys/campaign/routes.py": "sha256:2ee714b35ebae1742fcf84f1bcd6726ba2de5ada916011601c0cc30e0a8ebf25"
+  "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
+  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
 ---
 
 # Runbook — Stale Spend Warning (Campaign 360)
@@ -67,6 +67,7 @@ displayed in Campaign 360 may be stale by hours or days.
 | Import job crashed | Trigger a manual backfill via `POST /v1/spend/imports` |
 | No spend in window (campaign paused) | Expected behavior — verify with tenant |
 | Platform API rate-limited | Wait for rate limit reset; job will auto-retry |
+| Sync errors say `row skipped, provider reported no billing currency` | The provider row and the connector's account settings carry no currency, so the row is rejected rather than written as USD and the sync cursor stays put. Set the account currency in the connector config (`currency`) and re-run the sync; the same window is retried. |
 | Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and left out of `spend_usd`; see `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
 
 ### Campaign Sources self-service surface (additive)
