@@ -62,7 +62,7 @@ test('operation table keeps read as the default and declares agent:manage only f
   for (const id of accessOperationIds) {
     const expected = id.startsWith('agents.') ? 'agent:manage'
       : id.startsWith('communications.') ? 'agent_behavior'
-        : id === 'ads.sources' || id === 'campaigns.list' ? 'campaign:read'
+        : id === 'ads.sources' ? 'campaign:read'
           : id.startsWith('visibility.') ? 'analytics' : 'read';
     assert.equal(permissions[id], expected, id);
   }

@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:d5e4309a286a89756785439fe1247b9a11a63504783b87042a4eec4a383b753b"
+  "packages/shared/": "sha256:ef91008a0195d46880a6cc60e2d848206b36518fc6a5698ade5a2b191408928e"
   "scripts/generate_feature_surface_manifest.py": "sha256:14334adc1228bf081e67ec1328f7f812c28582056d9d4fda7d08c6750b1fc10d"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"

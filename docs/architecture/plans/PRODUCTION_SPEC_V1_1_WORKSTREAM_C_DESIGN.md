@@ -42,8 +42,11 @@ widen what a delegated OAuth session can reach.
    (`campaign:read`), projected to family, masked account, state, health, sync
    times and the read's degraded status. No connector ID, name or config.
 4. **`aether campaigns list` / `campaigns_list`.** `GET /v1/campaigns`
-   (cursor paged, status and channel filters). The route gains the
-   `campaign:read` check every other campaign read already has.
+   (cursor paged, status and channel filters). Revised after the final
+   review: the route keeps checking only `read`, because members, viewers
+   and standard keys never hold `campaign:read` and the web app and SDK list
+   campaigns with them (`GET /v1/campaigns/{id}` checks only `read` too). The
+   kit operation is `read` with `delegated: false`.
 5. **`aether campaigns show ID` / `campaign360_get`.** A Campaign 360 frame
    limited to the three reviewed slots: `campaign_identity`,
    `source_classification`, `signal_sources`.

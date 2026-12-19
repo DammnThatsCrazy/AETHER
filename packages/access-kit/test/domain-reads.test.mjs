@@ -101,7 +101,9 @@ test('the ads_sources named tool is offered to key callers and never to delegate
 
 test('campaigns.list passes filters and cursor through and returns a projected page', async (t) => {
   const op = getAccessOperation('campaigns.list');
-  assert.equal(op.required_server_permission, 'campaign:read');
+  // The list route checks only `read`; the op stays off delegated sessions.
+  assert.equal(op.required_server_permission, 'read');
+  assert.equal(op.delegated, false);
   assert.equal(op.cli, 'aether campaigns list');
   assert.equal(op.mcp, 'campaigns_list');
   const calls = captureFetch(t, {

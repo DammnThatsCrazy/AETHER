@@ -191,8 +191,6 @@ async def list_campaigns(
     Offset-based pagination is no longer supported to avoid deep-scan performance issues.
     """
     tenant = request.state.tenant
-    # The same grant every other campaign read requires.
-    tenant.require_permission("campaign:read")
     scope = _campaign_cursor_scope(tenant.tenant_id, status, channel)
     after = _decode_campaign_cursor(cursor, scope) if cursor else None
     # Keyset on (created_at, campaign_id) in the query itself: the page is

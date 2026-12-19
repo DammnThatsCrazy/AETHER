@@ -77,7 +77,8 @@ Supply only the credential required by the command being used:
 | `aether continuations show` | The same credential class with `read` permission and an enabled continuation API |
 | `aether access operations list/show`, `aether access find` | No credential; these describe adapter support only |
 | `aether doctor` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
-| `aether ads sources`, `aether campaigns list` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `campaign:read` permission |
+| `aether ads sources` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `campaign:read` permission |
+| `aether campaigns list` | The same credential class with `read` permission; not offered to delegated MCP OAuth |
 | `aether campaigns show` | The same credential class with `read` permission; not offered to delegated MCP OAuth |
 | `aether visibility overview/gaps` | The same credential class with `analytics` permission and AI visibility enabled for the workspace |
 | `aether account context`, `aether auth context` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
@@ -330,7 +331,7 @@ or tenant ID. Without `--strict` it exits 0 unless the outcome is `error`.
 
 ```sh
 aether ads sources --json                                      # campaign:read
-aether campaigns list --status active --limit 50 --json        # campaign:read
+aether campaigns list --status active --limit 50 --json        # read
 aether campaigns show cmp_123 --slots campaign_identity --json # read
 aether visibility overview --set-id qs_123 --days 28 --json    # analytics
 aether visibility gaps --set-id qs_123 --json                  # analytics

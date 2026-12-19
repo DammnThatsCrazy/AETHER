@@ -511,9 +511,12 @@ const definitions = [
     description: 'List campaigns, oldest first, with cursor paging and optional status and channel filters. Returns identity, channel, status, origin, dates, budget and UTM parameters; never the tenant or free-form properties.',
     api: 'GET /v1/campaigns',
     owner: 'campaign',
-    required_server_permission: 'campaign:read',
     cli: 'aether campaigns list',
     mcp: 'campaigns_list',
+    // The list route checks only `read` (members and standard keys use it),
+    // but it is offered to key and session callers only until a delegated
+    // audit exists.
+    delegated: false,
     input: campaignsListInput,
     call: (input, env) => listCampaigns(input, env),
   },

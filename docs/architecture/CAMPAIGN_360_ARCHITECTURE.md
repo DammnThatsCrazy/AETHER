@@ -10,13 +10,10 @@ canonical_owner: platform@aether
 estimated_read_minutes: 20
 toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
-reviewed_source_commits:
-  - commit: "72488fd56"
-    reason: "Reviewed 72488fd56 (Workstream C): GET /v1/campaigns now calls tenant.require_permission(\"campaign:read\") like the sibling campaign reads; nothing this doc describes changed, so no body change was required."
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
-  "services/api/journeys/campaign/routes.py": "sha256:16fd0b7ec283b9e246c38b9cacd4574170ebe36efa1644a7aa20f081f6287e20"
+  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"

@@ -15,11 +15,9 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR campaign routes diff: the additive population-link write endpoint does not change graph or overview reads diagnosed by this runbook."
   - {'commit': '41e8356b', 'reason': 'Reviewed 41e8356b (additive advertising-connect endpoints — overview/ad-options/connect/test/account/disable/enable — appended to the /v1/campaign-sources router in services/api/journeys/campaign/routes.py, orchestrated by new services/api/journeys/campaign/ad_source_links.py). These additions do not touch the Campaign 360 graph/overview path this runbook diagnoses (exploration.py unchanged; sources endpoints never persist probe/sync facts on test), so no body change was required.'}
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 and 336b6e0: structural anchor edges now carry layer null and no weight and are omitted when relationship_layers is requested; campaign list pagination is keyset and filter-bound. Graph truncation limits and node-count diagnosis here are unchanged; no body change.'}
-  - commit: "72488fd56"
-    reason: "Reviewed 72488fd56 (Workstream C): GET /v1/campaigns now calls tenant.require_permission(\"campaign:read\") like the sibling campaign reads; nothing this doc describes changed, so no body change was required."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
-  "services/api/journeys/campaign/routes.py": "sha256:16fd0b7ec283b9e246c38b9cacd4574170ebe36efa1644a7aa20f081f6287e20"
+  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
 ---
 
 # Runbook — Graph Results Disagree With Campaign Totals
