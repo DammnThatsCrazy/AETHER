@@ -75,7 +75,11 @@ Supply only the credential required by the command being used:
 | `aether agents behavior show`, `aether agents decisions show` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `agent:manage` permission |
 | `aether continuations create` | A tenant API key or saved/revocable session with `write` permission and an enabled continuation API |
 | `aether continuations show` | The same credential class with `read` permission and an enabled continuation API |
-| `aether access operations list/show` | No credential; these describe adapter support only |
+| `aether access operations list/show`, `aether access find` | No credential; these describe adapter support only |
+| `aether doctor` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
+| `aether ads sources`, `aether campaigns list` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `campaign:read` permission |
+| `aether campaigns show` | The same credential class with `read` permission; not offered to delegated MCP OAuth |
+| `aether visibility overview/gaps` | The same credential class with `analytics` permission and AI visibility enabled for the workspace |
 | `aether account context`, `aether auth context` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
 | `aether usage summary` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, through `/v1/billing/usage/summary` |
 | `aether auth login` | `AETHER_AUTH0_DOMAIN`, `AETHER_AUTH0_CLIENT_ID`, `AETHER_AUTH0_AUDIENCE` |
@@ -300,6 +304,59 @@ aether governed graph-changes user:t:1 --limit 50 --json
 MCP hosts get `governed_sources`, `governed_connection`, `governed_coverage`,
 `governed_lineage` and `governed_graph_changes` (delegated OAuth included); the
 Node client has `access.governed.{sources,connection,coverage,lineage,graphChanges}`.
+
+## Finding a read and checking readiness
+
+```sh
+aether access find task chain --json   # up to 5 ranked reads, with CLI, MCP tool and input schema
+aether doctor --strict --json          # exit 0 clean, 2 attention, 1 error
+```
+
+`access find` (MCP `access_find`) ranks only the reads this caller is offered,
+locally, without calling the API; a 2–200 character query is required.
+`access_operations_list` pages at most 50 operations per call: pass its
+`next_cursor` back as `cursor`. The cursor is bound to the caller's offered
+list, so it fails if the catalog or caller class changed.
+
+`doctor` (MCP `access_diagnose`) runs `governed.sources` and
+`governed.coverage` once and reduces them to `clean`, `attention` or `error`,
+with counts, findings (`sources_not_healthy:N`, `coverage_surfaces:N`,
+`readiness_blocked:N`, `limitations:N`, `tenant_mismatch`,
+`read_failed:<operation>`) and the read to call next. A failed read or two
+reads reporting different tenants is `error`. The report carries no source IDs
+or tenant ID. Without `--strict` it exits 0 unless the outcome is `error`.
+
+## Ad source, campaign and AI visibility reads
+
+```sh
+aether ads sources --json                                      # campaign:read
+aether campaigns list --status active --limit 50 --json        # campaign:read
+aether campaigns show cmp_123 --slots campaign_identity --json # read
+aether visibility overview --set-id qs_123 --days 28 --json    # analytics
+aether visibility gaps --set-id qs_123 --json                  # analytics
+```
+
+- `ads sources` returns ad sources only, with the account masked to its last
+  four characters (`••••1234`; four or fewer characters are fully masked).
+  Source names, connector IDs, configuration and secret state are never
+  returned; `degraded: true` means the overview could not be read.
+- `campaigns list` pages with `next_cursor`/`has_more` and returns a fixed set
+  of campaign fields (never the tenant or free-form properties).
+- `campaigns show` reads the Campaign 360 frame for `campaign_identity`,
+  `source_classification` and `signal_sources` only. Each slot carries only its
+  own context; conversions, journeys and attribution are not offered.
+- `visibility overview` groups synthetic probe results (`question_sets`,
+  `claims`, `sources_cited`, `agents`: AI engine answers, not real users) apart
+  from `first_party_referrals` and `site_checks`, and labels each in `basis`.
+  Both visibility reads use stored results and never start a probe run; a 404
+  means AI visibility is not enabled for the workspace (or, for `gaps`, the
+  question set does not exist).
+
+MCP hosts get `ads_sources`, `campaigns_list`, `campaigns_show`,
+`visibility_overview` and `visibility_gaps` with an API key or session. A
+delegated MCP OAuth session carries only `read` and is offered none of them:
+they are absent from `access_operations_list`, `access_find` and the tool list,
+and `access_invoke_read` refuses them by name.
 
 ## Agent attribution reads
 

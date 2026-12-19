@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
-  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
+  "services/api/journeys/campaign/routes.py": "sha256:16fd0b7ec283b9e246c38b9cacd4574170ebe36efa1644a7aa20f081f6287e20"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
@@ -57,7 +57,8 @@ All list endpoints support keyset cursor pagination:
 - `cursor` — opaque string returned as `next_cursor` in the previous response
 - Response shape: `{ data: { items: [...], pagination: { limit, next_cursor, has_more } }, status, timestamp }`
 
-`GET /v1/campaigns` pages on the stable key `(created_at, campaign_id)`, so
+`GET /v1/campaigns` requires `campaign:read`, like the other campaign reads, and
+pages on the stable key `(created_at, campaign_id)`, so
 campaigns created in the same instant are neither skipped nor repeated, and
 filters are applied in the query rather than after it. Its `next_cursor` is
 bound to the tenant and the `status` / `channel` filters it was issued for;
