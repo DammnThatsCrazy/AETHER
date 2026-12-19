@@ -4,6 +4,7 @@
     PUT  /v1/observability/agent/origins/account-mappings/{ref}      declare an account mapping (admin)
     GET  /v1/observability/agent/origins/account-mappings            list account mappings (admin)
     GET  /v1/observability/agent/origins/requests/{ref}/explain      one request's graded origin chain (read)
+    GET  /v1/observability/agent/origins/coverage?from=&to=          origin coverage for a window (read)
 
 Observation only (ADR-012): nothing here gates a request.
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Path, Request
+from fastapi import APIRouter, Body, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
@@ -109,3 +110,20 @@ async def explain_request(
     if chain is None:
         raise HTTPException(status_code=404, detail="No origin record matches this request in this workspace.")
     return _ok(chain.to_dict())
+
+
+@router.get("/coverage")
+async def coverage(
+    request: Request,
+    start: str | None = Query(default=None, alias="from", max_length=40),
+    end: str | None = Query(default=None, alias="to", max_length=40),
+) -> dict[str, Any]:
+    from actions.origin.coverage import origin_coverage, parse_window
+
+    require_permission(request, "read")
+    try:
+        frm, to = parse_window(start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _ok(await origin_coverage(active_tenant_id(request), start=frm, end=to,
+                                     caller_is_admin=_is_admin(request)))
