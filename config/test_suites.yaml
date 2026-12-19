@@ -392,6 +392,9 @@ suites:
       [
         "services/api/journeys/campaign",
         "services/api/tests/campaign",
+        "services/api/journeys/measurement/connectors",
+        "services/api/tests/measurement/test_google_meta_adapters.py",
+        "services/api/tests/measurement/test_spend_writer_grain.py",
       ]
     runner:
       [
@@ -399,6 +402,8 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/campaign",
+        "services/api/tests/measurement/test_google_meta_adapters.py",
+        "services/api/tests/measurement/test_spend_writer_grain.py",
         "-v",
         "--tb=short",
       ]
