@@ -36,7 +36,7 @@ register cases T05–T18.
 | 1 | Client observation intake | T10, T11, T12 | ☑ done |
 | 2 | Per-attempt model-call fields | T14, T16 | ☑ done |
 | 3 | `executions explain` reader | T08, T09, T14, T16 | ☑ done |
-| 4 | `devices list` inventory | T05 | ☐ |
+| 4 | `devices list` inventory | T05 | ☑ done |
 | 5 | Routes, permissions and audit | — | ☐ |
 | 6 | Access Kit, MCP and CLI | — | ☐ |
 | 7 | Web explain page | — | ☐ |
@@ -170,18 +170,18 @@ ticks a register case.
 **Interfaces:**
 - Produces: `DeviceInventoryReader.list(tenant_id, principal_id, *, start,
   end, cursor, limit) -> dict` with `devices[]` (`installation_id`,
-  `platform`, `app_kind`, `environment`, `app_version`, `role`,
+  `platform`, `app_kind`, `environment`, `app_version`, `roles`,
   `registered_at`, `last_evidence_at`, `state`, `gaps`), `coverage`
   (`with_evidence`, `eligible`, `ratio` or `null`), `next_cursor`.
 
-- [ ] Write failing tests: two phones for one person both appear; a revoked
+- [x] Write failing tests: two phones for one person both appear; a revoked
   installation is listed as revoked and excluded from `eligible`; evidence
   joins only on exact installation ID; no device name, push token or raw
   identifier is returned; an unknown eligible count gives `ratio: null`.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the tests and the mobile gateway suite.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the tests and the mobile gateway suite.
+- [x] Commit.
 
 ### Task 5: Routes, permissions and audit
 
