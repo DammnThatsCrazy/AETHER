@@ -195,6 +195,64 @@ class AIInvocationObserved(BaseModel):
         return any(getattr(self, dim) is not None for dim in USAGE_DIMENSIONS)
 
 
+ComputeSite = Literal["device", "edge", "cloud", "unknown"]
+COMPUTE_SITES: tuple[str, ...] = ("device", "edge", "cloud", "unknown")
+
+
+class AIInvocationClientObserved(BaseModel):
+    """A client app's own report of a model call (``ai.client.v1``).
+
+    Sent by a phone or browser app with a public credential. It is a client
+    declaration: the server resolves the tenant (from the envelope) and the
+    installation (from the registry), and it never becomes a canonical
+    ``ai_invocation_observed`` fact. No prompt or output content is accepted.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["ai.client.v1"]
+    invocation_id: str = Field(min_length=1, max_length=_MAX_FREE_TEXT)
+    tenant_id: str = Field(min_length=1)
+    installation_id: str = Field(min_length=1, max_length=_MAX_FREE_TEXT)
+    observed_at: str = Field(min_length=1)
+
+    workflow_run_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    task_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    action_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    agent_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    retry_of_invocation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    requested_model: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    provider: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    model: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    served_model_revision: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    compute_site: Optional[ComputeSite] = None
+    routing_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    status: AIInvocationStatus
+    error_code: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    latency_ms: Optional[float] = Field(default=None, ge=0)
+    time_to_first_token_ms: Optional[float] = Field(default=None, ge=0)
+    input_tokens: Optional[float] = Field(default=None, ge=0)
+    output_tokens: Optional[float] = Field(default=None, ge=0)
+    estimated_cost: Optional[Decimal] = Field(default=None, ge=0)
+    currency: Optional[str] = Field(default=None, max_length=16)
+
+    sdk_version: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    app_version: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_prompt_content_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            _scan_banned_keys(data)
+        return data
+
+    @field_serializer("estimated_cost", when_used="json")
+    def _serialize_cost(self, value: Optional[Decimal]) -> Optional[float]:
+        return _serialize_money(value)
+
+
 class AIExecutionFact(AIInvocationObserved):
     """Silver projection ``ai_execution_facts`` — one row per (tenant, invocation).
 

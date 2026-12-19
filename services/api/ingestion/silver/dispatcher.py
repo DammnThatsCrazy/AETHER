@@ -44,6 +44,7 @@ from .projectors import (
     IdentityEvidenceProjector,
     AgentExecutionProjector,
     AIInvocationProjector,
+    AIClientObservationProjector,
     Web3TransactionProjector,
     X402FlowProjector,
     TouchpointProjector,
@@ -92,6 +93,7 @@ _ALL_PROJECTORS: list[BaseProjector] = [
     ServerOperationProjector(),
     AgentExecutionProjector(),
     AIInvocationProjector(),
+    AIClientObservationProjector(),  # client model-call reports (declared grade)
     Web3TransactionProjector(),
     X402FlowProjector(),
     StablecoinProjector(),      # stablecoin economic observation facts

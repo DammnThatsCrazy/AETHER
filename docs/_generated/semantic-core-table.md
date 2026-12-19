@@ -243,6 +243,7 @@ Unbound event types become `observed` facts on an `event` object.
 | sdk | `agentic_account_connected_observed` | `observed` | `agent` | `properties.agent_id`, `properties.agentId`, `properties.id` |
 | sdk | `agentic_account_disconnected_observed` | `observed` | `agent` | `properties.agent_id`, `properties.agentId`, `properties.id` |
 | sdk | `agentic_account_observed` | `observed` | `agent` | `properties.agent_id`, `properties.agentId`, `properties.id` |
+| sdk | `ai_invocation_client_observed` | `observed` | `agent` | `properties.agent_id`, `properties.agentId`, `properties.id` |
 | sdk | `ai_invocation_observed` | `observed` | `agent` | `properties.agent_id`, `properties.agentId`, `properties.id` |
 | sdk | `alias_link_confirmed` | `observed` | `person` | `properties.person_id`, `properties.personId`, `properties.id` |
 | sdk | `alias_link_requested` | `observed` | `person` | `properties.person_id`, `properties.personId`, `properties.id` |

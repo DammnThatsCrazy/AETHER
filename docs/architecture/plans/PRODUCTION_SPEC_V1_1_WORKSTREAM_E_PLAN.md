@@ -32,8 +32,8 @@ register cases T05–T18.
 
 | # | Task | Register | Status |
 |---|------|----------|--------|
-| 0 | Design and plan | — | ☐ awaiting approval |
-| 1 | Client observation intake | T10, T11, T12 | ☐ |
+| 0 | Design and plan | — | ☑ approved |
+| 1 | Client observation intake | T10, T11, T12 | ☑ done |
 | 2 | Per-attempt model-call fields | T14, T16 | ☐ |
 | 3 | `executions explain` reader | T08, T09, T14, T16 | ☐ |
 | 4 | `devices list` inventory | T05 | ☐ |
@@ -97,17 +97,17 @@ ticks a register case.
   `client_observations_for(tenant_id, invocation_ids) -> list[dict]`;
   `link_late_parents(tenant_id) -> int`.
 
-- [ ] Write failing tests: a publishable key cannot send
+- [x] Write failing tests: a publishable key cannot send
   `ai_invocation_observed`; it can send the client type; an identical replay
   is skipped; a changed digest for the same key is quarantined and metered;
   an unknown installation is kept with `installation_state: "unresolved"`;
   a late parent links exactly once on repair.
-- [ ] Run them and watch them fail.
-- [ ] Implement the contract, the guard and the projector; the server resolves
+- [x] Run them and watch them fail.
+- [x] Implement the contract, the guard and the projector; the server resolves
   tenant and installation, never the payload.
-- [ ] Run the tests and the existing ingestion suite; regenerate registries
+- [x] Run the tests and the existing ingestion suite; regenerate registries
   with `make repo-doctor-fix`.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 2: Per-attempt model-call fields (T14, T16)
 

@@ -651,6 +651,18 @@
       "ownedActivityEventTypes": []
     },
     {
+      "name": "AIClientObservationProjector",
+      "table": "ai_client_observations",
+      "activityRole": "no_activity",
+      "eventFamilies": [
+        "agent"
+      ],
+      "eventTypes": [
+        "ai_invocation_client_observed"
+      ],
+      "ownedActivityEventTypes": []
+    },
+    {
       "name": "Web3TransactionProjector",
       "table": "silver_web3_transaction_facts",
       "activityRole": "fact_emitter",
