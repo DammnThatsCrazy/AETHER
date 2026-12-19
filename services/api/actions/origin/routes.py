@@ -3,6 +3,7 @@
     POST /v1/observability/agent/origins/records                     one origin record (write)
     PUT  /v1/observability/agent/origins/account-mappings/{ref}      declare an account mapping (admin)
     GET  /v1/observability/agent/origins/account-mappings            list account mappings (admin)
+    GET  /v1/observability/agent/origins/requests/{ref}/explain      one request's graded origin chain (read)
 
 Observation only (ADR-012): nothing here gates a request.
 """
@@ -86,3 +87,25 @@ async def list_account_mappings(request: Request) -> dict[str, Any]:
     rows = await OriginAccountMappingRepository().list(active_tenant_id(request))
     return _ok({"mappings": [{k: r.get(k) for k in ("mapping_ref", "principal_entity_id", "issuer",
                                                      "external_subject", "declared_at")} for r in rows]})
+
+
+def _is_admin(request: Request) -> bool:
+    tenant = getattr(request.state, "tenant", None)
+    try:
+        return bool(tenant is not None and hasattr(tenant, "has_permission") and tenant.has_permission("admin"))
+    except Exception:  # a permission adapter that raises means "no"
+        return False
+
+
+@router.get("/requests/{request_ref}/explain")
+async def explain_request(
+    request: Request,
+    request_ref: str = Path(min_length=1, max_length=256),
+) -> dict[str, Any]:
+    from actions.origin.resolver import resolve_chain
+
+    require_permission(request, "read")
+    chain = await resolve_chain(active_tenant_id(request), request_ref, caller_is_admin=_is_admin(request))
+    if chain is None:
+        raise HTTPException(status_code=404, detail="No origin record matches this request in this workspace.")
+    return _ok(chain.to_dict())
