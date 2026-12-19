@@ -225,6 +225,11 @@ class ProjectionSection(ProjectionContract):
     #: aggregate, so one incomplete sub-read does not cap a sibling slot whose
     #: own read is complete. Evidence and exact-claim rules still apply.
     slotStates: Optional[dict[str, SectionState]] = None
+    #: Per-slot content for a section several domain slots bind to. A slot
+    #: listed here is composed from its own content instead of the shared
+    #: ``content``, so binding a slot to a shared section never hands it the
+    #: sibling slots' data. Unlisted slots read ``content``.
+    slotContents: Optional[dict[str, Any]] = None
 
 
 class ClaimEnvelope(ProjectionContract):

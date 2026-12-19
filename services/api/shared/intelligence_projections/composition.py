@@ -672,12 +672,18 @@ def _compose_slot_content(
                 reasons.append(f"bound_projection_section_{section_state}")
                 reasons.extend(str(w) for w in (section.warnings or []) if w)
             section_evidence: list[EvidenceRef] = []
-            if section_state == "available" and section.content is not None:
+            # A shared section may carry this slot's own content; then the
+            # slot never sees the sibling slots' share of the section.
+            slot_contents = section.slotContents or {}
+            section_content = (
+                slot_contents[slot_id] if slot_id in slot_contents else section.content
+            )
+            if section_state == "available" and section_content is not None:
                 section_payload = {
                     "projectionId": projection_id,
                     "sectionId": section_id,
                     "state": section_state,
-                    "content": copy.deepcopy(section.content),
+                    "content": copy.deepcopy(section_content),
                     "warnings": list(section.warnings or []),
                 }
                 section_evidence = _collect_evidence_refs(section_payload["content"])

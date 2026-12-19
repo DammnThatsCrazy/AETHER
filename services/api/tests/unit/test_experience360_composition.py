@@ -3181,3 +3181,31 @@ def test_a_slot_state_can_hold_back_an_available_shared_section() -> None:
     slot = frame.slots[0]
     assert slot.state == "degraded"
     assert "bound_projection_section_degraded" in slot.reasonCodes
+
+
+def _state_section_payload(frame) -> dict:
+    sections = frame.slots[0].content["sections"]
+    return next(item for item in sections if item["sectionId"] == "state")["content"]
+
+
+def test_a_shared_section_gives_this_slot_only_its_own_content() -> None:
+    # A section several slots bind to may carry each slot's own content; the
+    # slot is composed from that, never from the siblings' shared content.
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="available",
+        content={"evidenceRefs": [EVIDENCE], "domainContexts": {"sibling": {"value": "sibling-only"}}},
+        slotContents={SLOT_ID: {"evidenceRefs": [EVIDENCE], "domainContexts": {}}},
+    ))
+    slot = frame.slots[0]
+    assert slot.state == "available"
+    assert _state_section_payload(frame)["domainContexts"] == {}
+    assert "sibling-only" not in str(slot.content)
+
+
+def test_a_slot_not_listed_in_slot_contents_reads_the_shared_content() -> None:
+    frame = _slot_state_frame(ProjectionSection(
+        id="state", state="available",
+        content={"evidenceRefs": [EVIDENCE], "shared": True},
+        slotContents={"another_slot": {"shared": False}},
+    ))
+    assert _state_section_payload(frame)["shared"] is True

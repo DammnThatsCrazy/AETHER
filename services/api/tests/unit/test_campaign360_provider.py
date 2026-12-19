@@ -2319,3 +2319,88 @@ async def test_campaign_spend_rows_outside_the_attested_window_keep_spend_partia
     assert spend["coverageAttestation"]["reason"] == "campaign_spend_rows_extend_beyond_attested_window"
     assert spend["coverageAttestation"]["rowsOutsideWindow"] == 1
     assert not any(claim.kind == "campaign_roas" for claim in result.claims)
+
+
+STATE_BOUND_SLOTS = (
+    "campaign_identity", "source_classification", "signal_sources", "touchpoints", "journeys", "performance",
+)
+
+
+@pytest.mark.asyncio
+async def test_shared_state_section_gives_each_slot_only_its_own_context() -> None:
+    source = ConversionCampaign360Source(
+        ConversionRecordRead(
+            {"tenant_id": "tenant-a", "conversion_id": "conversion-1", "conversion_type": "purchase",
+             "occurred_at": "2026-10-05T10:05:00Z", "currency": "USD", "gross_value": "39.00"},
+            available=True,
+        )
+    )
+    result = await Campaign360Provider(source).project(_request(), _context())
+    state = _section(result, "state")
+    # The shared content still serves projection-level readers unchanged.
+    assert "conversions" in state.content["domainContexts"]
+    assert set(state.slotContents) == set(STATE_BOUND_SLOTS)
+    for slot_id in STATE_BOUND_SLOTS:
+        own = state.slotContents[slot_id]
+        assert set(own["domainContexts"]) <= {slot_id}, slot_id
+        assert [slot["id"] for slot in own["slots"]] == [slot_id]
+        assert own["temporalScope"] == state.content["temporalScope"]
+    identity = state.slotContents["campaign_identity"]
+    assert identity["domainContexts"] == {}
+    assert "39.00" not in str(identity)
+    assert set(state.slotContents["source_classification"]["domainContexts"]) == {"source_classification"}
+
+
+@pytest.mark.asyncio
+async def test_shared_evidence_section_keeps_touchpoints_for_the_touchpoint_slot_only() -> None:
+    result = await Campaign360Provider(FakeCampaign360Source()).project(_request(), _context())
+    evidence = _section(result, "evidence")
+    assert "touchpoints" in evidence.content
+    assert "touchpoints" in evidence.slotContents["touchpoints"]
+    for slot_id in ("campaign_identity", "source_classification", "journeys", "attribution", "evidence_trace"):
+        own = evidence.slotContents[slot_id]
+        assert "touchpoints" not in own, slot_id
+        assert own["items"] == [
+            item for item in evidence.content["items"] if slot_id in item["domainSlotIds"]
+        ], slot_id
+    assert evidence.slotContents["evidence_trace"]["items"] == evidence.content["items"]
+
+
+@pytest.mark.asyncio
+async def test_a_frame_for_campaign_identity_alone_carries_no_sibling_slot_data() -> None:
+    from shared.intelligence_projections.composition import compose_experience360_frame
+    from shared.intelligence_projections.contracts import (
+        Experience360FrameRequest,
+        Experience360PolicyDisposition,
+    )
+
+    source = ConversionCampaign360Source(
+        ConversionRecordRead(
+            {"tenant_id": "tenant-a", "conversion_id": "conversion-1", "conversion_type": "purchase",
+             "occurred_at": "2026-10-05T10:05:00Z", "currency": "USD", "gross_value": "39.00"},
+            available=True,
+        )
+    )
+    result = await Campaign360Provider(source).project(_request(), _context())
+    frame = compose_experience360_frame(
+        Experience360FrameRequest(
+            surfaceId="campaign360", tenantId="tenant-a",
+            subject=ProjectionSubject(kind="campaign", id=CAMPAIGN_ID),
+            requestedSlotIds=["campaign_identity"], includeEvidence=True,
+        ),
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        generated_at="2026-10-16T10:02:00Z",
+    )
+    assert [slot.id for slot in frame.slots] == ["campaign_identity"]
+    content = frame.slots[0].content
+    assert content is not None
+    state = next(item for item in content["sections"] if item["sectionId"] == "state")["content"]
+    assert state["domainContexts"] == {}
+    assert [slot["id"] for slot in state["slots"]] == ["campaign_identity"]
+    evidence = next(item for item in content["sections"] if item["sectionId"] == "evidence")["content"]
+    assert "touchpoints" not in evidence
+    assert all("campaign_identity" in item["domainSlotIds"] for item in evidence["items"])
+    text = str(content)
+    for leak in ("39.00", "conversion-1"):
+        assert leak not in text, leak
