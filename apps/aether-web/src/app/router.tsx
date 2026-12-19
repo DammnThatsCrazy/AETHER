@@ -77,6 +77,7 @@ const PropagationPage = lazy(() => import('@aether-app/pages/derivatives').then(
 const VenueOAuthReturnPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.VenueOAuthReturnPage })));
 const AgentAccessPage = lazy(() => import('@aether-app/pages/agent-access').then(m => ({ default: m.AgentAccessPage })));
 const Agent360Page = lazy(() => import('@aether-app/pages/agent360').then(m => ({ default: m.Agent360Page })));
+const ExecutionExplainPage = lazy(() => import('@aether-app/pages/executions').then(m => ({ default: m.ExecutionExplainPage })));
 const InteropPage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropPage })));
 const InteropMessagePage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropMessagePage })));
 const TenantActivationDashboard = lazy(() => import('@aether-app/features/identity/TenantActivationDashboard').then(m => ({ default: m.TenantActivationDashboard })));
@@ -239,6 +240,7 @@ export function AppRouter() {
                 <Route path="/derivatives/oauth/return" element={<PageSuspense><VenueOAuthReturnPage /></PageSuspense>} />
                 <Route path="/agent-access" element={<PageSuspense><AgentAccessPage /></PageSuspense>} />
                 <Route path="/agents/:agentId" element={<PageSuspense><Agent360Page /></PageSuspense>} />
+                <Route path="/executions/:actionId" element={<PageSuspense><ExecutionExplainPage /></PageSuspense>} />
                 <Route path="/interoperability" element={<PageSuspense><InteropPage /></PageSuspense>} />
                 <Route path="/interoperability/messages/:messageId" element={<PageSuspense><InteropMessagePage /></PageSuspense>} />
                 <Route path="*" element={<TenantNotFound />} />

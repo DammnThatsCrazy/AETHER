@@ -39,7 +39,7 @@ register cases T05–T18.
 | 4 | `devices list` inventory | T05 | ☑ done |
 | 5 | Routes, permissions and audit | — | ☑ done |
 | 6 | Access Kit, MCP and CLI | — | ☑ done |
-| 7 | Web explain page | — | ☐ |
+| 7 | Web explain page | — | ☑ done |
 | 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☐ |
 | 9 | Docs, parity fixture and generated sync | — | ☐ |
 | 10 | Whole-branch review, fix pass, disposition, PR | — | ☐ |
@@ -231,13 +231,13 @@ ticks a register case.
   from `apps/aether-web/src/pages/agent360/agent360-page.tsx`
 - Test: `apps/aether-web/src/pages/executions/execution-explain-page.test.tsx`
 
-- [ ] Write failing tests: attempts render in order with their grades; a
+- [x] Write failing tests: attempts render in order with their grades; a
   partial total says so; gaps render; `unavailable` shows a reason, not an
   empty page.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the tests and `tsc`.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the tests and `tsc`.
+- [x] Commit.
 
 ### Task 8: Aether Mobile — receipt, scoped cache, screens (T05, T06)
 
