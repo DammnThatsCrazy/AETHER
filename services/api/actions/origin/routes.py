@@ -1,0 +1,88 @@
+"""Origin attribution routes.
+
+    POST /v1/observability/agent/origins/records                     one origin record (write)
+    PUT  /v1/observability/agent/origins/account-mappings/{ref}      declare an account mapping (admin)
+    GET  /v1/observability/agent/origins/account-mappings            list account mappings (admin)
+
+Observation only (ADR-012): nothing here gates a request.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, HTTPException, Path, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from actions.origin.ingest import OriginConflict, ingest_origin_record
+from actions.origin.repository import OriginAccountMappingRepository, OriginRecordRepository
+from shared.common.common import APIResponse
+from shared.integration_contracts.origin import parse_origin_record
+
+PREFIX = "/v1/observability/agent/origins"
+router = APIRouter(prefix=PREFIX, tags=["Origin Attribution"])
+
+
+def get_correlation_service():
+    from actions.agent_correlation.routes import get_service
+
+    return get_service()
+
+
+def origin_keyring():
+    from actions.agent_correlation.keys import configured_keyring
+
+    return configured_keyring()
+
+
+class AccountMappingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    principal_entity_id: str = Field(min_length=1, max_length=256)
+    issuer: str = Field(min_length=1, max_length=256)
+    external_subject: str = Field(min_length=1, max_length=256)
+
+
+def _ok(data: Any) -> dict[str, Any]:
+    return APIResponse(data=data).to_dict()
+
+
+@router.post("/records", status_code=201)
+async def post_origin_record(request: Request, body: dict = Body(...)) -> dict[str, Any]:
+    require_permission(request, "write")
+    tenant_id = active_tenant_id(request)
+    try:
+        record = parse_origin_record(body)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False)) from exc
+    try:
+        result = await ingest_origin_record(tenant_id, record, service=get_correlation_service(),
+                                            records_repo=OriginRecordRepository(), keyring=origin_keyring())
+    except OriginConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _ok(result)
+
+
+@router.put("/account-mappings/{mapping_ref}")
+async def put_account_mapping(
+    request: Request,
+    req: AccountMappingRequest,
+    mapping_ref: str = Path(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$"),
+) -> dict[str, Any]:
+    require_permission(request, "admin")
+    tenant_id = active_tenant_id(request)
+    actor = getattr(getattr(request.state, "tenant", None), "user_id", None)
+    row = await OriginAccountMappingRepository().put(
+        tenant_id, mapping_ref, principal_entity_id=req.principal_entity_id, issuer=req.issuer,
+        external_subject=req.external_subject, declared_by=str(actor) if actor else None,
+    )
+    return _ok({k: row.get(k) for k in ("mapping_ref", "principal_entity_id", "issuer", "external_subject",
+                                       "declared_by", "declared_at")})
+
+
+@router.get("/account-mappings")
+async def list_account_mappings(request: Request) -> dict[str, Any]:
+    require_permission(request, "admin")
+    rows = await OriginAccountMappingRepository().list(active_tenant_id(request))
+    return _ok({"mappings": [{k: r.get(k) for k in ("mapping_ref", "principal_entity_id", "issuer",
+                                                     "external_subject", "declared_at")} for r in rows]})

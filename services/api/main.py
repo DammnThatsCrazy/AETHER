@@ -1447,6 +1447,8 @@ def create_app() -> FastAPI:
         if settings.agent_correlation.enabled:
             from actions.agent_correlation.routes import router as agent_correlation_router
             app.include_router(agent_correlation_router, tags=["Agent Correlation"])
+            from actions.origin.routes import router as origin_router
+            app.include_router(origin_router)  # /v1/observability/agent/origins/*
         if agentic_flags.external_accounts_enabled:
             from connectors.external_account_observability.routes import router as ext_account_obs_router
             app.include_router(ext_account_obs_router, tags=["External Account Observability"])
