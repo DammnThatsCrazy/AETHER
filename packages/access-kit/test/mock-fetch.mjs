@@ -7,6 +7,17 @@ globalThis.fetch = async (url, init = {}) => {
   if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
     process.stderr.write(`MOCK_FETCH ${init.method ?? 'GET'} ${parsedUrl.pathname}${parsedUrl.search} redirect=${init.redirect} surface=${init.headers?.['x-aether-access-surface'] ?? ''}\n`);
   }
+  if (process.env.ACCESS_KIT_MOCK_GOVERNED
+      && ['/v1/governed-reads/sources', '/v1/governed-reads/coverage'].includes(parsedUrl.pathname)) {
+    const governed = JSON.parse(process.env.ACCESS_KIT_MOCK_GOVERNED);
+    const key = parsedUrl.pathname.endsWith('/sources') ? 'sources' : 'coverage';
+    const status = Number(governed[`${key}_status`] || 200);
+    return new Response(JSON.stringify(status === 200 ? { data: governed[key] } : { detail: 'SECRET-DETAIL tenant-private' }), {
+      status,
+      headers: { 'content-type': 'application/json', 'x-request-id': `cli-${key}-id` },
+    });
+  }
+
   if (parsedUrl.pathname === '/v1/experience360/frames') {
     if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
       process.stderr.write(`MOCK_BODY ${init.body}\n`);

@@ -55,6 +55,7 @@ export const AGENT_CATALOG = {
       "id": "api_key",
       "description": "Tenant API key or human session bearer. Reads, continuations and agent behavior reads (agent:manage is checked by the API).",
       "tools": [
+        "access_diagnose",
         "access_find",
         "access_invoke_read",
         "access_operations_list",
@@ -99,6 +100,7 @@ export const AGENT_CATALOG = {
       "id": "api_key_with_intake",
       "description": "As api_key, plus a site-bound publishable intake key in X-Aether-Observe-Key and X-Aether-Site-Id, which adds the observe tool.",
       "tools": [
+        "access_diagnose",
         "access_find",
         "access_invoke_read",
         "access_operations_list",
@@ -144,6 +146,7 @@ export const AGENT_CATALOG = {
       "id": "delegated_oauth",
       "description": "Delegated OAuth token for the MCP resource with the access_kit:read scope. Named read routes only; no continuations, agent behavior or observe.",
       "tools": [
+        "access_diagnose",
         "access_find",
         "access_invoke_read",
         "access_operations_list",
@@ -175,6 +178,19 @@ export const AGENT_CATALOG = {
     }
   ],
   "tools": [
+    {
+      "name": "access_diagnose",
+      "title": "Diagnose Access Kit readiness",
+      "description": "Run the governed source-health and coverage reads once and reduce them to an outcome (clean, attention or error), counts, findings and the read to call next. Carries no source IDs or tenant ID; both reads are authorized by the API as usual.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
     {
       "name": "access_find",
       "title": "Find the Access Kit read for a question",

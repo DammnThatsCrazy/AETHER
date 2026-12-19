@@ -241,6 +241,26 @@ export function findAccessOperations(
   input: { query: string; limit?: number },
   env?: Record<string, string | undefined>,
 ): { query: string; results: AccessFindResult[] };
+export interface AccessDiagnosis {
+  outcome: 'clean' | 'attention' | 'error';
+  checks: Array<{
+    operation_id: 'governed.sources' | 'governed.coverage';
+    request_id: string | null;
+    generated_at: string | null;
+    state: string;
+    counts: Record<string, number> | null;
+    status?: number;
+    code?: string;
+  }>;
+  /** e.g. sources_not_healthy:2, coverage_surfaces:1, tenant_mismatch, read_failed:governed.sources */
+  findings: string[];
+  /** Operation IDs to call next for detail. */
+  follow_up: string[];
+}
+/** Run the governed source-health and coverage reads and reduce them to an outcome; no IDs are returned. */
+export function diagnoseAccess(env?: Record<string, string | undefined>): Promise<AccessDiagnosis>;
+/** Strict exit code for an outcome: clean 0, attention 2, error 1. */
+export function strictExitCode(outcome: AccessDiagnosis['outcome']): 0 | 1 | 2;
 /** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */
 export function pageOfferedOperations(
   input?: { limit?: number; cursor?: string },

@@ -17,6 +17,7 @@ import {
   listAccessOperations,
 } from '../src/access-operations.mjs';
 import { findAccessOperations } from '../src/access-find.mjs';
+import { diagnoseAccess, strictExitCode } from '../src/access-diagnose.mjs';
 import { createContinuation, getContinuation } from '../src/continuation.mjs';
 
 const HELP = `Aether Access Kit — agent access inventory and canonical intake
@@ -59,6 +60,7 @@ Usage:
   aether communications run RUN_ID [--limit N] [--json]
   aether communications analysis [--json]
   aether communications interpretations [--method METHOD] [--review-state STATE] [--limit N] [--json]
+  aether doctor [--strict] [--json]
   aether access find QUERY... [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
@@ -106,7 +108,7 @@ function parseArgs(args) {
       parsed.json = true;
       continue;
     }
-    if (arg === '--no-browser' || arg === '--no-evidence') {
+    if (arg === '--no-browser' || arg === '--no-evidence' || arg === '--strict') {
       parsed.options[arg.slice(2)] = true;
       continue;
     }
@@ -269,6 +271,7 @@ async function main() {
     || area === 'attribution'
     || area === 'origins'
     || area === 'communications'
+    || area === 'doctor'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -331,6 +334,28 @@ async function main() {
       process.stdout.write('Removed the local session from the OS credential store.\n');
       process.stdout.write(`Request: ${result.requestId}\n`);
     }
+    return;
+  }
+
+  if (area === 'doctor') {
+    if (positionals.length !== 1 || Object.keys(options).some((key) => key !== 'strict')) {
+      throw new Error(`Unexpected arguments for doctor.\n\n${HELP}`);
+    }
+    const report = await diagnoseAccess(process.env);
+    if (json) writeJson(report);
+    else {
+      process.stdout.write(`Access doctor: ${report.outcome}\n`);
+      for (const check of report.checks) {
+        process.stdout.write(`- ${check.operation_id}: ${terminalText(check.state)}`
+          + `${check.request_id ? ` (request ${terminalText(check.request_id)})` : ''}\n`);
+      }
+      for (const finding of report.findings) process.stdout.write(`  finding: ${terminalText(finding)}\n`);
+      for (const next of report.follow_up) process.stdout.write(`  next: ${terminalText(next)}\n`);
+    }
+    if (report.outcome === 'error') {
+      process.stderr.write(`Access doctor error: ${report.findings.join(', ')}\n`);
+    }
+    process.exitCode = options.strict ? strictExitCode(report.outcome) : (report.outcome === 'error' ? 1 : 0);
     return;
   }
 

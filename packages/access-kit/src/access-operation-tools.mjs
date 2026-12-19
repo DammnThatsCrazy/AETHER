@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
 
 import { AccessApiError } from './api.mjs';
+import { diagnoseAccess } from './access-diagnose.mjs';
 import {
   accessFindInput,
   accessOperationsPageInput,
@@ -95,6 +96,31 @@ export function registerAccessOperationTools(server, env = process.env) {
         return errorResult(new AccessApiError(error.message, { code: 'ACCESS_KIT_INVALID_CURSOR' }));
       }
     },
+  );
+
+  server.registerTool(
+    'access_diagnose',
+    {
+      title: 'Diagnose Access Kit readiness',
+      description: 'Run the governed source-health and coverage reads once and reduce them to an outcome (clean, attention or error), counts, findings and the read to call next. Carries no source IDs or tenant ID; both reads are authorized by the API as usual.',
+      inputSchema: z.object({}).strict(),
+      outputSchema: z.object({
+        outcome: z.enum(['clean', 'attention', 'error']),
+        checks: z.array(z.object({
+          operation_id: z.string(),
+          request_id: z.string().nullable(),
+          generated_at: z.string().nullable(),
+          state: z.string(),
+          counts: z.record(z.string(), z.number().int()).nullable(),
+          status: z.number().int().optional(),
+          code: z.string().optional(),
+        })).max(2),
+        findings: z.array(z.string()).max(20),
+        follow_up: z.array(z.string()).max(5),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async () => toolResult(await diagnoseAccess(env)),
   );
 
   server.registerTool(
