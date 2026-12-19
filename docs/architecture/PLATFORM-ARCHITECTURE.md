@@ -54,6 +54,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 20
 toc_depth: 3
 reviewed_source_commits:
+  - commit: "0e09afd2e"
+    reason: "Reviewed 0e09afd2e (Codex findings on origin attribution): middleware.py only re-keys the origins.explain.read capability to the slash-tolerant {request_ref:path} route template; the capability, its class and who may call it are unchanged, so no body change was required."
   - commit: "d1173be9"
     reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. Architecture statements are unchanged."
   - commit: "5bfb9394"
@@ -112,7 +114,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
-  "services/api/middleware/middleware.py": "sha256:8096ce1c83336453e6bf6d14a03e512bd4daa84221d0bcb98cba2d090622f1be"
+  "services/api/middleware/middleware.py": "sha256:faba8e08501e947e186de86e4cc5a1f1190d672e64e709c3d69477522560144c"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
