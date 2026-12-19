@@ -8,13 +8,13 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/journeys/measurement/connectors/google_ads.py, services/api/journeys/measurement/connectors/meta_ads.py, services/api/journeys/measurement/connectors/tiktok_ads.py, services/api/journeys/measurement/connectors/linkedin_ads.py, services/api/journeys/measurement/connectors/x_ads.py, services/api/journeys/measurement/connectors/reddit_ads.py, services/api/journeys/measurement/connectors/microsoft_ads.py]
 source_hashes:
-  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:a7b5bb4f76b7c56595628cbe4f5506d9be1c65b0d94029730929a5a58886d828"
-  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:bd26e81b9fc9c28f1ce3804062288c2f75fffc0ff3c35d6e45721da14c0b51cf"
-  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:ef5a499a650525b41aa1d3dd1b9fc1ab8f7ad8474b1242d8b397809402a90d92"
-  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:084ca9ab163b4f753bde4e04d7ec5a895326f8963ebfa2a181b2c27801753637"
-  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:98a3d148c6279aa9f31a38bd38bb0630ad4622b9d256593547be8a9edce22178"
-  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:ef8caadfd68347e4a87ea17743b4f24bafaf5a8af08c560b0009d43794dd9525"
-  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:e9f57f315d78493ecf6f54f6d445d80c6d53bed35afc3808861ffa0b1d852e21"
+  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:85a0b7247221b2797025e34ebad66a93ac872392d9e72dd70082f4c1c8460f35"
+  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:7f7944e5eba8286cbbf0b02ff2a36fcab168c5db598d11f27cde63d8ac673086"
+  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:a0d1a668ae6460edae12323e4895d0fd2a1997a566caedcb259dfe9acfb5c949"
+  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:523810792edba79d02e096421ba9135e706a48eca01cbfd275902a53a8b23b34"
+  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:165b8c28b6d69b56496c1fef36663d64d05eef7ac22f9b1283d1ee0230e5c052"
+  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:2d8617466f163b2b09d3ed1f7ceba9c4c6ee067558651591f37b334547d7bb04"
+  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:bdf0ab3450fc7e69765121a4afe639b087b43b93dd11b26f74cb3021ea348091"
 ---
 
 # Campaign Source Connectors
