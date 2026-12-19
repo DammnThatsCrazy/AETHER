@@ -15,10 +15,10 @@ reviewed_source_commits:
     reason: "Reviewed the iOS sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:144911561846e1d0fd6c52e47217cb53fe8f63ae2daac4e5f2c390a25cada0d3"
+  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:cff5be6d610c496327bdb4ef94d7a40105f6b172057d37a999d634a1ad5d55eb"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
-  "packages/shared/events.ts": "sha256:9a1838ed3fd0737a6c0ef3453f78263b309c3a208c9600aa5893056efccfa28d"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
 ---
 
 # Aether iOS SDK v0.1.0-alpha.0 — Integration Guide
@@ -573,6 +573,8 @@ events are not publicly SDK-emittable under the current registry contract.
 
 Separately, the 37 agent behavior taxonomy types added for agent behavioral intelligence (objectives, decisions, candidates, authorization, tool retry/switch, execution, quotes and transactions, information and memory references) are `sdkEmitable` for the server agent SDK. Ingestion accepts them, and `agent_subagent_spawned`, only with a validated deployment context; see the [external agent telemetry plane](source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md).
 
+One further event is `sdkEmitable` for client apps: `ai_invocation_client_observed`, a client app's report of one model call (requested and served model, where it ran, status, tokens and an estimated cost, with no prompt or completion content). It is stored apart from server model-call facts, in `ai_client_observations`, is always graded `declared`, and never becomes a server fact; a report whose server fact arrives later is linked to it, not merged. See the [execution explain API](api/EXECUTION_EXPLAIN_API.md).
+
 ## x402 Lifecycle Emitters
 
 ```swift
@@ -615,7 +617,7 @@ Emit using `Aether.shared.track()` with `campaignId`, `ruleId`, and `rewardIdemp
 
 ## Agentic Observability Event Types
 
-47 event types are present in SDK-facing type or wrapper surfaces for passive observation of external agentic activity. Consent-map registration controls consent handling, not public ingestion eligibility; only the seven agent events listed under the lifecycle emitters are `sdkEmitable` for public SDK use; the agent behavior taxonomy types are `sdkEmitable` only for server agent SDKs with a validated deployment context. The source registry's acceptance boundary and trust classes govern `POST /v1/batch`; wrapper exposure alone does not.
+47 event types are present in SDK-facing type or wrapper surfaces for passive observation of external agentic activity. Consent-map registration controls consent handling, not public ingestion eligibility; only the seven agent events listed under the lifecycle emitters (and the client model-call report `ai_invocation_client_observed`) are `sdkEmitable` for public SDK use; the agent behavior taxonomy types are `sdkEmitable` only for server agent SDKs with a validated deployment context. The source registry's acceptance boundary and trust classes govern `POST /v1/batch`; wrapper exposure alone does not.
 
 **Consent purpose:** `"agent"` for agentic observation events and `"commerce"` for x402 protocol observation events, with five exceptions: the Robinhood-style trading-state observations `agent_trade_order_observed`, `agent_trade_fill_observed`, `agent_position_observed`, `agent_portfolio_snapshot_observed`, and `agent_performance_snapshot_observed` are consent-gated on the explicit opt-in purpose `financial_activity` (grant it via `grantConsent(categories: ["financial_activity"])`; it is never included in `grantAll()`).
 

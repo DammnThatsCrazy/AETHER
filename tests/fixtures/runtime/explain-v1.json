@@ -1,0 +1,137 @@
+{
+  "action": {
+    "action_id": "exec-1",
+    "ended_at": "2026-12-01T10:01:00+00:00",
+    "grade": "observed",
+    "started_at": "2026-12-01T09:59:00+00:00",
+    "status": "completed",
+    "workflow_run_id": "run-1"
+  },
+  "agent": {
+    "agent_id": "agent-1",
+    "creator": {
+      "grade": "declared",
+      "id": "user-2"
+    },
+    "instances": [],
+    "operator": {
+      "grade": "observed",
+      "id": "user-7"
+    },
+    "owner": {
+      "grade": "declared",
+      "id": "org-1"
+    },
+    "parent": {
+      "grade": "observed",
+      "id": "user-7"
+    }
+  },
+  "attempts": [
+    {
+      "client_report": "unmatched",
+      "compute_site": "device",
+      "cost": null,
+      "currency": null,
+      "executing_installation": {
+        "app_kind": "aether-mobile",
+        "environment": "production",
+        "grade": "observed",
+        "installation_id": "inst-phone",
+        "platform": "ios",
+        "state": "registered"
+      },
+      "grades": {
+        "compute_site": "declared",
+        "cost": "unavailable",
+        "model": "declared",
+        "model_version": "unavailable",
+        "provider": "declared",
+        "requested_model": "declared",
+        "routing_reason": "unavailable",
+        "status": "declared"
+      },
+      "invocation_id": "inv-local",
+      "model": "on-device",
+      "model_version": null,
+      "observed_at": "2026-12-01T10:00:00+00:00",
+      "provider": "apple",
+      "requested_model": "fast",
+      "retry_of_invocation_id": null,
+      "routing_reason": null,
+      "status": "timeout"
+    },
+    {
+      "client_report": "none",
+      "compute_site": "cloud",
+      "cost": "0.012",
+      "currency": "USD",
+      "executing_installation": null,
+      "grades": {
+        "compute_site": "observed",
+        "cost": "observed",
+        "model": "observed",
+        "model_version": "observed",
+        "provider": "observed",
+        "requested_model": "observed",
+        "routing_reason": "observed",
+        "status": "observed"
+      },
+      "invocation_id": "inv-cloud",
+      "model": "gpt-x",
+      "model_version": "2026-11-01",
+      "observed_at": "2026-12-01T10:00:05+00:00",
+      "provider": "openai",
+      "requested_model": "fast",
+      "retry_of_invocation_id": "inv-local",
+      "routing_reason": "local_timeout",
+      "status": "success"
+    }
+  ],
+  "cost_total": null,
+  "gaps": [],
+  "grant": {
+    "delegation_id": "del-1",
+    "ends_at": null,
+    "grade": "observed",
+    "grantee_entity_id": "agent-1",
+    "grantor_entity_id": "user-7",
+    "scope": "orders:write",
+    "starts_at": "2026-11-01T00:00:00+00:00",
+    "state": "not_revoked"
+  },
+  "known_cost_by_currency": {
+    "USD": "0.012"
+  },
+  "outcome": {
+    "grade": "unavailable",
+    "outcome_ids": []
+  },
+  "reason": null,
+  "request_origin": {
+    "grade": "observed",
+    "installation": {
+      "app_kind": "aether-mobile",
+      "environment": "production",
+      "grade": "observed",
+      "installation_id": "inst-phone",
+      "platform": "ios",
+      "state": "registered"
+    },
+    "principal_id": "user-7",
+    "triggered_by_event_id": "evt-1"
+  },
+  "snapshot": {
+    "read_at": "2026-12-02T00:00:00+00:00",
+    "sources": {
+      "agent_config": "read",
+      "client_reports": "read",
+      "delegation": "read",
+      "execution": "read",
+      "installations": "read",
+      "model_calls": "read"
+    }
+  },
+  "state": "complete",
+  "total_state": "partial"
+}

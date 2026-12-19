@@ -156,3 +156,13 @@ test('cli: aether devices list', () => {
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /Usage: aether devices/);
 });
+
+test('parity: the shared T14 fixture passes through with only a deep link added', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/runtime/explain-v1.json', import.meta.url), 'utf8'));
+  installFetch(t, fixture);
+  const result = await invokeAccessOperation('executions.explain', { action_id: 'exec-1', run: 'run-1' }, env);
+  assert.deepEqual(result.data, { ...fixture, deep_link: '/executions/exec-1?run=run-1' });
+  assert.equal(result.data.total_state, 'partial');
+  assert.equal(result.data.cost_total, null);
+});

@@ -400,6 +400,25 @@ candidate field as confirmed. Every allowed call returns an
 CLI JSON, MCP and Node results, that your application can attach to the origin
 record it posts. Recording origins is not offered through the kit.
 
+## Runtime reads
+
+Explain one action in one run, or list your own devices:
+
+```sh
+aether executions explain exec_0123 --run run_0456 --json
+aether devices list --start 2026-12-01T00:00:00Z --end 2026-12-08T00:00:00Z --json   # default: last seven days
+```
+
+MCP hosts get `execution_explain` and `devices_list` (delegated OAuth included);
+the Node client has `access.executions.explain(id, { run })` and
+`access.devices.list(input)`. Every explain field is graded `observed` (server
+fact), `declared` (a client report or configuration) or `unavailable`; report it
+as such. `cost_total` is `null` unless every attempt has an observed cost in one
+currency: read `total_state` and `known_cost_by_currency` instead of adding up
+attempts yourself. Devices never include device names or push tokens. Both
+results drop tenant identifiers and add a `deep_link` into the web app. See
+[EXECUTION_EXPLAIN_API](../../docs/reference/api/EXECUTION_EXPLAIN_API.md).
+
 ## Agent communication reads
 
 A model you bring can read what your agents said to each other as metadata:

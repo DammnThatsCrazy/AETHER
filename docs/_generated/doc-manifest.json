@@ -10047,6 +10047,22 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/reference/api/EXECUTION_EXPLAIN_API.md",
+      "title": "Execution Explain and Devices API Reference",
+      "slug": "api/execution-explain",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "dev-senior",
+        "dev-junior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/reference/api/FLOW-TRACE.md",
       "title": "Flow Trace API Reference",
       "slug": "api/flow-trace",

@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:5642d1391f907c2e8a5a6c3b0a418de2ec1f406cd3abef61a43272cb118f4b24"
+  "apps/aether-web/": "sha256:25ba5aee81a33b136927310236630533d02f0ee7bd41b5037ec3e8a750892ea7"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -95,6 +95,11 @@ The Agent 360 work evidence panel and the run's work evidence section
 server's state, verdicts, tally and accepted share as returned. The client
 computes no rates and treats an unreviewed attempt as unreviewed, not rejected.
 Nothing is read while `work_evidence_enabled` is off.
+
+The execution explain page (`features/executions/`) reads
+`/v1/executions/{id}/explain?run=` and shows each value with the grade the
+server sent. The client sums nothing: the total is the server's `cost_total`,
+or the server's `total_state` and known part when that is `null`.
 
 Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and

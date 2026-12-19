@@ -13,6 +13,7 @@ estimated_read_minutes: 10
 toc_depth: 3
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agent detection and classification are unchanged; this document needs no other change.'}
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector for ai_invocation_client_observed only (client model-call reports into ai_client_observations); agent detection, its signals and reliability rules are unchanged.'}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
   "config/release/feature_flags/staging.yaml": "sha256:dff9377b52d3d162a3761262cfbaf69b1b0f24f5f0aaf29a6ac3ab2f3455d988"
@@ -39,7 +40,7 @@ source_hashes:
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"
   "services/api/ingestion/device_integrity/tokens.py": "sha256:cbe855db578486a6a1c156d5ab8d47a8ebf37b4798dda3f89aae918de6124cd7"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:b0449b2889d17dec32d1299a47a14080733b5f424b6ba78153b5836ffc1f4403"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
   "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:a9189c9e2c5f877b472701b4926bf1473c8357ef4592c40f6cc7c81796d0163e"

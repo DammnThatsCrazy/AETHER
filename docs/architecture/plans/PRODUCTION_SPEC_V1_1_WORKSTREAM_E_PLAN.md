@@ -41,7 +41,7 @@ register cases T05–T18.
 | 6 | Access Kit, MCP and CLI | — | ☑ done |
 | 7 | Web explain page | — | ☑ done |
 | 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☑ done |
-| 9 | Docs, parity fixture and generated sync | — | ☐ |
+| 9 | Docs, parity fixture and generated sync | — | ☑ done |
 | 10 | Whole-branch review, fix pass, disposition, PR | — | ☐ |
 
 Live evidence for T05–T18 stays **Unverified** in the register; nothing here
@@ -271,12 +271,12 @@ ticks a register case.
   `docs/reference/api/EXECUTION_EXPLAIN_API.md`
 - Generated: `make repo-doctor-fix`, `make docs-generate-changed`
 
-- [ ] One fixture checked by the API, Access Kit, web and mobile tests.
-- [ ] Update source-linked docs against their sources; refresh only reviewed
+- [x] One fixture checked by the API, Access Kit, web and mobile tests.
+- [x] Update source-linked docs against their sources; refresh only reviewed
   hashes.
-- [ ] `make docs-check` passes; `python scripts/docs_drift.py --strict` shows
+- [x] `make docs-check` passes; `python scripts/docs_drift.py --strict` shows
   no new stale doc.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 10: Review and finish
 

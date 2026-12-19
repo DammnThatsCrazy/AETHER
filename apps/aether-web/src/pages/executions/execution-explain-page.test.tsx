@@ -113,6 +113,23 @@ describe("ExecutionExplainPage", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/could not be read/i);
   });
 
+  it("says no model calls were recorded when an action has none", () => {
+    const empty = { ...T14, state: "complete", reason: null, attempts: [], total_state: "no_attempts", known_cost_by_currency: {}, gaps: [] };
+    state.result = { data: empty, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    expect(screen.queryAllByTestId("explain-attempt")).toHaveLength(0);
+    expect(screen.getByText("No model calls are recorded for this action.")).toBeTruthy();
+    expect(screen.getByTestId("explain-total").textContent).toMatch(/No model calls recorded\./);
+  });
+
+  it("shows a loading state while the read is in flight", () => {
+    state.result = { data: undefined, isLoading: true, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    expect(screen.queryAllByTestId("explain-attempt")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
   it("asks for a run when none is given", () => {
     state.result = { data: undefined, isLoading: false, error: null };
     renderAt("/executions/exec-1");

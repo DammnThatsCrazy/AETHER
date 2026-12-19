@@ -170,6 +170,15 @@ NON_SURFACE: dict[str, str] = {
         "authorized agentic-observability surface until a matching resolver and "
         "byte-parity proof exist"
     ),
+    "/executions/:actionId": (
+        "Execution explain (Workstream E) assembles one agent action from the "
+        "agent_execution, ai_invocation and ai_client_observations stores plus "
+        "installation, agent config and delegation records; that composite "
+        "evidence is not projected into the tenant graph and has no tenant-mirror "
+        "store reader, so it is not a byte-parity Tenant Mirror surface (same "
+        "class as /agents/:agentId). Operators read it through the same "
+        "read-permission API, which is capability-audited as executions.explain.read"
+    ),
 }
 
 MANIFEST_COMMENT = (

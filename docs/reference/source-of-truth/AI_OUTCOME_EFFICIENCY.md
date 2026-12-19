@@ -72,6 +72,19 @@ fields are rejected at validation; `contains_prompt_content` /
   `(tenant_id, invocation_id)` — duplicate with matching
   `provenance.raw_event_hash` reuses the record; a different hash is
   rejected and audited.
+- Per-attempt runtime fields (Workstream E, all optional): `requested_model`
+  (what was asked for, beside the served `model` and `model_version`),
+  `compute_site` (`device`, `edge`, `cloud`, `unknown`),
+  `executing_installation_id`, `request_installation_id`,
+  `retry_of_invocation_id` (the attempt this one retries) and
+  `routing_reason`. `GET /v1/executions/{id}/explain?run=` orders attempts by
+  the retry chain; see [EXECUTION_EXPLAIN_API](../api/EXECUTION_EXPLAIN_API.md).
+- Client reports: `ai_invocation_client_observed` (schema `ai.client.v1`) is a
+  client app's report of one model call. Its projector
+  (`ai_client_observation_projector.py`) writes `ai_client_observations`,
+  never `ai_execution_facts`; reports are always graded `declared`, share the
+  `AETHER_AI_EXECUTION_FACTS_ENABLED` switch, and are linked (not merged) when
+  their server fact arrives.
 
 ## Pricing and cost accounting
 
