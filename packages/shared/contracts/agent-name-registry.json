@@ -1,0 +1,190 @@
+{
+  "schemaVersion": "1.0.0",
+  "contractVersion": "1.0.0",
+  "mappingVersion": 1,
+  "description": "Versioned agent name registry. Maps a reported client name, user agent or authenticated OAuth client ID to provider, product and surface, separately. Matching is exact or by contiguous normalized tokens, never raw substrings. A vendor-only label names the provider only; a relay names nothing. Retired entries stay so older mapping versions can be replayed; bump mappingVersion on every entry change. Generated artifacts: services/api/shared/agents/generated_name_registry.py, packages/shared/agent-name-registry.ts, docs/_generated/agent-name-registry-table.md (via scripts/generate_platform_contracts.py).",
+  "entries": [
+    {
+      "id": "anthropic-claude",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "claude"
+      },
+      "provider": "anthropic",
+      "product": "claude",
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "anthropic-claude-desktop",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "claude desktop"
+      },
+      "provider": "anthropic",
+      "product": "claude",
+      "surface": "desktop",
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "anthropic-claude-code",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "claude code"
+      },
+      "provider": "anthropic",
+      "product": "claude_code",
+      "surface": "cli",
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "anthropic-vendor",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "anthropic"
+      },
+      "provider": "anthropic",
+      "product": null,
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "openai-chatgpt",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "chatgpt"
+      },
+      "provider": "openai",
+      "product": "chatgpt",
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "openai-vendor",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "openai"
+      },
+      "provider": "openai",
+      "product": null,
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "openai-codex",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "codex"
+      },
+      "provider": "openai",
+      "product": "codex",
+      "surface": "cli",
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "google-gemini",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "gemini"
+      },
+      "provider": "google",
+      "product": "gemini",
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "microsoft-copilot",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "copilot"
+      },
+      "provider": "microsoft",
+      "product": "copilot",
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "anysphere-cursor",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "cursor"
+      },
+      "provider": "anysphere",
+      "product": "cursor",
+      "surface": "ide",
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "perplexity",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "perplexity"
+      },
+      "provider": "perplexity",
+      "product": "perplexity",
+      "surface": null,
+      "relay": false,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "relay-openrouter",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "openrouter"
+      },
+      "provider": null,
+      "product": null,
+      "surface": null,
+      "relay": true,
+      "since": 1,
+      "retired": null
+    },
+    {
+      "id": "relay-litellm",
+      "match": {
+        "field": "client_name",
+        "kind": "token",
+        "value": "litellm"
+      },
+      "provider": null,
+      "product": null,
+      "surface": null,
+      "relay": true,
+      "since": 1,
+      "retired": null
+    }
+  ]
+}
