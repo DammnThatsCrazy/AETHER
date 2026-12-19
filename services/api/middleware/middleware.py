@@ -107,6 +107,11 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/campaigns"): "campaigns.list",
     ("GET", "/v1/ai-visibility/overview"): "visibility.overview.read",
     ("GET", "/v1/ai-visibility/gaps"): "visibility.gaps.read",
+    # Workstream E runtime reads: one action's graded runtime story and the
+    # caller's own installations. Both need only ``read``, so delegated
+    # sessions reach them through the read allowlist.
+    ("GET", "/v1/executions/{action_id}/explain"): "executions.explain.read",
+    ("GET", "/v1/devices"): "devices.list.read",
 }
 # Capabilities whose owning route needs more than ``read``. A delegated MCP
 # OAuth token carries only ``read``, so these routes are never accepted for it:

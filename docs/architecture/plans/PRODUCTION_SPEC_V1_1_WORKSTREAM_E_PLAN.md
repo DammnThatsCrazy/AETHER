@@ -37,7 +37,7 @@ register cases T05–T18.
 | 2 | Per-attempt model-call fields | T14, T16 | ☑ done |
 | 3 | `executions explain` reader | T08, T09, T14, T16 | ☑ done |
 | 4 | `devices list` inventory | T05 | ☑ done |
-| 5 | Routes, permissions and audit | — | ☐ |
+| 5 | Routes, permissions and audit | — | ☑ done |
 | 6 | Access Kit, MCP and CLI | — | ☐ |
 | 7 | Web explain page | — | ☐ |
 | 8 | Aether Mobile: receipt, scoped cache, screens | T05, T06 | ☐ |
@@ -193,13 +193,13 @@ ticks a register case.
 - Test: `services/api/tests/agent/test_execution_explain_routes.py` (owned by
   the agent suite in `config/test_suites.yaml`)
 
-- [ ] Write failing tests: both routes need `agent:read`; delegated sessions
+- [x] Write failing tests: both routes need `read` (no `agent:read` permission exists); delegated sessions
   follow the existing read allowlist; reads are audited as reads; 404 for a
   foreign action; 400 for a missing `run`.
-- [ ] Run them and watch them fail.
-- [ ] Implement.
-- [ ] Run the tests and the middleware policy suite.
-- [ ] Commit.
+- [x] Run them and watch them fail.
+- [x] Implement.
+- [x] Run the tests and the middleware policy suite.
+- [x] Commit.
 
 ### Task 6: Access Kit, MCP and CLI
 
