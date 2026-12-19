@@ -18,6 +18,10 @@ stateless MCP HTTP service for bounded customer operations:
 - Read agent ↔ agent communication metadata (WO-15): observed messages, one
   message's detail, an agent's contacts, a run's sequence, the latest structural
   analysis and its interpretations. Never a message body.
+- Explain why a campaign got credit for a conversion: the credited
+  conversions, one conversion's credits, money, agent proof and gaps, the
+  layered attribution graph, and spend/ROAS coverage, through the same reader
+  the Campaign 360 page uses.
 - Read a minimal tenant account context through the existing `/v1/me` route.
 - Read the non-billable Access Kit interaction count through the existing
   billing usage authority.
@@ -399,6 +403,33 @@ candidate field as confirmed. Every allowed call returns an
 `X-Aether-Origin-Receipt` header, passed on as `interaction.origin_receipt` in
 CLI JSON, MCP and Node results, that your application can attach to the origin
 record it posts. Recording origins is not offered through the kit.
+
+## Campaign attribution reads
+
+Ask why a campaign was credited, with the same numbers the Campaign 360 page
+shows:
+
+```sh
+aether attribution conversions CAMPAIGN_ID --start 2026-10-01 --end 2026-10-31 --json
+aether attribution explain CAMPAIGN_ID CONVERSION_ID --json
+aether attribution graph CAMPAIGN_ID --conversion CONVERSION_ID --layers H2A,A2A --json
+aether attribution coverage CAMPAIGN_ID --model linear --json
+```
+
+MCP hosts get `attribution_conversions`, `attribution_explain_conversion`,
+`attribution_campaign_graph` and `attribution_coverage`; Node callers reach the
+same operations through `invokeAccessOperation`. All four need
+`campaign:read` and are not offered to delegated OAuth sessions. `explain`
+lists every credit on the conversion's active run, marks this campaign's
+rows, and reports agent proof as `proven`, `not_proven` or `unavailable`; a
+task principal is `declared`, never proof. `coverage` withholds ROAS (`null`
+with a reason) when spend coverage is incomplete or models disagree, never
+zero. Responses drop tenant IDs and add a `deep_link` into the Campaign 360
+drill-down (carrying the requested `attribution_model`, `start` and `end`, so
+the page opens on the same read) or the graph overlay. List and graph cursors are bound to the
+filters they were minted with: reuse one with other filters and it is refused
+(`ATTRIBUTION_CURSOR_DENIED`); if the data changed, start again
+(`ATTRIBUTION_CURSOR_STALE`). Nothing here starts an attribution run.
 
 ## Agent communication reads
 

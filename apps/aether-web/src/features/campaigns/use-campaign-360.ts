@@ -66,3 +66,20 @@ export function useCampaign360Attribution(campaignId: string, params?: { model?:
     [campaignId, params?.model, params?.start_date, params?.end_date],
   );
 }
+
+export function useAttributedConversions(campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; limit?: number; cursor?: string }) {
+  return useQuery<AnyRecord>(
+    () => (api.campaigns.attributedConversions(campaignId, params) as Promise<AnyRecord>),
+    [campaignId, params?.model, params?.start_date, params?.end_date, params?.limit, params?.cursor],
+  );
+}
+
+/** Explains one conversion; a null ID reads nothing. */
+export function useConversionExplanation(campaignId: string, conversionId: string | null, params?: { model?: string }) {
+  return useQuery<AnyRecord | null>(
+    () => (conversionId
+      ? (api.campaigns.explainConversion(campaignId, conversionId, params) as Promise<AnyRecord>)
+      : Promise.resolve(null)),
+    [campaignId, conversionId, params?.model],
+  );
+}

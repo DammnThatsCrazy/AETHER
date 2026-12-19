@@ -56,6 +56,12 @@ Usage:
   aether attribution chain TASK_REF [--json]
   aether attribution findings [--person ENTITY_ID] [--json]
   aether attribution finding FINDING_ID [--json]
+  aether attribution explain CAMPAIGN_ID CONVERSION_ID [--model M] [--json]
+  aether attribution conversions CAMPAIGN_ID [--model M] [--start D] [--end D] [--limit N] [--cursor C] [--json]
+  aether attribution graph CAMPAIGN_ID [--conversion ID] [--model M] [--start D] [--end D]
+                           [--layers H2H,H2A,A2H,A2A] [--depth N] [--max-nodes N] [--max-edges N]
+                           [--cursor C] [--json]
+  aether attribution coverage CAMPAIGN_ID [--model M] [--start D] [--end D] [--json]
   aether origins explain REQUEST_REF [--json]
   aether origins coverage [--from ISO_TIME] [--to ISO_TIME] [--json]
   aether communications list [--run RUN_ID] [--sender REF] [--channel CHANNEL] [--transport TRANSPORT] [--limit N] [--offset N] [--json]
@@ -558,11 +564,32 @@ async function main() {
   }
 
   if (area === 'attribution') {
-    const USAGE = `Usage: aether attribution timeline (--person ID | --agent ID) | chain TASK_REF | findings [--person ID] | finding FINDING_ID (see aether --help)\n\n${HELP}`;
+    const USAGE = `Usage: aether attribution timeline (--person ID | --agent ID) | chain TASK_REF | findings [--person ID] | finding FINDING_ID | explain CAMPAIGN_ID CONVERSION_ID | conversions CAMPAIGN_ID | graph CAMPAIGN_ID | coverage CAMPAIGN_ID (see aether --help)\n\n${HELP}`;
     const optionKeys = Object.keys(options);
     let operationId;
     let input = {};
-    if (command === 'timeline') {
+    const READS = {
+      explain: { id: 'attribution.explain_conversion', positionals: 4, flags: ['model'] },
+      conversions: { id: 'attribution.conversions', positionals: 3,
+        flags: ['model', 'start', 'end', 'limit', 'cursor'] },
+      graph: { id: 'attribution.campaign_graph', positionals: 3,
+        flags: ['conversion', 'model', 'start', 'end', 'layers', 'depth', 'max-nodes', 'max-edges', 'cursor'] },
+      coverage: { id: 'attribution.coverage', positionals: 3, flags: ['model', 'start', 'end'] },
+    };
+    const NUMERIC = new Set(['limit', 'depth', 'max-nodes', 'max-edges']);
+    if (READS[command]) {
+      const spec = READS[command];
+      if (positionals.length !== spec.positionals || optionKeys.some((k) => !spec.flags.includes(k))
+          || Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
+      operationId = spec.id;
+      input = { campaign_id: subcommand };
+      if (command === 'explain') input.conversion_id = positionals[3];
+      for (const key of optionKeys) {
+        const field = key === 'conversion' ? 'conversion_id' : key.replace('-', '_');
+        if (key === 'layers') input.layers = options.layers.split(',').map((layer) => layer.trim());
+        else input[field] = NUMERIC.has(key) ? Number(options[key]) : options[key];
+      }
+    } else if (command === 'timeline') {
       if (positionals.length !== 2 || optionKeys.some((k) => !['person', 'agent'].includes(k))
           || !(options.person || options.agent)
           || Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
