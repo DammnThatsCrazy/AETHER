@@ -50,7 +50,11 @@ import {
   getAttributionFinding,
   getAttributionTaskChain,
   getAttributionTimeline,
+  getOriginCoverage,
+  getOriginExplain,
   listAttributionFindings,
+  originCoverageInput,
+  originExplainInput,
 } from './agent-attribution.mjs';
 import {
   communicationAnalysisInput,
@@ -352,6 +356,26 @@ const definitions = [
     mcp: 'attribution_finding_get',
     input: attributionFindingInput,
     call: (input, env) => getAttributionFinding(input, env),
+  },
+  {
+    id: 'origins.explain',
+    description: 'Explain one request\'s origin: who started it, how it ran, which model produced it, how it entered the application and what it changed. Every field carries its own evidence state (confirmed, reported, candidate, conflicting, unknown or withheld) and the chain lists its gaps. Read-only.',
+    api: 'GET /v1/observability/agent/origins/requests/{request_ref}/explain',
+    owner: 'agent_correlation',
+    cli: 'aether origins explain',
+    mcp: 'origin_explain',
+    input: originExplainInput,
+    call: (input, env) => getOriginExplain(input, env),
+  },
+  {
+    id: 'origins.coverage',
+    description: 'Origin coverage for a window of at most 31 days (default 7): per hop, how many requests have each evidence state, plus requests with no initiation, unknown users, children with no model of their own, replayed receipts and unrecognized client labels. Read-only.',
+    api: 'GET /v1/observability/agent/origins/coverage',
+    owner: 'agent_correlation',
+    cli: 'aether origins coverage',
+    mcp: 'origin_coverage',
+    input: originCoverageInput,
+    call: (input, env) => getOriginCoverage(input, env),
   },
   {
     id: 'communications.observations',

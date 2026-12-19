@@ -85,6 +85,11 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/observability/agent/correlation/tasks/{task_ref}/chain"): "attribution.task_chain.read",
     ("GET", "/v1/observability/agent/correlation/findings"): "attribution.findings.list",
     ("GET", "/v1/observability/agent/correlation/findings/{finding_id}"): "attribution.finding.read",
+    # Origin attribution reads (Workstream B): explain one request's graded
+    # origin chain and the window's origin coverage. Ingesting records and
+    # account mappings are not named, so the CLI and MCP cannot write them.
+    ("GET", "/v1/observability/agent/origins/requests/{request_ref}/explain"): "origins.explain.read",
+    ("GET", "/v1/observability/agent/origins/coverage"): "origins.coverage.read",
     # WO-15 agent communication metadata reads. Never a body: the payload,
     # render and translate routes are not named, nor are ingest, analysis runs,
     # interpretation review or retention, so a CLI- or MCP-marked call to them

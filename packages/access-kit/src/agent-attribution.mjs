@@ -44,3 +44,22 @@ export function listAttributionFindings({ principal_entity_id: principal }, env 
 export function getAttributionFinding({ finding_id: findingId }, env = process.env) {
   return requestAether(`${BASE}/findings/${encodeURIComponent(findingId)}`, undefined, env, BARE);
 }
+
+// Workstream B origin reads: one request's graded origin chain (each field with
+// its evidence state) and the window's origin coverage. Read-only GETs under
+// /v1/observability/agent/origins; ingesting records and declaring account
+// mappings are not offered here.
+const ORIGINS = '/v1/observability/agent/origins';
+const instant = z.string().trim().datetime({ offset: true });
+
+export const originExplainInput = z.object({ request_ref: id(256) }).strict();
+export const originCoverageInput = z.object({ from: instant.optional(), to: instant.optional() }).strict();
+
+export function getOriginExplain({ request_ref: requestRef }, env = process.env) {
+  return requestAether(`${ORIGINS}/requests/${encodeURIComponent(requestRef)}/explain`, undefined, env);
+}
+
+export function getOriginCoverage({ from, to }, env = process.env) {
+  const query = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  return requestAether(`${ORIGINS}/coverage`, Object.keys(query).length ? query : undefined, env);
+}
