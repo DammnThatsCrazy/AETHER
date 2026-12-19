@@ -161,13 +161,39 @@ class AttributionReader:
 
     # ── explain ──────────────────────────────────────────────────────────
 
+    async def _run_and_credits(self, tenant_id: str, conversion_id: str) -> tuple[Any, list[dict[str, Any]]]:
+        """The active run and its credits, read as one consistent pair.
+
+        A rerun can become active between the two reads; credits from another
+        run are never shown under this run's model, so the pair is re-read.
+        """
+        for _ in range(3):
+            run = await self._runs.get_active_run(tenant_id, conversion_id)
+            credits = await self._runs.list_credits_for_conversion(tenant_id, conversion_id, active_only=True)
+            if run is None:
+                return None, credits or []
+            run_id = str(run.get("attribution_run_id"))
+            if all(str(c.get("attribution_run_id", run_id)) == run_id for c in credits or []):
+                return run, credits or []
+        raise RuntimeError("the active attribution run kept changing")
+
+    async def _touchpoint_times(self, tenant_id: str, credits: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+        """``occurred_at`` per credited touchpoint, from the touchpoint ledger."""
+        if self._touchpoints is None:
+            return {}
+        wanted = sorted({str(c["touchpoint_id"]) for c in credits
+                         if c.get("touchpoint_id") and not c.get("touchpoint_occurred_at")})
+        rows = await asyncio.gather(*(self._touchpoints.get(tenant_id, tp) for tp in wanted))
+        return {tp: row.get("occurred_at") for tp, row in zip(wanted, rows)
+                if row and str(row.get("tenant_id", tenant_id)) == tenant_id}
+
     async def explain_conversion(
         self, tenant_id: str, campaign_id: str, conversion_id: str, *, model: Optional[str] = None
     ) -> dict[str, Any]:
         try:
-            run = await self._runs.get_active_run(tenant_id, conversion_id)
-            credits = await self._runs.list_credits_for_conversion(tenant_id, conversion_id, active_only=True)
+            run, credits = await self._run_and_credits(tenant_id, conversion_id)
             conversion = await self._conversions.get(tenant_id, conversion_id)
+            touch_times = await self._touchpoint_times(tenant_id, credits)
         except Exception:  # noqa: BLE001 - a failed read is unavailable, never empty
             return self._withheld(conversion_id, "attribution_read_failed")
         credits = [c for c in credits or [] if str(c.get("tenant_id", tenant_id)) == tenant_id]
@@ -191,7 +217,7 @@ class AttributionReader:
             "campaign_id": _text(c.get("campaign_id")),
             "channel": c.get("channel"),
             "touchpoint_id": _text(c.get("touchpoint_id")),
-            "touchpoint_at": _instant(c.get("touchpoint_occurred_at")),
+            "touchpoint_at": _instant(c.get("touchpoint_occurred_at") or touch_times.get(str(c.get("touchpoint_id")))),
             "weight": _fmt_weight(_weight(c.get("credit_weight"))),
             "gross": _money(c.get("attributed_gross_revenue")) if currency else None,
             "net": _money(c.get("attributed_net_revenue")) if currency else None,

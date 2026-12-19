@@ -16,7 +16,7 @@ reviewed_source_commits:
   - {'commit': '41e8356b', 'reason': 'Reviewed 41e8356b (additive advertising-connect endpoints — overview/ad-options/connect/test/account/disable/enable — appended to the /v1/campaign-sources router in services/api/journeys/campaign/routes.py, orchestrated by new services/api/journeys/campaign/ad_source_links.py). These additions do not touch the Campaign 360 graph/overview path this runbook diagnoses (exploration.py unchanged; sources endpoints never persist probe/sync facts on test), so no body change was required.'}
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 and 336b6e0: structural anchor edges now carry layer null and no weight and are omitted when relationship_layers is requested; campaign list pagination is keyset and filter-bound. Graph truncation limits and node-count diagnosis here are unchanged; no body change.'}
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
+  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
   "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
 ---
 

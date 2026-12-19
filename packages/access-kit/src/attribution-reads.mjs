@@ -67,9 +67,14 @@ function withoutTenant(value) {
     .map(([key, inner]) => [key, withoutTenant(inner)]));
 }
 
-function campaignLink(campaignId, conversionId) {
-  const base = `/campaigns/${enc(campaignId)}?tab=attribution`;
-  return conversionId ? `${base}&conversion=${enc(conversionId)}` : base;
+// Opens Campaign 360 on the same model and window the caller just read, using
+// the page's own query parameters.
+function campaignLink(campaignId, { conversionId, model, start, end } = {}) {
+  const params = [['conversion', conversionId], ['attribution_model', model], ['start', start], ['end', end]]
+    .filter(([, value]) => value)
+    .map(([key, value]) => `&${key}=${enc(value)}`)
+    .join('');
+  return `/campaigns/${enc(campaignId)}?tab=attribution${params}`;
 }
 
 const pass = (result, deepLink) => ({
@@ -82,21 +87,21 @@ export async function explainAttributedConversion(input, env = process.env) {
     `/v1/campaigns/${enc(input.campaign_id)}/attribution/conversions/${enc(input.conversion_id)}`,
     { model: input.model }, env,
   );
-  return pass(result, campaignLink(input.campaign_id, input.conversion_id));
+  return pass(result, campaignLink(input.campaign_id, { conversionId: input.conversion_id, model: input.model }));
 }
 
 export async function listAttributedConversions(input, env = process.env) {
   const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/attribution/conversions`, {
     model: input.model, start_date: input.start, end_date: input.end, limit: input.limit, cursor: input.cursor,
   }, env);
-  return pass(result, campaignLink(input.campaign_id));
+  return pass(result, campaignLink(input.campaign_id, { model: input.model, start: input.start, end: input.end }));
 }
 
 export async function getAttributionCoverage(input, env = process.env) {
   const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/attribution/coverage`, {
     model: input.model, start_date: input.start, end_date: input.end,
   }, env);
-  return pass(result, campaignLink(input.campaign_id));
+  return pass(result, campaignLink(input.campaign_id, { model: input.model, start: input.start, end: input.end }));
 }
 
 export async function getAttributionGraph(input, env = process.env) {

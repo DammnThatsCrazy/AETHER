@@ -98,7 +98,8 @@ test('explain calls the shared reader route, drops tenant_id and adds a deep lin
   assert.equal(calls[0].url.searchParams.get('model'), 'linear');
   assert.equal('tenant_id' in result.data, false);
   assert.equal(result.data.credits[0].credit_id, 'cr-1');
-  assert.equal(result.data.deep_link, '/campaigns/cmp%201?tab=attribution&conversion=conv%2F1');
+  assert.equal(result.data.deep_link,
+    '/campaigns/cmp%201?tab=attribution&conversion=conv%2F1&attribution_model=linear');
 });
 
 test('graph posts the opt-in view with limits and the cursor', async (t) => {
@@ -120,8 +121,11 @@ test('graph posts the opt-in view with limits and the cursor', async (t) => {
 
 test('coverage and list pass the window, model and cursor as query parameters', async (t) => {
   const calls = captureFetch(t, { data: { spend: {}, roas: { state: 'unavailable' }, conversions: {}, proof: {}, runs: {} } });
-  await invokeAccessOperation('attribution.coverage',
+  const coverage = await invokeAccessOperation('attribution.coverage',
     { campaign_id: 'cmp-1', model: 'linear', start: '2026-10-01', end: '2026-10-31T00:00:00Z' }, keyEnv);
+  // The link opens the same model and window the caller just read.
+  assert.equal(coverage.data.deep_link,
+    '/campaigns/cmp-1?tab=attribution&attribution_model=linear&start=2026-10-01&end=2026-10-31T00%3A00%3A00Z');
   assert.equal(calls[0].url.pathname, '/v1/campaigns/cmp-1/attribution/coverage');
   assert.equal(calls[0].url.searchParams.get('start_date'), '2026-10-01');
   assert.equal(calls[0].url.searchParams.get('end_date'), '2026-10-31T00:00:00Z');

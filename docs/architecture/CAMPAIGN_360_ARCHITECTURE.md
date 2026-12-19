@@ -12,7 +12,7 @@ toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
+  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
   "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:82b6088ca090ce182bd2ee40c1c9e2799313b4619dfa84968e9e41c4c15b4614"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
@@ -335,7 +335,7 @@ the conversion's `occurred_at` (`conversion_occurred_at`), so the reader
 orders and windows conversions without a per-conversion lookup; list amounts
 follow the same normalized-currency rule as explain. One window rule
 (`attribution_boundary`: a date-only end includes that day) serves the legacy
-attribution route, the reader routes and the graph view, and a graph or credit
+attribution route, the overview's credit read, the reader routes and the graph view, and a graph or credit
 store failure in the view is `unavailable`, never a partial graph.
 
 ---

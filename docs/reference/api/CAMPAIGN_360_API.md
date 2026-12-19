@@ -12,7 +12,7 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
+  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
   "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
@@ -585,7 +585,7 @@ Explains one conversion from its active attribution run. Optional `model`.
   "run": {"attribution_run_id": "run-1", "model_type": "linear", "model_version": "v1",
           "completed_at": "2026-10-06T10:05:00Z"},
   "credits": [{"credit_id": "cr-1", "campaign_id": "camp-1", "channel": "email",
-               "touchpoint_id": "tp-1", "touchpoint_at": null, "weight": "0.600000",
+               "touchpoint_id": "tp-1", "touchpoint_at": "2026-10-04T09:00:00Z", "weight": "0.600000",
                "gross": "72.00", "net": "60.00", "currency": "USD", "this_campaign": true}],
   "campaign_share": {"weight": "0.600000", "gross": "72.00", "net": "60.00", "currency": "USD"},
   "unattributed_weight": "0.400000",
@@ -601,7 +601,11 @@ conversion is converted at its stored, evidenced rate (EUR 100 at 1.2 is USD
 120.00), and amounts are `null` with `currency: null` when the conversion is
 not normalized (`monetary_state` `unknown` or `unpriced`). Only a completed
 active run (`status: complete`) is explained; any other status is
-`run_incomplete`.
+`run_incomplete`. The run and its credits are read as one pair: if a rerun
+becomes active between the two reads they are read again, so credits are
+never shown under another run's model. `touchpoint_at` is the credited
+touchpoint's `occurred_at` from the touchpoint ledger (UTC, `Z`), or `null`
+when the ledger has no row for it.
 
 `credits` lists every campaign's credit on the run (highest weight first),
 with `this_campaign` marking this campaign's rows. `proof` is `proven` only

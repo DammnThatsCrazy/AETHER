@@ -93,11 +93,12 @@ class CampaignPopulationExplorer:
         # The same reporting window as spend and touches: one filter governs
         # the whole page. A failed credit read is unavailable, never zero.
         try:
+            credit_start, credit_end = _credit_window(time_range)
             credit_summary = await self._ar.campaign_credit_summary(
                 tenant_id, campaign_id,
                 model_type=attribution_model,
-                start_date=after,
-                end_date=before,
+                start_date=credit_start,
+                end_date=credit_end,
             )
             credit_state = "available"
         except Exception as exc:  # noqa: BLE001 - source failure is a typed state
@@ -630,6 +631,25 @@ class CampaignPopulationExplorer:
 
 
 # ── Module-level helpers ──────────────────────────────────────────────────────
+
+def _credit_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datetime], Optional[datetime]]:
+    """The overview's credit window, read by the same rule as the attribution reader.
+
+    Aware UTC instants; a date-only end includes that whole day. An
+    unparseable edge is no bound, as for spend and touches.
+    """
+    from journeys.campaign.attribution_reader import attribution_boundary
+
+    def edge(value: Any, exclusive_end: bool) -> Optional[datetime]:
+        try:
+            return attribution_boundary(value, exclusive_end=exclusive_end)
+        except (TypeError, ValueError):
+            return None
+
+    if not time_range:
+        return None, None
+    return edge(time_range.get("start"), False), edge(time_range.get("end"), True)
+
 
 def _parse_ts(value: Any) -> Optional[datetime]:
     if value is None:

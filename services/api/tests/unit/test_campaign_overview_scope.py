@@ -72,3 +72,17 @@ async def test_overview_successful_credit_read_is_available():
     result = await _explorer(_Runs()).get_overview("t-a", "c-1")
     assert result["credit_state"] == "available"
     assert result["conversion_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_overview_date_only_window_uses_the_shared_attribution_boundary():
+    runs = _Runs()
+    result = await _explorer(runs).get_overview(
+        "t-a", "c-1", time_range={"start": "2026-10-01", "end": "2026-10-05"})
+    (call,) = runs.calls
+    # Aware UTC instants, and a date-only end includes that whole day, as on
+    # the reader routes and the graph view.
+    assert call["start_date"].isoformat() == "2026-10-01T00:00:00+00:00"
+    assert call["end_date"].isoformat() == "2026-10-06T00:00:00+00:00"
+    assert result["credit_state"] == "available"
+

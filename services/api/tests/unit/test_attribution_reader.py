@@ -412,3 +412,46 @@ async def test_unpriced_conversion_money_is_withheld_not_mislabelled() -> None:
     out = await _reader(SPLIT, raw).explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
     money = out["conversion"]["money"]
     assert (money["gross"], money["currency"], money["monetary_state"]) == (None, None, "unpriced")
+
+
+class RacingRuns(FakeRuns):
+    """A rerun (last_touch → linear) completes between the run read and the credit read."""
+
+    def __init__(self) -> None:
+        old = _credit("cr-old", "conv-1", CAMPAIGN_ID, "1.000000", model="last_touch", run="run-old")
+        new = _credit("cr-new", "conv-1", CAMPAIGN_ID, "1.000000", model="linear", run="run-new")
+        super().__init__([old])
+        self.new = new
+        self.run_reads = 0
+
+    async def get_active_run(self, tenant_id, conversion_id):
+        self.run_reads += 1
+        run = await super().get_active_run(tenant_id, conversion_id)
+        self.credits = [self.new]  # the rerun lands right after the run is read
+        return run
+
+
+@pytest.mark.asyncio
+async def test_explain_never_labels_one_runs_credits_with_another_run() -> None:
+    reader = AttributionReader(run_repo=RacingRuns(), conversion_repo=FakeConversions(_conversion()), proof=FakeProof())
+    out = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1", model="last_touch")
+    if out["state"] == "available":
+        assert {c["credit_id"] for c in out["credits"]} == {"cr-old"}
+    else:
+        assert out["reason"] == "no_run_for_model"
+
+
+class LedgerTouchpoints:
+    async def get(self, tenant_id, touchpoint_id):
+        if tenant_id == TENANT and touchpoint_id == "tp-cr-1":
+            return {"tenant_id": TENANT, "touchpoint_id": touchpoint_id, "occurred_at": "2026-10-04T09:00:00+02:00"}
+        return None
+
+
+@pytest.mark.asyncio
+async def test_credit_touchpoint_time_comes_from_the_touchpoint_ledger() -> None:
+    reader = AttributionReader(run_repo=FakeRuns([_credit("cr-1", "conv-1", CAMPAIGN_ID, "1.000000")]),
+                               conversion_repo=FakeConversions(_conversion()), proof=FakeProof(),
+                               touchpoint_repo=LedgerTouchpoints())
+    out = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    assert out["credits"][0]["touchpoint_at"] == "2026-10-04T07:00:00Z"

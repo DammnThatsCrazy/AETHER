@@ -425,7 +425,8 @@ rows, and reports agent proof as `proven`, `not_proven` or `unavailable`; a
 task principal is `declared`, never proof. `coverage` withholds ROAS (`null`
 with a reason) when spend coverage is incomplete or models disagree, never
 zero. Responses drop tenant IDs and add a `deep_link` into the Campaign 360
-drill-down or the graph overlay. List and graph cursors are bound to the
+drill-down (carrying the requested `attribution_model`, `start` and `end`, so
+the page opens on the same read) or the graph overlay. List and graph cursors are bound to the
 filters they were minted with: reuse one with other filters and it is refused
 (`ATTRIBUTION_CURSOR_DENIED`); if the data changed, start again
 (`ATTRIBUTION_CURSOR_STALE`). Nothing here starts an attribution run.
