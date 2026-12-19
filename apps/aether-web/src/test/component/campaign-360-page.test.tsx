@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ThemeProvider, TimeProvider, queryCache } from '@aether/ui';
 import { Campaign360Page } from '@aether-app/pages/campaigns/campaign-360-page';
+import fixture from '../../../../../tests/fixtures/attribution/explain-v1.json';
 
 const s = vi.hoisted(() => ({
   get: vi.fn(),
@@ -198,6 +199,25 @@ describe('Campaign 360', () => {
       expect(within(panel).getByText(/conversion changed after its attribution run/)).toBeInTheDocument();
       expect(within(panel).getByRole('link', { name: 'Open in graph' }))
         .toHaveAttribute('href', '/graph?overlay=campaign&campaign=c1&conversion=conv-1');
+      vi.unstubAllEnvs();
+    });
+
+    it('attribution parity mapping: the shared fixture renders its own numbers', async () => {
+      // tests/fixtures/attribution/explain-v1.json is also asserted by the API reader,
+      // the HTTP routes, the graph view and the Access Kit (T35).
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{"attribution_graph_v1":true}');
+      s.explanation = q(fixture);
+      renderPage('/campaigns/camp-1?tab=attribution&conversion=conv-1');
+      const panel = await screen.findByTestId('conversion-explanation');
+      const rows = within(panel).getAllByTestId('credit-row');
+      expect(rows).toHaveLength(fixture.credits.length);
+      fixture.credits.forEach((credit: { gross: string; weight: string; this_campaign: boolean }, i: number) => {
+        expect(rows[i]).toHaveAttribute('data-this-campaign', String(credit.this_campaign));
+        expect(rows[i]).toHaveTextContent(credit.gross);
+        expect(rows[i]).toHaveTextContent(credit.weight);
+      });
+      expect(within(panel).getByText(fixture.unattributed_weight)).toBeInTheDocument();
+      expect(panel).toHaveTextContent(fixture.conversion.money.gross);
       vi.unstubAllEnvs();
     });
 

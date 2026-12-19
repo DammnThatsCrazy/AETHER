@@ -12,8 +12,8 @@ toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
-  "services/api/journeys/campaign/routes.py": "sha256:ebaf9c63b0c8ac749bf318ba3175413e9e5219d7ed25959f4c75e0fed1e2600d"
+  "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
+  "services/api/journeys/campaign/routes.py": "sha256:341803c81729e19fed1f8cea2b46eb714e92154f4730dcbb751198260865db36"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
@@ -298,6 +298,36 @@ implied). When a request names `relationship_layers` (top level or under
 `filters`), structural edges are omitted so only edges of the requested layers
 are returned.
 
+### Attribution reader and the `attribution_v1` view
+
+One reader (`journeys/campaign/attribution_reader.py`) answers "why did this
+campaign get credit for this conversion" for every surface: the Influence tab
+drill-down, the graph page's campaign overlay, the
+`/{campaign_id}/attribution/...` routes, MCP and the CLI. It reads the active
+attribution run and its credits, and takes spend and ROAS from the Campaign 360
+performance projection, so coverage uses the same spend-completeness and
+currency rules as the Campaign 360 page. A failed read is `unavailable`, never
+zero, and timestamps are printed in one UTC form.
+
+Agent proof (`attribution_proof.py`) maps a conversion's Stripe payment or
+Shopify order to the correlation engine's verified system-of-record binding
+and walks its merged chain. A conversion is `proven` only when that chain
+reaches an agent-runtime or tool-bridge observation; time-window candidates
+are shown and never counted, and a task's principal is declared, not proof.
+
+The opt-in `attribution_v1` graph view (`attribution_graph.py`) seeds from the
+conversion, its credited touchpoints and the proof chain's action records,
+walks up to three hops through tenant-visible edges, and classifies each edge
+into the H2H, H2A, A2H or A2A layer. Credits are virtual
+`ATTRIBUTION_CREDIT` edges with `counted: false`. The walk is done whole under
+a 5000-edge ceiling and paged in a stable order; list and graph cursors are
+bound to tenant, rights, filters and a data snapshot (`attribution_cursor.py`),
+so a cursor replayed under other filters is refused (403) and one whose data
+changed is stale (409).
+
+The overview reads credits for its own time window, the same window as spend
+and touchpoints, and reports `credit_state`.
+
 ---
 
 ## 6. Security and Tenant Isolation
@@ -337,6 +367,13 @@ Audit events are emitted for:
 - Route: `/campaigns/:id`
 - Hooks: `apps/aether-web/src/features/campaigns/use-campaign-360.ts`
 - Same tab structure as Kyber, minus operator diagnostics
+- With the `attribution_graph_v1` flag on, the Influence (attribution) tab adds
+  a conversion drill-down (`features/campaigns/attribution-drilldown.tsx`):
+  the conversion list, every credit on the run with this campaign's rows
+  marked, the unattributed share, the agent proof and gaps. The selected
+  conversion is kept in `?conversion=`, so Access Kit deep links open it
+  directly. The graph page's campaign overlay renders the `attribution_v1`
+  view as a layered edge list (`attribution-graph-panel.tsx`).
 
 ### Cross-feature integration
 

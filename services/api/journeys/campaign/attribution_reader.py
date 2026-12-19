@@ -18,7 +18,7 @@ decimal string with its currency.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Optional
 
@@ -52,6 +52,12 @@ def _text(value: Any) -> Optional[str]:
     if isinstance(value, datetime):
         return assume_utc(value).isoformat()
     return str(value)
+
+
+def _instant(value: Any) -> Optional[str]:
+    """One printed form for every timestamp a surface shows: UTC with ``Z``."""
+    when = _parse_temporal_value(value)
+    return when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z") if when else None
 
 
 def _money(value: Any) -> Optional[str]:
@@ -151,7 +157,7 @@ class AttributionReader:
             "campaign_id": _text(c.get("campaign_id")),
             "channel": c.get("channel"),
             "touchpoint_id": _text(c.get("touchpoint_id")),
-            "touchpoint_at": _text(c.get("touchpoint_occurred_at")),
+            "touchpoint_at": _instant(c.get("touchpoint_occurred_at")),
             "weight": _fmt_weight(_weight(c.get("credit_weight"))),
             "gross": _money(c.get("attributed_gross_revenue")) if currency else None,
             "net": _money(c.get("attributed_net_revenue")) if currency else None,
@@ -184,7 +190,7 @@ class AttributionReader:
             "reason": None,
             "conversion": {
                 "conversion_id": str(conversion_id),
-                "occurred_at": _text(conversion.get("occurred_at")),
+                "occurred_at": _instant(conversion.get("occurred_at")),
                 "state": conversion.get("conversion_status"),
                 "money": {
                     "gross": _money(conversion.get("gross_value")),
@@ -213,7 +219,7 @@ class AttributionReader:
             "attribution_run_id": _text(run.get("attribution_run_id")),
             "model_type": run.get("model_type"),
             "model_version": run.get("model_version"),
-            "completed_at": _text(run.get("completed_at")),
+            "completed_at": _instant(run.get("completed_at")),
         }
 
     def _withheld(self, conversion_id: str, reason: str, *, run: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
@@ -320,7 +326,7 @@ class AttributionReader:
             "reason": None if state == "available" else state,
             "conversions": [{
                 "conversion_id": e["conversion_id"],
-                "occurred_at": e["occurred_at"] or None,
+                "occurred_at": _instant(e["occurred_at"] or None),
                 "attribution_run_id": e["attribution_run_id"],
                 "model_type": e["model_type"],
                 "campaign_weight": _fmt_weight(e["_weight"]),

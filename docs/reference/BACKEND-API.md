@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
   "services/api/intelligence/": "sha256:acce06e0c239b749a475f2cbcd139b98f88100eba40bf69b55467bc28f181b04"
-  "services/api/journeys/": "sha256:5d5232f6f092d32c1214527cb5cd2839b98b7251b3f81bf101b0b7acb5c03f80"
+  "services/api/journeys/": "sha256:631984cf88f27d56f5e4ca98a00a0216961f363b988a5c0c516213181ef4feb9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
   "services/api/value/": "sha256:55e5c43d26c46deb7ba214171bdd4d20e170d69d923c91c244bf7df06e0bebba"
@@ -4150,6 +4150,10 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 | PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
 | DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it) |
 | GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution for a campaign |
+| GET | `/v1/campaigns/{id}/attribution/conversions` | Conversions credited to the campaign, cursor-paged by `(occurred_at, conversion_id)`; cursor bound to campaign, model, window and data snapshot (403 `ATTRIBUTION_CURSOR_DENIED`, 409 `ATTRIBUTION_CURSOR_STALE`) |
+| GET | `/v1/campaigns/{id}/attribution/conversions/{conversion_id}` | Explain one conversion: every credit on its active run, this campaign's share, the unattributed weight, agent proof and gaps; 404 `not_attributed_to_campaign` |
+| GET | `/v1/campaigns/{id}/attribution/coverage` | Spend, ROAS, conversion and proof coverage using Campaign 360's spend-completeness rules; ROAS is withheld, never zero, when spend is incomplete or models disagree |
+| POST | `/v1/campaigns/{id}/graph` | With `"view": "attribution_v1"`, the layered (H2H/H2A/A2H/A2A) attribution graph for a conversion; without `view`, the unchanged population graph. See `docs/reference/api/CAMPAIGN_360_API.md` |
 | POST | `/v1/campaigns/{id}/touchpoints` | Record a campaign touchpoint (publishes `aether.campaign.touchpoint.recorded`) |
 | GET | `/v1/campaigns/{id}/journeys` | List current journey versions that include steps from this campaign (keyset-paginated by `started_at`) |
 

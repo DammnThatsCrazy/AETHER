@@ -156,3 +156,15 @@ test('the CLI maps flags and rejects unknown ones', () => {
     assert.match(out.stderr, /Usage: aether attribution/, args.join(' '));
   }
 });
+
+test('T35 parity: the shared explain fixture passes through unchanged', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const fixture = JSON.parse(readFileSync(
+    fileURLToPath(new URL('../../../tests/fixtures/attribution/explain-v1.json', import.meta.url)), 'utf8'));
+  captureFetch(t, { data: fixture });
+  const result = await invokeAccessOperation('attribution.explain_conversion',
+    { campaign_id: 'camp-1', conversion_id: 'conv-1' }, keyEnv);
+  const { deep_link: deepLink, ...rest } = result.data;
+  assert.deepEqual(rest, fixture);
+  assert.equal(deepLink, '/campaigns/camp-1?tab=attribution&conversion=conv-1');
+});

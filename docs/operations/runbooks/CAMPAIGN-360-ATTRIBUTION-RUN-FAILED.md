@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR attribution repository diff: bounded credit reads and exact active journey-run joins were added; run creation, failure status, and this recovery procedure are unchanged."
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges carry layer null and no weight, omitted under relationship_layers): attribution runs, credit weights and FX handling this runbook diagnoses are unchanged; no body change.'}
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:1647c5e199973bb67356bd243c14d7aced1c987c096228ce7ce84ffc8273acb4"
+  "services/api/journeys/campaign/exploration.py": "sha256:afcaf2f1859c6cac3dc56bb655382c61ee21726c3e6324ec5b2f497bba0be1a4"
   "services/api/journeys/measurement/engine/attribution_engine.py": "sha256:a9189c9e2c5f877b472701b4926bf1473c8357ef4592c40f6cc7c81796d0163e"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:487b172fb5f25ffbdecb860a4e9a95aa3410e117c56282447539a03f4c402fa6"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
@@ -30,7 +30,11 @@ The Campaign 360 overview shows
 credit breakdown, and Attribution Studio shows a run in `failed` status for
 this campaign. The current explorer reports this field as `fresh` when its
 credit summary contains credits and `missing` otherwise; it does not emit
-`stale` or `error` for this field.
+`stale` or `error` for this field. Credits are read for the overview's own
+`time_start`/`time_end` window, so `missing` can also mean no credited
+conversion fell inside that window. When the credit read itself fails the
+field is `unavailable` and `credit_state` is `unavailable` — that is a store
+or connectivity problem, not a failed run, and this runbook does not apply.
 
 ## What it means
 

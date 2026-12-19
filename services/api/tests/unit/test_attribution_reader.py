@@ -298,3 +298,27 @@ async def test_list_window_filters_and_failure_is_unavailable() -> None:
 
     failed = await _reader(credits, fail=True).list_conversions(TENANT, CAMPAIGN_ID)
     assert failed["state"] == "unavailable" and failed["conversions"] == []
+
+
+@pytest.mark.asyncio
+async def test_timestamps_are_one_utc_form_on_explain_and_list() -> None:
+    """Stores hand back datetimes or strings; every surface prints UTC with Z."""
+    credits = [{**_credit("cr-a", "conv-1", CAMPAIGN_ID, "1.000000"),
+                "conversion_occurred_at": datetime(2026, 10, 5, 10, 5, tzinfo=timezone.utc),
+                "touchpoint_occurred_at": "2026-10-04T09:00:00+00:00"}]
+    reader = _reader(credits, _conversion(occurred_at=datetime(2026, 10, 5, 10, 5, tzinfo=timezone.utc)))
+
+    explained = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    listed = await reader.list_conversions(TENANT, CAMPAIGN_ID)
+
+    assert explained["conversion"]["occurred_at"] == "2026-10-05T10:05:00Z"
+    assert explained["credits"][0]["touchpoint_at"] == "2026-10-04T09:00:00Z"
+    assert explained["run"]["completed_at"] == "2026-10-06T10:05:00Z"
+    assert listed["conversions"][0]["occurred_at"] == "2026-10-05T10:05:00Z"
+
+
+@pytest.mark.asyncio
+async def test_offset_timestamps_print_in_utc() -> None:
+    reader = _reader(SPLIT, _conversion(occurred_at="2026-10-05T12:05:00+02:00"))
+    explained = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    assert explained["conversion"]["occurred_at"] == "2026-10-05T10:05:00Z"
