@@ -3,11 +3,10 @@ import * as z from 'zod/v4';
 import { AccessApiError } from './api.mjs';
 import {
   accessOperationIds,
-  DEFAULT_SERVER_PERMISSION,
   getAccessOperation,
   invokeAccessOperation,
-  isDelegatedOAuth,
-  listAccessOperations,
+  listOfferedOperations,
+  offeredToCaller,
   SERVER_PERMISSIONS,
 } from './access-operations.mjs';
 import { interactionSchema } from './interaction-schema.mjs';
@@ -21,6 +20,7 @@ const operationDescriptor = z.object({
   owner: z.string(),
   cli: z.string(),
   mcp: z.string().nullable(),
+  delegated: z.boolean(),
   mcp_invoke: z.literal('access_invoke_read'),
   authorization: z.literal('server_decides_per_request'),
 });
@@ -49,9 +49,7 @@ function toolResult(output) {
 }
 
 function offeredOperations(env) {
-  const all = listAccessOperations();
-  if (!isDelegatedOAuth(env)) return all;
-  return all.filter((op) => (op.required_server_permission ?? DEFAULT_SERVER_PERMISSION) === 'read');
+  return listOfferedOperations(env);
 }
 
 function unavailableResult() {
@@ -100,10 +98,7 @@ export function registerAccessOperationTools(server, env = process.env) {
     },
     async ({ operation_id, input }) => {
       const descriptor = getAccessOperation(operation_id);
-      if (isDelegatedOAuth(env)
-        && (descriptor?.required_server_permission ?? DEFAULT_SERVER_PERMISSION) !== 'read') {
-        return unavailableResult();
-      }
+      if (!offeredToCaller(descriptor, env)) return unavailableResult();
       try {
         const result = await invokeAccessOperation(operation_id, input ?? {}, env);
         return toolResult({

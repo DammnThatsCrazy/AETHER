@@ -27,7 +27,8 @@ def _local_registry(monkeypatch):
 
 
 def _request(tenant="t-a"):
-    return SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(tenant_id=tenant)))
+    return SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(
+        tenant_id=tenant, require_permission=lambda permission: None)))
 
 
 async def _list(cursor=None, limit=50, status=None, channel=None, tenant="t-a"):

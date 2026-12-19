@@ -72,6 +72,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     owner: 'agent_behavior',
     cli: 'aether agents behavior show',
     mcp: 'agents_behavior',
+    delegated: true,
     mcp_invoke: 'access_invoke_read',
     authorization: 'server_decides_per_request',
   });

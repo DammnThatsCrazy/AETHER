@@ -79,12 +79,24 @@ import {
 // ``required_server_permission`` declares the permission the owning API checks
 // (default ``read``); it is documentation of that check, never a grant.
 export const DEFAULT_SERVER_PERMISSION = 'read';
-export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage', 'agent_behavior']);
+export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage', 'agent_behavior', 'campaign:read', 'analytics']);
 
 // Delegated MCP OAuth tokens carry only ``read``. Operations needing anything
 // more are never offered to that caller: the API would always refuse them.
 export function isDelegatedOAuth(env = process.env) {
   return Boolean(env?.AETHER_MCP_OAUTH_TOKEN);
+}
+
+// Whether this caller is offered an operation at all (listing, finding, named
+// tools and generic invocation). A delegated caller gets only ``read``
+// operations not marked ``delegated: false``; ``delegated: false`` keeps a
+// read-permission surface (such as Campaign 360) out of delegated sessions
+// until it is decided separately. The API still authorizes every call.
+export function offeredToCaller(descriptor, env = process.env) {
+  if (!descriptor) return false;
+  if (!isDelegatedOAuth(env)) return true;
+  return (descriptor.required_server_permission ?? DEFAULT_SERVER_PERMISSION) === 'read'
+    && descriptor.delegated !== false;
 }
 
 const agentRef = z.string().trim().min(1).max(256);
@@ -491,6 +503,7 @@ function describe(definition) {
     owner: definition.owner,
     cli: definition.cli,
     mcp: definition.mcp,
+    delegated: definition.delegated !== false,
     mcp_invoke: 'access_invoke_read',
     authorization: 'server_decides_per_request',
   };
@@ -500,6 +513,10 @@ export const accessOperationIds = Object.freeze(definitions.map(({ id }) => id))
 
 export function listAccessOperations() {
   return definitions.map(describe);
+}
+
+export function listOfferedOperations(env = process.env) {
+  return listAccessOperations().filter((descriptor) => offeredToCaller(descriptor, env));
 }
 
 export function getAccessOperation(id) {

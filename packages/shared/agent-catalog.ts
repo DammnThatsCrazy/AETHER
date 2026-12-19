@@ -1264,6 +1264,7 @@ export const AGENT_CATALOG = {
       "owner": "tenancy",
       "cli": "aether account context",
       "mcp": "account_context",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1276,6 +1277,7 @@ export const AGENT_CATALOG = {
       "owner": "identity",
       "cli": "aether entities list",
       "mcp": "entities_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1288,6 +1290,7 @@ export const AGENT_CATALOG = {
       "owner": "identity",
       "cli": "aether entities show",
       "mcp": "entities_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1300,6 +1303,7 @@ export const AGENT_CATALOG = {
       "owner": "identity",
       "cli": "aether entities neighborhood",
       "mcp": "entities_neighborhood",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1312,6 +1316,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities list",
       "mcp": "agent_access_capabilities_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1324,6 +1329,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities overview",
       "mcp": "agent_access_capabilities_overview",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1336,6 +1342,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities show",
       "mcp": null,
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1348,6 +1355,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_behavior",
       "cli": "aether agents behavior show",
       "mcp": "agents_behavior",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1360,6 +1368,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_behavior",
       "cli": "aether agents decisions show",
       "mcp": "agents_decision",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1372,6 +1381,7 @@ export const AGENT_CATALOG = {
       "owner": "experience360_projection",
       "cli": "aether experience360 frame get",
       "mcp": null,
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1384,6 +1394,7 @@ export const AGENT_CATALOG = {
       "owner": "experience360_projection",
       "cli": "aether profile360 get",
       "mcp": "profile360_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1396,6 +1407,7 @@ export const AGENT_CATALOG = {
       "owner": "experience360_projection",
       "cli": "aether profile360 slots",
       "mcp": "profile360_slot_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1408,6 +1420,7 @@ export const AGENT_CATALOG = {
       "owner": "experience360_projection",
       "cli": "aether profile360 evidence",
       "mcp": "profile360_evidence_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1420,6 +1433,7 @@ export const AGENT_CATALOG = {
       "owner": "identity_profile",
       "cli": "aether profile360 search",
       "mcp": "profile360_search",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1432,6 +1446,7 @@ export const AGENT_CATALOG = {
       "owner": "identity_records",
       "cli": "aether records entity",
       "mcp": "record_entity_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1444,6 +1459,7 @@ export const AGENT_CATALOG = {
       "owner": "identity_records",
       "cli": "aether records relationship",
       "mcp": "record_relationship_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1456,6 +1472,7 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed sources",
       "mcp": "governed_sources",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1468,6 +1485,7 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed connection",
       "mcp": "governed_connection",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1480,6 +1498,7 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed coverage",
       "mcp": "governed_coverage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1492,6 +1511,7 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed lineage",
       "mcp": "governed_lineage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1504,6 +1524,7 @@ export const AGENT_CATALOG = {
       "owner": "governed_reads",
       "cli": "aether governed graph-changes",
       "mcp": "governed_graph_changes",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1516,6 +1537,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether attribution timeline",
       "mcp": "attribution_timeline",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1528,6 +1550,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether attribution chain",
       "mcp": "attribution_task_chain",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1540,6 +1563,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether attribution findings",
       "mcp": "attribution_findings_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1552,6 +1576,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether attribution finding",
       "mcp": "attribution_finding_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1564,6 +1589,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether origins explain",
       "mcp": "origin_explain",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1576,6 +1602,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_correlation",
       "cli": "aether origins coverage",
       "mcp": "origin_coverage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1588,6 +1615,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications list",
       "mcp": "agent_communications_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1600,6 +1628,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications get",
       "mcp": "agent_communication_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1612,6 +1641,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications message",
       "mcp": "agent_communication_message",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1624,6 +1654,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications contacts",
       "mcp": "agent_communication_contacts",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1636,6 +1667,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications run",
       "mcp": "agent_communication_run",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1648,6 +1680,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications analysis",
       "mcp": "agent_communication_analysis",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1660,6 +1693,7 @@ export const AGENT_CATALOG = {
       "owner": "agent_communication",
       "cli": "aether communications interpretations",
       "mcp": "agent_communication_interpretations",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1672,6 +1706,7 @@ export const AGENT_CATALOG = {
       "owner": "billing_usage",
       "cli": "aether usage summary",
       "mcp": "usage_summary",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     }
