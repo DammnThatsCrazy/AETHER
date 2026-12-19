@@ -2,10 +2,17 @@ import * as z from 'zod/v4';
 
 import { AccessApiError } from './api.mjs';
 import {
+  accessFindInput,
+  accessOperationsPageInput,
+  findAccessOperations,
+  MAX_FIND_RESULTS,
+  MAX_OPERATIONS_PAGE,
+  pageOfferedOperations,
+} from './access-find.mjs';
+import {
   accessOperationIds,
   getAccessOperation,
   invokeAccessOperation,
-  listOfferedOperations,
   offeredToCaller,
   SERVER_PERMISSIONS,
 } from './access-operations.mjs';
@@ -48,9 +55,16 @@ function toolResult(output) {
   };
 }
 
-function offeredOperations(env) {
-  return listOfferedOperations(env);
-}
+const findResult = z.object({
+  id: z.string(),
+  score: z.number(),
+  description: z.string(),
+  required_server_permission: z.enum(SERVER_PERMISSIONS),
+  cli: z.string(),
+  mcp: z.string().nullable(),
+  mcp_invoke: z.literal('access_invoke_read'),
+  input_schema: z.record(z.string(), z.unknown()),
+});
 
 function unavailableResult() {
   return errorResult(new AccessApiError(
@@ -65,17 +79,37 @@ export function registerAccessOperationTools(server, env = process.env) {
     {
       title: 'List supported Access Kit read operations',
       description: 'List this adapter’s closed set of supported read operations. This static list is not a tenant grant or an Aether server capability registry; the owning API authorizes every invocation.',
-      inputSchema: z.object({}).strict(),
+      inputSchema: accessOperationsPageInput,
       outputSchema: z.object({
         catalog_kind: z.literal('adapter_supported_operations'),
-        operations: z.array(operationDescriptor).max(50),
+        operations: z.array(operationDescriptor).max(MAX_OPERATIONS_PAGE),
+        next_cursor: z.string().nullable(),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async () => toolResult({
-      catalog_kind: 'adapter_supported_operations',
-      operations: offeredOperations(env),
-    }),
+    async (input) => {
+      try {
+        const page = pageOfferedOperations(input ?? {}, env);
+        return toolResult({ catalog_kind: 'adapter_supported_operations', ...page });
+      } catch (error) {
+        return errorResult(new AccessApiError(error.message, { code: 'ACCESS_KIT_INVALID_CURSOR' }));
+      }
+    },
+  );
+
+  server.registerTool(
+    'access_find',
+    {
+      title: 'Find the Access Kit read for a question',
+      description: 'Rank the supported read operations this caller is offered against a short plain-language query, with each match’s CLI command, MCP tool and input schema. Local search only: it calls no API and grants nothing; the owning API authorizes every invocation.',
+      inputSchema: accessFindInput,
+      outputSchema: z.object({
+        query: z.string(),
+        results: z.array(findResult).max(MAX_FIND_RESULTS),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (input) => toolResult(findAccessOperations(input, env)),
   );
 
   server.registerTool(

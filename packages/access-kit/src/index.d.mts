@@ -47,7 +47,7 @@ export interface Profile360ReadOptions {
   as_of?: string;
 }
 
-export type AccessServerPermission = 'read' | 'agent:manage';
+export type AccessServerPermission = 'read' | 'agent:manage' | 'agent_behavior' | 'campaign:read' | 'analytics';
 
 export interface AccessOperation {
   id: AccessOperationId;
@@ -58,8 +58,21 @@ export interface AccessOperation {
   owner: string;
   cli: string;
   mcp: string | null;
+  /** False when a delegated OAuth caller is never offered this operation. */
+  delegated: boolean;
   mcp_invoke: 'access_invoke_read';
   authorization: 'server_decides_per_request';
+}
+
+export interface AccessFindResult {
+  id: AccessOperationId;
+  score: number;
+  description: string;
+  required_server_permission: AccessServerPermission;
+  cli: string;
+  mcp: string | null;
+  mcp_invoke: 'access_invoke_read';
+  input_schema: Record<string, unknown>;
 }
 
 export interface AccessResult<T = Record<string, unknown>> {
@@ -223,3 +236,13 @@ export interface AccessClient {
 export function createAccessClient(options?: AccessClientOptions): AccessClient;
 export function listAccessOperations(): AccessOperation[];
 export function getAccessOperation(id: string): AccessOperation | null;
+/** Rank the operations this caller is offered against a 2-200 character query (local; no API call). */
+export function findAccessOperations(
+  input: { query: string; limit?: number },
+  env?: Record<string, string | undefined>,
+): { query: string; results: AccessFindResult[] };
+/** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */
+export function pageOfferedOperations(
+  input?: { limit?: number; cursor?: string },
+  env?: Record<string, string | undefined>,
+): { operations: AccessOperation[]; next_cursor: string | null };

@@ -123,3 +123,4 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
 }
 
 export { getAccessOperation, listAccessOperations };
+export { findAccessOperations, pageOfferedOperations } from './access-find.mjs';

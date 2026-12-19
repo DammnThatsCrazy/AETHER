@@ -211,3 +211,20 @@ test('aether --version, -V and version print the package version', async () => {
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual(JSON.parse(json.stdout), { version: expected });
 });
+
+test('CLI access find ranks offered operations locally without calling the API', () => {
+  const result = runCli(['access', 'find', 'task', 'chain', '--json']);
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.query, 'task chain');
+  assert.equal(output.results[0].id, 'attribution.task_chain');
+  assert.equal(output.results[0].cli, 'aether attribution chain');
+  assert.doesNotMatch(result.stderr, /MOCK_FETCH/);
+
+  const text = runCli(['access', 'find', 'source', 'health']);
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /governed\.sources/);
+
+  const rejected = runCli(['access', 'find', 'x']);
+  assert.notEqual(rejected.status, 0);
+});

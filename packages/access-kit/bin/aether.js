@@ -16,6 +16,7 @@ import {
   invokeAccessOperation,
   listAccessOperations,
 } from '../src/access-operations.mjs';
+import { findAccessOperations } from '../src/access-find.mjs';
 import { createContinuation, getContinuation } from '../src/continuation.mjs';
 
 const HELP = `Aether Access Kit — agent access inventory and canonical intake
@@ -58,6 +59,7 @@ Usage:
   aether communications run RUN_ID [--limit N] [--json]
   aether communications analysis [--json]
   aether communications interpretations [--method METHOD] [--review-state STATE] [--limit N] [--json]
+  aether access find QUERY... [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -328,6 +330,24 @@ async function main() {
       process.stdout.write(`Session ${result.data.session_id}: ${result.data.revoked ? 'revoked' : 'not revoked'}\n`);
       process.stdout.write('Removed the local session from the OS credential store.\n');
       process.stdout.write(`Request: ${result.requestId}\n`);
+    }
+    return;
+  }
+
+  if (area === 'access' && command === 'find') {
+    if (positionals.length < 3 || Object.keys(options).length > 0) {
+      throw new Error(`Unexpected arguments for access find.\n\n${HELP}`);
+    }
+    const output = findAccessOperations({ query: positionals.slice(2).join(' ') }, process.env);
+    if (json) writeJson(output);
+    else if (output.results.length === 0) {
+      process.stdout.write('No supported read operation matches that query.\n');
+    } else {
+      process.stdout.write('Matching read operations (server authorization required per call)\n');
+      for (const match of output.results) {
+        process.stdout.write(`- ${terminalText(match.id)}  ${terminalText(match.cli)}`
+          + `${match.mcp ? `  (MCP ${terminalText(match.mcp)})` : ''}\n    ${terminalText(match.description)}\n`);
+      }
     }
     return;
   }

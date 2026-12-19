@@ -55,6 +55,7 @@ export const AGENT_CATALOG = {
       "id": "api_key",
       "description": "Tenant API key or human session bearer. Reads, continuations and agent behavior reads (agent:manage is checked by the API).",
       "tools": [
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
@@ -98,6 +99,7 @@ export const AGENT_CATALOG = {
       "id": "api_key_with_intake",
       "description": "As api_key, plus a site-bound publishable intake key in X-Aether-Observe-Key and X-Aether-Site-Id, which adds the observe tool.",
       "tools": [
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
@@ -142,6 +144,7 @@ export const AGENT_CATALOG = {
       "id": "delegated_oauth",
       "description": "Delegated OAuth token for the MCP resource with the access_kit:read scope. Named read routes only; no continuations, agent behavior or observe.",
       "tools": [
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
@@ -172,6 +175,33 @@ export const AGENT_CATALOG = {
     }
   ],
   "tools": [
+    {
+      "name": "access_find",
+      "title": "Find the Access Kit read for a question",
+      "description": "Rank the supported read operations this caller is offered against a short plain-language query, with each match’s CLI command, MCP tool and input schema. Local search only: it calls no API and grants nothing; the owning API authorizes every invocation.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "access_invoke_read",
       "title": "Invoke a supported Access Kit read",
@@ -245,7 +275,18 @@ export const AGENT_CATALOG = {
       "input_schema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {},
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
         "additionalProperties": false
       }
     },

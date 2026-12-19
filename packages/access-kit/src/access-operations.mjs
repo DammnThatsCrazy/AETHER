@@ -519,6 +519,12 @@ export function listOfferedOperations(env = process.env) {
   return listAccessOperations().filter((descriptor) => offeredToCaller(descriptor, env));
 }
 
+// The zod input schema of one operation (for discovery hints only; the
+// operation still validates its own input when invoked).
+export function getAccessOperationInput(id) {
+  return byId.get(id)?.input ?? null;
+}
+
 export function getAccessOperation(id) {
   const definition = byId.get(id);
   return definition ? describe(definition) : null;
