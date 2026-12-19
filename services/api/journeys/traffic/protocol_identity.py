@@ -32,23 +32,6 @@ OBSERVED_BY = "tenant_server"
 _MAX = 256
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
-#: Well-known MCP client / A2A provider names -> (ai_provider, ai_product).
-#: Matched as lower-case substrings of the declared name, in order; unknown
-#: names keep the declared name as the product and no provider. A vendor name
-#: alone (an SDK, agents framework or CLI) identifies the provider only: the
-#: product stays unknown rather than defaulting to that vendor's consumer app.
-KNOWN_AGENT_CLIENTS: tuple[tuple[str, str, Optional[str]], ...] = (
-    ("claude", "anthropic", "claude"),
-    ("anthropic", "anthropic", None),
-    ("chatgpt", "openai", "chatgpt"),
-    ("openai", "openai", None),
-    ("gemini", "google", "gemini"),
-    ("copilot", "microsoft", "copilot"),
-    ("cursor", "anysphere", "cursor"),
-    ("perplexity", "perplexity", "perplexity"),
-)
-
-
 def _s(value: Any, limit: int = _MAX) -> Optional[str]:
     if not isinstance(value, str):
         return None
@@ -93,12 +76,26 @@ def _issuer(url: Any) -> Optional[str]:
     return f"{origin}/#sha256={digest}"
 
 
-def _known(name: Optional[str]) -> tuple[Optional[str], Optional[str]]:
-    lower = (name or "").lower()
-    for needle, provider, product in KNOWN_AGENT_CLIENTS:
-        if needle in lower:
-            return provider, product
-    return None, (re.sub(r"[^a-z0-9._-]+", "_", lower).strip("_")[:64] or None)
+def _identity(*, client_name: Optional[str], oauth_client_id: Optional[str] = None,
+              oauth_verified: bool = False) -> dict[str, Any]:
+    """Provider / product / surface from the versioned name registry.
+
+    A value appears only when the registry resolves it; an unknown name stays
+    a ``reported_label`` and never becomes a product.
+    """
+    from shared.agents.name_registry import resolve_agent_name
+
+    r = resolve_agent_name(client_name=client_name, oauth_client_id=oauth_client_id,
+                           oauth_verified=oauth_verified)
+    return {
+        "provider": r.provider.value,
+        "product": r.product.value,
+        "surface": r.surface.value,
+        "relay": r.relay,
+        "reported_label": r.reported_label,
+        "mapping_version": r.mapping_version,
+        "identity_states": {"provider": r.provider.state, "product": r.product.state, "surface": r.surface.state},
+    }
 
 
 def _evaluate_mcp(mcp: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -110,7 +107,8 @@ def _evaluate_mcp(mcp: dict[str, Any]) -> Optional[dict[str, Any]]:
     verified = oauth.get("verified") is True and client_id is not None
     if not client_name and not client_id:
         return None
-    provider, product = _known(client_name)
+    identity = _identity(client_name=client_name, oauth_client_id=client_id if verified else None,
+                         oauth_verified=verified)
     subject_hash = _s(oauth.get("subjectHash"), 64)
     scopes = [s for s in (oauth.get("scopes") or []) if isinstance(s, str)][:32] if isinstance(oauth.get("scopes"), list) else []
     return {
@@ -124,8 +122,7 @@ def _evaluate_mcp(mcp: dict[str, Any]) -> Optional[dict[str, Any]]:
         "oauth_scopes": scopes if verified else [],
         # Pseudonymous principal reference (the user who authorized the client).
         "principal_subject_hash": subject_hash if verified and subject_hash and _HEX64.match(subject_hash) else None,
-        "provider": provider,
-        "product": product,
+        **identity,
         "observed_by": OBSERVED_BY,
     }
 
@@ -151,7 +148,11 @@ def _evaluate_a2a(a2a: dict[str, Any]) -> Optional[dict[str, Any]]:
         verification = "a2a_authenticated"
     else:
         verification = "a2a_agent_card_declared"
-    provider, product = _known(provider_org or name)
+    identity = _identity(client_name=provider_org or name)
+    if identity["product"] is None and provider_org and name:
+        named = _identity(client_name=name)
+        if named["product"] is not None and named["provider"] in (None, identity["provider"]):
+            identity = named
     return {
         "protocol": "a2a",
         "verification": verification,
@@ -163,8 +164,7 @@ def _evaluate_a2a(a2a: dict[str, Any]) -> Optional[dict[str, Any]]:
         "provider_url": provider_url,
         "auth_scheme": _s(a2a.get("authScheme"), 64) if authenticated else None,
         "protocol_version": _s(card.get("protocolVersion"), 32),
-        "provider": provider,
-        "product": product or _known(name)[1],
+        **identity,
         "observed_by": OBSERVED_BY,
     }
 
@@ -191,4 +191,4 @@ GRADES: dict[str, tuple[str, float]] = {
 }
 
 
-__all__ = ["GRADES", "KNOWN_AGENT_CLIENTS", "OBSERVED_BY", "evaluate_agent_protocol"]
+__all__ = ["GRADES", "OBSERVED_BY", "evaluate_agent_protocol"]
