@@ -33,7 +33,12 @@ export type AccessOperationId =
   | 'communications.run'
   | 'communications.analysis'
   | 'communications.interpretations'
-  | 'usage.summary';
+  | 'usage.summary'
+  | 'ads.sources'
+  | 'campaigns.list'
+  | 'campaigns.show'
+  | 'visibility.overview'
+  | 'visibility.gaps';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
 export type Profile360Identifier =
@@ -47,7 +52,7 @@ export interface Profile360ReadOptions {
   as_of?: string;
 }
 
-export type AccessServerPermission = 'read' | 'agent:manage';
+export type AccessServerPermission = 'read' | 'agent:manage' | 'agent_behavior' | 'campaign:read' | 'analytics';
 
 export interface AccessOperation {
   id: AccessOperationId;
@@ -58,8 +63,21 @@ export interface AccessOperation {
   owner: string;
   cli: string;
   mcp: string | null;
+  /** False when a delegated OAuth caller is never offered this operation. */
+  delegated: boolean;
   mcp_invoke: 'access_invoke_read';
   authorization: 'server_decides_per_request';
+}
+
+export interface AccessFindResult {
+  id: AccessOperationId;
+  score: number;
+  description: string;
+  required_server_permission: AccessServerPermission;
+  cli: string;
+  mcp: string | null;
+  mcp_invoke: 'access_invoke_read';
+  input_schema: Record<string, unknown>;
 }
 
 export interface AccessResult<T = Record<string, unknown>> {
@@ -223,3 +241,64 @@ export interface AccessClient {
 export function createAccessClient(options?: AccessClientOptions): AccessClient;
 export function listAccessOperations(): AccessOperation[];
 export function getAccessOperation(id: string): AccessOperation | null;
+/** Rank the operations this caller is offered against a 2-200 character query (local; no API call). */
+export function findAccessOperations(
+  input: { query: string; limit?: number },
+  env?: Record<string, string | undefined>,
+): { query: string; results: AccessFindResult[] };
+export interface AccessDiagnosis {
+  outcome: 'clean' | 'attention' | 'error';
+  checks: Array<{
+    operation_id: 'governed.sources' | 'governed.coverage';
+    request_id: string | null;
+    generated_at: string | null;
+    state: string;
+    counts: Record<string, number> | null;
+    status?: number;
+    code?: string;
+  }>;
+  /** e.g. sources_not_healthy:2, coverage_surfaces:1, tenant_mismatch, read_failed:governed.sources */
+  findings: string[];
+  /** Operation IDs to call next for detail. */
+  follow_up: string[];
+}
+/** Run the governed source-health and coverage reads and reduce them to an outcome; no IDs are returned. */
+export function diagnoseAccess(env?: Record<string, string | undefined>): Promise<AccessDiagnosis>;
+/** Strict exit code for an outcome: clean 0, attention 2, error 1. */
+export function strictExitCode(outcome: AccessDiagnosis['outcome']): 0 | 1 | 2;
+/** Mask an ad account ID to its last four characters (`••••1234`); four or fewer are fully masked. */
+export function maskAccount(value: string | number | null | undefined): string | null;
+export interface AdSourcesView {
+  items: Array<{
+    family: string;
+    account: string | null;
+    account_masked: true;
+    state: string | null;
+    enabled: boolean;
+    health_status: string | null;
+    last_sync_at: string | null;
+    last_success_at: string | null;
+    next_sync_at: string | null;
+    error_count: number;
+  }>;
+  counts: { total: number; active: number; disabled: number; ad_families: number };
+  ad_families: string[];
+  source_status: string | null;
+  degraded: boolean;
+}
+export function projectAdSources(data: Record<string, unknown>): AdSourcesView;
+/** Group the stored AI visibility overview by evidence kind and label each basis. */
+export function projectVisibilityOverview(data: Record<string, unknown>): {
+  synthetic_probes: Record<'question_sets' | 'claims' | 'sources_cited' | 'agents', { state: string; data: unknown }>;
+  first_party_referrals: { state: string; data: unknown };
+  site_checks: { state: string; data: unknown };
+  gaps: { state: string; data: unknown };
+  basis: Record<'synthetic_probes' | 'first_party_referrals' | 'site_checks' | 'gaps', string>;
+};
+/** The Campaign 360 slots `campaigns.show` offers. */
+export const CAMPAIGN360_OFFERED_SLOTS: readonly ['campaign_identity', 'source_classification', 'signal_sources'];
+/** One page (at most 50) of the operations this caller is offered; the cursor is bound to that list. */
+export function pageOfferedOperations(
+  input?: { limit?: number; cursor?: string },
+  env?: Record<string, string | undefined>,
+): { operations: AccessOperation[]; next_cursor: string | null };

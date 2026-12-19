@@ -13,6 +13,18 @@ import {
   listCapabilities,
   listEntities,
 } from './api.mjs';
+import {
+  adSourcesInput,
+  campaignsListInput,
+  campaignsShowInput,
+  getAdSources,
+  getVisibilityGaps,
+  getVisibilityOverview,
+  listCampaigns,
+  showCampaign,
+  visibilityGapsInput,
+  visibilityOverviewInput,
+} from './domain-reads.mjs';
 import { experience360FrameInput } from './experience360.mjs';
 import {
   getProfile360,
@@ -79,12 +91,24 @@ import {
 // ``required_server_permission`` declares the permission the owning API checks
 // (default ``read``); it is documentation of that check, never a grant.
 export const DEFAULT_SERVER_PERMISSION = 'read';
-export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage', 'agent_behavior']);
+export const SERVER_PERMISSIONS = Object.freeze(['read', 'agent:manage', 'agent_behavior', 'campaign:read', 'analytics']);
 
 // Delegated MCP OAuth tokens carry only ``read``. Operations needing anything
 // more are never offered to that caller: the API would always refuse them.
 export function isDelegatedOAuth(env = process.env) {
   return Boolean(env?.AETHER_MCP_OAUTH_TOKEN);
+}
+
+// Whether this caller is offered an operation at all (listing, finding, named
+// tools and generic invocation). A delegated caller gets only ``read``
+// operations not marked ``delegated: false``; ``delegated: false`` keeps a
+// read-permission surface (such as Campaign 360) out of delegated sessions
+// until it is decided separately. The API still authorizes every call.
+export function offeredToCaller(descriptor, env = process.env) {
+  if (!descriptor) return false;
+  if (!isDelegatedOAuth(env)) return true;
+  return (descriptor.required_server_permission ?? DEFAULT_SERVER_PERMISSION) === 'read'
+    && descriptor.delegated !== false;
 }
 
 const agentRef = z.string().trim().min(1).max(256);
@@ -471,6 +495,66 @@ const definitions = [
     input: z.object({}).strict(),
     call: (_input, env) => getUsageSummary(env),
   },
+  {
+    id: 'ads.sources',
+    description: 'Read the connected ad sources: family, masked account (last four characters), state, health and sync times. Names, connector IDs, configuration and secret state are never returned; non-ad sources are excluded.',
+    api: 'GET /v1/campaign-sources/overview',
+    owner: 'campaign',
+    required_server_permission: 'campaign:read',
+    cli: 'aether ads sources',
+    mcp: 'ads_sources',
+    input: adSourcesInput,
+    call: (input, env) => getAdSources(input, env),
+  },
+  {
+    id: 'campaigns.list',
+    description: 'List campaigns, oldest first, with cursor paging and optional status and channel filters. Returns identity, channel, status, origin, dates, budget and UTM parameters; never the tenant or free-form properties.',
+    api: 'GET /v1/campaigns',
+    owner: 'campaign',
+    cli: 'aether campaigns list',
+    mcp: 'campaigns_list',
+    // The list route checks only `read` (members and standard keys use it),
+    // but it is offered to key and session callers only until a delegated
+    // audit exists.
+    delegated: false,
+    input: campaignsListInput,
+    call: (input, env) => listCampaigns(input, env),
+  },
+  {
+    id: 'campaigns.show',
+    description: 'Read one campaign\'s Campaign 360 frame limited to its identity, source classification and signal sources, each with its own state, evidence and limitations. Conversions, journeys and attribution are not offered.',
+    api: 'POST /v1/experience360/frames',
+    owner: 'experience360',
+    cli: 'aether campaigns show',
+    mcp: 'campaigns_show',
+    // The frame route checks only `read`, but these slots are offered to
+    // key and session callers only until a delegated audit exists.
+    delegated: false,
+    input: campaignsShowInput,
+    call: (input, env) => showCampaign(input, env),
+  },
+  {
+    id: 'visibility.overview',
+    description: 'Read the stored AI visibility overview: synthetic probe results (question sets, claims, cited sources, agents), first-party AI referrals, site checks and gaps, each with its state and a label for what kind of evidence it is. Never starts a probe run.',
+    api: 'GET /v1/ai-visibility/overview',
+    owner: 'ai_visibility',
+    required_server_permission: 'analytics',
+    cli: 'aether visibility overview',
+    mcp: 'visibility_overview',
+    input: visibilityOverviewInput,
+    call: (input, env) => getVisibilityOverview(input, env),
+  },
+  {
+    id: 'visibility.gaps',
+    description: 'Read the AI visibility gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.',
+    api: 'GET /v1/ai-visibility/gaps',
+    owner: 'ai_visibility',
+    required_server_permission: 'analytics',
+    cli: 'aether visibility gaps',
+    mcp: 'visibility_gaps',
+    input: visibilityGapsInput,
+    call: (input, env) => getVisibilityGaps(input, env),
+  },
 ];
 
 const byId = new Map(definitions.map((definition) => [definition.id, definition]));
@@ -491,6 +575,7 @@ function describe(definition) {
     owner: definition.owner,
     cli: definition.cli,
     mcp: definition.mcp,
+    delegated: definition.delegated !== false,
     mcp_invoke: 'access_invoke_read',
     authorization: 'server_decides_per_request',
   };
@@ -500,6 +585,16 @@ export const accessOperationIds = Object.freeze(definitions.map(({ id }) => id))
 
 export function listAccessOperations() {
   return definitions.map(describe);
+}
+
+export function listOfferedOperations(env = process.env) {
+  return listAccessOperations().filter((descriptor) => offeredToCaller(descriptor, env));
+}
+
+// The zod input schema of one operation (for discovery hints only; the
+// operation still validates its own input when invoked).
+export function getAccessOperationInput(id) {
+  return byId.get(id)?.input ?? null;
 }
 
 export function getAccessOperation(id) {

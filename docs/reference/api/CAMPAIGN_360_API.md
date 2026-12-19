@@ -57,7 +57,8 @@ All list endpoints support keyset cursor pagination:
 - `cursor` — opaque string returned as `next_cursor` in the previous response
 - Response shape: `{ data: { items: [...], pagination: { limit, next_cursor, has_more } }, status, timestamp }`
 
-`GET /v1/campaigns` pages on the stable key `(created_at, campaign_id)`, so
+`GET /v1/campaigns` needs only `read` (members, viewers and standard keys use it,
+like `GET /v1/campaigns/{campaign_id}`), and pages on the stable key `(created_at, campaign_id)`, so
 campaigns created in the same instant are neither skipped nor repeated, and
 filters are applied in the query rather than after it. Its `next_cursor` is
 bound to the tenant and the `status` / `channel` filters it was issued for;

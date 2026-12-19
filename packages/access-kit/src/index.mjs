@@ -123,3 +123,8 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
 }
 
 export { getAccessOperation, listAccessOperations };
+export { findAccessOperations, pageOfferedOperations } from './access-find.mjs';
+export { diagnoseAccess, strictExitCode } from './access-diagnose.mjs';
+export {
+  CAMPAIGN360_OFFERED_SLOTS, maskAccount, projectAdSources, projectVisibilityOverview,
+} from './domain-reads.mjs';

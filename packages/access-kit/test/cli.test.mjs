@@ -211,3 +211,52 @@ test('aether --version, -V and version print the package version', async () => {
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual(JSON.parse(json.stdout), { version: expected });
 });
+
+test('CLI access find ranks offered operations locally without calling the API', () => {
+  const result = runCli(['access', 'find', 'task', 'chain', '--json']);
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.query, 'task chain');
+  assert.equal(output.results[0].id, 'attribution.task_chain');
+  assert.equal(output.results[0].cli, 'aether attribution chain');
+  assert.doesNotMatch(result.stderr, /MOCK_FETCH/);
+
+  const text = runCli(['access', 'find', 'source', 'health']);
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /governed\.sources/);
+
+  const rejected = runCli(['access', 'find', 'x']);
+  assert.notEqual(rejected.status, 0);
+});
+
+test('CLI ads sources prints the masked projection through the overview route', () => {
+  const result = runCli(['ads', 'sources', '--json'], { ACCESS_KIT_MOCK_MODE: 'ads-sources' });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.operation_id, 'ads.sources');
+  assert.equal(output.data.items[0].account, '••••4321');
+  assert.equal(JSON.stringify(output).includes('conn-cli-secret'), false);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaign-sources\/overview /);
+  assert.notEqual(runCli(['ads', 'sources', 'extra']).status, 0);
+});
+
+test('CLI campaigns list maps flags to the bounded campaign list query', () => {
+  const result = runCli(['campaigns', 'list', '--limit', '10', '--status', 'active', '--json'],
+    { ACCESS_KIT_MOCK_MODE: 'campaigns-list' });
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.operation_id, 'campaigns.list');
+  assert.equal(output.data.campaigns[0].campaign_id, 'cmp-cli');
+  assert.equal(output.data.next_cursor, null);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/campaigns\?limit=10&status=active /);
+  assert.notEqual(runCli(['campaigns', 'show', 'cmp-1', '--slots', 'attribution']).status, 0);
+});
+
+test('CLI visibility gaps needs --set-id and reports a disabled workspace on stderr', () => {
+  assert.notEqual(runCli(['visibility', 'gaps']).status, 0);
+  const result = runCli(['visibility', 'gaps', '--set-id', 'qs-1', '--json'], { ACCESS_KIT_MOCK_MODE: 'visibility-off' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /MOCK_FETCH GET \/v1\/ai-visibility\/gaps\?set_id=qs-1 /);
+  assert.match(result.stderr, /not enabled for this workspace/);
+  assert.equal(`${result.stdout}${result.stderr}`.includes('cli-test-secret'), false);
+});

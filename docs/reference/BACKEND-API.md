@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
   "services/api/ingestion/": "sha256:a7641972a4f35f8d566a4111275a3cc38fcff2899714aa0a52d0425ee988ba96"
   "services/api/intelligence/": "sha256:acce06e0c239b749a475f2cbcd139b98f88100eba40bf69b55467bc28f181b04"
-  "services/api/journeys/": "sha256:194a4400f097d27cd79ccdfebe2f92b1ea16cf9da82e64bb2e0f059d3cd992e0"
+  "services/api/journeys/": "sha256:5d5232f6f092d32c1214527cb5cd2839b98b7251b3f81bf101b0b7acb5c03f80"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
   "services/api/value/": "sha256:55e5c43d26c46deb7ba214171bdd4d20e170d69d923c91c244bf7df06e0bebba"
@@ -4153,7 +4153,7 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 | POST | `/v1/campaigns/{id}/touchpoints` | Record a campaign touchpoint (publishes `aether.campaign.touchpoint.recorded`) |
 | GET | `/v1/campaigns/{id}/journeys` | List current journey versions that include steps from this campaign (keyset-paginated by `started_at`) |
 
-**Permissions:** `campaign:manage` for create/update/delete, `campaign:read` for queries
+**Permissions:** `campaign:manage` for create/update/delete, `campaign:read` for queries (the list, `GET /v1/campaigns`, needs only `read`)
 
 ---
 

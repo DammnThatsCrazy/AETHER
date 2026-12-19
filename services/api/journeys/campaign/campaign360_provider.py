@@ -38,6 +38,7 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PRODUCT_360_SURFACE_DEFINITIONS,
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
@@ -74,6 +75,19 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
     "state",
     "summary",
 )
+
+def _slots_bound_to(section_id: str) -> tuple[str, ...]:
+    """Campaign 360 slots whose frame binding reads this campaign360 section."""
+    surface = PRODUCT_360_SURFACE_DEFINITIONS.get("campaign360") or {}
+    return tuple(
+        slot["id"]
+        for slot in surface.get("domainSlots") or []
+        if any(
+            binding.get("projectionId") == PROJECTION_ID and section_id in (binding.get("sectionIds") or [])
+            for binding in slot.get("projectionBindings") or []
+        )
+    )
+
 
 SLOT_CAMPAIGN_IDENTITY = "campaign_identity"
 SLOT_SOURCE_CLASSIFICATION = "source_classification"
@@ -2172,6 +2186,39 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             ),
         ]
         section_by_id = {item.id: item for item in sections}
+        # `state` and `evidence` are shared by several slots. Give each bound
+        # slot only its own share, so a frame that requests one slot never
+        # carries its siblings' contexts (conversions, journeys, attribution)
+        # or touchpoints. The shared content stays for projection readers.
+        section_by_id["state"] = section_by_id["state"].model_copy(update={"slotContents": {
+            slot_id: {
+                **{key: value for key, value in state_content.items() if key not in {"slots", "domainContexts"}},
+                "slots": [item for item in state_content["slots"] if item.get("id") == slot_id],
+                "domainContexts": {
+                    key: value for key, value in state_content["domainContexts"].items() if key == slot_id
+                },
+            }
+            for slot_id in _slots_bound_to("state")
+        }})
+        evidence_content = section_by_id["evidence"].content
+        section_by_id["evidence"] = section_by_id["evidence"].model_copy(update={"slotContents": {
+            slot_id: {
+                **{
+                    key: value for key, value in evidence_content.items()
+                    if key not in {"items", "touchpoints"}
+                },
+                # Each evidence item names the slots it backs.
+                "items": [
+                    item for item in evidence_content["items"]
+                    if slot_id in (item.get("domainSlotIds") or [])
+                ],
+                **(
+                    {"touchpoints": evidence_content["touchpoints"]}
+                    if slot_id == SLOT_TOUCHPOINTS else {}
+                ),
+            }
+            for slot_id in _slots_bound_to("evidence")
+        }})
         sections = [section_by_id[section_id] for section_id in OUTPUT_SECTIONS]
 
         degradation_level = "none"

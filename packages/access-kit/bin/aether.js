@@ -16,6 +16,8 @@ import {
   invokeAccessOperation,
   listAccessOperations,
 } from '../src/access-operations.mjs';
+import { findAccessOperations } from '../src/access-find.mjs';
+import { diagnoseAccess, strictExitCode } from '../src/access-diagnose.mjs';
 import { createContinuation, getContinuation } from '../src/continuation.mjs';
 
 const HELP = `Aether Access Kit — agent access inventory and canonical intake
@@ -41,6 +43,11 @@ Usage:
                              [--as-of RFC3339] [--json]
   aether records entity ENTITY_ID [--subject-kind entity|agent] [--json]
   aether records relationship SOURCE_ENTITY_ID TARGET_ENTITY_ID [--json]
+  aether ads sources [--json]
+  aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] [--json]
+  aether campaigns show CAMPAIGN_ID [--slots SLOT,SLOT,...] [--as-of RFC3339] [--json]
+  aether visibility overview [--set-id ID] [--days N] [--json]
+  aether visibility gaps --set-id ID [--json]
   aether governed sources|coverage [--json]
   aether governed connection CONNECTION_ID [--json]
   aether governed lineage AGENT_ID [--json]
@@ -58,6 +65,8 @@ Usage:
   aether communications run RUN_ID [--limit N] [--json]
   aether communications analysis [--json]
   aether communications interpretations [--method METHOD] [--review-state STATE] [--limit N] [--json]
+  aether doctor [--strict] [--json]
+  aether access find QUERY... [--json]
   aether access operations list [--json]
   aether access operations show OPERATION_ID [--json]
   aether access invoke OPERATION_ID [--input-json JSON] [--json]
@@ -96,6 +105,18 @@ resolves tenant and site binding; no tenant ID override is accepted. The API's p
 accepted/duplicate/rejected decisions are returned.
 `;
 
+async function writeOperationResult(operationId, input, json) {
+  const result = await invokeAccessOperation(operationId, input, process.env);
+  const output = { operation_id: operationId, data: result.data,
+    ...writeRequestIds(result), ...writeInteraction(result) };
+  if (json) writeJson(output);
+  else {
+    process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+    process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+    process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+  }
+}
+
 function parseArgs(args) {
   const parsed = { positionals: [], json: false, options: {} };
   for (let index = 0; index < args.length; index += 1) {
@@ -104,7 +125,7 @@ function parseArgs(args) {
       parsed.json = true;
       continue;
     }
-    if (arg === '--no-browser' || arg === '--no-evidence') {
+    if (arg === '--no-browser' || arg === '--no-evidence' || arg === '--strict') {
       parsed.options[arg.slice(2)] = true;
       continue;
     }
@@ -267,6 +288,10 @@ async function main() {
     || area === 'attribution'
     || area === 'origins'
     || area === 'communications'
+    || area === 'doctor'
+    || area === 'ads'
+    || area === 'campaigns'
+    || area === 'visibility'
     || (area === 'access' && command === 'invoke')
     || (area === 'usage' && command === 'summary')
     || area === 'agents'
@@ -328,6 +353,46 @@ async function main() {
       process.stdout.write(`Session ${result.data.session_id}: ${result.data.revoked ? 'revoked' : 'not revoked'}\n`);
       process.stdout.write('Removed the local session from the OS credential store.\n');
       process.stdout.write(`Request: ${result.requestId}\n`);
+    }
+    return;
+  }
+
+  if (area === 'doctor') {
+    if (positionals.length !== 1 || Object.keys(options).some((key) => key !== 'strict')) {
+      throw new Error(`Unexpected arguments for doctor.\n\n${HELP}`);
+    }
+    const report = await diagnoseAccess(process.env);
+    if (json) writeJson(report);
+    else {
+      process.stdout.write(`Access doctor: ${report.outcome}\n`);
+      for (const check of report.checks) {
+        process.stdout.write(`- ${check.operation_id}: ${terminalText(check.state)}`
+          + `${check.request_id ? ` (request ${terminalText(check.request_id)})` : ''}\n`);
+      }
+      for (const finding of report.findings) process.stdout.write(`  finding: ${terminalText(finding)}\n`);
+      for (const next of report.follow_up) process.stdout.write(`  next: ${terminalText(next)}\n`);
+    }
+    if (report.outcome === 'error') {
+      process.stderr.write(`Access doctor error: ${report.findings.join(', ')}\n`);
+    }
+    process.exitCode = options.strict ? strictExitCode(report.outcome) : (report.outcome === 'error' ? 1 : 0);
+    return;
+  }
+
+  if (area === 'access' && command === 'find') {
+    if (positionals.length < 3 || Object.keys(options).length > 0) {
+      throw new Error(`Unexpected arguments for access find.\n\n${HELP}`);
+    }
+    const output = findAccessOperations({ query: positionals.slice(2).join(' ') }, process.env);
+    if (json) writeJson(output);
+    else if (output.results.length === 0) {
+      process.stdout.write('No supported read operation matches that query.\n');
+    } else {
+      process.stdout.write('Matching read operations (server authorization required per call)\n');
+      for (const match of output.results) {
+        process.stdout.write(`- ${terminalText(match.id)}  ${terminalText(match.cli)}`
+          + `${match.mcp ? `  (MCP ${terminalText(match.mcp)})` : ''}\n    ${terminalText(match.description)}\n`);
+      }
     }
     return;
   }
@@ -592,6 +657,57 @@ async function main() {
       process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
     }
     return;
+  }
+
+  if (area === 'ads') {
+    const USAGE = `Usage: aether ads sources [--json] (see aether --help)\n\n${HELP}`;
+    if (command !== 'sources' || positionals.length !== 2 || Object.keys(options).length) throw new Error(USAGE);
+    await writeOperationResult('ads.sources', {}, json);
+    return;
+  }
+
+  if (area === 'campaigns') {
+    const USAGE = `Usage: aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] | show CAMPAIGN_ID [--slots ...] [--as-of T] (see aether --help)\n\n${HELP}`;
+    if (command === 'list') {
+      if (positionals.length !== 2
+          || Object.keys(options).some((key) => !['limit', 'cursor', 'status', 'channel'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('campaigns.list', {
+        ...(options.limit !== undefined ? { limit: Number(options.limit) } : {}),
+        ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+        ...(options.status !== undefined ? { status: options.status } : {}),
+        ...(options.channel !== undefined ? { channel: options.channel } : {}),
+      }, json);
+      return;
+    }
+    if (command === 'show') {
+      if (positionals.length !== 3 || Object.keys(options).some((key) => !['slots', 'as-of'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('campaigns.show', {
+        campaign_id: subcommand,
+        ...(options.slots !== undefined ? { slots: options.slots.split(',').map((slot) => slot.trim()) } : {}),
+        ...(options['as-of'] !== undefined ? { as_of: options['as-of'] } : {}),
+      }, json);
+      return;
+    }
+    throw new Error(USAGE);
+  }
+
+  if (area === 'visibility') {
+    const USAGE = `Usage: aether visibility overview [--set-id ID] [--days N] | gaps --set-id ID (see aether --help)\n\n${HELP}`;
+    if (command === 'overview') {
+      if (positionals.length !== 2 || Object.keys(options).some((key) => !['set-id', 'days'].includes(key))) throw new Error(USAGE);
+      await writeOperationResult('visibility.overview', {
+        ...(options['set-id'] !== undefined ? { set_id: options['set-id'] } : {}),
+        ...(options.days !== undefined ? { days: Number(options.days) } : {}),
+      }, json);
+      return;
+    }
+    if (command === 'gaps') {
+      if (positionals.length !== 2 || Object.keys(options).some((key) => key !== 'set-id')) throw new Error(USAGE);
+      await writeOperationResult('visibility.gaps',
+        options['set-id'] !== undefined ? { set_id: options['set-id'] } : {}, json);
+      return;
+    }
+    throw new Error(USAGE);
   }
 
   if (area === 'records') {

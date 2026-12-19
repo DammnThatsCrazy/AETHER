@@ -77,7 +77,7 @@ const cliFrameArgs = [
 ];
 
 test('operation list declares the bounded 360 frame read once, as a read-only closed-table entry', () => {
-  assert.equal(accessOperationIds.length, 35);
+  assert.equal(accessOperationIds.length, 40);
   assert.equal(accessOperationIds.filter((id) => id === OPERATION_ID).length, 1);
   const operation = getAccessOperation(OPERATION_ID);
   assert.deepEqual(
@@ -91,6 +91,7 @@ test('operation list declares the bounded 360 frame read once, as a read-only cl
       owner: 'experience360_projection',
       cli: 'aether experience360 frame get',
       mcp: null,
+      delegated: true,
       mcp_invoke: 'access_invoke_read',
       authorization: 'server_decides_per_request',
     },

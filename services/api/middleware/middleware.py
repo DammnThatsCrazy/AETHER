@@ -101,7 +101,19 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/agent-communications/runs/{run_id}"): "communications.run.read",
     ("GET", "/v1/agent-communications/analysis"): "communications.analysis.read",
     ("GET", "/v1/agent-communications/interpretations"): "communications.interpretations.list",
+    # Workstream C domain reads. Each needs a permission beyond ``read``
+    # (campaign:read or analytics), so none is on the delegated OAuth allowlist.
+    ("GET", "/v1/campaign-sources/overview"): "ads.sources.read",
+    ("GET", "/v1/campaigns"): "campaigns.list",
+    ("GET", "/v1/ai-visibility/overview"): "visibility.overview.read",
+    ("GET", "/v1/ai-visibility/gaps"): "visibility.gaps.read",
 }
+# Capabilities whose owning route needs more than ``read``. A delegated MCP
+# OAuth token carries only ``read``, so these routes are never accepted for it:
+# naming a read for the CLI or MCP must not widen what a delegated session reaches.
+_NOT_DELEGATED_CAPABILITIES = frozenset({
+    "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
+})
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
 # route for every caller (the Aether app and every SDK included). These are
@@ -199,8 +211,9 @@ _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
 # scope, user, membership, and tenant status.
 _MCP_OAUTH_READ_ROUTES = frozenset(
     path for (method, path), capability in _ACCESS_KIT_CAPABILITIES.items()
-    if (method == "GET" and capability not in {"auth.sessions.list", "continuations.get"})
-    or (method, path) in _READ_SEMANTIC_POST_ROUTES
+    if capability not in _NOT_DELEGATED_CAPABILITIES
+    and ((method == "GET" and capability not in {"auth.sessions.list", "continuations.get"})
+         or (method, path) in _READ_SEMANTIC_POST_ROUTES)
 )
 
 

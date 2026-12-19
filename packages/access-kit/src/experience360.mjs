@@ -24,9 +24,9 @@ const surfaceIds = ACCESS_KIT_FRAME_SURFACES.filter((id) => id in EXPERIENCE360_
 const RFC3339_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const SLOT_ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 // eslint-disable-next-line no-control-regex
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+export const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
-function isRealRfc3339(value) {
+export function isRealRfc3339(value) {
   const match = RFC3339_PATTERN.exec(value);
   if (!match) return false;
   const [, year, month, day, hour, minute, second, offset] = match;

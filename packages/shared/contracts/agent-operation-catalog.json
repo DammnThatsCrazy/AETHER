@@ -47,9 +47,12 @@
       "id": "api_key",
       "description": "Tenant API key or human session bearer. Reads, continuations and agent behavior reads (agent:manage is checked by the API).",
       "tools": [
+        "access_diagnose",
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
+        "ads_sources",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
         "agent_communication_analysis",
@@ -65,6 +68,8 @@
         "attribution_findings_list",
         "attribution_task_chain",
         "attribution_timeline",
+        "campaigns_list",
+        "campaigns_show",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -83,16 +88,21 @@
         "profile360_slot_get",
         "record_entity_get",
         "record_relationship_get",
-        "usage_summary"
+        "usage_summary",
+        "visibility_gaps",
+        "visibility_overview"
       ]
     },
     {
       "id": "api_key_with_intake",
       "description": "As api_key, plus a site-bound publishable intake key in X-Aether-Observe-Key and X-Aether-Site-Id, which adds the observe tool.",
       "tools": [
+        "access_diagnose",
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
+        "ads_sources",
         "agent_access_capabilities_list",
         "agent_access_capabilities_overview",
         "agent_communication_analysis",
@@ -108,6 +118,8 @@
         "attribution_findings_list",
         "attribution_task_chain",
         "attribution_timeline",
+        "campaigns_list",
+        "campaigns_show",
         "continuations_create",
         "continuations_get",
         "entities_get",
@@ -127,13 +139,17 @@
         "profile360_slot_get",
         "record_entity_get",
         "record_relationship_get",
-        "usage_summary"
+        "usage_summary",
+        "visibility_gaps",
+        "visibility_overview"
       ]
     },
     {
       "id": "delegated_oauth",
       "description": "Delegated OAuth token for the MCP resource with the access_kit:read scope. Named read routes only; no continuations, agent behavior or observe.",
       "tools": [
+        "access_diagnose",
+        "access_find",
         "access_invoke_read",
         "access_operations_list",
         "account_context",
@@ -164,6 +180,46 @@
     }
   ],
   "tools": [
+    {
+      "name": "access_diagnose",
+      "title": "Diagnose Access Kit readiness",
+      "description": "Run the governed source-health and coverage reads once and reduce them to an outcome (clean, attention or error), counts, findings and the read to call next. Carries no source IDs or tenant ID; both reads are authorized by the API as usual.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "access_find",
+      "title": "Find the Access Kit read for a question",
+      "description": "Rank the supported read operations this caller is offered against a short plain-language query, with each match’s CLI command, MCP tool and input schema. Local search only: it calls no API and grants nothing; the owning API authorizes every invocation.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "access_invoke_read",
       "title": "Invoke a supported Access Kit read",
@@ -211,7 +267,12 @@
               "communications.run",
               "communications.analysis",
               "communications.interpretations",
-              "usage.summary"
+              "usage.summary",
+              "ads.sources",
+              "campaigns.list",
+              "campaigns.show",
+              "visibility.overview",
+              "visibility.gaps"
             ]
           },
           "input": {
@@ -237,7 +298,18 @@
       "input_schema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {},
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -245,6 +317,19 @@
       "name": "account_context",
       "title": "Read account context",
       "description": "Read the authenticated account name, plan limits, billing status, API key count, and caller admin flag. Uses the existing read-protected /v1/me route; tenant identity comes only from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or the local OS credential store after aether auth login. Omits tenant and graph IDs, contact email, and payment-provider IDs. This is account context, not a readiness or diagnostic assessment.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ads_sources",
+      "title": "Read connected ad sources",
+      "description": "The connected ad sources with family, masked account (last four characters), state, health and sync times. Never returns names, connector IDs, configuration or secret state. Check degraded: true means the overview could not be read.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -635,6 +720,79 @@
             "maxLength": 256
           }
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_list",
+      "title": "List campaigns",
+      "description": "Campaigns oldest first, filtered by status or channel. Pass next_cursor back as cursor for the next page; has_more says whether one exists.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_show",
+      "title": "Show a campaign",
+      "description": "One campaign’s Campaign 360 frame for campaign_identity, source_classification and signal_sources. Read each slot’s state: unknown or degraded means the join behind it is not available yet, not that the value is empty.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slots": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "campaign_identity",
+                "source_classification",
+                "signal_sources"
+              ]
+            }
+          },
+          "as_of": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
         "additionalProperties": false
       }
     },
@@ -1244,6 +1402,52 @@
         "properties": {},
         "additionalProperties": false
       }
+    },
+    {
+      "name": "visibility_gaps",
+      "title": "Read AI visibility gaps",
+      "description": "Gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "set_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "visibility_overview",
+      "title": "Read the AI visibility overview",
+      "description": "Stored AI visibility results. synthetic_probes are AI engine answers to a question set (model output, not real users); first_party_referrals are your own analytics; read basis before quoting a number. Never starts a probe run.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ],
   "operations": [
@@ -1256,6 +1460,7 @@
       "owner": "tenancy",
       "cli": "aether account context",
       "mcp": "account_context",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1268,6 +1473,7 @@
       "owner": "identity",
       "cli": "aether entities list",
       "mcp": "entities_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1280,6 +1486,7 @@
       "owner": "identity",
       "cli": "aether entities show",
       "mcp": "entities_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1292,6 +1499,7 @@
       "owner": "identity",
       "cli": "aether entities neighborhood",
       "mcp": "entities_neighborhood",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1304,6 +1512,7 @@
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities list",
       "mcp": "agent_access_capabilities_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1316,6 +1525,7 @@
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities overview",
       "mcp": "agent_access_capabilities_overview",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1328,6 +1538,7 @@
       "owner": "agent_access_intelligence",
       "cli": "aether agents capabilities show",
       "mcp": null,
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1340,6 +1551,7 @@
       "owner": "agent_behavior",
       "cli": "aether agents behavior show",
       "mcp": "agents_behavior",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1352,6 +1564,7 @@
       "owner": "agent_behavior",
       "cli": "aether agents decisions show",
       "mcp": "agents_decision",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1364,6 +1577,7 @@
       "owner": "experience360_projection",
       "cli": "aether experience360 frame get",
       "mcp": null,
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1376,6 +1590,7 @@
       "owner": "experience360_projection",
       "cli": "aether profile360 get",
       "mcp": "profile360_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1388,6 +1603,7 @@
       "owner": "experience360_projection",
       "cli": "aether profile360 slots",
       "mcp": "profile360_slot_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1400,6 +1616,7 @@
       "owner": "experience360_projection",
       "cli": "aether profile360 evidence",
       "mcp": "profile360_evidence_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1412,6 +1629,7 @@
       "owner": "identity_profile",
       "cli": "aether profile360 search",
       "mcp": "profile360_search",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1424,6 +1642,7 @@
       "owner": "identity_records",
       "cli": "aether records entity",
       "mcp": "record_entity_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1436,6 +1655,7 @@
       "owner": "identity_records",
       "cli": "aether records relationship",
       "mcp": "record_relationship_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1448,6 +1668,7 @@
       "owner": "governed_reads",
       "cli": "aether governed sources",
       "mcp": "governed_sources",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1460,6 +1681,7 @@
       "owner": "governed_reads",
       "cli": "aether governed connection",
       "mcp": "governed_connection",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1472,6 +1694,7 @@
       "owner": "governed_reads",
       "cli": "aether governed coverage",
       "mcp": "governed_coverage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1484,6 +1707,7 @@
       "owner": "governed_reads",
       "cli": "aether governed lineage",
       "mcp": "governed_lineage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1496,6 +1720,7 @@
       "owner": "governed_reads",
       "cli": "aether governed graph-changes",
       "mcp": "governed_graph_changes",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1508,6 +1733,7 @@
       "owner": "agent_correlation",
       "cli": "aether attribution timeline",
       "mcp": "attribution_timeline",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1520,6 +1746,7 @@
       "owner": "agent_correlation",
       "cli": "aether attribution chain",
       "mcp": "attribution_task_chain",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1532,6 +1759,7 @@
       "owner": "agent_correlation",
       "cli": "aether attribution findings",
       "mcp": "attribution_findings_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1544,6 +1772,7 @@
       "owner": "agent_correlation",
       "cli": "aether attribution finding",
       "mcp": "attribution_finding_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1556,6 +1785,7 @@
       "owner": "agent_correlation",
       "cli": "aether origins explain",
       "mcp": "origin_explain",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1568,6 +1798,7 @@
       "owner": "agent_correlation",
       "cli": "aether origins coverage",
       "mcp": "origin_coverage",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1580,6 +1811,7 @@
       "owner": "agent_communication",
       "cli": "aether communications list",
       "mcp": "agent_communications_list",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1592,6 +1824,7 @@
       "owner": "agent_communication",
       "cli": "aether communications get",
       "mcp": "agent_communication_get",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1604,6 +1837,7 @@
       "owner": "agent_communication",
       "cli": "aether communications message",
       "mcp": "agent_communication_message",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1616,6 +1850,7 @@
       "owner": "agent_communication",
       "cli": "aether communications contacts",
       "mcp": "agent_communication_contacts",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1628,6 +1863,7 @@
       "owner": "agent_communication",
       "cli": "aether communications run",
       "mcp": "agent_communication_run",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1640,6 +1876,7 @@
       "owner": "agent_communication",
       "cli": "aether communications analysis",
       "mcp": "agent_communication_analysis",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1652,6 +1889,7 @@
       "owner": "agent_communication",
       "cli": "aether communications interpretations",
       "mcp": "agent_communication_interpretations",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     },
@@ -1664,6 +1902,72 @@
       "owner": "billing_usage",
       "cli": "aether usage summary",
       "mcp": "usage_summary",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "ads.sources",
+      "description": "Read the connected ad sources: family, masked account (last four characters), state, health and sync times. Names, connector IDs, configuration and secret state are never returned; non-ad sources are excluded.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaign-sources/overview",
+      "owner": "campaign",
+      "cli": "aether ads sources",
+      "mcp": "ads_sources",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.list",
+      "description": "List campaigns, oldest first, with cursor paging and optional status and channel filters. Returns identity, channel, status, origin, dates, budget and UTM parameters; never the tenant or free-form properties.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/campaigns",
+      "owner": "campaign",
+      "cli": "aether campaigns list",
+      "mcp": "campaigns_list",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.show",
+      "description": "Read one campaign's Campaign 360 frame limited to its identity, source classification and signal sources, each with its own state, evidence and limitations. Conversions, journeys and attribution are not offered.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "POST /v1/experience360/frames",
+      "owner": "experience360",
+      "cli": "aether campaigns show",
+      "mcp": "campaigns_show",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "visibility.overview",
+      "description": "Read the stored AI visibility overview: synthetic probe results (question sets, claims, cited sources, agents), first-party AI referrals, site checks and gaps, each with its state and a label for what kind of evidence it is. Never starts a probe run.",
+      "operation": "query",
+      "required_server_permission": "analytics",
+      "api": "GET /v1/ai-visibility/overview",
+      "owner": "ai_visibility",
+      "cli": "aether visibility overview",
+      "mcp": "visibility_overview",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "visibility.gaps",
+      "description": "Read the AI visibility gaps for one question set from its latest completed probe run, site checks and listings. Never starts a probe run.",
+      "operation": "query",
+      "required_server_permission": "analytics",
+      "api": "GET /v1/ai-visibility/gaps",
+      "owner": "ai_visibility",
+      "cli": "aether visibility gaps",
+      "mcp": "visibility_gaps",
+      "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     }
