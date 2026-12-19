@@ -278,9 +278,11 @@ Children of a run never share the parent's reference.
 - `expires_at`: the default is 5 minutes
 - `sig`: HMAC-SHA256
 
-The signing key is derived per tenant from a server secret held in settings
-(`ORIGIN_RECEIPT_SECRET`). It is never logged, and there is no default in
-production.
+The MAC uses the existing correlation keyring (`AGENT_CORRELATION_TOKEN_KEYS`:
+the first key signs, every key verifies, so rotation already works) with its
+own domain string, and binds the tenant the same way correlation tokens do.
+With no keys configured, no receipt is minted and no field reaches
+`confirmed` through a receipt.
 
 **Verification:**
 
@@ -412,8 +414,12 @@ The registry table is generated.
 - Origin data lives in a sibling repository instead of widening
   `CorrelationObservation`, which forbids extra fields and is shared by eight
   mappers.
-- Receipts expire after 5 minutes and use per-tenant HMAC keys from a server
-  secret.
+- Receipts expire after 5 minutes and are signed with the existing
+  correlation keyring under their own domain string, so key rotation is
+  shared and no new secret is needed.
+- Permitted account mappings are declared by a tenant admin through
+  `PUT /v1/observability/agent/origins/account-mappings/{mapping_ref}`.
+  That route is the only way a user can be bound to an origin.
 - The activity response keeps `truncated`, now meaning "another page
   exists". The web app reads it as a required boolean, so removing it would
   break the page. The web app gains a "Load more" control.
