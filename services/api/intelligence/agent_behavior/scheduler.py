@@ -109,7 +109,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     from intelligence.risk360.pipeline import compute_assessment, persist_assessment
     from intelligence.risk360.signals import RiskEvidenceBundle, signals_from_evidence_bundle
 
-    inputs = await load_behavior_inputs(tenant_id, agent_ref)
+    inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=False)
     if not inputs.facts or not any(f.agent_ref == agent_ref for f in inputs.facts):
         report.skipped_no_facts += 1
         return

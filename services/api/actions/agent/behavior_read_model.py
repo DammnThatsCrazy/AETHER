@@ -11,8 +11,12 @@ The model is a rebuildable projection over tenant-scoped Silver facts
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
+
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.service.agent.behavior")
 
 BEHAVIOR_FACT_LIMIT = 1000
 SILVER_TABLE = "silver_agent_execution_facts"
@@ -25,6 +29,7 @@ class BehaviorInputs:
     facts: list[Any]
     truncated: bool
     grants: list[dict[str, Any]]
+    handoffs: list[dict[str, Any]] = field(default_factory=list)
 
 
 async def load_behavior_facts(tenant_id: str, agent_ref: str, *, analytics: Any = None) -> tuple[list[Any], bool]:
@@ -149,7 +154,38 @@ async def load_window_facts(
     return normalize_rows(inside + spawns, tenant_id), False
 
 
-async def load_behavior_inputs(tenant_id: str, agent_ref: str) -> BehaviorInputs:
+MAX_HANDOFF_JOURNEYS = 5
+
+
+async def _recorded_handoffs(tenant_id: str, agent_ref: str, facts: list[Any]) -> list[dict[str, Any]]:
+    """Redeemed handoffs for journeys this agent itself reported.
+
+    Only the journey id (already on the agent's facts) and the link basis are
+    kept; session references stay with the handoff's own read. An unreadable
+    store leaves the agent's journey declared, as if no handoff matched."""
+    from config.settings import settings
+    from journeys.handoff import service
+
+    if not settings.identity_continuity.journey_handoff_enabled:
+        return []
+    journeys: list[str] = []
+    for f in reversed(facts):
+        ref = f.attr("journeyId", "journey_id") if f.agent_ref == agent_ref else None
+        if isinstance(ref, str) and ref not in journeys:
+            journeys.append(ref)
+    found: list[dict[str, Any]] = []
+    for journey_id in journeys[:MAX_HANDOFF_JOURNEYS]:
+        try:
+            rows = await service.list_handoffs(tenant_id, journey_id)
+        except Exception as exc:  # noqa: BLE001 - optional evidence; the claim stays declared
+            logger.warning("journey handoffs unavailable for agent journey: %s", type(exc).__name__)
+            return []
+        if any(row.get("link_basis") == service.LINK_BASIS_EXPLICIT for row in rows):
+            found.append({"journey_id": journey_id, "link_basis": service.LINK_BASIS_EXPLICIT})
+    return found
+
+
+async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True) -> BehaviorInputs:
     from repositories.repos import DelegationRepository
 
     facts, truncated = await load_behavior_facts(tenant_id, agent_ref)
@@ -157,7 +193,23 @@ async def load_behavior_inputs(tenant_id: str, agent_ref: str) -> BehaviorInputs
     # happened, so expired and revoked grants are loaded too; check_action and
     # decompose evaluate every grant's start, end and revocation per action.
     grants = await DelegationRepository().history_for(agent_ref, tenant_id)
-    return BehaviorInputs(facts=facts, truncated=truncated, grants=list(grants or []))
+    handoffs = await _recorded_handoffs(tenant_id, agent_ref, facts) if include_handoffs else []
+    return BehaviorInputs(facts=facts, truncated=truncated, grants=list(grants or []), handoffs=handoffs)
+
+
+async def resolve_runtime_ref(tenant_id: str, agent_id: str) -> tuple[Optional[str], str]:
+    """``(runtime ref, basis)`` for an agent id that may be a canonical Agent.
+
+    Uses the Agent 360 frame's own binding read, so the page panel and the frame
+    agree. Several bound references are ambiguous: none is picked or merged."""
+    from actions.agent.agent360_provider import RepositoryAgent360Source
+
+    bound = await RepositoryAgent360Source().bound_runtime_refs(tenant_id, agent_id)
+    if bound is None:
+        return None, "runtime_binding_unreadable"
+    if len(bound) > 1:
+        return None, "ambiguous_runtime_binding"
+    return (next(iter(bound)), "tenant_admin_explicit_binding") if bound else (agent_id, "source_reported")
 
 
 async def agent_continuity_reviews(tenant_id: str, agent_ref: str) -> list[dict[str, Any]]:
@@ -184,18 +236,54 @@ def compose_behavior_read_model(inputs: BehaviorInputs, agent_ref: str, *,
     from intelligence.agent_behavior.read_models import agent360_behavior
 
     return agent360_behavior(inputs.facts, agent_ref, truncated=inputs.truncated, grants=inputs.grants,
-                             queued_reviews=queued_reviews)
+                             handoffs=inputs.handoffs, queued_reviews=queued_reviews)
 
 
 async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
-                                          include_reviews: bool = True) -> dict[str, Any]:
+                                          include_reviews: bool = True,
+                                          include_handoffs: bool = True) -> dict[str, Any]:
     """The Agent360 behavior read model for one tenant-scoped, source-reported agent ref."""
-    inputs = await load_behavior_inputs(tenant_id, agent_ref)
+    inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=include_handoffs)
     reviews = await agent_continuity_reviews(tenant_id, agent_ref) if include_reviews else None
     return compose_behavior_read_model(inputs, agent_ref, queued_reviews=reviews)
 
 
 PRINCIPAL_AGENTS_CAP = 25
+
+
+async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs: bool = True) -> dict[str, Any]:
+    """The behavior read model for a runtime reference or a canonical Agent id.
+
+    What ``GET /v1/agent/agents/{agent_ref}/behavior`` and Noesis both return. A
+    binding that is ambiguous or unreadable is stated in ``source_status`` with
+    no sections; behavior is never guessed or merged across references."""
+    runtime_ref, basis = await resolve_runtime_ref(tenant_id, agent_id)
+    if runtime_ref is None:
+        return {"agent_ref": agent_id, "source_status": basis, "sections": None}
+    model = await build_agent_behavior_read_model(tenant_id, runtime_ref, include_handoffs=include_handoffs)
+    return {**model, "requested_agent_ref": agent_id, "agent_ref_basis": basis}
+
+
+async def _roster_sources(tenant_id: str, grantee: str) -> Optional[list[tuple[str, Optional[str]]]]:
+    """``[(runtime ref, deployment)]`` a grantee reports under; ``None`` if unreadable.
+
+    A canonical Agent is read only through its admin-made bindings, each limited
+    to the exact deployment it names. An unbound grantee is itself the
+    source-reported reference."""
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+
+    try:
+        rows = await AgentDeploymentIdentityBindingRepository().find_many(
+            filters={"tenant_id": tenant_id, "canonical_agent_entity_id": grantee, "status": "active"},
+            limit=PRINCIPAL_AGENTS_CAP,
+        )
+    except Exception as exc:  # noqa: BLE001 - unreadable is unknown, never "unbound"
+        logger.warning("agent identity bindings unavailable: %s", type(exc).__name__)
+        return None
+    bound = sorted({(str(r["source_agent_ref"]), str(r["source_deployment_id"])) for r in rows or []
+                    if r.get("tenant_id") == tenant_id and r.get("binding_authority") == "tenant_admin_explicit"
+                    and r.get("source_agent_ref") and r.get("source_deployment_id")})
+    return list(bound) or [(grantee, None)]
 
 
 async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo: Any = None) -> dict[str, Any]:
@@ -204,7 +292,8 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
     Shared by ``GET /v1/agent/agents/principals/{entity_id}/agents`` and the
     Profile 360 ``agent_delegations`` section. A reconciliation view, never an
     identity merge: the person and each agent stay separate subjects, agent
-    refs stay source-reported, and capped fact reads are flagged.
+    refs stay source-reported, and capped fact reads are flagged. Being on the
+    roster claims no work: counts cover only work under this person's grants.
     """
     from intelligence.agent_behavior.read_models import profile360_agents
 
@@ -212,24 +301,39 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
         from repositories.repos import DelegationRepository
 
         grants_repo = DelegationRepository()
-    grants = [g for g in await grants_repo.find_many(
+    # Ended grants do not list an agent, but they still explain work done under them.
+    history = [g for g in await grants_repo.find_many(
         filters={"tenant_id": tenant_id, "grantor_entity_id": entity_id}, limit=100)
-        if g.get("tenant_id") == tenant_id and not g.get("revoked_at")]
+        if g.get("tenant_id") == tenant_id]
+    grants = [g for g in history if not g.get("revoked_at")]
     facts: list[Any] = []
     truncated = False
     seen: set[tuple[Any, ...]] = set()
+    runtime_refs: dict[str, list[str]] = {}
     refs = sorted({g["grantee_entity_id"] for g in grants if g.get("grantee_entity_id")})
     for ref in refs[:PRINCIPAL_AGENTS_CAP]:
-        agent_facts, was_truncated = await load_behavior_facts(tenant_id, ref)
-        # Each load includes spawned descendants' activity and the tenant's spawn
-        # edges, so a child granted alongside its parent would repeat; keep one.
-        for fact in agent_facts:
-            key = (fact.event_id, fact.event_type, fact.agent_ref, fact.child_agent_ref)
-            if key not in seen:
-                seen.add(key)
-                facts.append(fact)
-        truncated = truncated or was_truncated
-    data = profile360_agents(entity_id, facts, grants)
+        sources = await _roster_sources(tenant_id, ref)
+        if sources is None:
+            truncated = True
+            continue
+        runtime_refs[ref] = sorted({source for source, _ in sources})
+        for source_ref, deployment_id in sources:
+            agent_facts, was_truncated = await load_behavior_facts(tenant_id, source_ref)
+            # Each load includes spawned descendants' activity and the tenant's spawn
+            # edges, so a child granted alongside its parent would repeat; keep one.
+            for fact in agent_facts:
+                if fact.agent_ref == source_ref and deployment_id and fact.deployment_id != deployment_id:
+                    continue
+                if fact.agent_ref == source_ref and source_ref != ref:
+                    fact = replace(fact, agent_ref=ref)
+                key = (fact.event_id, fact.event_type, fact.agent_ref, fact.child_agent_ref)
+                if key not in seen:
+                    seen.add(key)
+                    facts.append(fact)
+            truncated = truncated or was_truncated
+    data = profile360_agents(entity_id, facts, history)
+    for agent in data["agents"]:
+        agent["runtime_refs"] = runtime_refs.get(agent["agent_ref"], [])
     data["source_truncated"] = truncated
     data["agents_capped_at"] = PRINCIPAL_AGENTS_CAP
     return data

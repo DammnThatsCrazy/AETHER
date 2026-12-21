@@ -17,6 +17,7 @@ from typing import Any, Iterable, Optional
 from intelligence.agent_behavior import contracts as c
 from intelligence.agent_behavior.facts import AgentFact, watermark, fact_order
 from intelligence.agent_behavior.objectives import constraints_for, reconstruct_objectives
+from intelligence.agent_behavior.work_scope import WorkLinks, scope_dict
 from intelligence.agent_behavior.taxonomy import ECONOMIC_EVENTS, EXECUTION_EVENTS, TOOL_EVENTS
 
 MODEL = "decision_envelope"
@@ -41,9 +42,20 @@ def _ts(value: str) -> Optional[datetime]:
 
 # --- grouping ---------------------------------------------------------------------
 
+def decision_groups(facts: Iterable[AgentFact]) -> list[tuple[str, list[AgentFact]]]:
+    """``(decision_id, facts)`` per decision, one entry per piece of work.
+
+    A decision id is local to its run, so an id reused by another run is
+    another decision; an explicit handoff keeps cross-run work together."""
+    facts = list(facts)
+    links = WorkLinks(facts)
+    return [(did, group) for did, shared in group_decisions(facts).items() for group in links.split(shared)]
+
+
 def group_decisions(facts: Iterable[AgentFact]) -> dict[str, list[AgentFact]]:
-    """Facts per decision. Explicit ``decision_ref`` wins; otherwise a decision
-    window is derived per (agent, task) and labelled ``derived:``."""
+    """Facts per reported reference. Explicit ``decision_ref`` wins; otherwise a
+    decision window is derived per (agent, task) and labelled ``derived:``.
+    One reference can cover several decisions: see :func:`decision_groups`."""
     groups: dict[str, list[AgentFact]] = {}
     for f in facts:
         if f.decision_ref:
@@ -278,9 +290,10 @@ def mutate_closed(env: DecisionEnvelope, **changes: Any) -> DecisionEnvelope:
 
 def project_decisions(facts: Iterable[AgentFact], *, now: Optional[str] = None) -> dict[str, Any]:
     facts = sorted(facts, key=fact_order)
-    envelopes = [build_envelope(did, group, facts, now=now)
-                 for did, group in sorted(group_decisions(facts).items())]
+    groups = sorted(decision_groups(facts), key=lambda item: (
+        item[0], tuple(v or "" for v in scope_dict(item[1]).values()), item[1][0].event_id))
     return {
         "model": c.ModelVersion(MODEL, VERSION, watermark(facts), len(facts)).to_dict(),
-        "decisions": [e.to_dict() for e in envelopes],
+        "decisions": [build_envelope(did, group, facts, now=now).to_dict() | {"scope": scope_dict(group)}
+                      for did, group in groups],
     }

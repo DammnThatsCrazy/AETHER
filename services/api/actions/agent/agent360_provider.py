@@ -3755,9 +3755,11 @@ class Agent360Provider:
             ]
             if not refs or not decision.get("decision_id"):
                 continue
+            # Two runs can reuse one local decision id; each keeps its own claim.
+            run_id = (decision.get("scope") or {}).get("run_id")
             claims.append(
                 ClaimEnvelope(
-                    id=f"agent360:behavior-decision:{decision['decision_id']}",
+                    id=f"agent360:behavior-decision:{decision['decision_id']}" + (f":{run_id}" if run_id else ""),
                     kind="agent_behavior_decision",
                     subject=request.subject,
                     evidenceRefs=refs,

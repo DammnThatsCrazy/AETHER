@@ -109,7 +109,8 @@ def _routes(monkeypatch):
 
 
 def _request(tenant=T):
-    t = SimpleNamespace(tenant_id=tenant, user_id="u", site_ids=[], require_permission=lambda _: None)
+    t = SimpleNamespace(tenant_id=tenant, user_id="u", site_ids=[], require_permission=lambda _: None,
+                        has_permission=lambda _: True)
     return SimpleNamespace(state=SimpleNamespace(tenant=t))
 
 
@@ -460,17 +461,28 @@ async def test_principal_agents_counts_a_granted_child_once(_routes, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_noesis_and_decision_detail_use_grant_history(monkeypatch):
+async def test_noesis_and_decision_detail_use_grant_history(_routes, monkeypatch):
     """Every behavior surface must judge history against grant history, like the
     HTTP behavior read model; none may load only currently active grants."""
-    import inspect
-
-    from actions.agent import deployment_routes
     from intelligence.noesis.adapters import agent_behavior_adapter
+    from repositories.repos import DelegationRepository
 
-    for fn in (agent_behavior_adapter.read_agent_behavior, deployment_routes.agent_decision_detail):
-        src = inspect.getsource(fn)
-        assert "history_for(" in src and "active_for(" not in src, fn.__name__
+    await _persist(_events("GS-C"))
+    asked = []
+    real = DelegationRepository.history_for
+
+    async def history(self, ref, tenant_id, *args, **kwargs):
+        asked.append((ref, tenant_id))
+        return await real(self, ref, tenant_id, *args, **kwargs)
+
+    async def active(*_args, **_kwargs):
+        raise AssertionError("history judged against currently active grants only")
+
+    monkeypatch.setattr(DelegationRepository, "history_for", history)
+    monkeypatch.setattr(DelegationRepository, "active_for", active)
+    await agent_behavior_adapter.read_agent_behavior(T, "gsc-buyer")
+    await agent_routes.agent_decision_detail("gsc-buyer", "derived:gsc-buyer:gsc-task-buy", _request())
+    assert asked == [("gsc-buyer", T)] * 2
 
 
 # --- WO-13 decision 1: a canonical Agent reads behavior under its bound runtime ref ---
