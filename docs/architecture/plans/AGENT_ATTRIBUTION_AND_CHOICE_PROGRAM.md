@@ -155,7 +155,10 @@ observed fulfillment and withhold selection rates.
 
 ### Phase 4 — Prove and promote (master steps 9–12, P5)
 
-**This program stops at gate 1, development acceptance.** Staging, production,
+**This program stops at gate 1, development acceptance.** That gate depends on 82
+of the 88 orders (all but WO-39–WO-44), and all 82 are in scope. The privacy
+fixes, repairs, Flight Recorder and Choice 360 come first, so results do not wait
+for the gate. Staging, production,
 live payments and mobile distribution (WO-39–WO-44) each need a new go-ahead.
 The six gates and 50 scenarios are unchanged. P5 adds S01–S10, recorded
 separately for each environment.
@@ -234,6 +237,14 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
   through Aether, because a downloaded copy could not be recalled.
 - **Decision fingerprints.** A small mark drawn from a decision's shape:
   options, retries, switches, reversals. Never computed for a person.
+- **Live alerts.** Three signals may interrupt at first: accepted work was
+  reopened; an agent acted outside its recorded permission; the same switch
+  happened three times in a week. Each links to its evidence and says what is
+  unknown. The permission alert waits for the R08 and R10 repairs, and reports
+  what happened; it never blocks anything.
+- **Names.** Customers see the bold names alone: Flight Recorder, Ghost Market,
+  Agent Weather, Parallel Worlds, Choice 360. Screen-reader labels and the docs
+  still say what each one does.
 - **Then and now.** What Aether knew at a chosen time beside what it knows now.
 
 ### How it is built
@@ -262,7 +273,7 @@ not reused.
 
 | Slice | Contains | Starts after | Evidence |
 | --- | --- | --- | --- |
-| L1 | Flight Recorder, Choice 360 at Work only, fingerprints, agent access, then and now | PR 1a; P1 remainder; the part of P2 it displays | Our own new coding sessions |
+| L1 | Session import, Flight Recorder, Choice 360 at Work only, fingerprints, agent access, then and now, live alerts | PR 1a; P1 remainder; the part of P2 it displays | Our own new coding sessions |
 | L2 | Agent city demo; the Groups and Full settings; sealed case files | L1 | Seeded, labeled synthetic |
 | L3 | Ghost Market | P2 option lists; PR 1c for any money shown | Our sessions and the demo |
 | L4 | Agent Weather | PR 1d; dependency versions from P8 | The demo, then our sessions |
@@ -278,16 +289,22 @@ contents. Records stay in an Aether on the owner's machine.
 
 | Order | Agent | First coverage |
 | --- | --- | --- |
-| 1 | Claude Code | Local sessions in full |
-| 2 | Codex | Local sessions in full |
-| 3 | OpenCode, then Hermes | Local sessions; neither is in the agent name registry yet |
+| 1 | Claude Code | Imported cloud sessions, then local ones |
+| 2 | Codex | The same, where its sessions can write the file |
+| 3 | OpenCode, then Hermes | The same; neither is in the agent name registry yet |
 | With its host | DeepSeek | Recorded as the model used inside another agent, unless it is run as an agent itself |
 | Not covered | ChatGPT and Claude chat | `not observed`: hosted, with no local record |
 
-Any agent that runs in the cloud contributes only its pull requests, checks and
-whether the work held. Its options, retries and switches are `not observed`, so
-cloud runs never enter a selection or substitution rate. Each agent must pass
-the trust check below before the next one starts.
+Most of this work runs in the cloud, so **the import file is built first**. At the
+end of a session it writes one small record holding only the fields above; the
+owner downloads it and imports it into the local Aether. Importing the same file
+twice changes nothing. Nothing is stored anywhere else.
+
+A cloud session whose file was not downloaded contributes only its pull request,
+checks and whether the work held. Its options, retries and switches are `not
+observed`, and it never enters a selection or substitution rate. The number of
+such sessions is shown beside every rate. Each agent must pass the trust check
+below before the next one starts.
 
 **Agent city.** One synthetic week with buyers, sellers, brokers, reviewers and
 coding agents in several tenants. It contains the USD 100 payment that was
