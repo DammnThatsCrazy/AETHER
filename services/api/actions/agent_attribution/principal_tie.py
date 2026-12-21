@@ -1,0 +1,63 @@
+"""Which person a registered agent task belongs to.
+
+A registered task carries the person the agent *says* it worked for. That is a
+declaration, so it can never put a task on someone's timeline. Two things can:
+
+* the task cites a grant this person made to this agent, active when the task
+  was issued; or
+* it cites none, this person is the only one whose grant to this agent was
+  active then, and their lineage link to the agent is verified.
+
+Anything that points at another person, even an unproven declaration, is
+``someone_elses``: it is withheld and not counted, because the count itself
+would reveal that person's activity. The rest is ``unassigned``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+
+from actions.delegation.authority_boundary import grant_active_at
+from shared.temporal.instant import coerce_utc_lenient
+
+Tie = Literal["mine", "someone_elses", "unassigned"]
+
+
+def _active(grant: dict[str, Any], issued_at: Any) -> Optional[bool]:
+    """Whether the grant applied, or None when any of its times cannot be read."""
+    for bound in ("starts_at", "ends_at", "revoked_at"):
+        if grant.get(bound) not in (None, "") and coerce_utc_lenient(grant[bound]) is None:
+            return None
+    return grant_active_at(grant, issued_at)
+
+
+def task_tie(task: dict[str, Any], principal_entity_id: str, grants: Optional[list[dict[str, Any]]],
+             *, verified: bool) -> Tie:
+    """Tie one task to ``principal_entity_id``.
+
+    ``grants`` are the grants people made to this task's agent, or ``None``
+    when they could not all be read. ``verified`` is whether this person's
+    lineage link to the agent is proven.
+    """
+    declared = task.get("declared_principal_ref")
+    names_another = bool(declared) and declared != principal_entity_id
+    unproven: Tie = "someone_elses" if names_another else "unassigned"
+    if grants is None:
+        return unproven
+
+    issued_at, cited = task.get("issued_at"), task.get("delegation_id")
+    if cited:
+        grant = next((g for g in grants if g.get("delegation_id") == cited), None)
+        if grant is None:
+            return unproven
+        if grant.get("grantor_entity_id") != principal_entity_id:
+            return "someone_elses"
+        return "mine" if _active(grant, issued_at) is True and not names_another else "unassigned"
+
+    active = [(g.get("grantor_entity_id"), _active(g, issued_at)) for g in grants]
+    people = {person for person, state in active if state is not False}
+    if names_another or not people or any(state is None for _, state in active):
+        return unproven
+    if people == {principal_entity_id}:
+        return "mine" if verified else "unassigned"
+    return "unassigned" if principal_entity_id in people else "someone_elses"
