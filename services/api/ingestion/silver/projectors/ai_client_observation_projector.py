@@ -75,24 +75,30 @@ async def _installation_state(tenant_id: str, installation_id: str) -> str:
     return "resolved"
 
 
+async def _already_reported(
+    observed: AIInvocationClientObserved, key: str, digest: str, existing: dict
+) -> tuple[str, Optional[dict]]:
+    if existing.get("digest") == digest:
+        metrics.increment("ai_client_observation_duplicate_total")
+        return DISPOSITION_DUPLICATE, None
+    await get_store(CONFLICTS_STORE).set(f"{key}:{digest}", {
+        "tenant_id": observed.tenant_id, "invocation_id": observed.invocation_id,
+        "digest": digest, "existing_digest": existing.get("digest"),
+        "received_at": _CLOCK.now().isoformat(),
+    })
+    metrics.increment("ai_client_observation_conflict_total")
+    logger.warning("ai_client_observation_conflict tenant=%s invocation=%s quarantined",
+                   observed.tenant_id, observed.invocation_id)
+    return DISPOSITION_CONFLICT, None
+
+
 async def write_client_observation(observed: AIInvocationClientObserved) -> tuple[str, Optional[dict]]:
     store = get_store(AI_CLIENT_OBSERVATIONS_STORE)
     key = fact_key(observed.tenant_id, observed.invocation_id)
     digest = _digest(observed)
     existing = await store.get(key)
     if existing is not None:
-        if existing.get("digest") == digest:
-            metrics.increment("ai_client_observation_duplicate_total")
-            return DISPOSITION_DUPLICATE, None
-        await get_store(CONFLICTS_STORE).set(f"{key}:{digest}", {
-            "tenant_id": observed.tenant_id, "invocation_id": observed.invocation_id,
-            "digest": digest, "existing_digest": existing.get("digest"),
-            "received_at": _CLOCK.now().isoformat(),
-        })
-        metrics.increment("ai_client_observation_conflict_total")
-        logger.warning("ai_client_observation_conflict tenant=%s invocation=%s quarantined",
-                       observed.tenant_id, observed.invocation_id)
-        return DISPOSITION_CONFLICT, None
+        return await _already_reported(observed, key, digest, existing)
 
     server_fact = await get_store(AI_EXECUTION_FACTS_STORE).get(key)
     record = {
@@ -103,7 +109,18 @@ async def write_client_observation(observed: AIInvocationClientObserved) -> tupl
         "server_fact_state": "matched" if server_fact else "pending",
         "received_at": _CLOCK.now().isoformat(),
     }
-    await store.set(key, record)
+    # Another report of this call may have been stored since the read above; the
+    # first one stays, and this one is then a duplicate or a conflict.
+    earlier: Optional[dict] = None
+
+    def _insert(current: Optional[dict]) -> dict:
+        nonlocal earlier
+        earlier = current
+        return record if current is None else current
+
+    await store.atomic_update(key, _insert)
+    if earlier is not None:
+        return await _already_reported(observed, key, digest, earlier)
     metrics.increment("ai_client_observation_written_total",
                       labels={"installation_state": record["installation_state"]})
     return DISPOSITION_WRITTEN, record

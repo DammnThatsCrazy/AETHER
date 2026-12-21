@@ -10,32 +10,24 @@
  * user's cached reads are never shown to another user of the same phone (T06).
  */
 import {
+  readForSession,
   receiptScopedCache,
   type CachedRead,
-  type OfflineCache,
   type ReadOfflineOptions,
-  type WriteOfflineOptions,
 } from '@aether/mobile-core';
 
-import { secureStore } from './client';
+import { auth, secureStore } from './client';
 
 /** 5-minute TTL for projections (config + today + briefing + alerts + profile). */
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
-/** The cache for the current receipt's scope, or null when the device has none. */
-const currentScopedCache = (): Promise<OfflineCache<unknown> | null> => receiptScopedCache(secureStore, DEFAULT_TTL_MS);
+/** A cached read for the current receipt's scope, or null when there is none. */
+export async function cachedProjection(key: string, opts?: ReadOfflineOptions): Promise<CachedRead<unknown> | null> {
+  const cache = await receiptScopedCache(secureStore, DEFAULT_TTL_MS);
+  return cache ? cache.get(key, opts) : null;
+}
 
-export const projectionCache: OfflineCache<unknown> = {
-  async get(key: string, opts?: ReadOfflineOptions): Promise<CachedRead<unknown> | null> {
-    const cache = await currentScopedCache();
-    return cache ? cache.get(key, opts) : null;
-  },
-  async put(key: string, data: unknown, opts?: WriteOfflineOptions): Promise<void> {
-    const cache = await currentScopedCache();
-    if (cache) await cache.put(key, data, opts);
-  },
-  async clear(): Promise<void> {
-    const cache = await currentScopedCache();
-    if (cache) await cache.clear();
-  },
-};
+/** Fetch and cache for the session that asked; see `readForSession`. */
+export function readProjection<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  return readForSession(secureStore, auth, DEFAULT_TTL_MS, key, fetcher);
+}

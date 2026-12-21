@@ -29,7 +29,8 @@ shared SDK (`@aether/mobile-core`) is verified in `make ci-check`.
 - **Per-user cache.** The offline projection cache is namespaced by tenant,
   principal and installation from the receipt. Without a receipt nothing is
   cached or served, so a second user of the same phone never sees the first
-  user's reads.
+  user's reads. A read is tied to the session that asked: if someone else signs
+  in before it returns, it is neither shown nor stored.
 - **Sign-out.** Account → "Sign out and clear this device" purges the cache, the
   receipt and the session token; every step runs even if one fails. Storing a new
   person's token runs the same purge first, and stores nothing if it fails.

@@ -8,6 +8,7 @@ and links to a server fact that arrives later exactly once.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import os
 import uuid
@@ -19,6 +20,7 @@ os.environ.setdefault("AETHER_ENV", "local")
 from config.settings import settings  # noqa: E402
 from ingestion.ingestion.batch import BaseEvent, EventContext  # noqa: E402
 from ingestion.ingestion.validation import REJECT_NON_SDK_EVENT, validate_event  # noqa: E402
+from ingestion.silver.projectors import ai_client_observation_projector as projector  # noqa: E402
 from ingestion.silver.projectors.ai_client_observation_projector import (  # noqa: E402
     AI_CLIENT_OBSERVATIONS_STORE,
     DISPOSITION_CONFLICT,
@@ -110,6 +112,34 @@ async def test_the_tenant_comes_from_the_envelope_not_the_payload():
     installation = await _installation(tenant)
     disposition, _ = await project_client_observation(_event(tenant, installation, tenant_id="someone-else"))
     assert disposition == DISPOSITION_INVALID
+
+
+@pytest.mark.parametrize("second, expected", [
+    ({"latency_ms": 9.0}, DISPOSITION_CONFLICT),
+    ({}, DISPOSITION_DUPLICATE),
+])
+async def test_simultaneous_reports_of_one_call_keep_exactly_one(monkeypatch, second, expected):
+    tenant = _tenant()
+    installation = await _installation(tenant)
+    both_looked = asyncio.Barrier(2)
+
+    async def slow_lookup(*_):
+        await asyncio.wait_for(both_looked.wait(), 2)
+        return "resolved"
+
+    monkeypatch.setattr(projector, "_installation_state", slow_lookup)
+    base = {"invocation_id": "inv-race"}
+    results = await asyncio.gather(
+        project_client_observation(_event(tenant, installation, **base)),
+        project_client_observation(_event(tenant, installation, **base, **second)),
+    )
+
+    assert sorted(d for d, _ in results) == sorted([DISPOSITION_WRITTEN, expected])
+    won = next(record for d, record in results if d == DISPOSITION_WRITTEN)
+    [kept] = await client_observations_for(tenant, ["inv-race"])
+    assert (kept["latency_ms"], kept["digest"]) == (won["latency_ms"], won["digest"])
+    quarantined = await get_store(projector.CONFLICTS_STORE).find(tenant_id=tenant)
+    assert len(quarantined) == (1 if expected == DISPOSITION_CONFLICT else 0)
 
 
 async def test_unknown_and_revoked_installations_are_kept_with_their_state():

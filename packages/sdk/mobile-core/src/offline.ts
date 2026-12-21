@@ -86,6 +86,11 @@ export function secureKeyPart(value: string): string {
   return value.replace(/[^A-Za-z0-9-]/g, (c) => `_${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
+/** The secure-store key of one cache entry. */
+export function offlineEntryKey(namespace: string, key: string): string {
+  return `${namespace}.${secureKeyPart(key)}`;
+}
+
 /** Index updates run one at a time: two at once would each drop the other's key. */
 let indexWrites: Promise<unknown> = Promise.resolve();
 
@@ -94,7 +99,7 @@ export function createOfflineCache<T>(options: OfflineCacheOptions): OfflineCach
   const defaultTtlMs = options.defaultTtlMs;
   const namespace = options.namespace ?? DEFAULT_NAMESPACE;
 
-  const entryKeyFor = (key: string): string => `${namespace}.${secureKeyPart(key)}`;
+  const entryKeyFor = (key: string): string => offlineEntryKey(namespace, key);
   const indexKeyFor = (): string => `${namespace}.${INDEX_SUFFIX}`;
 
   /** Best-effort: keep the key index in sync so `clear()` can drop only our entries. */

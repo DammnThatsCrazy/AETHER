@@ -131,7 +131,9 @@ export {
   projectionCacheNamespace,
   forgetDevice,
   purgeDeviceSession,
+  readForSession,
   receiptScopedCache,
+  SessionChangedError,
   receiptFromInstallation,
   registerAndRemember,
 } from './device-session';

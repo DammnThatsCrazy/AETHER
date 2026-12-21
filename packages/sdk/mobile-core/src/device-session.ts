@@ -10,7 +10,7 @@
 import type { InstallationRegisterInput, RegistrationResult } from './client';
 import type { SecureStore } from './auth';
 import type { MobileInstallation } from '@olympuslabs/aether-shared';
-import { createOfflineCache, secureKeyPart, type OfflineCache } from './offline';
+import { createOfflineCache, offlineEntryKey, readThrough, secureKeyPart, type OfflineCache } from './offline';
 import { INSTALLATION_RECEIPT_KEY, parseInstallationReceipt, type InstallationReceipt } from './installation-select';
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
@@ -90,13 +90,59 @@ export async function receiptScopedCache(
   store: SecureStore,
   defaultTtlMs: number,
 ): Promise<OfflineCache<unknown> | null> {
-  const receipt = parseInstallationReceipt(await store.get(INSTALLATION_RECEIPT_KEY));
+  const scope = receiptScope(await store.get(INSTALLATION_RECEIPT_KEY));
+  return scope ? createScopedProjectionCache<unknown>(store, scope, defaultTtlMs) : null;
+}
+
+function receiptScope(raw: string | null): DeviceScope | null {
+  const receipt = parseInstallationReceipt(raw);
   if (!receipt || !receipt.tenantId) return null;
-  return createScopedProjectionCache<unknown>(
-    store,
-    { tenantId: receipt.tenantId, principalId: receipt.principalId, installationId: receipt.id },
-    defaultTtlMs,
-  );
+  return { tenantId: receipt.tenantId, principalId: receipt.principalId, installationId: receipt.id };
+}
+
+/** The session ended or changed hands while a read was in flight; its result was discarded. */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The session changed while this was loading.');
+    this.name = 'SessionChangedError';
+    Object.setPrototypeOf(this, SessionChangedError.prototype);
+  }
+}
+
+/**
+ * Fetch for the session that is asking, and cache only in that session's scope.
+ *
+ * The scope is fixed before the request, so a response that arrives after
+ * someone else signed in is neither returned nor stored: it throws
+ * {@link SessionChangedError}. If only the receipt changed, the result is
+ * returned but not cached.
+ */
+export async function readForSession<T>(
+  store: SecureStore,
+  auth: { readonly sessionEpoch: number },
+  defaultTtlMs: number,
+  key: string,
+  fetcher: () => Promise<T>,
+): Promise<T> {
+  const epoch = auth.sessionEpoch;
+  const receipt = await store.get(INSTALLATION_RECEIPT_KEY).catch(() => null);
+  const scope = receiptScope(receipt);
+  const unchanged = async (): Promise<boolean> =>
+    auth.sessionEpoch === epoch && (await store.get(INSTALLATION_RECEIPT_KEY)) === receipt;
+  const put = async (name: string, data: unknown): Promise<void> => {
+    if (!scope || !(await unchanged())) return;
+    const cache = createScopedProjectionCache<unknown>(store, scope, defaultTtlMs);
+    await cache.put(name, data);
+    // A sign-out during the write cleared this scope, index included, before the
+    // entry landed: remove the entry itself, then anything still indexed.
+    if (!(await unchanged())) {
+      await store.delete(offlineEntryKey(projectionCacheNamespace(scope), name));
+      await cache.clear();
+    }
+  };
+  const fresh = await readThrough({ put }, key, fetcher);
+  if (auth.sessionEpoch !== epoch) throw new SessionChangedError();
+  return fresh;
 }
 
 /** Purge the receipt's cache, the receipt and the token: sign-out, or a new person signing in. */
@@ -115,11 +161,12 @@ export async function purgeDeviceSession(
   store: SecureStore,
   parts: { caches: Array<Pick<OfflineCache<unknown>, 'clear'>>; auth: { clear(): Promise<void> }; extraKeys?: string[] },
 ): Promise<void> {
+  // The session ends first, so no read still in flight can write after the purge.
   const steps: Array<() => Promise<void>> = [
+    () => parts.auth.clear(),
     ...parts.caches.map((cache) => () => cache.clear()),
     () => store.delete(INSTALLATION_RECEIPT_KEY),
     ...(parts.extraKeys ?? []).map((key) => () => store.delete(key)),
-    () => parts.auth.clear(),
   ];
   let firstError: unknown = null;
   for (const step of steps) {

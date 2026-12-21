@@ -16,9 +16,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { readThrough, type CacheState } from '@aether/mobile-core';
+import { SessionChangedError, type CacheState } from '@aether/mobile-core';
 
-import { projectionCache } from './cache';
+import { cachedProjection, readProjection } from './cache';
+import { auth } from './client';
 
 export type ProjectionStatus = 'loading' | CacheState | 'error';
 
@@ -50,6 +51,7 @@ export function useProjection<T>(key: string, fetcher: () => Promise<T>): Projec
 
   const load = useCallback(
     async (serveCache: boolean): Promise<void> => {
+      const session = auth.sessionEpoch;
       if (dataRef.current === null) {
         setStatus('loading');
       }
@@ -58,8 +60,8 @@ export function useProjection<T>(key: string, fetcher: () => Promise<T>): Projec
       //    offline-first read; the network fetch below replaces it with fresh data.
       if (serveCache) {
         try {
-          const cached = await projectionCache.get(key);
-          if (cached && mountedRef.current) {
+          const cached = await cachedProjection(key);
+          if (cached && mountedRef.current && auth.sessionEpoch === session) {
             dataRef.current = cached.data as T;
             setData(dataRef.current);
             setStatus(cached.state);
@@ -72,19 +74,27 @@ export function useProjection<T>(key: string, fetcher: () => Promise<T>): Projec
 
       // 2) Network read (GET-only — read-only screens).
       try {
-        const fresh = await readThrough(projectionCache, key, fetcherRef.current);
+        const fresh = await readProjection(key, fetcherRef.current);
         if (!mountedRef.current) return;
         dataRef.current = fresh;
         setData(fresh);
         setStatus('fresh');
         setError(null);
       } catch (err) {
+        if (err instanceof SessionChangedError || auth.sessionEpoch !== session) {
+          // Drop the previous person's data and read again for whoever is here now.
+          dataRef.current = null;
+          if (!mountedRef.current) return;
+          setData(null);
+          void load(true);
+          return;
+        }
         const e = err instanceof Error ? err : new Error(String(err));
         let cached = null;
         try {
           // Re-read with `online: false` so an in-TTL entry reads `offline` and an
           // expired entry reads `stale` — an honest label for what is on screen.
-          cached = await projectionCache.get(key, { online: false });
+          cached = await cachedProjection(key, { online: false });
         } catch {
           cached = null;
         }

@@ -60,6 +60,8 @@ export default function DevicesScreen(): React.JSX.Element {
         <LoadingState />
       ) : status === 'error' && data === null ? (
         <ErrorState message={error?.message ?? 'Unknown error'} onRetry={refresh} />
+      ) : data?.state === 'unavailable' ? (
+        <ErrorState message="Your installations could not be read." onRetry={refresh} />
       ) : data !== null ? (
         <DevicesContent data={data} />
       ) : (

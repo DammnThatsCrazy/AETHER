@@ -4,7 +4,7 @@
  * and forgets all of it on sign-out, so a second user on the same phone sees
  * nothing from the first.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   INSTALLATION_RECEIPT_KEY,
@@ -16,7 +16,9 @@ import {
   registerAndRemember,
   selectOwnInstallation,
   forgetDevice,
+  readForSession,
   receiptScopedCache,
+  SessionChangedError,
   SecureStoreAuthProvider,
   type InstallationRegisterInput,
   type MobileInstallation,
@@ -172,6 +174,60 @@ describe('a new session', () => {
     store.delete = async (key) => { if (key === INSTALLATION_RECEIPT_KEY) throw new Error('locked'); return remove(key); };
     await expect(auth.setAccessToken('second-token')).rejects.toThrow('locked');
     expect(await auth.getAccessToken()).toBeNull();
+  });
+});
+
+describe('a read that outlives its session', () => {
+  async function device(person = 'user-7') {
+    const store = memoryStore();
+    const auth: SecureStoreAuthProvider = new SecureStoreAuthProvider(store, undefined, () => forgetDevice(store, auth));
+    await auth.setAccessToken('first-token');
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation({ principal_id: person }))));
+    return { store, auth };
+  }
+  const SECRET = { secret: 'first user data' };
+  const held = (store: ReturnType<typeof memoryStore>) => [...store.data.values()].join();
+
+  it('is cached for the person who asked', async () => {
+    const { store, auth } = await device();
+    expect(await readForSession(store, auth, 60_000, 'today', async () => SECRET)).toEqual(SECRET);
+    expect((await (await receiptScopedCache(store, 60_000))!.get('today'))?.data).toEqual(SECRET);
+  });
+
+  it('is neither returned to nor stored for the next person', async () => {
+    const { store, auth } = await device();
+    let finish!: (value: unknown) => void;
+    const read = readForSession(store, auth, 60_000, 'today', () => new Promise((resolve) => { finish = resolve; }));
+    const outcome = expect(read).rejects.toBeInstanceOf(SessionChangedError);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    await forgetDevice(store, auth);
+    await auth.setAccessToken('second-token');
+    await registerAndRemember(api('user-9', []), store, REGISTRATION);
+    finish(SECRET);
+    await outcome;
+    expect(held(store)).not.toContain('first user data');
+  });
+
+  it('leaves nothing behind when sign-out runs during the cache write', async () => {
+    const { store, auth } = await device();
+    const write = store.set;
+    let purge: Promise<void> | null = null;
+    store.set = async (key, value) => {
+      if (value.includes('first user data') && !purge) { purge = forgetDevice(store, auth); await purge; }
+      await write(key, value);
+    };
+    await expect(readForSession(store, auth, 60_000, 'today', async () => SECRET)).rejects.toBeInstanceOf(SessionChangedError);
+    expect(held(store)).not.toContain('first user data');
+  });
+
+  it('is shown but not cached when the same person\'s registration changed meanwhile', async () => {
+    const { store, auth } = await device();
+    const read = await readForSession(store, auth, 60_000, 'today', async () => {
+      await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation({ id: 'inst-2' }))));
+      return SECRET;
+    });
+    expect(read).toEqual(SECRET);
+    expect(held(store)).not.toContain('first user data');
   });
 });
 

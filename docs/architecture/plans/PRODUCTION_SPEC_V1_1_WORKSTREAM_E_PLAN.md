@@ -283,7 +283,7 @@ ticks a register case.
 - [x] One fresh whole-branch review on the most capable model.
 - [x] One fix pass: every Critical and Important finding gets a failing test
   first; minors are ledgered and listed in the PR.
-- [ ] `make verification-disposition BASE=origin/development EXECUTE=1`
+- [x] `make verification-disposition BASE=origin/development EXECUTE=1`
   passes.
-- [ ] Push, open a draft PR into `development`, mark it ready once; one
+- [x] Push, open a draft PR into `development`, mark it ready once; one
   `ci / verdict`.
