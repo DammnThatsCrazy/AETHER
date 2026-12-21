@@ -12521,3 +12521,197 @@ policies:
     allow_historical_table_storage: true
     requires_consent_invalidation: false
     requires_permission_hash: false
+
+  # Stores the inventory missed until it read direct BaseRepository(...) construction
+  # and constant table names (scripts/release/check_storage_policies.py).
+
+  # Recommendation-execution audit rows (action, recommendation, entity_id, executor).
+  # Audit evidence, never hard-deleted. FLAG: names entity_id and has no subject-erasure
+  # path in governance/consent; erasure coverage is not yet decided.
+  - resource_type: consent_audit_log
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: legal
+    delete_behavior: preserve
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # DSR erasure fence markers (governance/consent/erasure_fence.py): proof that an
+  # erasure ran, kept so erased subjects are not re-ingested.
+  - resource_type: dsr_erasure_markers
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: legal
+    delete_behavior: preserve
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Tenant Dune query schedules (connectors/dune_feeder/scheduler.py); configuration,
+  # no personal data.
+  - resource_type: dune_scheduled_queries
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Identity merge/decision evidence (identity/identity/decision_evidence.py), the same
+  # class as identity_verification_evidence. FLAG: names entity_id and operator_id and
+  # has no subject-erasure path in governance/consent.
+  - resource_type: identity_decision_evidence
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: legal
+    delete_behavior: tombstone
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Noesis assistant conversation turns (intelligence/noesis/conversations.py), tenant
+  # and surface scoped, may carry principal_id and free text. FLAG: no subject-erasure
+  # path in governance/consent.
+  - resource_type: noesis_conversations
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Rewards rows read by Noesis (intelligence/noesis/service.py). FLAG: no writer or
+  # subject-erasure path found under services/api; confirm ownership before relying on it.
+  - resource_type: rewards
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Tenant Slack channel routing (connectors/integrations); configuration, no personal data.
+  - resource_type: slack_channel_configs
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Stablecoin market price observations (value/stablecoins/price_feed.py); market data,
+  # no personal data.
+  - resource_type: stablecoin_price_observations
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Tenant time-zone and calendar defaults (tenancy/temporal_preferences); configuration.
+  - resource_type: tenant_temporal_defaults
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Per-viewer time-zone preferences (tenancy/temporal_preferences), keyed by viewer.
+  # FLAG: no subject-erasure path in governance/consent.
+  - resource_type: viewer_temporal_preferences
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false

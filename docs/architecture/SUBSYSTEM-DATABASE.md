@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:3fc638276e1457430adec409338e02fece8e0d977a14633c7bc30ee4f1e0fb7b"
+  "config/storage_policies.yaml": "sha256:2dbd60f00fdc6bcffff6e64ba7bf2d3f88b5eeacb8b4e4a3b7f51674443b17a6"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -628,6 +628,13 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
   shape, so the storage-policy inventory sees them and runtime bootstrap
   changes nothing.
+- The storage-policy inventory (`scripts/release/check_storage_policies.py`)
+  finds runtime-created stores three ways: `super().__init__("<table>")`,
+  `BaseRepository(<table>)` constructed directly (positional or `table=` /
+  `table_name=`, on one line or several), and `super().__init__(<CONSTANT>)` in a
+  repository class, where `<table>` is a literal or a module-level string
+  constant. A table name computed at run time is not seen and must be declared
+  by its store or a migration.
 - `20261203_rights_projection_read_shadow` creates `rights_projection_read_shadow`
   (WO-01): one row per tenant, surface and source counting the resolver's shadow
   evaluations of governed 360 reads (evaluations, would-restrict count, last

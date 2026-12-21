@@ -70,9 +70,97 @@ def repo_store_names(root: Path) -> set[str]:
         parts = path.relative_to(backend).parts
         if parts[0] in {"tests", "alembic"} or "__pycache__" in parts:
             continue
-        for name in _STORE_RE.findall(path.read_text(encoding="utf-8", errors="ignore")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for name in _STORE_RE.findall(text):
             if _TABLE_NAME_RE.match(name):
                 names.add(name)
+        names.update(direct_store_names(text))
+    return names
+
+
+def _module_string_constants(tree: ast.Module) -> dict[str, str]:
+    """Module-level ``NAME = "value"`` (and annotated) string constants."""
+    constants: dict[str, str] = {}
+    for node in tree.body:
+        value = getattr(node, "value", None)
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
+        for target in targets:
+            if isinstance(target, ast.Name):
+                constants[target.id] = value.value
+    return constants
+
+
+def _table_arg(call: ast.Call) -> ast.AST | None:
+    if call.args:
+        return call.args[0]
+    for keyword in call.keywords:
+        if keyword.arg in {"table", "table_name"}:
+            return keyword.value
+    return None
+
+
+def _is_super_init(call: ast.Call) -> bool:
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "__init__"
+        and isinstance(func.value, ast.Call)
+        and isinstance(func.value.func, ast.Name)
+        and func.value.func.id == "super"
+    )
+
+
+def direct_store_names(source: str) -> set[str]:
+    """Store names the ``super().__init__("<table>")`` text match misses.
+
+    * ``BaseRepository(<table>)`` constructed directly, on one line or several,
+      positionally or as ``table=``/``table_name=``;
+    * ``super().__init__(<CONSTANT>)`` inside a class whose bases name a
+      repository (``...Repository``/``...Repo``), so other classes passing a
+      string constant to their parent are not mistaken for stores.
+
+    ``<table>`` is a string literal or a module-level string constant. A table
+    name computed at run time (``BaseRepository(table)`` over a parameter) is
+    not resolvable statically and is left to the store that declares it.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    constants = _module_string_constants(tree)
+
+    def resolve(node: ast.AST | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            value = node.value
+        elif isinstance(node, ast.Name) and node.id in constants:
+            value = constants[node.id]
+        else:
+            return None
+        return value if _TABLE_NAME_RE.match(value) else None
+
+    names: set[str] = set()
+
+    def visit(node: ast.AST, repo_class: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                bases = {
+                    base.attr if isinstance(base, ast.Attribute) else getattr(base, "id", "")
+                    for base in child.bases
+                }
+                visit(child, any(b.endswith(("Repository", "Repo")) for b in bases))
+                continue
+            if isinstance(child, ast.Call):
+                callee = child.func
+                callee_name = callee.attr if isinstance(callee, ast.Attribute) else getattr(callee, "id", "")
+                if callee_name == "BaseRepository" or (repo_class and _is_super_init(child)):
+                    name = resolve(_table_arg(child))
+                    if name:
+                        names.add(name)
+            visit(child, repo_class)
+
+    visit(tree, False)
     return names
 
 
