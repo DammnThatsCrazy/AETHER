@@ -11,7 +11,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_files: [services/api/actions/agent/execution_explain.py, services/api/actions/agent/execution_explain_routes.py, services/api/ingestion/mobile/inventory.py, services/api/ingestion/silver/projectors/ai_client_observation_projector.py]
 source_hashes:
-  "services/api/actions/agent/execution_explain.py": "sha256:9a3a317da4777918c90b9fc06f984c6f0badbb58d8098a5ca372a98147fd6cd5"
+  "services/api/actions/agent/execution_explain.py": "sha256:8a1f9139c04339eac10e47325edac492c76b5646792216dd7b29f8e82bd8c8d4"
   "services/api/actions/agent/execution_explain_routes.py": "sha256:ec3f09dbeed9021b530434bed5ee9ea5920ba275ea80221d9116ef6ec649148d"
   "services/api/ingestion/mobile/inventory.py": "sha256:bcf087f3f503c4256d8b7f7c7818e8ab7a1cd16cf96f71f701de07bb683aba17"
   "services/api/ingestion/silver/projectors/ai_client_observation_projector.py": "sha256:7398811475a671e6ffe5f0d12bbf25018e205ccf166f6c01350a64db05de3a80"
@@ -61,7 +61,7 @@ sources that would prove or disprove the action could not be read.
 | `total_state` | `complete`, `partial` (an attempt has no observed cost, client reports could not be read, or a gap means an attempt may be missing: `attempt_missing`, `retry_cycle`, `attempts_truncated`, `attempts_without_run`), `mixed_currency`, `no_attempts` or `unavailable`. `known_cost_by_currency` shows the observed part. Client estimates appear per attempt as `declared` and are never totalled. |
 | `grant` | The delegation the execution ran under: scope, window and `revoked`/`not_revoked`. Whether it was in force at action time stays with the delegation authority. |
 | `outcome` | Outcome IDs named by the model-call facts. |
-| `gaps[]` | `attempt_missing` (a retry names a parent the reader cannot see), `retry_cycle`, `agent_conflict`, `installation_unresolved`, `source_unavailable`, `execution_record_missing`, `attempts_truncated` (more than 200 in this run), `attempts_without_run` (`count` calls of this action name no run, so they may belong to this one), `client_report_conflict` (`fields` where the client and the server disagree about one call). |
+| `gaps[]` | `attempt_missing` (a retry names a parent, or the execution record lists a call, that the reader cannot see), `retry_cycle`, `agent_conflict`, `installation_unresolved`, `source_unavailable`, `execution_record_missing`, `attempts_truncated` (more than 200 in this run), `attempts_without_run` (`count` calls of this action name no run, so they may belong to this one), `client_report_conflict` (`fields` where the client and the server disagree about one call). |
 | `snapshot` | `read_at` and each source's state (`read`, `unavailable`, `not_needed`). |
 
 Example, the T14 scenario (the phone's local model times out; the cloud retry

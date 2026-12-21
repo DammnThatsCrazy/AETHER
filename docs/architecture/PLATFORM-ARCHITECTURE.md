@@ -86,8 +86,8 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:024de0693b3f9eb607f1ddd785143e0a1040cb414d5368cdd4f4d91e0b542dc5"
   "scripts/generate_feature_surface_manifest.py": "sha256:3d432c4e3494719432ddd20cf8baca78738d9c3d19b2df3dc13d93feb81880e3"
-  "services/api/actions/agent/agent360_provider.py": "sha256:0fdeebcc58f82bee8adcdfe6065df28728a4232b542bd8cfa90ae7ce6dd41f72"
-  "services/api/actions/agent/deployment_routes.py": "sha256:954fff6f0a3c5e46ec2834049ef1c4697328bc84254ef75ebe2a3ae16f80dffe"
+  "services/api/actions/agent/agent360_provider.py": "sha256:348e91e88994c45718d635f33c0884d567d52e5d0dfc316f3c4d0e7c54db2dd3"
+  "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -996,7 +996,8 @@ route parity: `not_applicable` when the external agent registry is off,
 the same tenant, subject and projection, and `degraded` when the behavior source
 is unavailable or capped. Agent refs stay source-reported. A canonical Agent
 subject reads behavior under the one runtime ref its tenant admin bound to it,
-limited to the deployments those bindings name
+limited to the deployments those bindings name and judged against grants made
+to either id
 (several bound refs, or a ref that is also bound to another canonical Agent,
 are `unknown`, never a pick), and each served section cites
 its Silver fact IDs as evidence. The behavior risk pass applies the same

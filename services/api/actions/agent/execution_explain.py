@@ -208,6 +208,13 @@ class ExecutionExplainReader:
 
         gaps: list[dict[str, Any]] = []
         attempts = self._attempts(facts[:MAX_ATTEMPTS], reports[:MAX_ATTEMPTS], gaps)
+        if status.get("model_calls") != UNAVAILABLE:
+            # The execution lists the calls it made; one that neither source
+            # returned is missing, so what was read is not the whole cost.
+            seen = {r.get("invocation_id") for r in (*facts, *reports)}
+            noted = {g.get("invocation_id") for g in gaps if g["code"] == "attempt_missing"}
+            gaps.extend({"code": "attempt_missing", "invocation_id": inv} for inv in dict.fromkeys(
+                (execution or {}).get("workflow_run_invocation_ids") or []) if inv not in seen | noted)
         if len(facts) > MAX_ATTEMPTS or len(reports) > MAX_ATTEMPTS:
             gaps.append({"code": "attempts_truncated", "limit": MAX_ATTEMPTS})
         if without_run:

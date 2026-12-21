@@ -15,7 +15,7 @@ const BUNDLE_ID = process.env.EXPO_PUBLIC_BUNDLE_ID ?? 'com.aether.mobile';
 
 export async function registerThisDevice(): Promise<RegistrationResult> {
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
-  return registerAndRemember(client, secureStore, {
+  return registerAndRemember(client, secureStore, auth, {
     platform,
     bundle_id: BUNDLE_ID,
     environment: config.environment,

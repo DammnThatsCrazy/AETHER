@@ -4,6 +4,7 @@ exact references only. Sam's reads never change because Pat used the same agent.
 from __future__ import annotations
 
 import dataclasses
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -230,6 +231,19 @@ def test_a_delegated_task_joins_the_childs_run():
     assert decision["evidence"] == ["select", "child"]
 
 
+@pytest.mark.parametrize("runs", [("run-sam", "run-child"), (None, None)])
+def test_a_delegated_task_does_not_join_the_delegators_other_task(runs):
+    mine, childs = runs
+    facts = [
+        fact("ov", "agent_human_override_observed", 1, run=mine, decision_ref="d-1", task_ref="t-other"),
+        fact("delegate", "agent_delegated_task", 2, run=mine, task_ref="t-1", delegated_to_ref="helper"),
+        fact("child", "agent_execution_succeeded", 3, agent="helper", run=childs,
+             decision_ref="d-1", task_ref="t-1"),
+    ]
+    assert human_overrides(facts)[0]["outcome_state"] == "open"
+    assert all({"ov", "child"} - set(d["evidence"]) for d in project_decisions(facts)["decisions"])
+
+
 def test_spawning_an_agent_does_not_join_its_unrelated_runs():
     facts = [
         fact("select", "agent_action_selected", 1, decision_ref="d-1"),
@@ -409,6 +423,34 @@ async def test_a_canonical_agents_behavior_is_limited_to_its_bound_deployment(st
     # A second deployment bound to the same Agent is included.
     await _bind("rt-1", "dep-9", namespace="ns-2")
     assert decisions(await behavior_read_model.read_agent_behavior(T, "agent-canonical")) == ["d-mine", "d-other"]
+
+
+@pytest.mark.asyncio
+async def test_a_bound_agents_work_is_judged_against_grants_made_to_the_canonical_agent(stores, monkeypatch):
+    from actions.agent import deployment_routes
+    from actions.agent.agent360_provider import RepositoryAgent360Source
+
+    async def load(tenant_id, ref):
+        return [fact("pick", "agent_action_selected", 1, agent="rt-1", decision_ref="d-1"),
+                fact("spend", "agent_transaction_initiated", 2, agent="rt-1", decision_ref="d-1",
+                     delegation_id="del-c", amount=Decimal("100"), currency="USD")], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
+    monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
+    monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+    await DelegationRepository().insert("del-c", {
+        **SAM_GRANT, "id": "del-c", "delegation_id": "del-c", "grantee_entity_id": "agent-canonical",
+        "scope": {"max_amount": "10"}})
+    await _bind("rt-1", "dep-1")
+
+    def checks(model):
+        return [(c["status"], c["grant_id"]) for c in model["sections"]["authority"]["data"]]
+
+    assert checks(await behavior_read_model.read_agent_behavior(T, "agent-canonical")) == [("outside", "del-c")]
+    batch = await RepositoryAgent360Source().behavior_read_model(T, "rt-1", canonical_agent_id="agent-canonical")
+    assert checks(batch.rows[0]) == [("outside", "del-c")]
+    detail = (await deployment_routes.agent_decision_detail("agent-canonical", "d-1", None))["data"]
+    assert detail["responsibility"]["authorization_actor"]["value"] == "sam"
 
 
 @pytest.mark.asyncio

@@ -43,6 +43,9 @@ export function receiptFromInstallation(installation: MobileInstallation): Insta
  * instead of adding another. The stored id is sent only when the API, which
  * lists the signed-in person's own installations, confirms it is theirs and
  * active. When the receipt changes, the old one's cached reads are cleared first.
+ *
+ * If the session ends or changes hands meanwhile, no receipt is kept and this
+ * throws {@link SessionChangedError}.
  */
 export async function registerAndRemember(
   client: {
@@ -50,8 +53,11 @@ export async function registerAndRemember(
     registerInstallation(input: InstallationRegisterInput): Promise<RegistrationResult>;
   },
   store: SecureStore,
+  auth: { readonly sessionEpoch: number },
   input: InstallationRegisterInput,
 ): Promise<RegistrationResult> {
+  const epoch = auth.sessionEpoch;
+  const sameSession = (): void => { if (auth.sessionEpoch !== epoch) throw new SessionChangedError(); };
   const previous = parseInstallationReceipt(await store.get(INSTALLATION_RECEIPT_KEY));
   const own = previous
     ? (await client.listInstallations()).find((row) =>
@@ -59,12 +65,22 @@ export async function registerAndRemember(
         && !row.revoked_at && row.trust_state !== 'revoked'
         && row.bundle_id === input.bundle_id && row.environment === input.environment)
     : undefined;
+  sameSession();
   const result = await client.registerInstallation(own ? { ...input, installation_id: own.id } : input);
+  sameSession();
   const receipt = receiptFromInstallation(result.installation);
   if (previous && (previous.id !== receipt.id || previous.principalId !== receipt.principalId)) {
     await (await receiptScopedCache(store, 0))?.clear();
+    sameSession();
   }
-  await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receipt));
+  const stored = JSON.stringify(receipt);
+  await store.set(INSTALLATION_RECEIPT_KEY, stored);
+  // A sign-out during the write purged the receipt before this one landed:
+  // remove it, unless the next person's has already replaced it.
+  if (auth.sessionEpoch !== epoch && (await store.get(INSTALLATION_RECEIPT_KEY)) === stored) {
+    await store.delete(INSTALLATION_RECEIPT_KEY);
+  }
+  sameSession();
   return result;
 }
 

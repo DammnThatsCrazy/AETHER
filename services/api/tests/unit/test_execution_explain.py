@@ -360,6 +360,25 @@ async def test_a_total_is_never_complete_when_an_attempt_may_be_missing(facts, f
 
 
 @pytest.mark.asyncio
+async def test_a_call_the_execution_recorded_but_nobody_reported_is_a_missing_attempt():
+    execution = {**_execution(), "workflow_run_invocation_ids": ["inv-1", "inv-2"]}
+    out = await _reader(FakeSources(execution=execution, facts=[_paid("inv-1")])).explain(
+        TENANT, ACTION, workflow_run_id="run-1")
+    assert [g for g in out["gaps"] if g["code"] == "attempt_missing"] == [
+        {"code": "attempt_missing", "invocation_id": "inv-2"}]
+    assert (out["state"], out["cost_total"], out["total_state"]) == ("partial", None, "partial")
+    # A retry that names the same missing call does not report it twice.
+    out = await _reader(FakeSources(execution=execution, facts=[
+        _paid("inv-1"), _paid("inv-3", retry_of_invocation_id="inv-2")])).explain(TENANT, ACTION, workflow_run_id="run-1")
+    assert [g["code"] for g in out["gaps"]].count("attempt_missing") == 1
+    # Every recorded call present: complete.
+    out = await _reader(FakeSources(execution=execution, facts=[_paid("inv-1"), _paid("inv-2")])).explain(
+        TENANT, ACTION, workflow_run_id="run-1")
+    assert out["total_state"] == "complete"
+    assert "attempt_missing" not in {g["code"] for g in out["gaps"]}
+
+
+@pytest.mark.asyncio
 async def test_missing_middle_attempt_is_a_gap():
     sources = FakeSources(
         execution=_execution(),

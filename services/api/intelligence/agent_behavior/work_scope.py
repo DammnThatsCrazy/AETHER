@@ -60,10 +60,11 @@ class WorkLinks:
         return self._directed(a, b) or self._directed(b, a)
 
     def _directed(self, a: AgentFact, b: AgentFact) -> bool:
+        """``b`` was reached from ``a``'s run, or does the task ``a`` handed over."""
         if b.parent_run_id and b.parent_run_id == a.run_id and _agrees(b.parent_agent_ref, a.agent_ref):
             return True
         return any(
-            b.agent_ref == target and b.task_ref == task
+            b.agent_ref == target and b.task_ref == task and _agrees(a.task_ref, task)
             and a.agent_ref == source[0] and _agrees(a.deployment_id, source[1]) and _agrees(a.run_id, source[2])
             for source, target, task in self._tasks
         )
@@ -74,8 +75,9 @@ class WorkLinks:
             if _agrees(a.agent_ref, b.agent_ref) or (a.run_id and a.run_id == b.run_id):
                 return True
             # No run on either side to tell them apart: a recorded spawn or
-            # delegation between the two agents is the only remaining link.
-            if not (a.run_id and b.run_id) and frozenset((a.agent_ref, b.agent_ref)) in self._pairs:
+            # delegation between the two agents is the only remaining link, and
+            # it does not join work the two sides name as different tasks.
+            if not (a.run_id and b.run_id) and _agrees(a.task_ref, b.task_ref) and frozenset((a.agent_ref, b.agent_ref)) in self._pairs:
                 return True
         return self.linked(a, b)
 

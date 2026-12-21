@@ -195,18 +195,34 @@ def within_deployments(facts: list[Any], agent_ref: str, deployments: Optional[s
     return [f for f in facts if f.agent_ref != agent_ref or f.deployment_id in deployments]
 
 
-async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True,
-                               deployments: Optional[set[str]] = None) -> BehaviorInputs:
+async def load_grant_history(tenant_id: str, agent_ref: str,
+                             canonical_agent_id: Optional[str] = None) -> list[dict[str, Any]]:
+    """Every grant that can explain this agent's work, ended ones included.
+
+    With ``canonical_agent_id``, a verified binding makes ``agent_ref`` that Agent's
+    runtime reference, so grants made to the Agent count too. Their grantee is
+    given as the reference the facts use; the stored grant is not changed."""
     from repositories.repos import DelegationRepository
 
+    repo = DelegationRepository()
+    grants = list(await repo.history_for(agent_ref, tenant_id) or [])
+    if canonical_agent_id and canonical_agent_id != agent_ref:
+        grants += [{**g, "grantee_entity_id": agent_ref}
+                   for g in await repo.history_for(canonical_agent_id, tenant_id) or []]
+    return grants
+
+
+async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True,
+                               deployments: Optional[set[str]] = None,
+                               canonical_agent_id: Optional[str] = None) -> BehaviorInputs:
     facts, truncated = await load_behavior_facts(tenant_id, agent_ref)
     facts = within_deployments(facts, agent_ref, deployments)
     # Historical facts are judged against the grant that applied when each action
     # happened, so expired and revoked grants are loaded too; check_action and
     # decompose evaluate every grant's start, end and revocation per action.
-    grants = await DelegationRepository().history_for(agent_ref, tenant_id)
+    grants = await load_grant_history(tenant_id, agent_ref, canonical_agent_id)
     handoffs = await _recorded_handoffs(tenant_id, agent_ref, facts) if include_handoffs else []
-    return BehaviorInputs(facts=facts, truncated=truncated, grants=list(grants or []), handoffs=handoffs)
+    return BehaviorInputs(facts=facts, truncated=truncated, grants=grants, handoffs=handoffs)
 
 
 async def resolve_runtime_ref(tenant_id: str, agent_id: str) -> tuple[Optional[str], str, Optional[set[str]]]:
@@ -263,10 +279,14 @@ def compose_behavior_read_model(inputs: BehaviorInputs, agent_ref: str, *,
 async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
                                           include_reviews: bool = True,
                                           include_handoffs: bool = True,
-                                          deployments: Optional[set[str]] = None) -> dict[str, Any]:
-    """The Agent360 behavior read model for one tenant-scoped, source-reported agent ref."""
+                                          deployments: Optional[set[str]] = None,
+                                          canonical_agent_id: Optional[str] = None) -> dict[str, Any]:
+    """The Agent360 behavior read model for one tenant-scoped, source-reported agent ref.
+
+    ``deployments`` and ``canonical_agent_id`` come from a verified binding of
+    ``agent_ref``: which facts are the Agent's, and whose grants also apply."""
     inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=include_handoffs,
-                                        deployments=deployments)
+                                        deployments=deployments, canonical_agent_id=canonical_agent_id)
     reviews = await agent_continuity_reviews(tenant_id, agent_ref) if include_reviews else None
     return compose_behavior_read_model(inputs, agent_ref, queued_reviews=reviews)
 
@@ -284,7 +304,8 @@ async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs
     if runtime_ref is None:
         return {"agent_ref": agent_id, "source_status": basis, "sections": None}
     model = await build_agent_behavior_read_model(tenant_id, runtime_ref, include_handoffs=include_handoffs,
-                                                  deployments=deployments)
+                                                  deployments=deployments,
+                                                  canonical_agent_id=agent_id if deployments else None)
     return {**model, "requested_agent_ref": agent_id, "agent_ref_basis": basis}
 
 

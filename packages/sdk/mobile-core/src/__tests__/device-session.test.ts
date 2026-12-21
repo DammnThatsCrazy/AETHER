@@ -55,6 +55,8 @@ function api(principal: string, listed: MobileInstallation[], registeredId = 'in
     },
   };
 }
+/** A session that does not change. */
+const signedIn = () => ({ sessionEpoch: 0 });
 const REGISTRATION = { platform: 'ios', bundle_id: 'com.example.aether', environment: 'production' } as const;
 
 function installation(over: Partial<MobileInstallation> & Record<string, unknown> = {}): MobileInstallation {
@@ -90,7 +92,7 @@ describe('registration receipt', () => {
       listInstallations: async () => [],
       registerInstallation: async () => ({ installation: own, subscription: null }),
     };
-    await registerAndRemember(client, store, {
+    await registerAndRemember(client, store, signedIn(), {
       platform: 'ios', bundle_id: 'com.example.aether', environment: 'production',
     });
     const receipt = parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY));
@@ -107,10 +109,72 @@ describe('registration receipt', () => {
       listInstallations: async () => [],
       registerInstallation: async () => { throw new Error('offline'); },
     };
-    await expect(registerAndRemember(client, store, {
+    await expect(registerAndRemember(client, store, signedIn(), {
       platform: 'ios', bundle_id: 'b', environment: 'production',
     })).rejects.toThrow('offline');
     expect(store.data.size).toBe(0);
+  });
+});
+
+describe('registering while the session changes', () => {
+  async function pending() {
+    const store = memoryStore();
+    const auth = new SecureStoreAuthProvider(store);
+    await auth.setAccessToken('first-token');
+    let finish!: () => void;
+    const client = { ...api('user-7', []) };
+    const register = client.registerInstallation;
+    client.registerInstallation = async (input) => {
+      const result = await register(input);
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return result;
+    };
+    const outcome = expect(registerAndRemember(client, store, auth, REGISTRATION))
+      .rejects.toBeInstanceOf(SessionChangedError);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    return { store, auth, outcome, finish };
+  }
+
+  it('stores no receipt after sign-out', async () => {
+    const { store, auth, outcome, finish } = await pending();
+    await forgetDevice(store, auth);
+    finish();
+    await outcome;
+    expect(store.data.size).toBe(0);
+  });
+
+  it('never replaces the next person\'s receipt', async () => {
+    const { store, auth, outcome, finish } = await pending();
+    await forgetDevice(store, auth);
+    await auth.setAccessToken('second-token');
+    await registerAndRemember(api('user-9', [], 'inst-9'), store, auth, REGISTRATION);
+    finish();
+    await outcome;
+    expect(parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY))?.id).toBe('inst-9');
+  });
+
+  it('leaves nothing behind when sign-out runs during the receipt write', async () => {
+    const store = memoryStore();
+    const auth = new SecureStoreAuthProvider(store);
+    await auth.setAccessToken('first-token');
+    const write = store.set;
+    store.set = async (key, value) => {
+      if (key === INSTALLATION_RECEIPT_KEY) await forgetDevice(store, auth);
+      await write(key, value);
+    };
+    await expect(registerAndRemember(api('user-7', []), store, auth, REGISTRATION))
+      .rejects.toBeInstanceOf(SessionChangedError);
+    expect(store.data.size).toBe(0);
+  });
+
+  it('does not register for someone who signed in while it was preparing', async () => {
+    const store = memoryStore();
+    const auth = new SecureStoreAuthProvider(store);
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
+    const client = api('user-9', []);
+    client.listInstallations = async () => { await auth.setAccessToken('second-token'); return []; };
+    await expect(registerAndRemember(client, store, auth, REGISTRATION)).rejects.toBeInstanceOf(SessionChangedError);
+    expect(client.sent).toEqual([]);
   });
 });
 
@@ -119,7 +183,7 @@ describe('registering again', () => {
     const store = memoryStore();
     await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
     const client = api('user-7', [installation()]);
-    await registerAndRemember(client, store, REGISTRATION);
+    await registerAndRemember(client, store, signedIn(), REGISTRATION);
     expect(client.sent[0]!.installation_id).toBe('inst-1');
     expect(parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY))?.id).toBe('inst-1');
   });
@@ -129,7 +193,7 @@ describe('registering again', () => {
     await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
     await (await receiptScopedCache(store, 60_000))!.put('today', { secret: 'first user data' });
     const client = api('user-9', []);
-    await registerAndRemember(client, store, REGISTRATION);
+    await registerAndRemember(client, store, signedIn(), REGISTRATION);
     expect(client.sent[0]!.installation_id).toBeUndefined();
     expect([...store.data.values()].join()).not.toContain('first user data');
     expect(parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY))?.principalId).toBe('user-9');
@@ -139,7 +203,7 @@ describe('registering again', () => {
     const store = memoryStore();
     await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
     const client = api('user-7', [installation({ revoked_at: '2026-12-01T00:00:00Z' })]);
-    await registerAndRemember(client, store, REGISTRATION);
+    await registerAndRemember(client, store, signedIn(), REGISTRATION);
     expect(client.sent[0]!.installation_id).toBeUndefined();
   });
 });
@@ -202,7 +266,7 @@ describe('a read that outlives its session', () => {
     await vi.waitFor(() => expect(finish).toBeDefined());
     await forgetDevice(store, auth);
     await auth.setAccessToken('second-token');
-    await registerAndRemember(api('user-9', []), store, REGISTRATION);
+    await registerAndRemember(api('user-9', []), store, auth, REGISTRATION);
     finish(SECRET);
     await outcome;
     expect(held(store)).not.toContain('first user data');

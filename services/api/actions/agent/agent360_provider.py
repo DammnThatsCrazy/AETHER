@@ -978,7 +978,8 @@ class RepositoryAgent360Source:
             if not deployments:
                 raise RuntimeError("the bound deployments for this canonical agent could not be read")
         model = await build_agent_behavior_read_model(
-            tenant_id, agent_id, include_reviews=False, deployments=deployments)
+            tenant_id, agent_id, include_reviews=False, deployments=deployments,
+            canonical_agent_id=canonical_agent_id)
         return Agent360ReadBatch(rows=[model], truncated=bool(model.get("source_truncated")))
 
     async def communications(self, tenant_id: str, agent_id: str, limit: int) -> Agent360ReadBatch:
