@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/economic.py": "sha256:97ae74cc0595758a6bfc23ff9be140a442dd445ca193ea84b5df63327c3de976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"

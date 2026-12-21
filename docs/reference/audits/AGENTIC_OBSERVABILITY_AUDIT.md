@@ -33,7 +33,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
   "services/api/actions/agent/": "sha256:f822cb277bffe65d16d53b58f7afbb624ed1d8ba7414b7c875e6c1aa8225e2e9"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"

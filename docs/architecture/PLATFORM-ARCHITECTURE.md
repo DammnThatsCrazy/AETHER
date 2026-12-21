@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:024de0693b3f9eb607f1ddd785143e0a1040cb414d5368cdd4f4d91e0b542dc5"
-  "scripts/generate_feature_surface_manifest.py": "sha256:3d432c4e3494719432ddd20cf8baca78738d9c3d19b2df3dc13d93feb81880e3"
+  "packages/shared/": "sha256:e863b0a4ded0a7253df84c60423a273a1590f717252edd933cd9ffd5de926f7f"
+  "scripts/generate_feature_surface_manifest.py": "sha256:2127a9fa15ed398bfe8cffeca3c16c1f452ee93134c6dd8d3f19971a42d70f11"
   "services/api/actions/agent/agent360_provider.py": "sha256:348e91e88994c45718d635f33c0884d567d52e5d0dfc316f3c4d0e7c54db2dd3"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -114,8 +114,8 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:b663a9451071ce3c4716cafcc133bbaf2a4c96265e9f081e5f5514f8bbb894ec"
-  "services/api/middleware/middleware.py": "sha256:1b46f249de98447a7ebde874dff96e84559bd00ec68e0897922274904ba40b2f"
+  "services/api/main.py": "sha256:38492766fcf0444c919b7ad170f9951334464832d9725753e076cb409edfbaf6"
+  "services/api/middleware/middleware.py": "sha256:3d1a3b60828dfaaba3203fa1d151d83cd11850cb600d29a03a420d6912200e21"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
