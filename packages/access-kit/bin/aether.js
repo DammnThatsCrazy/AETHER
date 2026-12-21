@@ -62,6 +62,12 @@ Usage:
                            [--layers H2H,H2A,A2H,A2A] [--depth N] [--max-nodes N] [--max-edges N]
                            [--cursor C] [--json]
   aether attribution coverage CAMPAIGN_ID [--model M] [--start D] [--end D] [--json]
+  aether trading activity ENTITY_ID [--json]
+  aether trading agent AGENT_ID [--json]
+  aether trading coverage [--days N] [--json]
+  aether trading platforms [--q TEXT] [--limit N] [--json]
+  aether trading classify (--platform-id ID | --hostname HOST | --chain-id CHAIN --contract ADDRESS
+                          | --route-json JSON) [--json]
   aether origins explain REQUEST_REF [--json]
   aether origins coverage [--from ISO_TIME] [--to ISO_TIME] [--json]
   aether communications list [--run RUN_ID] [--sender REF] [--channel CHANNEL] [--transport TRANSPORT] [--limit N] [--offset N] [--json]
@@ -293,6 +299,7 @@ async function main() {
     || area === 'governed'
     || area === 'attribution'
     || area === 'origins'
+    || area === 'trading'
     || area === 'communications'
     || area === 'doctor'
     || area === 'ads'
@@ -607,6 +614,68 @@ async function main() {
       if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
       operationId = command === 'chain' ? 'attribution.task_chain' : 'attribution.finding';
       input = command === 'chain' ? { task_ref: subcommand } : { finding_id: subcommand };
+    } else {
+      throw new Error(USAGE);
+    }
+    const result = await invokeAccessOperation(operationId, input, process.env);
+    const output = { operation_id: operationId, data: result.data,
+      ...writeRequestIds(result), ...writeInteraction(result) };
+    if (json) writeJson(output);
+    else {
+      process.stdout.write(`${terminalText(JSON.stringify(result.data, null, 2))}\n`);
+      process.stdout.write(`Request: ${terminalText(result.requestId)}\n`);
+      process.stdout.write(`Outcome: ${result.interaction.status_class}\n`);
+    }
+    return;
+  }
+
+  if (area === 'trading') {
+    // WO-18: reads only. Aether observes trading done elsewhere; nothing here
+    // trades, signs, moves funds or submits an observation.
+    const USAGE = `Usage: aether trading activity ENTITY_ID | agent AGENT_ID | coverage [--days N] | platforms [--q TEXT] [--limit N] | classify (--platform-id ID | --hostname HOST | --chain-id CHAIN --contract ADDRESS | --route-json JSON) (see aether --help)\n\n${HELP}`;
+    const optionKeys = Object.keys(options);
+    if (Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
+    const allow = (keys) => { if (optionKeys.some((k) => !keys.includes(k))) throw new Error(USAGE); };
+    let operationId;
+    let input = {};
+    if (command === 'activity' || command === 'agent') {
+      if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
+      operationId = `trading.${command}`;
+      input = { entity_id: subcommand };
+    } else if (command === 'coverage') {
+      if (positionals.length !== 2) throw new Error(USAGE);
+      allow(['days']);
+      operationId = 'trading.coverage';
+      input = options.days ? { days: Number(options.days) } : {};
+    } else if (command === 'platforms') {
+      if (positionals.length !== 2) throw new Error(USAGE);
+      allow(['q', 'limit']);
+      operationId = 'trading.platforms';
+      input = { ...(options.q !== undefined ? { q: options.q } : {}),
+        ...(options.limit ? { limit: Number(options.limit) } : {}) };
+    } else if (command === 'classify') {
+      if (positionals.length !== 2) throw new Error(USAGE);
+      allow(['platform-id', 'hostname', 'chain-id', 'contract', 'route-json']);
+      operationId = 'trading.classify';
+      if (options['route-json'] !== undefined) {
+        if (optionKeys.length !== 1) throw new Error(USAGE);
+        let route;
+        try {
+          route = JSON.parse(options['route-json']);
+        } catch {
+          throw new Error('--route-json must contain valid JSON.');
+        }
+        if (!Array.isArray(route)) throw new Error('--route-json must contain a JSON array of steps.');
+        input = { route };
+      } else {
+        const step = {};
+        if (options['platform-id']) step.platform_id = options['platform-id'];
+        if (options.hostname) step.hostname = options.hostname;
+        if (options['chain-id']) step.chain_id = options['chain-id'];
+        if (options.contract) step.contract_address = options.contract;
+        if (!Object.keys(step).length) throw new Error(USAGE);
+        input = { step };
+      }
     } else {
       throw new Error(USAGE);
     }

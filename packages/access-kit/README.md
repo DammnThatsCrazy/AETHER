@@ -404,6 +404,33 @@ candidate field as confirmed. Every allowed call returns an
 CLI JSON, MCP and Node results, that your application can attach to the origin
 record it posts. Recording origins is not offered through the kit.
 
+## Trading observability reads
+
+Read what people and agents reported about trading they did elsewhere. Aether
+observes; it never trades, signs or moves funds:
+
+```sh
+aether trading activity ENTITY_ID --json
+aether trading agent AGENT_ID --json
+aether trading coverage --days 30 --json
+aether trading platforms --q jupiter --json
+aether trading classify --route-json '[{"role":"wallet_app","hostname":"phantom.app"},{"role":"aggregator","platform_id":"jupiter"}]' --json
+```
+
+MCP hosts get `trading_activity`, `trading_agent`, `trading_coverage`,
+`trading_platforms` and `trading_classify`; Node callers reach the same
+operations through `invokeAccessOperation`. All five need `read` and are not
+offered to delegated OAuth sessions, because reported trading is
+consent-gated financial activity. `activity` returns `suppressed` when consent
+no longer holds and `unavailable` when the read failed; neither means no
+trading. `coverage` gives every rate with its numerator and denominator.
+`classify` names each step by exactly one of `platform_id`, `hostname`, or
+`chain_id` with `contract_address`, and returns `known`, `unknown` or
+`ambiguous`; a label identifies a platform and is never a trade or ownership
+claim. Submitting observations, the tenant registry and the Dune label feed
+are not offered through the kit; send observations to the REST intake with a
+write key.
+
 ## Campaign attribution reads
 
 Ask why a campaign was credited, with the same numbers the Campaign 360 page

@@ -113,6 +113,15 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
     ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
     ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
+    # WO-18 trading observability reads. Aether observes trading done elsewhere
+    # and never trades. Submitting observations, the tenant registry and the
+    # Dune label feed are not named, so a CLI- or MCP-marked call to them is
+    # refused. Classification is a POST query (a route in the body).
+    ("GET", "/v1/profile/{entity_id}/trading-activity"): "trading.activity.read",
+    ("GET", "/v1/profile/{entity_id}/agent/trading"): "trading.agent.read",
+    ("GET", "/v1/observability/external-accounts/trading-observations/coverage"): "trading.coverage.read",
+    ("GET", "/v1/web3/trading-platforms"): "trading.platforms.read",
+    ("POST", "/v1/web3/classify/trading-platform"): "trading.classify.read",
 }
 # Capabilities whose owning route needs more than ``read``. A delegated MCP
 # OAuth token carries only ``read``, so these routes are never accepted for it:
@@ -121,6 +130,10 @@ _NOT_DELEGATED_CAPABILITIES = frozenset({
     "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
     "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
     "attribution.graph.read",
+    # Reported trading is consent-gated financial activity: kept off delegated
+    # sessions until a delegated audit exists, like Campaign 360.
+    "trading.activity.read", "trading.agent.read", "trading.coverage.read",
+    "trading.platforms.read", "trading.classify.read",
 })
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
@@ -199,6 +212,9 @@ _READ_SEMANTIC_POST_ROUTES = frozenset({
     # Campaign graph (legacy and the attribution_v1 view): a bounded query
     # whose limits sit in the body; it changes nothing.
     ("POST", "/v1/campaigns/{campaign_id}/graph"),
+    # WO-18 trading route classification: the route travels in the body and
+    # the handler only resolves labels; it changes nothing.
+    ("POST", "/v1/web3/classify/trading-platform"),
 })
 # A signed-in person's own account security: two-step verification and their
 # own sessions. These handlers change only the caller's own user record or the
