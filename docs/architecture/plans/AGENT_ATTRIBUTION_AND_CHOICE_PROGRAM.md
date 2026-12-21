@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **proposed**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; no code built**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -355,6 +355,8 @@ not reused.
 **Review stops in the first stretch.** The owner reviews four milestones, each
 with something to try or screenshots: the privacy leak fixed, session import,
 Flight Recorder, Choice 360. L2 follows once the trust check passes.
+Each milestone has its own build plan, written after the one before it is
+reviewed. The first is [`AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md).
 
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
@@ -499,7 +501,7 @@ Each step is a gate for the next:
 
 | Decision | Needed before |
 | --- | --- |
-| Approve this design | Any build |
+| Approve the milestone 1 build plan | Any build |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register
