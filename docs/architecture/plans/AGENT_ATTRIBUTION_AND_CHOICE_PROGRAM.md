@@ -229,7 +229,9 @@ see and did not end up using. There are three kinds: passed over, blocked by a
 rule (including a forced default), and tried but failed. An option that was
 never offered is not a ghost. A task that no visible option completed appears as
 marked empty ground, grouped by the missing capability where one was recorded
-and `reason unknown` where it was not.
+and `reason unknown` where it was not. The lens is built and shown on the agent
+city, where every option is recorded; our own sessions appear beside it, never
+merged, with their gaps counted.
 
 **Agent Weather rules.** It says `exposed`, never `caused by`. Exposed tasks are
 shown beside tasks that were not exposed, with the number whose dependencies are
@@ -357,9 +359,20 @@ automatically after 90 days.
 | With its host | DeepSeek inside another agent | Recorded as the model; the host is the agent |
 | Not covered | ChatGPT, Claude chat and DeepSeek chat | `not observed`: hosted, with no local record |
 
-Most of this work runs in the cloud, so **the import file is built first**. At the
-end of a session it writes one small record holding only the fields above; the
-owner downloads it and imports it into the local Aether. Before import it
+**Work details.** A record may name the repository, the pull request number and
+the program that ran. It leaves out file paths, branch names and command
+arguments.
+
+**Self-report at forks.** When an agent switches tools or gives up, it logs a
+reason category and the options it considered. Both are the agent's claims. An
+option known only from such a claim is marked `claimed` in Ghost Market, never
+counted as evidence that the agent could see it. Reports exist only at forks, so
+they are never used as a rate across all choices.
+
+Most of this work runs in the cloud, so **the import file is built first**. The
+session offers one small record holding only the fields above whenever a pull
+request is opened or updated, and again at the end. A later file replaces the
+earlier ones from the same session. The owner downloads it and imports it into the local Aether. Before import it
 shows a summary (counts, tools, time range, gaps) with every field open to
 inspection, and the owner confirms once per file. A file that contains prompts,
 code or file contents is refused. Importing the same file twice changes nothing. Nothing is stored anywhere else.
@@ -410,7 +423,7 @@ It used no product code and no real session.
 | Built-in tools available to the agent | Not in the hooks; found in the session transcript, whose format is internal and may change |
 | Which command-line programs were available | Not captured. Only the shell and the program that ran are known |
 | Permission refused | The request is captured without a call ID. The transcript labels it `user-rejected` even though no person was present |
-| The agent's stated reason | Not captured |
+| The agent's stated reason | Not captured; the self-report at forks fills this |
 
 What this means for the design:
 
