@@ -24,13 +24,15 @@ shared SDK (`@aether/mobile-core`) is verified in `make ci-check`.
 - **Registration receipt.** Account → "Register this device" registers the
   installation and stores its receipt (`aether.installation_receipt`), so
   continuation deep links resolve against this phone even when the person has
-  another one.
+  another one. Registering again updates the same installation only when the API
+  lists it as the signed-in person's own and active; otherwise it adds one.
 - **Per-user cache.** The offline projection cache is namespaced by tenant,
   principal and installation from the receipt. Without a receipt nothing is
   cached or served, so a second user of the same phone never sees the first
   user's reads.
 - **Sign-out.** Account → "Sign out and clear this device" purges the cache, the
-  receipt and the session token; every step runs even if one fails.
+  receipt and the session token; every step runs even if one fails. Storing a new
+  person's token runs the same purge first, and stores nothing if it fails.
 - **Screens.** "My devices" (`GET /v1/devices`) lists your installations with
   their roles, last evidence and coverage; the execution explain screen
   (`GET /v1/executions/{id}/explain?run=`) shows one action's attempts with

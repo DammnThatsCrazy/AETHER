@@ -30,7 +30,7 @@ source_hashes:
   "packages/sdk/web/src/types.ts": "sha256:0b12cb075729098df014e453361ce3d42c47b016db643350bc8a44dfd03344a9"
   "packages/sdk/web/src/utils/index.ts": "sha256:69d575c70eba14c95cd7f0b82659bf7db7c8c3151dbb63d05fefcb4b137412ce"
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
-  "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
+  "services/api/actions/agent/agent360_provider.py": "sha256:b4a744f8def756e584cfe5623f0bc3f3fc2b919414f446462c7e11170536dd5a"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:1259d9e14c1872d705c07f75faa4ee64cab226a909788c6a2911839b8a406ee4"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"

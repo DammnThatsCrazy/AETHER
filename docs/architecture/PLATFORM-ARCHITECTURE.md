@@ -86,8 +86,8 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:024de0693b3f9eb607f1ddd785143e0a1040cb414d5368cdd4f4d91e0b542dc5"
   "scripts/generate_feature_surface_manifest.py": "sha256:3d432c4e3494719432ddd20cf8baca78738d9c3d19b2df3dc13d93feb81880e3"
-  "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
+  "services/api/actions/agent/agent360_provider.py": "sha256:b4a744f8def756e584cfe5623f0bc3f3fc2b919414f446462c7e11170536dd5a"
+  "services/api/actions/agent/deployment_routes.py": "sha256:99c47a6a759d98f961f4ca9d9f86ea640698e3a0dc8588f9e460df58d063376a"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -192,7 +192,8 @@ Two runtime reads (Workstream E) join existing records without writing:
 roles, grant and cost field by field, and `GET /v1/devices` lists the caller's
 own installations with exact-ID evidence. Client apps' own model-call reports
 (`ai_invocation_client_observed`) are kept apart as declared evidence and never
-become server facts.
+become server facts; when both describe one call, the client's account stays
+beside the server's.
 Batch responses can return the real consent, usage, and audit references that
 their owning authorities persisted. SDK batch payloads share a minimum
 cross-platform wire vector, while the optional Envelope-B field remains behind
@@ -1004,7 +1005,8 @@ Experience 360 frame runtime issues that authorization only when
 the caller holds `agent:manage`. On Agent 360 it is tied to the optional
 `agent_behavior` slot. On Profile 360 it is tied to the `agent_delegations` slot
 for a person, whose section then lists the agents acting for that person
-(recorded grant or declared beneficiary, never an identity merge). Under the
+(recorded grant or declared beneficiary, never an identity merge) and counts
+only the work done under that person's own grants. Under the
 same authorization, both surfaces carry the shared WO-13 agent timeline as
 their own `agent_timeline` section, whose state is the timeline's state.
 Profile 360 shows it for the person across their agents, bound to the

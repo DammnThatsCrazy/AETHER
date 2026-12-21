@@ -280,8 +280,8 @@ ticks a register case.
 
 ### Task 10: Review and finish
 
-- [ ] One fresh whole-branch review on the most capable model.
-- [ ] One fix pass: every Critical and Important finding gets a failing test
+- [x] One fresh whole-branch review on the most capable model.
+- [x] One fix pass: every Critical and Important finding gets a failing test
   first; minors are ledgered and listed in the PR.
 - [ ] `make verification-disposition BASE=origin/development EXECUTE=1`
   passes.

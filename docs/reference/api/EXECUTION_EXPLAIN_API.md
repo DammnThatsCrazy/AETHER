@@ -11,9 +11,9 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_files: [services/api/actions/agent/execution_explain.py, services/api/actions/agent/execution_explain_routes.py, services/api/ingestion/mobile/inventory.py, services/api/ingestion/silver/projectors/ai_client_observation_projector.py]
 source_hashes:
-  "services/api/actions/agent/execution_explain.py": "sha256:dd5d7b7b27dbd5f053373943f39bfba7a9b011cece6ae06d7164ff4f9e599b40"
+  "services/api/actions/agent/execution_explain.py": "sha256:5ea442076fd9a9acc4f95512e4004be8b14c5a2d90a3390a7b2cb6652f7350f6"
   "services/api/actions/agent/execution_explain_routes.py": "sha256:ec3f09dbeed9021b530434bed5ee9ea5920ba275ea80221d9116ef6ec649148d"
-  "services/api/ingestion/mobile/inventory.py": "sha256:5bd25de72f2976a055c517169c0112934db57f2fbfc2b248fe40ec7d182cd8f0"
+  "services/api/ingestion/mobile/inventory.py": "sha256:bcf087f3f503c4256d8b7f7c7818e8ab7a1cd16cf96f71f701de07bb683aba17"
   "services/api/ingestion/silver/projectors/ai_client_observation_projector.py": "sha256:f846bb91bab26456110225f6bf28cee75859fb3f4c3393f143cde8995f0d2d2b"
 ---
 
@@ -39,7 +39,9 @@ Every value carries a grade.
 | `unavailable` | Nothing recorded it, or the source could not be read. Nothing is guessed: an on-device model the OS does not disclose stays `unavailable`. |
 
 A client report never upgrades a server field and is never promoted to a
-server fact.
+server fact. When the server recorded the call too, the attempt holds only the
+server's values: a field it left out stays `unavailable`, and the client's own
+account sits beside it in `client_reported`.
 
 ## `GET /v1/executions/{action_id}/explain?run=RUN_ID`
 
@@ -53,13 +55,13 @@ sources that would prove or disprove the action could not be read.
 | `state` | `complete`, or `partial` when there is at least one gap. `reason` is the first gap's code. |
 | `action` | `action_id`, `workflow_run_id`, `status`, `started_at`, `ended_at`, `grade`. |
 | `agent` | `agent_id`; `instances` (distinct deployments seen: clones and concurrent instances are not new agents); `creator` and `owner` from the agent configuration (`declared`); `operator`, the initiating principal (`observed`); `parent`, the delegation's grantor (`observed`). Each is `{id, grade}`. |
-| `request_origin` | `principal_id`, `triggered_by_event_id`, and the requesting `installation` (platform, app kind, environment, state; never a device name). |
-| `attempts[]` | Ordered by the `retry_of_invocation_id` chain: `invocation_id`, `requested_model`, `provider`, `model`, `model_version`, `compute_site` (`device`, `edge`, `cloud`, `unknown`), `routing_reason`, `status`, `cost`, `currency`, `client_report` (`none`, `matched`, `unmatched`), `executing_installation`, `grades`. |
-| `cost_total` | `{amount, currency}` only when every attempt has an observed server cost in one currency; otherwise `null`. |
-| `total_state` | `complete`, `partial` (an attempt has no observed cost), `mixed_currency`, `no_attempts` or `unavailable`. `known_cost_by_currency` shows the observed part. Client estimates appear per attempt as `declared` and are never totalled. |
+| `request_origin` | `principal_id`, `triggered_by_event_id`, and the requesting `installation` (platform, app kind, environment, state, `grade`; never a device name). |
+| `attempts[]` | Ordered by the `retry_of_invocation_id` chain: `invocation_id`, `requested_model`, `provider`, `model`, `model_version`, `compute_site` (`device`, `edge`, `cloud`, `unknown`), `routing_reason`, `status`, `cost`, `currency`, `retry_of_invocation_id`, `observed_at`, `client_report` (`none`, `matched`, `unmatched`), `client_reported` (the client's values with `grade: declared`, only beside a server fact; otherwise `null`), `executing_installation`, `grades`. Without a server fact, the reporting device is the executing one only when the report says `compute_site: device`, and is then `declared`. |
+| `cost_total` | `{amount, currency}` only when every attempt has an observed server cost in one currency and no attempt may be missing; otherwise `null`. |
+| `total_state` | `complete`, `partial` (an attempt has no observed cost, client reports could not be read, or a gap means an attempt may be missing: `attempt_missing`, `retry_cycle`, `attempts_truncated`, `attempts_without_run`), `mixed_currency`, `no_attempts` or `unavailable`. `known_cost_by_currency` shows the observed part. Client estimates appear per attempt as `declared` and are never totalled. |
 | `grant` | The delegation the execution ran under: scope, window and `revoked`/`not_revoked`. Whether it was in force at action time stays with the delegation authority. |
 | `outcome` | Outcome IDs named by the model-call facts. |
-| `gaps[]` | `attempt_missing` (a retry names a parent the reader cannot see), `retry_cycle`, `agent_conflict`, `installation_unresolved`, `source_unavailable`, `execution_record_missing`, `attempts_truncated` (more than 200). |
+| `gaps[]` | `attempt_missing` (a retry names a parent the reader cannot see), `retry_cycle`, `agent_conflict`, `installation_unresolved`, `source_unavailable`, `execution_record_missing`, `attempts_truncated` (more than 200 in this run), `attempts_without_run` (`count` calls of this action name no run, so they may belong to this one), `client_report_conflict` (`fields` where the client and the server disagree about one call). |
 | `snapshot` | `read_at` and each source's state (`read`, `unavailable`, `not_needed`). |
 
 Example, the T14 scenario (the phone's local model times out; the cloud retry
@@ -79,7 +81,7 @@ is the previous page's `next_cursor`.
 |---|---|
 | `devices[]` | Every installation registered for the caller, revoked ones included: `installation_id`, `platform`, `app_kind`, `environment`, `app_version`, `roles` seen in the window (`reporter`: a client model-call report came from it; `executor`: a server model-call fact ran on it; `requester`: one was requested from it), `registered_at`, `last_evidence_at`, `state` (`registered`/`revoked`), `gaps`. Evidence joins on the exact installation ID only. No device name, push token or bundle identifier is returned. |
 | `coverage` | `with_evidence`, `eligible` (installations not revoked) and `ratio`. `ratio` is `null` when either count cannot be known (a source is down, or more than 500 installations) or `eligible` is zero. |
-| `state` | `complete`, `partial` (evidence incomplete) or `unavailable` (the installation list could not be read). |
+| `state` | `complete`, `partial` (evidence incomplete, including more evidence in the window than one read holds; evidence outside the window never uses up that limit) or `unavailable` (the installation list could not be read). |
 
 ## Client model-call reports
 
@@ -102,5 +104,6 @@ server model-call facts.
 | MCP | `execution_explain`, `devices_list` |
 | Node client | `client.executions.explain(id, { run })`, `client.devices.list(input)` |
 
-The kit drops tenant identifiers and adds `deep_link`: `/executions/{id}?run=`
-(the web explain page, linked from Agent 360) or `/devices`.
+The kit drops tenant identifiers. An explanation also carries `deep_link`,
+`/executions/{id}?run=` (the web explain page, linked from Agent 360). The web
+app has no devices page, so a device list carries no link.
