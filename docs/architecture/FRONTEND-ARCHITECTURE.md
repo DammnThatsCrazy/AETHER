@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:6aebe5105400b420bff6f0cde048c738f06dc21920823ead204ec0f0c44b3d15"
+  "apps/aether-web/src/": "sha256:fb3b028e49c6ddf0d3ec5a4a5d1f3506741a84646ffce59f2b6423c10da0b098"
   "apps/kyber-web/src/": "sha256:3172c938ed1683e5092c13bd2a5c99b42d6453e8a084ccfb960045a65dbdcb62"
   "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
 ---
@@ -157,7 +157,7 @@ the root.
 - **Social Intelligence** panels — their users' social platform presence
 - **Recommendation cards** — pending retargeting / campaign actions for the tenant to approve
 - **Suggestion feed** — OODA-driven prioritised recommendations with helpful/not helpful/dismiss feedback
-- Campaign management, attribution dashboards, Campaign 360 (`/campaigns/:id`) — per-campaign overview, population, clusters, conversions, and attribution with referral/source-class rollups; communication rates expose governed value state, sample sufficiency, Wilson uncertainty, and lineage, and the tenant UI withholds values that do not meet the registry minimum sample. Campaign 360 also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`): they render typed projection section states for the campaign focus (available/degraded/empty …), never recomputing projection content
+- Campaign management, attribution dashboards, Campaign 360 (`/campaigns/:id`) — per-campaign overview, population, clusters, conversions, and attribution with referral/source-class rollups; communication rates expose governed value state, sample sufficiency, Wilson uncertainty, and lineage, and the tenant UI withholds values that do not meet the registry minimum sample. Campaign 360 also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`): they render typed projection section states for the campaign focus (available/degraded/empty …), never recomputing projection content. With the `attribution_graph_v1` flag on, the attribution tab adds a conversion drill-down (`features/campaigns/attribution-drilldown.tsx`; selected conversion in `?conversion=`; pages with the server cursor, which resets when the model or window changes; amounts show with their currency or not at all) and the Graph page's campaign overlay (`/graph?overlay=campaign&campaign=…`) renders the `attribution_v1` view as a layered edge list (`attribution-graph-panel.tsx`); both read the shared attribution reader routes
 - User profile identity confidence renders the server's value, and shows "not scored" when `overall_confidence` is null (no scored cluster). It never shows 0%.
 - Profile360 and Journey Explorer source evidence — journey steps surface AI provider/product, mediation type, verification, confidence, classifier version, attribution eligibility, and attributed net revenue when backed by active credits; excluded crawler/scanner noise remains counted in journey quality metadata. Journey Explorer also renders exact-reference commerce operation links with source roles and relations, and explicitly states that the evidence does not imply settlement or add operation amounts to journey value.
 - API key management, plan management, usage metering

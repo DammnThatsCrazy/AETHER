@@ -112,12 +112,20 @@ _ACCESS_KIT_CAPABILITIES = {
     # sessions reach them through the read allowlist.
     ("GET", "/v1/executions/{action_id}/explain"): "executions.explain.read",
     ("GET", "/v1/devices"): "devices.list.read",
+    # Workstream D attribution reads, through the one shared conversion reader.
+    # The graph route is a POST query (a body of limits), never a write.
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions"): "attribution.conversions.list",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
+    ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
 }
 # Capabilities whose owning route needs more than ``read``. A delegated MCP
 # OAuth token carries only ``read``, so these routes are never accepted for it:
 # naming a read for the CLI or MCP must not widen what a delegated session reaches.
 _NOT_DELEGATED_CAPABILITIES = frozenset({
     "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
+    "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
+    "attribution.graph.read",
 })
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
 # purpose: that map drives the per-credential operation cap, which follows the
@@ -193,6 +201,9 @@ def _access_kit_refusal(request: Request, route_template: str) -> Optional[Aethe
 _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
     ("POST", "/v1/profile/resolve"),
+    # Campaign graph (legacy and the attribution_v1 view): a bounded query
+    # whose limits sit in the body; it changes nothing.
+    ("POST", "/v1/campaigns/{campaign_id}/graph"),
 })
 # A signed-in person's own account security: two-step verification and their
 # own sessions. These handlers change only the caller's own user record or the

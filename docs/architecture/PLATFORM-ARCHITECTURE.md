@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:aabdbada58435984c7125ce13aa6eedf94a318d329ec8106c285cc781538faca"
+  "packages/shared/": "sha256:024de0693b3f9eb607f1ddd785143e0a1040cb414d5368cdd4f4d91e0b542dc5"
   "scripts/generate_feature_surface_manifest.py": "sha256:3d432c4e3494719432ddd20cf8baca78738d9c3d19b2df3dc13d93feb81880e3"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:b663a9451071ce3c4716cafcc133bbaf2a4c96265e9f081e5f5514f8bbb894ec"
-  "services/api/middleware/middleware.py": "sha256:cc53f9e8f3da7f1c3b92138f478e1c38ce11e8a2edaf9f021f18499eb5ff39e0"
+  "services/api/middleware/middleware.py": "sha256:1b46f249de98447a7ebde874dff96e84559bd00ec68e0897922274904ba40b2f"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
@@ -245,6 +245,15 @@ For WO-15 agent communication it gets seven metadata reads
 `.run`, `.analysis`, `.interpretations`). No body, translation, ingest,
 analysis run, review or retention is offered, and those calls are refused the
 same way.
+For campaign attribution (Workstream D) it gets four reads that need
+`campaign:read` and are not offered to delegated MCP sessions:
+`attribution.conversions`, `attribution.explain_conversion`,
+`attribution.coverage` and `attribution.campaign_graph`. They call the shared
+Campaign 360 attribution reader (`/v1/campaigns/{id}/attribution/...` and the
+opt-in `attribution_v1` view of `POST /v1/campaigns/{id}/graph`, a query whose
+limits sit in the body and which the middleware treats as read-semantic, so a
+read-only key reaches it and it is audited as a read), drop tenant IDs from responses and add a deep link to
+the Campaign 360 drill-down or the graph overlay.
 Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,
 `0` disables) beneath the tenant burst limit; a capped call returns 429 and is

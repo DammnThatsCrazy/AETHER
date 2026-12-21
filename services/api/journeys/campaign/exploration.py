@@ -90,10 +90,21 @@ class CampaignPopulationExplorer:
             tenant_id, campaign_id,
             attribution_run_id=attribution_run_id,
         )
-        credit_summary = await self._ar.campaign_credit_summary(
-            tenant_id, campaign_id,
-            model_type=attribution_model,
-        )
+        # The same reporting window as spend and touches: one filter governs
+        # the whole page. A failed credit read is unavailable, never zero.
+        try:
+            credit_start, credit_end = _credit_window(time_range)
+            credit_summary = await self._ar.campaign_credit_summary(
+                tenant_id, campaign_id,
+                model_type=attribution_model,
+                start_date=credit_start,
+                end_date=credit_end,
+            )
+            credit_state = "available"
+        except Exception as exc:  # noqa: BLE001 - source failure is a typed state
+            logger.warning("Credit summary unavailable for campaign=%s: %s", campaign_id, exc)
+            credit_summary = {}
+            credit_state = "unavailable"
         # Freshness watermark for projection_lag_hours below. Deliberately NOT
         # scoped to the requested time_range: this reports pipeline currency
         # ("how stale is touchpoint capture for this campaign right now"), not
@@ -143,8 +154,11 @@ class CampaignPopulationExplorer:
         ctr = (clicks / impressions) if impressions > 0 else None
 
         resolution_rate = (resolved / observed) if observed > 0 else None
-        conversion_count = int(credit_summary.get("credit_count", 0))
-        frac_conversions = float(credit_summary.get("total_attributed_conversions") or 0)
+        credits_read = credit_state == "available"
+        conversion_count = int(credit_summary.get("credit_count", 0)) if credits_read else None
+        frac_conversions = (
+            float(credit_summary.get("total_attributed_conversions") or 0) if credits_read else None
+        )
 
         # projection_lag_hours: now(UTC) minus the newest parseable occurred_at
         # across the campaign's touchpoints (the watermark fetched above).
@@ -207,11 +221,15 @@ class CampaignPopulationExplorer:
             "identity_resolution_rate": resolution_rate,
             "attribution_model": attribution_model,
             "attribution_run_id": attribution_run_id,
-            "total_credit_weight": float(credit_summary.get("total_attributed_conversions") or 0),
+            "credit_state": credit_state,
+            "total_credit_weight": frac_conversions,
             "touchpoint_count": int(spend_summary.get("touchpoint_count", 0) or 0),
             "data_quality": {
                 "connector_freshness": "unknown",
-                "attribution_run_freshness": "fresh" if credit_summary.get("credits") else "missing",
+                "attribution_run_freshness": (
+                    "unavailable" if not credits_read
+                    else "fresh" if credit_summary.get("credits") else "missing"
+                ),
                 "projection_lag_hours": projection_lag_hours,
                 # Honest state: "inconsistent" when the clamp above detected an
                 # invariant breach, otherwise "unknown" — this overview does not
@@ -613,6 +631,25 @@ class CampaignPopulationExplorer:
 
 
 # ── Module-level helpers ──────────────────────────────────────────────────────
+
+def _credit_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datetime], Optional[datetime]]:
+    """The overview's credit window, read by the same rule as the attribution reader.
+
+    Aware UTC instants; a date-only end includes that whole day. An
+    unparseable edge is no bound, as for spend and touches.
+    """
+    from journeys.campaign.attribution_reader import attribution_boundary
+
+    def edge(value: Any, exclusive_end: bool) -> Optional[datetime]:
+        try:
+            return attribution_boundary(value, exclusive_end=exclusive_end)
+        except (TypeError, ValueError):
+            return None
+
+    if not time_range:
+        return None, None
+    return edge(time_range.get("start"), False), edge(time_range.get("end"), True)
+
 
 def _parse_ts(value: Any) -> Optional[datetime]:
     if value is None:

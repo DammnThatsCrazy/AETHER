@@ -72,6 +72,10 @@ export const AGENT_CATALOG = {
         "agent_communications_list",
         "agents_behavior",
         "agents_decision",
+        "attribution_campaign_graph",
+        "attribution_conversions",
+        "attribution_coverage",
+        "attribution_explain_conversion",
         "attribution_finding_get",
         "attribution_findings_list",
         "attribution_task_chain",
@@ -124,6 +128,10 @@ export const AGENT_CATALOG = {
         "agent_communications_list",
         "agents_behavior",
         "agents_decision",
+        "attribution_campaign_graph",
+        "attribution_conversions",
+        "attribution_coverage",
+        "attribution_explain_conversion",
         "attribution_finding_get",
         "attribution_findings_list",
         "attribution_task_chain",
@@ -288,7 +296,11 @@ export const AGENT_CATALOG = {
               "visibility.overview",
               "visibility.gaps",
               "executions.explain",
-              "devices.list"
+              "devices.list",
+              "attribution.explain_conversion",
+              "attribution.conversions",
+              "attribution.campaign_graph",
+              "attribution.coverage"
             ]
           },
           "input": {
@@ -649,6 +661,199 @@ export const AGENT_CATALOG = {
         "required": [
           "agent_ref",
           "decision_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_campaign_graph",
+      "title": "Read the campaign attribution graph",
+      "description": "The four-layer (H2H, H2A, A2H, A2A) graph around a conversion's credited touchpoints and agent proof, or the campaign's credited touchpoints. Edges with counted false (cross-source correlation, credits) are shown but not counted. Pass continuation_token back as cursor for the next page.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "conversion_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "layers": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "H2H",
+                "H2A",
+                "A2H",
+                "A2A"
+              ]
+            }
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "max_nodes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "max_edges": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1500
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_conversions",
+      "title": "List attributed conversions",
+      "description": "Conversions with an active credit for the campaign, oldest first. Pass next_cursor back as cursor; a 409 ATTRIBUTION_CURSOR_STALE means the data changed, so start again.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_coverage",
+      "title": "Read attribution coverage and ROAS",
+      "description": "Spend coverage, gross and net ROAS (only with complete single-currency spend), attributed conversion and credit counts, and proof counts. Each block has a state and reason; unavailable is not zero. Never starts an attribution run.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "attribution_explain_conversion",
+      "title": "Explain an attributed conversion",
+      "description": "Every credit on the conversion's active attribution run (this campaign's and the others'), its money as decimal strings with currency, and the agent proof. proof.state is proven only when linked evidence reaches the agent side; a declared principal is never proof. state unavailable means the read failed or no run exists for the model, not zero.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "conversion_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "campaign_id",
+          "conversion_id"
         ],
         "additionalProperties": false
       }
@@ -2070,6 +2275,58 @@ export const AGENT_CATALOG = {
       "cli": "aether devices list",
       "mcp": "devices_list",
       "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.explain_conversion",
+      "description": "Explain one attributed conversion: every credit on its active run (this campaign's and others'), its gross, net, refund and chargeback money, and the exact agent proof joined through the tenant's account binding. Never starts a run.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}",
+      "owner": "campaign",
+      "cli": "aether attribution explain",
+      "mcp": "attribution_explain_conversion",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.conversions",
+      "description": "List conversions with an active attribution credit for a campaign, oldest first, with a cursor bound to the filters and data snapshot.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns/{campaign_id}/attribution/conversions",
+      "owner": "campaign",
+      "cli": "aether attribution conversions",
+      "mcp": "attribution_conversions",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.campaign_graph",
+      "description": "Read the four-layer attribution graph (H2H, H2A, A2H, A2A) around a conversion or a campaign's credited touchpoints, bounded by depth, nodes and edges, with a resumable cursor. Excluded edges are shown but not counted.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "POST /v1/campaigns/{campaign_id}/graph",
+      "owner": "campaign",
+      "cli": "aether attribution graph",
+      "mcp": "attribution_campaign_graph",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "attribution.coverage",
+      "description": "Read a campaign's attribution coverage: spend coverage, gross and net ROAS under Campaign 360's rules, attributed conversion and credit counts, and agent proof counts, each with a state and reason. Never starts a run.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns/{campaign_id}/attribution/coverage",
+      "owner": "campaign",
+      "cli": "aether attribution coverage",
+      "mcp": "attribution_coverage",
+      "delegated": false,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"
     }

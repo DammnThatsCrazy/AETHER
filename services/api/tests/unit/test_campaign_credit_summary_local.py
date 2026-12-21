@@ -39,3 +39,31 @@ async def test_local_campaign_credits_carry_run_completion_and_model(monkeypatch
     assert credit["model_version"] == "v2"
     # The stored credit row itself is not mutated.
     assert "run_completed_at" not in attribution_run_repo._local_credits[0]
+
+
+@pytest.mark.asyncio
+async def test_sql_campaign_credits_carry_the_conversion_time() -> None:
+    """The attribution reader orders and windows by conversion time; without it
+    in the row it would fetch every conversion one by one."""
+    from contextlib import asynccontextmanager
+
+    seen: list[str] = []
+
+    class _Conn:
+        async def fetch(self, sql, *params):
+            seen.append(sql)
+            return []
+
+    class _Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield _Conn()
+
+    repo = AttributionRunRepository()
+
+    async def pool():
+        return _Pool()
+
+    repo._pool = pool  # type: ignore[method-assign]
+    await repo.campaign_credit_summary("t1", "camp")
+    assert "cc.occurred_at AS conversion_occurred_at" in seen[0]

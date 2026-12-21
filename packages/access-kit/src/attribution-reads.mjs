@@ -1,0 +1,126 @@
+import * as z from 'zod/v4';
+
+import { requestAether } from './api.mjs';
+import { CONTROL_CHARACTERS } from './experience360.mjs';
+
+// Workstream D attribution reads. Each calls the one conversion reader the
+// web app, Campaign 360 and the graph share, so an agent sees the same
+// credits, money, coverage and proof a person sees. None of them starts an
+// attribution run. Responses are passed through minus any tenant ID, with a
+// deep link into the web app.
+
+const id = (label) => z.string().min(1).max(128)
+  .refine((value) => value === value.trim() && !CONTROL_CHARACTERS.test(value), {
+    message: `${label} must not have surrounding whitespace or control characters.`,
+  });
+// A calendar date (an exclusive end adds a day server-side) or an RFC 3339 instant.
+const boundary = z.string().max(64).regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/, {
+  message: 'Use YYYY-MM-DD or an RFC 3339 timestamp with a timezone.',
+});
+const model = z.string().trim().min(1).max(64);
+
+export const ATTRIBUTION_LAYERS = Object.freeze(['H2H', 'H2A', 'A2H', 'A2A']);
+
+export const attributionExplainInput = z.object({
+  campaign_id: id('Campaign IDs'),
+  conversion_id: id('Conversion IDs'),
+  model: model.optional(),
+}).strict();
+
+export const attributionConversionsInput = z.object({
+  campaign_id: id('Campaign IDs'),
+  model: model.optional(),
+  start: boundary.optional(),
+  end: boundary.optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  cursor: z.string().min(1).max(2048).optional(),
+}).strict();
+
+export const attributionGraphInput = z.object({
+  campaign_id: id('Campaign IDs'),
+  conversion_id: id('Conversion IDs').optional(),
+  model: model.optional(),
+  start: boundary.optional(),
+  end: boundary.optional(),
+  layers: z.array(z.enum(ATTRIBUTION_LAYERS)).min(1).max(4).optional(),
+  depth: z.number().int().min(1).max(3).optional(),
+  max_nodes: z.number().int().min(1).max(500).optional(),
+  max_edges: z.number().int().min(1).max(1500).optional(),
+  cursor: z.string().min(1).max(4096).optional(),
+}).strict();
+
+export const attributionCoverageInput = z.object({
+  campaign_id: id('Campaign IDs'),
+  model: model.optional(),
+  start: boundary.optional(),
+  end: boundary.optional(),
+}).strict();
+
+const enc = encodeURIComponent;
+const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+function withoutTenant(value) {
+  if (Array.isArray(value)) return value.map(withoutTenant);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => key !== 'tenant_id' && key !== 'tenantId')
+    .map(([key, inner]) => [key, withoutTenant(inner)]));
+}
+
+// Opens Campaign 360 on the same model and window the caller just read, using
+// the page's own query parameters.
+function campaignLink(campaignId, { conversionId, model, start, end } = {}) {
+  const params = [['conversion', conversionId], ['attribution_model', model], ['start', start], ['end', end]]
+    .filter(([, value]) => value)
+    .map(([key, value]) => `&${key}=${enc(value)}`)
+    .join('');
+  return `/campaigns/${enc(campaignId)}?tab=attribution${params}`;
+}
+
+const pass = (result, deepLink) => ({
+  ...result,
+  data: { ...withoutTenant(isRecord(result.data) ? result.data : {}), deep_link: deepLink },
+});
+
+export async function explainAttributedConversion(input, env = process.env) {
+  const result = await requestAether(
+    `/v1/campaigns/${enc(input.campaign_id)}/attribution/conversions/${enc(input.conversion_id)}`,
+    { model: input.model }, env,
+  );
+  return pass(result, campaignLink(input.campaign_id, { conversionId: input.conversion_id, model: input.model }));
+}
+
+export async function listAttributedConversions(input, env = process.env) {
+  const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/attribution/conversions`, {
+    model: input.model, start_date: input.start, end_date: input.end, limit: input.limit, cursor: input.cursor,
+  }, env);
+  return pass(result, campaignLink(input.campaign_id, { model: input.model, start: input.start, end: input.end }));
+}
+
+export async function getAttributionCoverage(input, env = process.env) {
+  const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/attribution/coverage`, {
+    model: input.model, start_date: input.start, end_date: input.end,
+  }, env);
+  return pass(result, campaignLink(input.campaign_id, { model: input.model, start: input.start, end: input.end }));
+}
+
+export async function getAttributionGraph(input, env = process.env) {
+  const body = {
+    view: 'attribution_v1',
+    ...(input.conversion_id ? { conversion_id: input.conversion_id } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.layers ? { relationship_layers: input.layers } : {}),
+    ...(input.depth ? { depth: input.depth } : {}),
+    ...(input.max_nodes ? { max_nodes: input.max_nodes } : {}),
+    ...(input.max_edges ? { max_edges: input.max_edges } : {}),
+    ...(input.start || input.end ? {
+      time_range: { ...(input.start ? { start: input.start } : {}), ...(input.end ? { end: input.end } : {}) },
+    } : {}),
+    ...(input.cursor ? { continuation_token: input.cursor } : {}),
+  };
+  const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/graph`, undefined, env,
+    { method: 'POST', body });
+  const link = `/graph?overlay=campaign&campaign=${enc(input.campaign_id)}`
+    + (input.conversion_id ? `&conversion=${enc(input.conversion_id)}` : '');
+  return pass(result, link);
+}

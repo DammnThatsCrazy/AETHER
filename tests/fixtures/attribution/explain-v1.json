@@ -1,0 +1,82 @@
+{
+ "state": "available",
+ "reason": null,
+ "conversion": {
+  "conversion_id": "conv-1",
+  "occurred_at": "2026-10-01T00:00:00Z",
+  "state": "confirmed",
+  "money": {
+   "gross": "120.00",
+   "net": "100.00",
+   "refund": "20.00",
+   "chargeback": "0.00",
+   "currency": "USD",
+   "monetary_state": "normalized"
+  }
+ },
+ "run": {
+  "attribution_run_id": "run-1",
+  "model_type": "linear",
+  "model_version": "v1",
+  "completed_at": "2026-10-06T10:05:00Z"
+ },
+ "credits": [
+  {
+   "credit_id": "cr-1",
+   "campaign_id": "camp-1",
+   "channel": "email",
+   "touchpoint_id": "tp-cr-1",
+   "touchpoint_at": null,
+   "weight": "0.600000",
+   "gross": "72.00",
+   "net": "60.00",
+   "currency": "USD",
+   "this_campaign": true
+  },
+  {
+   "credit_id": "cr-2",
+   "campaign_id": "camp-2",
+   "channel": "email",
+   "touchpoint_id": "tp-cr-2",
+   "touchpoint_at": null,
+   "weight": "0.300000",
+   "gross": "36.00",
+   "net": "30.00",
+   "currency": "USD",
+   "this_campaign": false
+  }
+ ],
+ "campaign_share": {
+  "weight": "0.600000",
+  "gross": "72.00",
+  "net": "60.00",
+  "currency": "USD"
+ },
+ "unattributed_weight": "0.100000",
+ "proof": {
+  "state": "proven",
+  "reason": null,
+  "references": [],
+  "gaps": [],
+  "chain": {
+   "observations": [
+    {
+     "observation_id": "obs-1"
+    },
+    {
+     "observation_id": "obs-2"
+    }
+   ],
+   "proven_links": [
+    {
+     "verdict_id": "v-1"
+    }
+   ],
+   "unproven_links": [],
+   "task": null,
+   "gaps": []
+  }
+ },
+ "gaps": [],
+ "snapshot": "fea14c13720afe031ee53fdb"
+}

@@ -39,6 +39,8 @@ interface AetherFeatureFlags {
   readonly campaign_restatement_enabled: boolean;
   readonly value_restatement_enabled: boolean;
   readonly agent_identity_resolution_enabled: boolean;
+  /** Campaign 360 conversion drill-down and the graph's attribution_v1 overlay (v1.1 Workstream D). */
+  readonly attribution_graph_v1: boolean;
 }
 
 const DEFAULT_FLAGS: AetherFeatureFlags = {
@@ -68,6 +70,8 @@ const DEFAULT_FLAGS: AetherFeatureFlags = {
   campaign_restatement_enabled: false,
   value_restatement_enabled: false,
   agent_identity_resolution_enabled: false,
+  // v1.1 Workstream D: deployment-wide until per-tenant flags exist.
+  attribution_graph_v1: false,
 };
 
 function loadFlags(): AetherFeatureFlags {

@@ -15,6 +15,7 @@ import { registerAccountContextTool } from '../src/account-context-tools.mjs';
 import { registerAccessOperationTools } from '../src/access-operation-tools.mjs';
 import { registerDomainReadTools } from '../src/domain-read-tools.mjs';
 import { registerRuntimeReadTools } from '../src/runtime-read-tools.mjs';
+import { registerAttributionReadTools } from '../src/attribution-read-tools.mjs';
 import { registerProfile360Tools } from '../src/profile360-tools.mjs';
 import { registerRecordTools } from '../src/records-tools.mjs';
 import { registerGovernedTools } from '../src/governed-tools.mjs';
@@ -137,6 +138,7 @@ export function createAccessMcpServer(
   // this caller, so delegated OAuth sessions see none of them.
   registerDomainReadTools(server, accessEnv);
   registerRuntimeReadTools(server, accessEnv);
+  registerAttributionReadTools(server, accessEnv);
   // The delegated MCP OAuth token carries a read-only scope. Do not even
   // advertise continuation state tools to that caller; API key and human
   // session callers still receive server-side read/write permission checks.
