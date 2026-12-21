@@ -239,7 +239,8 @@ def _two_people(client, call, raw, at) -> dict:
         text = json.dumps(body)
         return {"state": slot["state"],
                 "decisions": {row["scope"]["run_id"]: sorted(row["evidence"]) for row in rows},
-                "names_a_behavior_event": any(e["id"] in text for e in (*sam, *pat))}
+                # Execution history needs only ``read``; decisions and corrections do not.
+                "names_a_decision": any(t in text for t in (f'"{HELPER_DECISION}"', "corrected_amount"))}
 
     out["frame"] = framed()
     # The same tenant without ``agent:manage``: refused, and told no count.

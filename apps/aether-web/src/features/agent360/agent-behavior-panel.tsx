@@ -22,7 +22,7 @@ function rate(value: unknown): string {
   return `${Math.round(Number(env.value) * 100)}%${interval}`;
 }
 
-const words = (value: unknown) => String(value).replaceAll('_', ' ');
+const words = (value: unknown) => String(value).replace(/_/g, ' ');
 
 /** One sentence for a human change to a decision: what is linked, open or in conflict. */
 function overrideSentence(override: ValueRecord): string {

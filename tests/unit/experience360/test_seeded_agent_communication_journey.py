@@ -306,7 +306,8 @@ def test_a_restricted_caller_learns_no_behavior_not_even_a_count(journey):
     for read in ("behavior", "principal"):
         assert restricted[read]["status"] == 403
         assert "ac-run-" not in restricted[read]["text"] and "agent_mediated_actions" not in restricted[read]["text"]
-    assert restricted["frame"] == {"state": "suppressed", "decisions": {}, "names_a_behavior_event": False}
+    assert restricted["frame"] == {"state": "suppressed", "decisions": {}, "names_a_decision": False}
+    assert journey["two_people"]["frame"]["names_a_decision"] is True
 
 
 def test_revoking_one_grant_ends_only_that_persons_authority(journey):
