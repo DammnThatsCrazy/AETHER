@@ -87,7 +87,7 @@ function AccountContent({
   );
 }
 
-function DeviceActions({ onOpenDevices }: { onOpenDevices?: () => void }): React.JSX.Element {
+function DeviceActions({ onOpenDevices, onIdentityChanged }: { onOpenDevices?: () => void; onIdentityChanged: () => void }): React.JSX.Element {
   const [message, setMessage] = useState<string | null>(null);
   const run = (label: string, action: () => Promise<unknown>) => async (): Promise<void> => {
     try {
@@ -95,6 +95,8 @@ function DeviceActions({ onOpenDevices }: { onOpenDevices?: () => void }): React
       setMessage(`${label}: done.`);
     } catch {
       setMessage(`${label} did not finish. Try again.`);
+    } finally {
+      onIdentityChanged();
     }
   };
   return (
@@ -117,6 +119,17 @@ function DeviceActions({ onOpenDevices }: { onOpenDevices?: () => void }): React
 }
 
 export default function AccountScreen({ onOpenDevices }: { onOpenDevices?: () => void } = {}): React.JSX.Element {
+  // Registering or signing out changes whose account this is. Remounting drops
+  // the previous person's details from the screen, not only from storage.
+  const [identity, setIdentity] = useState(0);
+  return (
+    <AccountDetails key={identity}>
+      <DeviceActions onOpenDevices={onOpenDevices} onIdentityChanged={() => setIdentity((n) => n + 1)} />
+    </AccountDetails>
+  );
+}
+
+function AccountDetails({ children }: { children: React.ReactNode }): React.JSX.Element {
   const configProj = useProjection<MobileConfigWire | null>('config', async () => {
     const installationId = await currentInstallationId();
     if (!installationId) return null;
@@ -157,7 +170,7 @@ export default function AccountScreen({ onOpenDevices }: { onOpenDevices?: () =>
       ) : (
         <EmptyState message="Account details aren’t available right now." />
       )}
-      <DeviceActions onOpenDevices={onOpenDevices} />
+      {children}
     </Screen>
   );
 }

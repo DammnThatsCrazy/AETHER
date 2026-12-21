@@ -57,5 +57,5 @@ export async function listDevices(input = {}, env = process.env) {
   const query = { start, end, ...(input.limit ? { limit: input.limit } : {}),
     ...(input.cursor ? { cursor: input.cursor } : {}) };
   const result = await requestAether('/v1/devices', query, env);
-  return { ...result, data: { ...withoutTenant(result.data), deep_link: '/devices' } };
+  return { ...result, data: withoutTenant(result.data) };
 }

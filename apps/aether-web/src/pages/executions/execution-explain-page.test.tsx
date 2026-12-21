@@ -93,6 +93,42 @@ describe("ExecutionExplainPage", () => {
     expect(within(rows[1]!).getByText(/0\.012 USD/)).toBeTruthy();
   });
 
+  it("shows who asked, from which device, where each call ran and what it retried", () => {
+    const device = { installation_id: "inst-a", platform: "ios", state: "registered" };
+    const data = {
+      ...T14,
+      request_origin: { principal_id: "user-7", installation: { ...device, grade: "observed" }, grade: "observed" },
+      attempts: [
+        { ...T14.attempts[0]!, executing_installation: { ...device, grade: "declared" } },
+        { ...T14.attempts[1]!, retry_of_invocation_id: "inv-local", grades: { ...T14.attempts[1]!.grades, retry_of_invocation_id: "observed" } },
+      ],
+    };
+    state.result = { data, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    const origin = screen.getByTestId("explain-origin").textContent;
+    expect(origin).toMatch(/Requested by\s*user-7\s*observed/);
+    expect(origin).toMatch(/Requested from\s*inst-a \(ios, registered\)\s*observed/);
+    const rows = screen.getAllByTestId("explain-attempt");
+    expect(rows[0]!.textContent).toMatch(/Ran on device\s*inst-a \(ios, registered\)\s*declared/);
+    expect(rows[1]!.textContent).toMatch(/Retry of\s*inv-local\s*observed/);
+  });
+
+  it("keeps a conflicting client report beside the server's values, not in place of them", () => {
+    const data = {
+      ...T14,
+      attempts: [{
+        ...T14.attempts[1]!,
+        client_report: "matched",
+        client_reported: { model: "gpt-y", status: "success", estimated_cost: "0.5", currency: "USD", grade: "declared" },
+      }],
+    };
+    state.result = { data, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    const row = screen.getByTestId("explain-attempt").textContent;
+    expect(row).toMatch(/openai \/ gpt-x\s*observed/);
+    expect(row).toMatch(/Client reported\s*model: gpt-y · status: success · estimated cost: 0\.5 · currency: USD\s*declared/);
+  });
+
   it("says a partial total is partial instead of showing a number", () => {
     state.result = { data: T14, isLoading: false, error: null };
     renderAt("/executions/exec-1?run=run-1");

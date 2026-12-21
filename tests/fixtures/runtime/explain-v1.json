@@ -30,13 +30,14 @@
   "attempts": [
     {
       "client_report": "unmatched",
+      "client_reported": null,
       "compute_site": "device",
       "cost": null,
       "currency": null,
       "executing_installation": {
         "app_kind": "aether-mobile",
         "environment": "production",
-        "grade": "observed",
+        "grade": "declared",
         "installation_id": "inst-phone",
         "platform": "ios",
         "state": "registered"
@@ -48,6 +49,7 @@
         "model_version": "unavailable",
         "provider": "declared",
         "requested_model": "declared",
+        "retry_of_invocation_id": "unavailable",
         "routing_reason": "unavailable",
         "status": "declared"
       },
@@ -63,6 +65,7 @@
     },
     {
       "client_report": "none",
+      "client_reported": null,
       "compute_site": "cloud",
       "cost": "0.012",
       "currency": "USD",
@@ -74,6 +77,7 @@
         "model_version": "observed",
         "provider": "observed",
         "requested_model": "observed",
+        "retry_of_invocation_id": "observed",
         "routing_reason": "observed",
         "status": "observed"
       },

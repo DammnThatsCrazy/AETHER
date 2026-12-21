@@ -16,7 +16,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { CacheState } from '@aether/mobile-core';
+import { readThrough, type CacheState } from '@aether/mobile-core';
 
 import { projectionCache } from './cache';
 
@@ -72,8 +72,7 @@ export function useProjection<T>(key: string, fetcher: () => Promise<T>): Projec
 
       // 2) Network read (GET-only — read-only screens).
       try {
-        const fresh = await fetcherRef.current();
-        await projectionCache.put(key, fresh);
+        const fresh = await readThrough(projectionCache, key, fetcherRef.current);
         if (!mountedRef.current) return;
         dataRef.current = fresh;
         setData(fresh);

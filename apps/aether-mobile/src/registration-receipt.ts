@@ -7,10 +7,9 @@
  * and the session token together.
  */
 import { Platform } from 'react-native';
-import { purgeDeviceSession, registerAndRemember, type RegistrationResult } from '@aether/mobile-core';
+import { forgetDevice, registerAndRemember, type RegistrationResult } from '@aether/mobile-core';
 
 import { auth, client, config, secureStore } from './client';
-import { currentScopedCache } from './cache';
 
 const BUNDLE_ID = process.env.EXPO_PUBLIC_BUNDLE_ID ?? 'com.aether.mobile';
 
@@ -24,6 +23,5 @@ export async function registerThisDevice(): Promise<RegistrationResult> {
 }
 
 export async function signOut(): Promise<void> {
-  const cache = await currentScopedCache();
-  await purgeDeviceSession(secureStore, { caches: cache ? [cache] : [], auth });
+  await forgetDevice(secureStore, auth);
 }

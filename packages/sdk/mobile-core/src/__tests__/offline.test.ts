@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createOfflineCache, type CacheStorage } from '../offline';
+import { createOfflineCache, readThrough, type CacheStorage } from '../offline';
 
 interface Payload {
   items: number[];
@@ -116,5 +116,33 @@ describe('createOfflineCache', () => {
     expect('enqueueOfflineWrite' in cache).toBe(false);
     expect('mutate' in cache).toBe(false);
     expect('flushQueue' in cache).toBe(false);
+  });
+});
+
+describe('clear after parallel writes', () => {
+  it('leaves nothing behind', async () => {
+    const { cache, store } = makeCache();
+    await Promise.all(['a', 'b', 'c'].map((key) => cache.put(key, { items: [1] })));
+    await cache.clear();
+    expect(store.data.size).toBe(0);
+  });
+});
+
+describe('readThrough', () => {
+  it('returns and caches a successful read', async () => {
+    const { cache } = makeCache();
+    expect(await readThrough(cache, 'today', async () => ({ items: [1] }))).toEqual({ items: [1] });
+    expect((await cache.get('today'))?.data).toEqual({ items: [1] });
+  });
+
+  it('still returns the read when the cache cannot store it', async () => {
+    const { cache, store } = makeCache();
+    store.set = async () => { throw new Error('keychain locked'); };
+    expect(await readThrough(cache, 'today', async () => ({ items: [1] }))).toEqual({ items: [1] });
+  });
+
+  it('a failed read is a failure', async () => {
+    const { cache } = makeCache();
+    await expect(readThrough(cache, 'today', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   });
 });

@@ -227,3 +227,47 @@ async def test_repository_sources_list_registered_installations():
         "tenant-other", "user-7", start=START, end=END
     )
     assert other["devices"] == []
+
+
+@pytest.mark.asyncio
+async def test_old_evidence_never_crowds_out_the_window(monkeypatch):
+    """The window applies before the cap, and hitting the cap keeps what was read."""
+    import dataclasses
+    import uuid
+
+    from config.settings import settings
+    from ingestion.mobile import inventory
+    from ingestion.silver.projectors.ai_client_observation_projector import AI_CLIENT_OBSERVATIONS_STORE
+    from shared.store import get_store
+    from value.economic.ai_aggregation import AI_EXECUTION_FACTS_STORE
+
+    monkeypatch.setattr(settings, "ai_economics", dataclasses.replace(
+        settings.ai_economics, execution_facts_enabled=True))
+    monkeypatch.setattr(inventory, "MAX_EVIDENCE_ROWS", 3)
+    tenant = f"tenant-{uuid.uuid4().hex[:8]}"
+
+    async def write(store: str, field: str, installation: str, i: int, at: str) -> None:
+        await get_store(store).set(f"{tenant}:{installation}:{i}", {
+            "tenant_id": tenant, field: installation, "observed_at": at, "invocation_id": f"{installation}-{i}"})
+
+    for store, field in ((AI_CLIENT_OBSERVATIONS_STORE, "installation_id"),
+                         (AI_EXECUTION_FACTS_STORE, "executing_installation_id")):
+        for i in range(5):
+            await write(store, field, "inst-old", i, "2026-10-01T00:00:00Z")
+        await write(store, field, "inst-1", 0, "2026-12-02T00:00:00+00:00")
+
+    class Sources(inventory.RepositoryDeviceInventorySources):
+        async def installations(self, tenant_id: str, principal_id: str) -> list[dict]:
+            return [_inst("inst-1", tenant_scope=f"t:{tenant}")]
+
+    read = lambda: DeviceInventoryReader(Sources()).list(tenant, "user-7", start=START, end=END)  # noqa: E731
+    out = await read()
+    assert out["state"] == "complete"
+    assert out["devices"][0]["roles"] == ["executor", "reporter"]
+    assert out["coverage"]["ratio"] == 1.0
+
+    for i in range(1, 5):
+        await write(AI_CLIENT_OBSERVATIONS_STORE, "installation_id", "inst-1", i, "2026-12-03T00:00:00+00:00")
+    out = await read()
+    assert out["state"] == "partial" and out["coverage"]["ratio"] is None
+    assert out["devices"][0]["roles"] == ["executor", "reporter"]

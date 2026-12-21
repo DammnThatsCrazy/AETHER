@@ -49,13 +49,23 @@ const DEFAULT_TOKEN_KEY = 'aether.access_token';
  * ever passing through logs or in-memory globals.
  */
 export class SecureStoreAuthProvider implements AuthProvider {
-  constructor(private readonly store: SecureStore, private readonly key: string = DEFAULT_TOKEN_KEY) {}
+  /**
+   * `beforeNewSession` runs before a new session's token is stored, so the app can
+   * forget the previous person. If it fails, the new token is not stored.
+   */
+  constructor(
+    private readonly store: SecureStore,
+    private readonly key: string = DEFAULT_TOKEN_KEY,
+    private readonly beforeNewSession?: () => Promise<void>,
+  ) {}
 
   getAccessToken(): Promise<string | null> {
     return this.store.get(this.key);
   }
 
-  async setAccessToken(token: string): Promise<void> {
+  /** Store a token. Pass `sameSession` only when refreshing the current person's own token. */
+  async setAccessToken(token: string, opts: { sameSession?: boolean } = {}): Promise<void> {
+    if (!opts.sameSession) await this.beforeNewSession?.();
     await this.store.set(this.key, token);
   }
 

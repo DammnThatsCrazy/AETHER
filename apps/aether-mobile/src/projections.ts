@@ -155,6 +155,13 @@ export interface DevicesProjection {
   next_cursor: string | null;
 }
 
+export interface ExplainInstallation {
+  installation_id: string;
+  platform?: string | null;
+  state: string;
+  grade: string;
+}
+
 export interface ExplainAttempt {
   invocation_id: string;
   requested_model: string | null;
@@ -165,6 +172,10 @@ export interface ExplainAttempt {
   status: string | null;
   cost: string | null;
   currency: string | null;
+  retry_of_invocation_id: string | null;
+  executing_installation: ExplainInstallation | null;
+  /** The client's own account of a call the server also recorded; never merged into the attempt. */
+  client_reported: ({ grade: string } & Record<string, unknown>) | null;
   grades: Record<string, string>;
 }
 
@@ -172,6 +183,7 @@ export interface ExecutionExplainProjection {
   state: string;
   action: { action_id: string; workflow_run_id?: string | null; status?: string | null; grade: string };
   agent: { agent_id: string | null; operator: { id: string | null; grade: string }; owner: { id: string | null; grade: string } };
+  request_origin: { principal_id: string | null; installation: ExplainInstallation | null; grade: string };
   attempts: ExplainAttempt[];
   cost_total: { amount: string; currency: string } | null;
   total_state: string;

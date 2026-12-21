@@ -15,19 +15,45 @@ import {
   receiptFromInstallation,
   registerAndRemember,
   selectOwnInstallation,
+  forgetDevice,
+  receiptScopedCache,
+  SecureStoreAuthProvider,
+  type InstallationRegisterInput,
   type MobileInstallation,
   type SecureStore,
 } from '../index';
+
+/** Rejects what the phone's secure store (expo-secure-store) rejects. */
+function assertKey(key: string): void {
+  if (!/^[\w.-]+$/.test(key)) throw new Error(`Invalid key provided to SecureStore: ${key}`);
+}
 
 function memoryStore(): SecureStore & { data: Map<string, string> } {
   const data = new Map<string, string>();
   return {
     data,
-    get: async (key) => data.get(key) ?? null,
-    set: async (key, value) => { data.set(key, value); },
-    delete: async (key) => { data.delete(key); },
+    get: async (key) => { assertKey(key); return data.get(key) ?? null; },
+    set: async (key, value) => { assertKey(key); data.set(key, value); },
+    delete: async (key) => { assertKey(key); data.delete(key); },
   };
 }
+
+/** The API as one signed-in person sees it: it lists only their installations. */
+function api(principal: string, listed: MobileInstallation[], registeredId = 'inst-new') {
+  const sent: Array<Record<string, unknown>> = [];
+  return {
+    sent,
+    listInstallations: async () => listed,
+    registerInstallation: async (input: InstallationRegisterInput) => {
+      sent.push({ ...input });
+      return {
+        installation: installation({ id: input.installation_id ?? registeredId, principal_id: principal }),
+        subscription: null,
+      };
+    },
+  };
+}
+const REGISTRATION = { platform: 'ios', bundle_id: 'com.example.aether', environment: 'production' } as const;
 
 function installation(over: Partial<MobileInstallation> & Record<string, unknown> = {}): MobileInstallation {
   return {
@@ -58,7 +84,10 @@ describe('registration receipt', () => {
     const store = memoryStore();
     const own = installation();
     const other = installation({ id: 'inst-other', device_name: 'second phone' });
-    const client = { registerInstallation: async () => ({ installation: own, subscription: null }) };
+    const client = {
+      listInstallations: async () => [],
+      registerInstallation: async () => ({ installation: own, subscription: null }),
+    };
     await registerAndRemember(client, store, {
       platform: 'ios', bundle_id: 'com.example.aether', environment: 'production',
     });
@@ -72,7 +101,10 @@ describe('registration receipt', () => {
 
   it('a failed registration stores nothing', async () => {
     const store = memoryStore();
-    const client = { registerInstallation: async () => { throw new Error('offline'); } };
+    const client = {
+      listInstallations: async () => [],
+      registerInstallation: async () => { throw new Error('offline'); },
+    };
     await expect(registerAndRemember(client, store, {
       platform: 'ios', bundle_id: 'b', environment: 'production',
     })).rejects.toThrow('offline');
@@ -80,7 +112,82 @@ describe('registration receipt', () => {
   });
 });
 
+describe('registering again', () => {
+  it('reuses this device\'s installation for the same person', async () => {
+    const store = memoryStore();
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
+    const client = api('user-7', [installation()]);
+    await registerAndRemember(client, store, REGISTRATION);
+    expect(client.sent[0]!.installation_id).toBe('inst-1');
+    expect(parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY))?.id).toBe('inst-1');
+  });
+
+  it('never sends another person\'s installation, and clears their cached reads first', async () => {
+    const store = memoryStore();
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
+    await (await receiptScopedCache(store, 60_000))!.put('today', { secret: 'first user data' });
+    const client = api('user-9', []);
+    await registerAndRemember(client, store, REGISTRATION);
+    expect(client.sent[0]!.installation_id).toBeUndefined();
+    expect([...store.data.values()].join()).not.toContain('first user data');
+    expect(parseInstallationReceipt(store.data.get(INSTALLATION_RECEIPT_KEY))?.principalId).toBe('user-9');
+  });
+
+  it('does not revive a revoked installation', async () => {
+    const store = memoryStore();
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
+    const client = api('user-7', [installation({ revoked_at: '2026-12-01T00:00:00Z' })]);
+    await registerAndRemember(client, store, REGISTRATION);
+    expect(client.sent[0]!.installation_id).toBeUndefined();
+  });
+});
+
+describe('a new session', () => {
+  async function signedInDevice() {
+    const store = memoryStore();
+    const auth: SecureStoreAuthProvider = new SecureStoreAuthProvider(store, undefined, () => forgetDevice(store, auth));
+    await auth.setAccessToken('first-token');
+    await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(installation())));
+    await (await receiptScopedCache(store, 60_000))!.put('today', { secret: 'first user data' });
+    return { store, auth };
+  }
+
+  it('forgets the previous person before the new token is stored', async () => {
+    const { store, auth } = await signedInDevice();
+    await auth.setAccessToken('second-token');
+    expect(await auth.getAccessToken()).toBe('second-token');
+    expect(store.data.size).toBe(1);
+  });
+
+  it('keeps the device when the same session refreshes its token', async () => {
+    const { store, auth } = await signedInDevice();
+    await auth.setAccessToken('refreshed', { sameSession: true });
+    expect(store.data.has(INSTALLATION_RECEIPT_KEY)).toBe(true);
+    expect(await (await receiptScopedCache(store, 60_000))!.get('today')).not.toBeNull();
+  });
+
+  it('stores no new token when the previous person could not be forgotten', async () => {
+    const { store, auth } = await signedInDevice();
+    const remove = store.delete;
+    store.delete = async (key) => { if (key === INSTALLATION_RECEIPT_KEY) throw new Error('locked'); return remove(key); };
+    await expect(auth.setAccessToken('second-token')).rejects.toThrow('locked');
+    expect(await auth.getAccessToken()).toBeNull();
+  });
+});
+
 describe('scoped projection cache', () => {
+  it('stores reads whose IDs and keys the phone\'s secure store would reject', async () => {
+    const store = memoryStore();
+    const cache = createScopedProjectionCache(store, {
+      tenantId: 'org:1/é', principalId: 'auth0|user#7', installationId: 'inst_1%2F' }, 60_000);
+    await cache.put('explain:exec/1:run 1', { a: 1 });
+    await cache.put('explain:exec/1:run_1', { a: 2 });
+    expect((await cache.get('explain:exec/1:run 1'))?.data).toEqual({ a: 1 });
+    expect((await cache.get('explain:exec/1:run_1'))?.data).toEqual({ a: 2 });
+    await cache.clear();
+    expect(store.data.size).toBe(0);
+  });
+
   it('the namespace includes tenant, principal and installation', () => {
     const ns = projectionCacheNamespace(SCOPE_A);
     expect(ns).toContain('tenant-a');

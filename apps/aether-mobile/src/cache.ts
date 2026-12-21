@@ -1,7 +1,7 @@
 /**
  * Read-only projection cache for the Aether mobile screens (M3b, Workstream E).
  *
- * Built on `createScopedProjectionCache` from `@aether/mobile-core`, backed by the
+ * Built on `receiptScopedCache` from `@aether/mobile-core`, backed by the
  * same Keychain/Keystore store as auth. It stores successful network READS only —
  * there is no offline mutation path (M2 "no offline mutation" invariant).
  *
@@ -10,9 +10,7 @@
  * user's cached reads are never shown to another user of the same phone (T06).
  */
 import {
-  INSTALLATION_RECEIPT_KEY,
-  createScopedProjectionCache,
-  parseInstallationReceipt,
+  receiptScopedCache,
   type CachedRead,
   type OfflineCache,
   type ReadOfflineOptions,
@@ -25,15 +23,7 @@ import { secureStore } from './client';
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
 /** The cache for the current receipt's scope, or null when the device has none. */
-export async function currentScopedCache(): Promise<OfflineCache<unknown> | null> {
-  const receipt = parseInstallationReceipt(await secureStore.get(INSTALLATION_RECEIPT_KEY));
-  if (!receipt || !receipt.tenantId) return null;
-  return createScopedProjectionCache<unknown>(
-    secureStore,
-    { tenantId: receipt.tenantId, principalId: receipt.principalId, installationId: receipt.id },
-    DEFAULT_TTL_MS,
-  );
-}
+const currentScopedCache = (): Promise<OfflineCache<unknown> | null> => receiptScopedCache(secureStore, DEFAULT_TTL_MS);
 
 export const projectionCache: OfflineCache<unknown> = {
   async get(key: string, opts?: ReadOfflineOptions): Promise<CachedRead<unknown> | null> {

@@ -19,7 +19,9 @@ stays ``unavailable``.
 Attempts are ordered by the ``retry_of_invocation_id`` chain. A retry that
 names a parent the reader cannot see is listed, and the missing parent is a
 gap. Cost is totalled only when every attempt has an observed cost in one
-currency; otherwise ``cost_total`` is ``null`` and ``total_state`` says why.
+currency, and nothing suggests an attempt is missing from the list; otherwise
+``cost_total`` is ``null`` and ``total_state`` says why. A client report of a
+call the server also recorded stays beside it in ``client_reported``.
 """
 
 from __future__ import annotations
@@ -47,8 +49,22 @@ _ATTEMPT_FIELDS = (
     "routing_reason",
     "status",
 )
+_CLIENT_REPORTED_FIELDS = (
+    *_ATTEMPT_FIELDS,
+    "retry_of_invocation_id",
+    "installation_id",
+    "estimated_cost",
+    "currency",
+    "observed_at",
+)
 
 MAX_ATTEMPTS = 200
+
+# Gaps that mean a model call may be missing from ``attempts``, so the costs
+# that are listed cannot be called the action's total.
+_INCOMPLETE_ATTEMPTS = frozenset(
+    {"attempt_missing", "retry_cycle", "attempts_truncated", "attempts_without_run"}
+)
 
 
 class ExplainNotFound(LookupError):
@@ -90,7 +106,9 @@ class RepositoryExplainSources:
 
         if not settings.ai_economics.execution_facts_enabled:
             raise RuntimeError("ai_execution_facts_disabled")
-        rows = await list_facts(tenant_id, action_id=action_id, limit=MAX_ATTEMPTS + 1)
+        # Not capped here: the reader caps after it has picked the run, so other
+        # runs of the action cannot crowd this run's attempts out.
+        rows = await list_facts(tenant_id, action_id=action_id)
         return [r for r in rows if r.get("tenant_id") == tenant_id and r.get("action_id") == action_id]
 
     async def client_reports(self, tenant_id: str, action_id: str) -> list[dict]:
@@ -172,11 +190,15 @@ class ExecutionExplainReader:
         )
         facts = [f for f in facts if f.get("tenant_id") == tenant_id and f.get("action_id") == action_id]
         reports = [r for r in reports if r.get("tenant_id") == tenant_id and r.get("action_id") == action_id]
+        without_run: set[str] = set()
         if workflow_run_id is not None:
+            unplaced = {r["invocation_id"] for r in (*facts, *reports)
+                        if r.get("invocation_id") and not r.get("workflow_run_id")}
             if execution is not None and execution.get("workflow_run_id") != workflow_run_id:
                 execution = None
             facts = [f for f in facts if f.get("workflow_run_id") == workflow_run_id]
             reports = [r for r in reports if r.get("workflow_run_id") == workflow_run_id]
+            without_run = unplaced - {r.get("invocation_id") for r in (*facts, *reports)}
         if execution is None and not facts:
             # A client report alone does not prove an action exists, and a
             # source outage must not be mistaken for "no such action" either.
@@ -188,6 +210,9 @@ class ExecutionExplainReader:
         attempts = self._attempts(facts[:MAX_ATTEMPTS], reports[:MAX_ATTEMPTS], gaps)
         if len(facts) > MAX_ATTEMPTS or len(reports) > MAX_ATTEMPTS:
             gaps.append({"code": "attempts_truncated", "limit": MAX_ATTEMPTS})
+        if without_run:
+            # Calls of this action that name no run: they may belong to this one.
+            gaps.append({"code": "attempts_without_run", "count": len(without_run)})
 
         agent_id = (execution or {}).get("agent_id")
         fact_agents = sorted({f["agent_id"] for f in facts if f.get("agent_id")})
@@ -220,10 +245,10 @@ class ExecutionExplainReader:
         installations = dict(zip(sorted(installation_ids), inst_rows))
         for a in attempts:
             a["executing_installation"] = self._installation(
-                a.pop("_executing_installation_id"), installations, gaps
+                a.pop("_executing_installation_id"), installations, gaps, grade=a.pop("_executing_grade")
             )
 
-        cost_total, total_state, known = self._totals(attempts, status)
+        cost_total, total_state, known = self._totals(attempts, status, gaps)
         first_request_installation = next(
             (a["_request_installation_id"] for a in attempts if a["_request_installation_id"]), None
         )
@@ -307,36 +332,48 @@ class ExecutionExplainReader:
             attempt: dict[str, Any] = {"invocation_id": inv}
             grades: dict[str, str] = {}
             for field in _ATTEMPT_FIELDS:
-                server_value = fact.get(field) if fact else None
-                client_value = report.get(field) if report else None
-                if server_value is not None:
-                    attempt[field], grades[field] = server_value, OBSERVED
-                elif client_value is not None:
-                    attempt[field], grades[field] = client_value, DECLARED
-                else:
-                    attempt[field], grades[field] = None, UNAVAILABLE
+                value = (fact or report or {}).get(field)
+                attempt[field] = value
+                grades[field] = UNAVAILABLE if value is None else OBSERVED if fact else DECLARED
             cost = None
             if fact is not None and fact.get("cost_basis") != "unknown":
                 cost = _decimal(fact.get("selected_cost"))
             if cost is not None:
                 attempt["cost"], attempt["currency"], grades["cost"] = _money(cost), fact.get("currency"), OBSERVED
-            elif report is not None and _decimal(report.get("estimated_cost")) is not None:
+            elif fact is None and report is not None and _decimal(report.get("estimated_cost")) is not None:
                 attempt["cost"] = _money(_decimal(report["estimated_cost"]))
                 attempt["currency"] = report.get("currency")
                 grades["cost"] = DECLARED
             else:
                 attempt["cost"], attempt["currency"], grades["cost"] = None, None, UNAVAILABLE
             attempt["observed_at"] = (fact or report or {}).get("observed_at")
-            attempt["retry_of_invocation_id"] = (fact or {}).get("retry_of_invocation_id") or (
-                report or {}
-            ).get("retry_of_invocation_id")
+            attempt["retry_of_invocation_id"] = (fact or report or {}).get("retry_of_invocation_id") or None
+            grades["retry_of_invocation_id"] = (
+                UNAVAILABLE if attempt["retry_of_invocation_id"] is None else OBSERVED if fact else DECLARED)
             attempt["client_report"] = (
                 ("matched" if fact else "unmatched") if report else "none"
             )
+            # Beside a server fact the client's own values stay in their own
+            # object; they never fill, reorder or price the server's attempt.
+            attempt["client_reported"] = None
+            if fact and report:
+                attempt["client_reported"] = {
+                    **{name: report.get(name) for name in _CLIENT_REPORTED_FIELDS}, "grade": DECLARED}
+                differing = [
+                    name for name in (*_ATTEMPT_FIELDS, "retry_of_invocation_id")
+                    if fact.get(name) is not None and report.get(name) is not None
+                    and fact[name] != report[name]
+                ]
+                if differing:
+                    gaps.append({"code": "client_report_conflict", "invocation_id": inv, "fields": differing})
             attempt["grades"] = grades
-            attempt["_executing_installation_id"] = (fact or {}).get("executing_installation_id") or (
-                (report or {}).get("installation_id") if not fact else None
+            # A reporting device ran the call only when it says so itself.
+            ran_on_reporter = fact is None and (report or {}).get("compute_site") == "device"
+            attempt["_executing_installation_id"] = (
+                (report or {}).get("installation_id") if ran_on_reporter
+                else (fact or {}).get("executing_installation_id")
             )
+            attempt["_executing_grade"] = DECLARED if ran_on_reporter else OBSERVED
             attempt["_request_installation_id"] = (fact or {}).get("request_installation_id")
             built[inv] = attempt
 
@@ -368,7 +405,8 @@ class ExecutionExplainReader:
 
     @staticmethod
     def _installation(
-        installation_id: Optional[str], rows: dict[str, Optional[dict]], gaps: list[dict[str, Any]]
+        installation_id: Optional[str], rows: dict[str, Optional[dict]], gaps: list[dict[str, Any]],
+        *, grade: str = OBSERVED,
     ) -> Optional[dict[str, Any]]:
         if not installation_id:
             return None
@@ -384,12 +422,12 @@ class ExecutionExplainReader:
             "app_kind": row.get("app_kind"),
             "environment": row.get("environment"),
             "state": "revoked" if row.get("revoked_at") else "registered",
-            "grade": OBSERVED,
+            "grade": grade,
         }
 
     @staticmethod
     def _totals(
-        attempts: list[dict[str, Any]], status: dict[str, str]
+        attempts: list[dict[str, Any]], status: dict[str, str], gaps: list[dict[str, Any]]
     ) -> tuple[Optional[dict[str, str]], str, dict[str, str]]:
         known: dict[str, Decimal] = {}
         for a in attempts:
@@ -398,6 +436,8 @@ class ExecutionExplainReader:
         known_out = {c: _money(v) for c, v in sorted(known.items())}
         if status.get("model_calls") == UNAVAILABLE:
             return None, UNAVAILABLE, known_out
+        if status.get("client_reports") == UNAVAILABLE or any(g["code"] in _INCOMPLETE_ATTEMPTS for g in gaps):
+            return None, "partial", known_out
         if not attempts:
             return None, "no_attempts", known_out
         if any(a["grades"]["cost"] != OBSERVED for a in attempts):

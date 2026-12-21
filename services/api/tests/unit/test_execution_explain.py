@@ -224,6 +224,9 @@ async def test_t14_local_timeout_then_cloud_retry_is_one_action_two_attempts():
     assert cloud["grades"]["compute_site"] == "observed"
     assert cloud["cost"] == "0.012" and cloud["currency"] == "USD"
     assert cloud["grades"]["cost"] == "observed"
+    assert cloud["retry_of_invocation_id"] == "inv-local"
+    assert cloud["grades"]["retry_of_invocation_id"] == "observed"
+    assert local["grades"]["retry_of_invocation_id"] == "unavailable"
     assert out["cost_total"] is None
     assert out["total_state"] == "partial"
     assert out["known_cost_by_currency"] == {"USD": "0.012"}
@@ -284,25 +287,76 @@ async def test_undisclosed_on_device_model_is_unavailable_not_guessed():
 
 
 @pytest.mark.asyncio
-async def test_client_report_beside_server_fact_stays_declared():
+async def test_client_report_beside_server_fact_stays_separate():
+    """A client value never fills a server attempt, even where the server recorded nothing."""
     sources = FakeSources(
         execution=_execution(),
-        facts=[_fact("inv-1", model_version=None, selected_cost=0.5, cost_basis="actual")],
-        reports=[_report("inv-1", model_version="client-says-v9", compute_site="cloud",
-                         server_fact_state="matched", estimated_cost="0.4", currency="USD")],
+        facts=[_fact("inv-0", status="error", selected_cost=0.1, cost_basis="actual"),
+               _fact("inv-1", model_version=None, selected_cost=0.5, cost_basis="actual",
+                     observed_at="2026-12-01T10:00:01+00:00")],
+        reports=[_report("inv-1", model_version="client-says-v9", compute_site="cloud", status="success",
+                         retry_of_invocation_id="inv-0", server_fact_state="matched",
+                         estimated_cost="0.4", currency="USD")],
     )
     out = await _reader(sources).explain(TENANT, ACTION, workflow_run_id=None)
-    (attempt,) = out["attempts"]
-    assert attempt["model_version"] == "client-says-v9"
-    assert attempt["grades"]["model_version"] == "declared"
-    # The server's own fields win and stay observed.
-    assert attempt["model"] == "gpt-x"
-    assert attempt["grades"]["model"] == "observed"
-    assert attempt["cost"] == "0.5"
-    assert attempt["grades"]["cost"] == "observed"
+    attempt = out["attempts"][1]
+    assert attempt["model_version"] is None and attempt["grades"]["model_version"] == "unavailable"
+    assert attempt["model"] == "gpt-x" and attempt["grades"]["model"] == "observed"
+    assert attempt["retry_of_invocation_id"] is None
+    assert attempt["cost"] == "0.5" and attempt["grades"]["cost"] == "observed"
     assert attempt["client_report"] == "matched"
-    assert out["cost_total"] == {"amount": "0.5", "currency": "USD"}
-    assert out["total_state"] == "complete"
+    assert attempt["executing_installation"] is None
+    reported = attempt["client_reported"]
+    assert reported["grade"] == "declared"
+    assert (reported["model_version"], reported["model"], reported["retry_of_invocation_id"],
+            reported["estimated_cost"], reported["currency"], reported["installation_id"]) == (
+        "client-says-v9", "on-device", "inv-0", "0.4", "USD", "inst-phone")
+    # The two sources disagree on provider and model; that is stated, not resolved.
+    assert {"code": "client_report_conflict", "invocation_id": "inv-1",
+            "fields": ["provider", "model"]} in out["gaps"]
+    assert out["cost_total"] == {"amount": "0.6", "currency": "USD"}
+
+
+@pytest.mark.asyncio
+async def test_an_agreeing_client_report_is_not_a_conflict():
+    sources = FakeSources(
+        execution=_execution(), facts=[_fact("inv-1")],
+        reports=[_report("inv-1", provider="openai", model="gpt-x", compute_site="cloud", status="success")])
+    out = await _reader(sources).explain(TENANT, ACTION)
+    assert not [g for g in out["gaps"] if g["code"] == "client_report_conflict"]
+
+
+@pytest.mark.asyncio
+async def test_a_reporting_phone_is_the_executor_only_by_its_own_claim_that_it_ran_there():
+    async def executing(site: str) -> Any:
+        sources = FakeSources(execution=_execution(), reports=[_report("inv-1", compute_site=site)],
+                              installations={"inst-phone": _PHONE})
+        return (await _reader(sources).explain(TENANT, ACTION))["attempts"][0]["executing_installation"]
+
+    local = await executing("device")
+    assert (local["installation_id"], local["state"], local["grade"]) == ("inst-phone", "registered", "declared")
+    # The phone reported a cloud call; it did not run it.
+    assert await executing("cloud") is None
+
+
+def _paid(invocation_id: str, **over: Any) -> dict[str, Any]:
+    return _fact(invocation_id, selected_cost=0.5, cost_basis="actual", **over)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("facts, fail, gap", [
+    ([_paid("inv-1"), _paid("inv-3", retry_of_invocation_id="inv-2")], (), "attempt_missing"),
+    ([_paid("inv-1", retry_of_invocation_id="inv-2"), _paid("inv-2", retry_of_invocation_id="inv-1")], (),
+     "retry_cycle"),
+    ([_paid("inv-1"), _paid("inv-2", workflow_run_id=None)], (), "attempts_without_run"),
+    ([_paid("inv-1")], ("client_reports",), "source_unavailable"),
+    ([_paid(f"inv-{i}") for i in range(201)], (), "attempts_truncated"),
+])
+async def test_a_total_is_never_complete_when_an_attempt_may_be_missing(facts, fail, gap):
+    out = await _reader(FakeSources(execution=_execution(), facts=facts, fail=fail)).explain(
+        TENANT, ACTION, workflow_run_id="run-1")
+    assert gap in {g["code"] for g in out["gaps"]}
+    assert (out["cost_total"], out["total_state"]) == (None, "partial")
 
 
 @pytest.mark.asyncio
@@ -317,6 +371,7 @@ async def test_missing_middle_attempt_is_a_gap():
     out = await _reader(sources).explain(TENANT, ACTION, workflow_run_id=None)
     assert [a["invocation_id"] for a in out["attempts"]] == ["inv-1", "inv-3"]
     assert {"code": "attempt_missing", "invocation_id": "inv-2"} in out["gaps"]
+    assert out["cost_total"] is None and out["total_state"] == "partial"
     assert out["state"] == "partial"
 
 
@@ -411,3 +466,12 @@ async def test_repository_sources_read_real_stores(monkeypatch):
     assert out["cost_total"] == {"amount": "0.25", "currency": "USD"}
     with pytest.raises(ExplainNotFound):
         await reader.explain("tenant-other", action, workflow_run_id=None)
+    # Other runs of the same action never crowd this run's attempts out of the read.
+    for i in range(202):
+        await get_store("ai_execution_facts").set(
+            fact_key(tenant, f"old-{i}"),
+            _fact(f"old-{i}", tenant_id=tenant, action_id=action, workflow_run_id="run-0",
+                  observed_at="2026-11-01T10:00:00+00:00"),
+        )
+    out = await reader.explain(tenant, action, workflow_run_id="run-1")
+    assert [a["invocation_id"] for a in out["attempts"]] == ["inv-1"]

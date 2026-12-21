@@ -71,15 +71,31 @@ export interface OfflineCache<T> {
 }
 
 const DEFAULT_NAMESPACE = 'aether.cache';
-const INDEX_MARKER = '#keys';
+/** Starts with `_k`, which {@link secureKeyPart} never produces, so no entry key can equal it. */
+const INDEX_SUFFIX = '_keys';
+
+/**
+ * Encode any string as one part of a secure-store key.
+ *
+ * Phone secure stores (expo-secure-store) accept only letters, digits, `.`, `-`
+ * and `_`. Everything else, and `.` and `_` themselves, becomes `_` plus four
+ * hex digits, so two different strings never share a key and `.` stays free as
+ * the separator between parts.
+ */
+export function secureKeyPart(value: string): string {
+  return value.replace(/[^A-Za-z0-9-]/g, (c) => `_${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/** Index updates run one at a time: two at once would each drop the other's key. */
+let indexWrites: Promise<unknown> = Promise.resolve();
 
 export function createOfflineCache<T>(options: OfflineCacheOptions): OfflineCache<T> {
   const storage = options.storage;
   const defaultTtlMs = options.defaultTtlMs;
   const namespace = options.namespace ?? DEFAULT_NAMESPACE;
 
-  const entryKeyFor = (key: string): string => `${namespace}.${key}`;
-  const indexKeyFor = (): string => `${namespace}${INDEX_MARKER}`;
+  const entryKeyFor = (key: string): string => `${namespace}.${secureKeyPart(key)}`;
+  const indexKeyFor = (): string => `${namespace}.${INDEX_SUFFIX}`;
 
   /** Best-effort: keep the key index in sync so `clear()` can drop only our entries. */
   async function addToIndex(key: string): Promise<void> {
@@ -140,8 +156,11 @@ export function createOfflineCache<T>(options: OfflineCacheOptions): OfflineCach
       const now = opts.now ?? Date.now();
       const ttl = opts.ttlMs ?? defaultTtlMs;
       const entry: CacheEntry<T> = { data, fetched_at: now, ttl };
+      // Index first: an entry `clear()` cannot find would outlive a sign-out.
+      const indexed = indexWrites.then(() => addToIndex(key));
+      indexWrites = indexed.catch(() => undefined);
+      await indexed;
       await storage.set(entryKeyFor(key), JSON.stringify(entry));
-      await addToIndex(key);
     },
 
     async clear(): Promise<void> {
@@ -162,4 +181,19 @@ export function createOfflineCache<T>(options: OfflineCacheOptions): OfflineCach
       await storage.delete(indexKeyFor());
     },
   };
+}
+
+/** Fetch, remember the result, and return it. A cache that cannot store it never fails the read. */
+export async function readThrough<T>(
+  cache: Pick<OfflineCache<unknown>, 'put'>,
+  key: string,
+  fetcher: () => Promise<T>,
+): Promise<T> {
+  const fresh = await fetcher();
+  try {
+    await cache.put(key, fresh);
+  } catch {
+    // The person still sees what was read; only the offline copy is missing.
+  }
+  return fresh;
 }

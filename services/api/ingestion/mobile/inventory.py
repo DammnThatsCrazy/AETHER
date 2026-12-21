@@ -53,7 +53,7 @@ class RepositoryDeviceInventorySources:
         from shared.store import get_store
 
         rows = await get_store(AI_CLIENT_OBSERVATIONS_STORE).find(tenant_id=tenant_id)
-        return rows[: MAX_EVIDENCE_ROWS + 1]
+        return _in_window(rows, start, end)
 
     async def model_calls(self, tenant_id: str, start: str, end: str) -> list[dict]:
         from config.settings import settings
@@ -61,7 +61,7 @@ class RepositoryDeviceInventorySources:
 
         if not settings.ai_economics.execution_facts_enabled:
             raise RuntimeError("ai_execution_facts_disabled")
-        return await list_facts(tenant_id, limit=MAX_EVIDENCE_ROWS + 1)
+        return _in_window(await list_facts(tenant_id), start, end)
 
 
 def _instant(value: Any) -> Optional[datetime]:
@@ -72,6 +72,23 @@ def _instant(value: Any) -> Optional[datetime]:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None
+
+
+def _in_window(rows: list[dict], start: str, end: str) -> list[dict]:
+    """Rows observed in ``[start, end)``, one more than the cap at most.
+
+    The window comes before the cap, so old evidence cannot crowd out new."""
+    start_at, end_at = _instant(start), _instant(end)
+    if start_at is None or end_at is None:
+        return []
+    kept: list[dict] = []
+    for row in rows:
+        at = _instant(row.get("observed_at"))
+        if at is not None and start_at <= at < end_at:
+            kept.append(row)
+            if len(kept) > MAX_EVIDENCE_ROWS:
+                break
+    return kept
 
 
 def _parse_cursor(cursor: Optional[str]) -> int:
@@ -154,10 +171,12 @@ class DeviceInventoryReader:
             (reports, (("installation_id", "reporter"),)),
             (facts, (("executing_installation_id", "executor"), ("request_installation_id", "requester"))),
         ):
-            if isinstance(rows, BaseException) or not isinstance(rows, list) or len(rows) > MAX_EVIDENCE_ROWS:
+            if isinstance(rows, BaseException) or not isinstance(rows, list):
                 evidence_complete = False
                 continue
-            for row in rows:
+            if len(rows) > MAX_EVIDENCE_ROWS:
+                evidence_complete = False  # what was read still counts; the ratio does not
+            for row in rows[:MAX_EVIDENCE_ROWS]:
                 if not isinstance(row, dict) or row.get("tenant_id") != tenant_id:
                     continue
                 for field, role in pairs:

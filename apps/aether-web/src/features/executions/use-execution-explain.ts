@@ -16,6 +16,21 @@ const installation = z.object({
   grade,
 }).passthrough().nullable();
 
+/** What the client said about a call the server also recorded. Never merged into the attempt. */
+const clientReported = z.object({
+  requested_model: z.string().nullable().optional(),
+  provider: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
+  model_version: z.string().nullable().optional(),
+  compute_site: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  retry_of_invocation_id: z.string().nullable().optional(),
+  installation_id: z.string().nullable().optional(),
+  estimated_cost: z.union([z.string(), z.number()]).nullable().optional(),
+  currency: z.string().nullable().optional(),
+  grade,
+}).passthrough().nullable();
+
 const attemptSchema = z.object({
   invocation_id: z.string(),
   requested_model: z.string().nullable(),
@@ -28,6 +43,8 @@ const attemptSchema = z.object({
   cost: z.string().nullable(),
   currency: z.string().nullable(),
   client_report: z.string(),
+  client_reported: clientReported.optional(),
+  retry_of_invocation_id: z.string().nullable().optional(),
   executing_installation: installation.optional(),
   grades: z.record(grade),
 }).passthrough();

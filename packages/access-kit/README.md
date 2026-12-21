@@ -420,7 +420,10 @@ fact), `declared` (a client report or configuration) or `unavailable`; report it
 as such. `cost_total` is `null` unless every attempt has an observed cost in one
 currency: read `total_state` and `known_cost_by_currency` instead of adding up
 attempts yourself. Devices never include device names or push tokens. Both
-results drop tenant identifiers and add a `deep_link` into the web app. See
+results drop tenant identifiers, and an explanation adds a `deep_link` to its page
+in the web app. When a client report disagrees with the server's record of the
+same call, the attempt keeps the server's values and lists the client's own under
+`client_reported`. See
 [EXECUTION_EXPLAIN_API](../../docs/reference/api/EXECUTION_EXPLAIN_API.md).
 
 ## Campaign attribution reads

@@ -21,6 +21,23 @@ function Graded({ label, value, grade }: { label: string; value: ReactNode; grad
   );
 }
 
+type Installation = ExecutionExplanation['request_origin']['installation'];
+
+function InstallationLine({ label, value }: { label: string; value: Installation | undefined }) {
+  const about = [value?.platform, value?.state].filter(Boolean).join(', ');
+  return <Graded label={label} value={value ? `${value.installation_id} (${about})` : null} grade={value?.grade} />;
+}
+
+const CLIENT_FIELDS = [
+  ['requested_model', 'requested model'], ['provider', 'provider'], ['model', 'model'], ['model_version', 'version'],
+  ['compute_site', 'ran on'], ['installation_id', 'device'], ['status', 'status'],
+  ['retry_of_invocation_id', 'retry of'], ['estimated_cost', 'estimated cost'], ['currency', 'currency'],
+] as const;
+
+function clientSaid(report: NonNullable<ExplainAttempt['client_reported']>): string | null {
+  return CLIENT_FIELDS.flatMap(([field, name]) => (report[field] == null ? [] : [`${name}: ${report[field]}`])).join(' · ') || null;
+}
+
 function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number }) {
   const g = attempt.grades;
   const cost = attempt.cost !== null ? `${attempt.cost} ${attempt.currency ?? ''}`.trim() : null;
@@ -34,9 +51,13 @@ function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number })
       <Graded label="Served model" value={[attempt.provider, attempt.model].filter(Boolean).join(' / ') || null} grade={g.model} />
       <Graded label="Version" value={attempt.model_version} grade={g.model_version} />
       <Graded label="Ran on" value={attempt.compute_site} grade={g.compute_site} />
+      {attempt.executing_installation ? <InstallationLine label="Ran on device" value={attempt.executing_installation} /> : null}
+      {attempt.retry_of_invocation_id ? <Graded label="Retry of" value={attempt.retry_of_invocation_id} grade={g.retry_of_invocation_id} /> : null}
       <Graded label="Status" value={attempt.status} grade={g.status} />
       {attempt.routing_reason ? <Graded label="Routing" value={attempt.routing_reason} grade={g.routing_reason} /> : null}
       <Graded label="Cost" value={cost} grade={g.cost} />
+      {attempt.client_reported
+        ? <Graded label="Client reported" value={clientSaid(attempt.client_reported)} grade={attempt.client_reported.grade} /> : null}
     </li>
   );
 }
@@ -44,7 +65,7 @@ function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number })
 function total(data: ExecutionExplanation): string {
   if (data.cost_total) return `${data.cost_total.amount} ${data.cost_total.currency}`;
   const known = Object.entries(data.known_cost_by_currency).map(([c, v]) => `${v} ${c}`).join(', ');
-  const label = data.total_state === 'partial' ? 'Partial: not every attempt has a recorded cost'
+  const label = data.total_state === 'partial' ? 'Partial: an attempt or its cost may be missing'
     : data.total_state === 'mixed_currency' ? 'Not totalled: attempts are in more than one currency'
       : data.total_state === 'unavailable' ? 'Unavailable: model-call records could not be read'
         : 'No model calls recorded';
@@ -59,6 +80,10 @@ export function ExecutionExplanationView({ data }: { data: ExecutionExplanation 
         <Graded label="Action" value={data.action.action_id} grade={data.action.grade} />
         <Graded label="Run" value={data.action.workflow_run_id ?? null} grade={data.action.grade} />
         <Graded label="Status" value={data.action.status ?? null} grade={data.action.grade} />
+      </Section>
+      <Section title="Request" testId="explain-origin">
+        <Graded label="Requested by" value={data.request_origin.principal_id} grade={data.request_origin.grade} />
+        <InstallationLine label="Requested from" value={data.request_origin.installation} />
       </Section>
       <Section title="Agent">
         <Graded label="Agent" value={agent.agent_id} grade={agent.agent_id ? 'observed' : 'unavailable'} />

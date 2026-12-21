@@ -10,8 +10,8 @@
 import type { InstallationRegisterInput, RegistrationResult } from './client';
 import type { SecureStore } from './auth';
 import type { MobileInstallation } from '@olympuslabs/aether-shared';
-import { createOfflineCache, type OfflineCache } from './offline';
-import { INSTALLATION_RECEIPT_KEY, type InstallationReceipt } from './installation-select';
+import { createOfflineCache, secureKeyPart, type OfflineCache } from './offline';
+import { INSTALLATION_RECEIPT_KEY, parseInstallationReceipt, type InstallationReceipt } from './installation-select';
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
 
@@ -36,24 +36,45 @@ export function receiptFromInstallation(installation: MobileInstallation): Insta
   return { id: installation.id, principalId: installation.principal_id, tenantId, platform: installation.platform };
 }
 
-/** Register this device and store its receipt. Nothing is stored if registration fails. */
+/**
+ * Register this device and store its receipt. Nothing is stored if registration fails.
+ *
+ * Registering again as the same person updates this device's installation
+ * instead of adding another. The stored id is sent only when the API, which
+ * lists the signed-in person's own installations, confirms it is theirs and
+ * active. When the receipt changes, the old one's cached reads are cleared first.
+ */
 export async function registerAndRemember(
-  client: { registerInstallation(input: InstallationRegisterInput): Promise<RegistrationResult> },
+  client: {
+    listInstallations(): Promise<MobileInstallation[]>;
+    registerInstallation(input: InstallationRegisterInput): Promise<RegistrationResult>;
+  },
   store: SecureStore,
   input: InstallationRegisterInput,
 ): Promise<RegistrationResult> {
-  const result = await client.registerInstallation(input);
-  await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receiptFromInstallation(result.installation)));
+  const previous = parseInstallationReceipt(await store.get(INSTALLATION_RECEIPT_KEY));
+  const own = previous
+    ? (await client.listInstallations()).find((row) =>
+        row.id === previous.id && row.principal_id === previous.principalId
+        && !row.revoked_at && row.trust_state !== 'revoked'
+        && row.bundle_id === input.bundle_id && row.environment === input.environment)
+    : undefined;
+  const result = await client.registerInstallation(own ? { ...input, installation_id: own.id } : input);
+  const receipt = receiptFromInstallation(result.installation);
+  if (previous && (previous.id !== receipt.id || previous.principalId !== receipt.principalId)) {
+    await (await receiptScopedCache(store, 0))?.clear();
+  }
+  await store.set(INSTALLATION_RECEIPT_KEY, JSON.stringify(receipt));
   return result;
 }
 
 /**
  * The cache namespace for one tenant, principal and installation. Each part is
- * URI-encoded, so an ID containing the separator cannot alias another scope.
+ * encoded for the secure store, so an ID containing the separator cannot alias
+ * another scope.
  */
 export function projectionCacheNamespace(scope: DeviceScope): string {
-  const part = (value: string) => encodeURIComponent(value).replace(/\./g, '%2E');
-  return `aether.projection.${part(scope.tenantId)}.${part(scope.principalId)}.${part(scope.installationId)}`;
+  return `aether.projection.${[scope.tenantId, scope.principalId, scope.installationId].map(secureKeyPart).join('.')}`;
 }
 
 export function createScopedProjectionCache<T = unknown>(
@@ -62,6 +83,27 @@ export function createScopedProjectionCache<T = unknown>(
   defaultTtlMs: number,
 ): OfflineCache<T> {
   return createOfflineCache<T>({ storage, defaultTtlMs, namespace: projectionCacheNamespace(scope) });
+}
+
+/** The cache for the stored receipt's scope, or null when this device has no usable receipt. */
+export async function receiptScopedCache(
+  store: SecureStore,
+  defaultTtlMs: number,
+): Promise<OfflineCache<unknown> | null> {
+  const receipt = parseInstallationReceipt(await store.get(INSTALLATION_RECEIPT_KEY));
+  if (!receipt || !receipt.tenantId) return null;
+  return createScopedProjectionCache<unknown>(
+    store,
+    { tenantId: receipt.tenantId, principalId: receipt.principalId, installationId: receipt.id },
+    defaultTtlMs,
+  );
+}
+
+/** Purge the receipt's cache, the receipt and the token: sign-out, or a new person signing in. */
+export async function forgetDevice(store: SecureStore, auth: { clear(): Promise<void> }): Promise<void> {
+  // An unreadable receipt must not stop the rest of the purge.
+  const clear = async (): Promise<void> => { await (await receiptScopedCache(store, 0))?.clear(); };
+  await purgeDeviceSession(store, { caches: [{ clear }], auth });
 }
 
 /**

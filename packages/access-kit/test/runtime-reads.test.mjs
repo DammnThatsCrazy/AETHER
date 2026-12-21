@@ -66,7 +66,7 @@ test('executions.explain calls the route with the run, drops tenant IDs and adds
   assert.equal(result.data.deep_link, '/executions/exec%2F1?run=run-1');
 });
 
-test('devices.list passes the window and paging, drops tenant scope and adds a deep link', async (t) => {
+test('devices.list passes the window and paging, and drops tenant scope', async (t) => {
   const calls = installFetch(t, DEVICES_BODY);
   const result = await invokeAccessOperation('devices.list', {
     start: '2026-12-01T00:00:00Z', end: '2026-12-08T00:00:00Z', limit: 10, cursor: 'o:10',
@@ -78,7 +78,8 @@ test('devices.list passes the window and paging, drops tenant scope and adds a d
   assert.equal(calls[0].url.searchParams.get('cursor'), 'o:10');
   assert.equal(result.data.tenantScope, undefined);
   assert.equal(result.data.devices[0].installation_id, 'inst-1');
-  assert.equal(result.data.deep_link, '/devices');
+  // The web app has no devices page, so there is nothing to link to.
+  assert.equal('deep_link' in result.data, false);
 });
 
 test('devices.list defaults to the last seven days', async (t) => {

@@ -11,7 +11,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { Card, theme } from '@aether/mobile-ui';
 
 import { Screen } from '../navigator';
-import { projections, type ExecutionExplainProjection } from '../projections';
+import { projections, type ExecutionExplainProjection, type ExplainAttempt, type ExplainInstallation } from '../projections';
 import { useProjection } from '../useProjection';
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ScreenStatus';
 
@@ -21,12 +21,26 @@ function totalText(data: ExecutionExplainProjection): string {
   return `${data.total_state === 'partial' ? 'Partial' : 'Not totalled'} (${data.total_state})${known ? `: ${known} known` : ''}`;
 }
 
+function installationText(value: ExplainInstallation | null): string {
+  if (!value) return 'unknown (unavailable)';
+  return `${value.installation_id}, ${[value.platform, value.state].filter(Boolean).join(', ')} (${value.grade})`;
+}
+
+function clientSaid(report: NonNullable<ExplainAttempt['client_reported']>): string {
+  return Object.entries(report)
+    .filter(([name, value]) => name !== 'grade' && value !== null && value !== undefined)
+    .map(([name, value]) => `${name.replace(/_/g, ' ')} ${String(value)}`)
+    .join(', ');
+}
+
 function ExplainContent({ data }: { data: ExecutionExplainProjection }): React.JSX.Element {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.label}>
         Agent {data.agent.agent_id ?? 'unknown'} · operator {data.agent.operator.id ?? 'unknown'} ({data.agent.operator.grade})
       </Text>
+      <Text style={styles.meta}>Requested by {data.request_origin.principal_id ?? 'unknown'} ({data.request_origin.grade})</Text>
+      <Text style={styles.meta}>Requested from {installationText(data.request_origin.installation)}</Text>
       {data.attempts.map((attempt, index) => (
         <Card key={attempt.invocation_id} style={styles.card}>
           <Text style={styles.title}>Attempt {index + 1} · {attempt.status ?? 'unknown'} ({attempt.grades.status})</Text>
@@ -34,9 +48,22 @@ function ExplainContent({ data }: { data: ExecutionExplainProjection }): React.J
             {attempt.requested_model ?? '—'} → {attempt.model ?? '—'} {attempt.model_version ?? ''} ({attempt.grades.model_version})
           </Text>
           <Text style={styles.meta}>Ran on {attempt.compute_site ?? 'unknown'} ({attempt.grades.compute_site})</Text>
+          {attempt.executing_installation ? (
+            <Text style={styles.meta}>Ran on device {installationText(attempt.executing_installation)}</Text>
+          ) : null}
+          {attempt.retry_of_invocation_id ? (
+            <Text style={styles.meta}>
+              Retry of {attempt.retry_of_invocation_id} ({attempt.grades.retry_of_invocation_id})
+            </Text>
+          ) : null}
           <Text style={styles.meta}>
             Cost {attempt.cost !== null ? `${attempt.cost} ${attempt.currency ?? ''}` : 'unknown'} ({attempt.grades.cost})
           </Text>
+          {attempt.client_reported ? (
+            <Text style={styles.meta}>
+              Client reported ({attempt.client_reported.grade}): {clientSaid(attempt.client_reported)}
+            </Text>
+          ) : null}
         </Card>
       ))}
       <Text style={styles.title}>Total: {totalText(data)}</Text>
