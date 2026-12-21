@@ -2468,6 +2468,20 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_AND_CHOICE_PROGRAM.md",
+      "title": "Agent Attribution and Agent Choice — Delivery Program",
+      "slug": "plans/agent-attribution-and-choice-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
       "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
       "slug": "plans/ai-visibility-phases",
