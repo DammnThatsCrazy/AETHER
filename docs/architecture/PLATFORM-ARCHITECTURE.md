@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:d7a16174d5e9bedbb06afd19e56bf81c58c08b2e1205e0f8ce598d19fde68398"
+  "packages/shared/": "sha256:d1f3b5a04828f7b4c51ca941be0fa51aeecfaa95089856d3e1d477762681c139"
   "scripts/generate_feature_surface_manifest.py": "sha256:947b46417eba43a8977cc931a39453ce7dd32f229a21633dad6eec6cf052c8dc"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
@@ -124,7 +124,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:7fc964f1a13ebefe1e1d71e8b328f0a61067f553c1b2c8ac72d31fdf0c1a1b64"
+  "services/api/value/economic/economic360_provider.py": "sha256:d1d632dca2cd7e9692eed1940f1861a934c0111d626d44c35524e374e28587db"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -710,6 +710,14 @@ for non-agent subjects; for a canonical Agent it resolves source agent refs only
 through the tenant-admin deployment identity binding and reports
 agent-selected, executed and influenced totals per currency, `reported` until a
 rail confirms them. No active binding is `unknown`, not `empty`.
+Economic360 also serves `reported_trading` (WO-18, ADR-015), bound to the
+optional Value360 `reported_trading` slot for person and agent subjects: counts
+of reported trading observations by kind and by mode, with reported fills,
+positions and results. Backtest, practice, paper, live and unknown modes stay
+apart; nothing is summed across them and no return is computed. It follows the
+profile reads' visibility rules (suppressed when every row is hidden,
+`degraded` when the bounded history is truncated, `unknown` with
+`FEATURE_TRADING_OBSERVABILITY` off); other subjects are `not_applicable`.
 Agent 360, Execution 360 and Communication 360 add agent ↔ agent
 communication to their `interactions` section as `agentToAgent`. Agent 360
 shows peers, channels, decode states and swarms, joined through the canonical

@@ -101,6 +101,20 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   evidence and unknown and ambiguous route steps, each with numerator,
   denominator and rate; newest report and data age; label feed states, label
   age and failed pulls. Only stats inside the window count.
+- Value 360 `reported_trading` (optional slot, Economic360 section of the same
+  name) for `agent`, `entity` and `profile` subjects: counts by kind and by
+  mode and up to 20 reported fills, positions, portfolio snapshots and
+  performance reports, each with its mode. Modes are never summed and no
+  return is computed; `verified` is always false. `suppressed`, `empty` and
+  `unknown` follow the profile read; a truncated history is `degraded`.
+
+## Erasure
+
+A subject's erasure deletes every trading observation naming them as actor,
+principal or owner (`agentic_observability_records`) and revokes the tenant's
+graph edges at their `entity:human:<ref>` and `agent:<ref>` vertices
+(`graph_edges`). Revoking consent instead suppresses the rows on later reads
+and blocks new projection; edges already written stay until erasure.
 
 The Access Kit names the five reads above (`trading.*`), keeps them off
 delegated OAuth sessions, and names no trading write.

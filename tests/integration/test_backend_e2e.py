@@ -106,9 +106,10 @@ class TestCampaignAttributionE2E:
     @pytest.fixture(autouse=True)
     def setup(self):
         """Reset campaign state between tests."""
-        from journeys.campaign import routes
-        # _touchpoint_store removed; touchpoints now persisted via TouchpointRepository
-        routes._repo._store.clear()
+        # Campaigns live in the registry (CampaignRegistryRepository); its local
+        # store is part of the shared in-memory map.
+        from journeys.campaign import repository
+        repository._LOCAL_CAMPAIGNS.clear()
         yield
 
     @pytest.mark.asyncio
@@ -173,18 +174,14 @@ class TestCampaignAttributionE2E:
     @pytest.mark.asyncio
     async def test_tenant_isolation_on_attribution(self):
         """Campaign belongs to tenant-A, not tenant-B."""
-        from journeys.campaign.routes import _repo
+        from journeys.campaign.routes import _registry_repo
 
-        campaign_id = str(uuid.uuid4())
-        await _repo.insert(campaign_id, {
-            "tenant_id": "tenant-A",
-            "name": "Test",
-            "channel": "email",
-        })
+        created = await _registry_repo.create("tenant-A", "Test", channel="email")
+        campaign_id = created["campaign_id"]
 
-        campaign = await _repo.find_by_id(campaign_id)
-        assert campaign is not None
-        assert campaign["tenant_id"] != "tenant-B"
+        campaign = await _registry_repo.get_by_id("tenant-A", campaign_id)
+        assert campaign is not None and campaign["tenant_id"] == "tenant-A"
+        assert await _registry_repo.get_by_id("tenant-B", campaign_id) is None
 
 
 # =========================================================================

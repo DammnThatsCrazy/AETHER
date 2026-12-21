@@ -30,6 +30,7 @@ is [TRADING_OBSERVABILITY](../../reference/source-of-truth/TRADING_OBSERVABILITY
 | S3b | Label feeds: the tenant's private Dune label queries (grant, schedule, hourly refresh, rollback, revoke) and the operator Olympus Labs feed with per-tenant grants | `connectors/dune_feeder/platform_labels.py`, `scheduler.py` |
 | S4 | Surfaces: Profile "Trading & DeFi" activity, Agent 360 trading decisions, the Trading platforms page (coverage dashboard, label sources, search, Dune setup) | `apps/aether-web/src/features/trading/`, `pages/settings/integrations/trading-platforms.tsx`, `@aether/ui` `TradingActivity` |
 | S5 | Access Kit reads: `trading.activity`, `trading.agent`, `trading.coverage`, `trading.platforms`, `trading.classify` (CLI and MCP), kept off delegated OAuth sessions | `packages/access-kit/src/trading-*.mjs` |
+| S5b | Value 360: an optional `reported_trading` slot over a new Economic360 section; counts by kind and mode, reported fills, positions and results, modes never summed, no computed return | `value/economic/economic360_provider.py`, `intelligence-projection-registry.json` |
 | S6 | Fixture journeys: a Solana Phantom → Jupiter → Raydium route with a rejection, an Alpaca paper bracket order with partial fills, a fee and a broker-held stop, and a Hyperliquid testnet perp agent | `services/api/tests/fixtures/trading/`, `tests/unit/test_trading_journeys.py` |
 | S7 | Flags on in staging only, storage policies, subject erasure (`trading_observations` in `agentic_observability_records`), registries, docs | `config/release/feature_flags/staging.yaml` |
 
@@ -49,5 +50,47 @@ default on.
   `/v1/batch` observations only; trading observations go to the REST intake.
 - Live provider captures. They run at staging with approval; the journey tests
   use synthetic fixtures in each provider's shape.
-- A Value 360 trading slot and the development → staging promotion. Both are
-  decided separately.
+- The development → staging promotion and the production flag change. Both
+  wait for a staging pass.
+
+## Claims check: the findings review
+
+The findings review (six pages, working tree `c83924ad`) and its evidence
+workbook were rebuilt here from scratch. Each claim below was checked against
+this build: **Holds** (code and a test show it), **Changed** (true, but the
+build differs from the review's wording), **Partly** (some of it is true) or
+**Not shown** (needs live evidence this build cannot give).
+
+| Claim in the review | Status | Evidence in this build |
+|---|---|---|
+| 94 references, 88 display names, 27 categories, 103 ID keys with aliases, 59 hostnames; no built-in chain-and-contract pairs | Holds | `trading-platform-registry.json`; `test_builtin_registry_matches_the_reviewed_inventory` |
+| 15 observation types, 3 market families, 4 label sources | Holds | `ObservationKind`, `MarketFamily`, `LABEL_SOURCES`; `test_fifteen_kinds_map_onto_canonical_events` |
+| Up to 16 route steps, each by ID, exact hostname or chain-qualified contract; EVM case normalized, Solana case kept; missing or conflicting matches stay unknown or ambiguous | Holds | `MAX_ROUTE_STEPS`, `normalize_address`; `test_step_needs_exactly_one_key_and_route_is_bounded`, `test_evm_addresses_normalize_and_solana_keeps_case`, `test_conflicting_sources_stay_ambiguous_and_agreeing_sources_are_listed` |
+| Coinbase Exchange and Coinbase Wallet have different IDs | Holds | `coinbase-exchange`, `coinbase-wallet-app` |
+| Jupiter, Raydium and the pool show only when the report names those steps; route order is stored | Holds | the Solana journey: the pool contract stays `unknown` |
+| Liquidity add, remove and fee collection are separate actions | Holds | the `liquidity` kind rule |
+| A market listing alone shows no exposure | Holds | exposure needs a `position` observation |
+| Workspace labels stay in that workspace; a tenant key never feeds the Olympus baseline; the worker cannot borrow the Olympus key | Holds | `test_tenant_labels_need_an_approved_grant_and_stay_in_that_workspace`, `test_refresh_uses_only_the_tenant_key_and_keeps_good_labels_on_failure` |
+| Olympus labels need operator query IDs (empty by default) and a separate per-tenant grant | Holds | `test_olympus_labels_need_allowlist_and_a_separate_eligibility_grant` |
+| Ten tenant queries; snapshots of 1–1,000 rows; a source above 10,000 active rows is withheld; hourly refresh needs `DUNE_BACKEND` and the `dune_polling` worker | Holds | `MAX_TENANT_QUERIES`, `MAX_ROWS_PER_SNAPSHOT`, `MAX_ACTIVE_ROWS_PER_SOURCE`, the scheduler's `_is_live()` check; `test_oversized_source_is_withheld` |
+| Only a complete valid snapshot replaces the last one; revocation suppresses later reads; rollback needs the schedule stopped | Holds | `test_only_complete_valid_results_replace_the_snapshot`, `test_revocation_suppresses_reads_and_resync_does_not_reapprove`, `test_rollback_needs_the_schedule_stopped_and_restores_the_prior_snapshot` |
+| Setup is in Settings › Integrations › Connectors › Dune Analytics, with "Import private labels now and refresh hourly" and "Save and sync" | Changed | Both controls are on Settings › Integrations › Trading platforms; the Dune connector dialog links there |
+| Direct human, autonomous agent and delegated agent modes; human-to-agent and agent-to-agent delegation are distinct; team membership conveys no access | Holds | `test_operating_modes_and_owner`; `DELEGATES_TRADING_TO` vs `DELEGATED_TO`; `seat` observations grant nothing |
+| Intake checks consent for the human actor and principal, writes Bronze and an outbox event together, and a relay projects Silver | Holds | `test_consent_is_checked_for_human_actor_and_principal`; the canonical spine writes Bronze and outbox in one call |
+| A projection that fails after storage can be replayed | Changed | It could not before this PR: a retry returned `duplicate` and projected nothing. A retry now finishes the missing projection (`test_a_retry_finishes_a_projection_that_failed_after_storage`) |
+| Trading & DeFi pairs recent activity with pairs, gas and slippage; Agent 360 adds decisions, strategy, roles and graph context | Holds | Profile `trading-profile` gains `activity`; Agent 360 `trading` |
+| Tickets, raw amounts and thesis text stay out of the graph; repeated relationships do not count orders | Holds | `test_graph_relationships_carry_no_amounts_and_are_keyed_per_relationship` |
+| Revocation hides activity and blocks new projection; persisted graph mutations remain | Changed | Still true for consent revocation. A subject's erasure now also deletes their observations and revokes their trading edges (`test_identity_plane_revokes_trading_edges_at_reported_party_vertices`) |
+| The reader scans up to 51 rows per role and shows at most 50; unavailable, suppressed and empty are separate | Holds | `ROLE_SCAN_LIMIT`, `DISPLAY_LIMIT`; `test_history_is_bounded_and_says_so`, `test_profile_reads_roles_suppression_and_states` |
+| A rejection is kept with no fill and no inferred profit | Holds | `test_rejection_creates_no_fill_and_batch_limits` |
+| Timeouts or stale gates cannot pass; an approval over a failing gate is flagged | Holds | `review_consistency`; `test_review_consistency_flags_approvals_over_failing_or_stale_gates` |
+| A broker-held stop needs an order ID, unlike an intended stop | Holds | the `order` kind rule; the Alpaca journey |
+| Backtest, practice, paper, live and unknown modes stay distinct | Holds | every read; Value 360 `reported_trading` never sums across modes |
+| The seven-gate checklist and reduced sizing for a missing history | Partly | Gates are recorded and checked generically by name, outcome and age; no fixed seven-gate list or sizing rule is built in |
+| Feed Aether with `aether trading refresh` and `aether trading import`; no trading command in MCP | Changed | The Access Kit has five trading reads in the CLI and MCP and no trading writes (its kernel writes observations only through `/v1/batch`). Observations go to the REST intake; label refresh is the Trading platforms page or the refresh route |
+| 607 backend, 82 UI and 59 Access Kit tests passed | Changed | Those counts are from the review's tree. This PR's counts are in its verification evidence |
+| Recommended work 1: separation proven with real Olympus and tenant queries and a second tenant | Not shown | Simulated responses only; needs a staging run with live Dune keys |
+| Recommended work 2: one Web3 route and one paper account reconciled against receipts, fills, fees and protective order IDs | Partly | Synthetic Solana, Alpaca paper and Hyperliquid testnet journeys in each provider's shape; live reconciliation needs staging captures |
+| Recommended work 3: attribution coverage by source | Holds | coverage reports unknown and ambiguous steps, missing actor evidence, data and label age, failed pulls and duplicates per provider with denominators |
+| Recommended work 4: complete history, historical reconciliation, deletion of written graph relationships | Partly | Graph relationship deletion on erasure is done and tested; complete history windows and historical reconciliation are not built |
+| No live provider sync, production deployment, verified profitability or exhaustive coverage | Holds | Flags are on in staging only; Aether verifies no reported result |

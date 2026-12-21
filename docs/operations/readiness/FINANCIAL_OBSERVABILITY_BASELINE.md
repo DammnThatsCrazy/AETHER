@@ -114,7 +114,7 @@ conservative relative to its code and tests (§4).
 | Wallet ownership evidence | main, staging, development | No dedicated readiness record | Staging validation | platform / identity |
 | Prediction markets and event contracts | main, staging, development (account links and propagation lens on development) | No readiness record | Tenant-linked live validation, owner | Unassigned |
 | Financial credential turnkey | main, staging, development | 100/100, `CREDENTIAL_TURNKEY`, achieved | `CREDENTIAL_WAITING` | financial-platform |
-| Provider certification | main, staging, development | 29 providers on development (28 on main and staging), all `credential_waiting` | Provider credentials | financial-platform |
+| Provider certification | main, staging, development | 32 providers on development (Bybit, Coinbase Futures and Kalshi derivatives adapters added; main and staging were 28 at the last check), all `credential_waiting` | Provider credentials | financial-platform |
 
 ### 2.1 Payment rail observability
 

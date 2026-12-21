@@ -12,7 +12,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:3fc638276e1457430adec409338e02fece8e0d977a14633c7bc30ee4f1e0fb7b"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:c8132a7085f875e4934c99a643189f99e28ef730a005a9a74aff6bf36c788da0"
-  "services/api/governance/consent/erasure_planes.py": "sha256:4b72fc5bef4abe5aa6b8221ef36f1155e89832c1b311f9b1e76e1db59f9f0b08"
+  "services/api/governance/consent/erasure_planes.py": "sha256:b56ebb91619d8877319b9e7bf46e960a18c658a43280ac0707fe7f1734969cd8"
   "services/api/governance/dsr_propagation/models.py": "sha256:7c8b43e26c6207f757ac9491a926480b2a5943fbca4e695c4e4012840cad7aa5"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
@@ -88,7 +88,7 @@ every other plane succeeded in the same attempt; otherwise they are marked
 |---|---|---|---|
 | `identity_aliases` | `identity_aliases`, `identity_signal_observations` | hard delete (subject entities + the subject's `user_id` alias keys + unlinked `anonymous_id` aliases; a shared device's alias owned by another person stays) | rows deleted |
 | `identity_subjects` | `identity_subjects` (incl. merge tombstones), `identity_clusters_v2`, `identity_clusters`, `entities`, `identity_entity_surfaces` (WO-15); `dsr_subject_index` rows for the subject's refs (run last, once every other plane has completed) | hard delete | rows deleted |
-| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
+| `graph_edges` | `identity_edges`; graph-store edges incident to the subject's vertices, including the tenant's user vertex `{tenant}:user:{user_id}` and the reported-party vertices `entity:human:<ref>` and `agent:<ref>` (trading observability, derivatives accounts; these shared ids get only their tenant's edges revoked, never a tombstone) | hard delete; governed soft-revoke via `GraphMutationGateway` (`edge_tombstoned`); the subject's own vertices tombstoned (`node_tombstoned`, personal properties blanked); every graph history checkpoint for the tenant deleted (raw replay snapshots, rebuilt from the ledger) | rows deleted + edges revoked + vertices tombstoned + `graph_history_checkpoints_deleted` |
 | `profile360_snapshots` | `profiles` (row id `{tenant}:{user_id}`), `behavior_profiles`, `journey_chains` | hard delete | rows deleted |
 | `feature_rows` | lake Gold `gold_*` per-entity rows (semantic Gold excluded); ML feature cache | hard delete; cache drop | rows deleted; `artifacts_impacted` = cache keys |
 | `training_datasets` | none in the backend (offline `services/ml` parquet) | assessment via `dsr_artifact_index` | `records_impacted` = training-eligible Gold rows erased; `requires_retrain` when any; indexed dataset → `requires_manual_review` |

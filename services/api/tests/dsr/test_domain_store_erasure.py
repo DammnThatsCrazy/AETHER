@@ -92,6 +92,34 @@ async def test_agentic_observability_erases_trading_observations_naming_the_subj
     assert len(rows("trading_observations", w.other_tenant)) == 1
     assert receipt.detail["trading_observations"] == 3
 
+
+async def test_identity_plane_revokes_trading_edges_at_reported_party_vertices():
+    from connectors.external_account_observability.trading_graph import (
+        party_vertex_id, portfolio_vertex_id)
+    from shared.graph.graph import Edge, get_graph_client
+
+    w = W()
+    graph = get_graph_client()
+    person = party_vertex_id("human", w.user)
+    agent = party_vertex_id("agent", w.agent)
+    account = portfolio_vertex_id(w.tenant, "pf-1")
+    other_account = portfolio_vertex_id(w.other_tenant, "pf-1")
+    await graph.add_edge(Edge("OWNS_REPORTED_PORTFOLIO", person, account, {"tenant_id": w.tenant}))
+    await graph.add_edge(Edge("ACTED_ON_PORTFOLIO", agent, account, {"tenant_id": w.tenant}))
+    await graph.add_edge(Edge("DELEGATES_TRADING_TO", person, agent, {"tenant_id": w.tenant}))
+    # The bare party id is shared: another tenant's edge at the same vertex stays.
+    await graph.add_edge(Edge("OWNS_REPORTED_PORTFOLIO", person, other_account,
+                              {"tenant_id": w.other_tenant}))
+    await graph.add_edge(Edge("ACTED_ON_PORTFOLIO", "agent:someone-else", account,
+                              {"tenant_id": w.tenant}))
+
+    receipt = (await planes.erase_identity_plane(w.subject()))[planes.GRAPH_EDGES_COMPONENT]
+    assert receipt.detail["graph_edges_revoked"] == 3
+    assert [e.to_vertex_id for e in await graph.get_edges(person, direction="both")] == [other_account]
+    assert await graph.get_edges(agent, direction="both") == []
+    assert [e.from_vertex_id for e in await graph.get_edges(account, direction="both")] == [
+        "agent:someone-else"]
+
 async def test_financial_holdings_cascade_from_owned_accounts():
     w = W()
     t = w.tenant

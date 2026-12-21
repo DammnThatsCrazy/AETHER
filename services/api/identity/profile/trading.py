@@ -123,7 +123,8 @@ async def recent_activity(
     }
 
 
-def _summarize(items: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_activity(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counts by kind and by mode (never summed across modes) and inconsistent reviews."""
     by_kind: dict[str, int] = {}
     by_mode: dict[str, int] = {}
     inconsistent = 0
@@ -160,7 +161,7 @@ async def agent_trading(tenant_id: str, agent_id: str) -> dict[str, Any]:
         "desk_roles": roles,
         "principals": [{"kind": k, "id": v} for k, v in principals],
         "platforms": [{**p, "roles": sorted(p["roles"])} for p in sorted(platforms.values(), key=lambda p: p["platform_id"])],
-        "summary": _summarize(items),
+        "summary": summarize_activity(items),
         "shown": activity.get("shown", 0),
         "suppressed": activity.get("suppressed", 0),
         "truncated": activity.get("truncated", False),

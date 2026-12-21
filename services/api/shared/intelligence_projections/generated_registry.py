@@ -504,7 +504,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
         "projectionDependencies": ("outcome360", "profile360", "relationship360"),
         "optionalProjectionDependencies": [],
         "inputRefs": ("EntityRef", "EvidenceRef", "FilterExpression", "GraphResult", "PageRequest", "TimeRangeFilter"),
-        "outputSections": ("agent_mediated_activity", "attribution_credits", "conversion_inventory", "evidence", "findings", "ltv", "outcomes", "revenue_events", "state", "summary", "value_reconciliation"),
+        "outputSections": ("agent_mediated_activity", "attribution_credits", "conversion_inventory", "evidence", "findings", "ltv", "outcomes", "reported_trading", "revenue_events", "state", "summary", "value_reconciliation"),
         "supportedTemporalModes": ("compare", "relative", "window"),
         "surfaceIds": ("campaign360", "economic360", "product_intelligence"),
         "capabilityKeys": ("economic360.explore", "economic360.read"),
@@ -6697,6 +6697,21 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                     }
                 ],
                 "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("ai_execution_facts", "canonical_activity", "evidence"),
+                "description": "Trading reported for a person or agent by brokers, exchanges and the tenant's own bots (WO-18): counts by kind and by mode, reported positions, fills and results. Backtest, practice, paper, live and unknown modes stay apart; nothing is summed across them and no return is computed.",
+                "disclosedLimitations": ("Amounts, prices and results are as reported and are not independently verified or reconciled against the source account. The history is bounded (at most 51 rows per role scanned, 50 shown) and says when it is truncated. Shown only with FEATURE_TRADING_OBSERVABILITY; revoked or unauthorized sources are suppressed. Aether never trades, signs or moves funds.",),
+                "id": "reported_trading",
+                "projectionBindings": [
+                    {
+                        "projectionId": "economic360",
+                        "role": "primary",
+                        "subjectKinds": ("agent", "entity", "profile"),
+                        "sectionIds": ("reported_trading",)
+                    }
+                ],
+                "requirement": "optional"
             },
             {
                 "canonicalAuthorityRefs": ("ai_execution_facts", "canonical_conversions", "economic_facts", "payments", "revenue_adjustments"),

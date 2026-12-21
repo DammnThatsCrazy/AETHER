@@ -273,6 +273,8 @@ _OUTPUT_SECTIONS = frozenset(
         "ltv",
         "attribution_credits",
         "value_reconciliation",
+        # Economic360 trading reported for a person or agent (WO-18).
+        "reported_trading",
         "summary",
         "state",
         "financial_risk",

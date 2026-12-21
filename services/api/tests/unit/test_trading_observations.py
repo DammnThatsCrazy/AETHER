@@ -192,6 +192,40 @@ def test_intake_resolves_route_stores_once_and_projects():
     assert len(bronze) == 1 and len(_IN_MEMORY_STORES.get("event_outbox", {})) == 1
 
 
+
+def test_a_retry_finishes_a_projection_that_failed_after_storage(monkeypatch):
+    from connectors.external_account_observability import trading_service as svc
+
+    real_graph = svc._project_graph
+    calls = {"spine": 0, "graph": 0}
+
+    async def failing_graph(*args, **kwargs):
+        calls["graph"] += 1
+        return None  # the graph write failed after the observation was stored
+
+    real_spine = svc._project_spine
+
+    async def counting_spine(*args, **kwargs):
+        calls["spine"] += 1
+        return await real_spine(*args, **kwargs)
+
+    monkeypatch.setattr(svc, "_project_graph", failing_graph)
+    monkeypatch.setattr(svc, "_project_spine", counting_spine)
+    first = _run(svc.ingest_one(T, base()))
+    assert first.status == "accepted" and first.graph_mutations == 0
+    row = _IN_MEMORY_STORES["trading_observations"][first.observation_id]
+    assert row["projection"] == {"spine": True}
+
+    monkeypatch.setattr(svc, "_project_graph", real_graph)
+    retry = _run(svc.ingest_one(T, base()))
+    assert retry.status == "duplicate"
+    # Only the failed graph projection ran again; the spine was not re-sent.
+    assert calls == {"spine": 1, "graph": 1}
+    assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {
+        "spine": True, "graph": True}
+    _run(svc.ingest_one(T, base()))
+    assert calls["spine"] == 1 and len(_IN_MEMORY_STORES.get("event_outbox", {})) == 1
+
 def test_same_event_id_from_another_tenant_is_independent():
     from connectors.external_account_observability import trading_service as svc
 

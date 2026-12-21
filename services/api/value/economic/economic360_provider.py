@@ -75,6 +75,7 @@ from value.economic.revenue_adjustment_observations import (
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
     "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
+    "reported_trading",
 )
 
 # Product-frame slots are explicit routing metadata. The composer deliberately
@@ -92,8 +93,12 @@ VALUE_CONFIDENCE_SLOT_ID = "confidence"
 VALUE_EVIDENCE_TRACE_SLOT_ID = "evidence_trace"
 VALUE_RECONCILIATION_SLOT_ID = "reconciliation"
 VALUE_FINANCIAL_RISK_SLOT_ID = "financial_risk"
+VALUE_REPORTED_TRADING_SLOT_ID = "reported_trading"
 ACCOUNT_VALUE_SLOT_ID = "value"
 _MAX_CONVERSION_INVENTORY_ROWS = 500
+_REPORTED_TRADING_SUBJECTS = frozenset({"agent", "entity", "profile"})
+_REPORTED_TRADING_RESULT_KINDS = frozenset({"fill", "position", "portfolio", "performance"})
+_MAX_REPORTED_TRADING_RESULTS = 20
 _MAX_ATTRIBUTION_CONVERSIONS = 100
 _MAX_ATTRIBUTION_CREDITS_PER_RUN = 100
 _MAX_ATTRIBUTION_CREDITS_TOTAL = 500
@@ -3845,6 +3850,7 @@ class Economic360Provider:
                 attribution_credits=attribution_credits,
                 value_reconciliation=value_reconciliation,
             ),
+            await self._reported_trading_section(request),
         ]
         claims = self._build_claims(
             request,
@@ -4433,6 +4439,58 @@ class Economic360Provider:
             content={**content, "executionByAether": False,
                      "finalityNote": "reported amounts are agent claims; only rail-confirmed rows are settled"},
             warnings=[content["reason"]] if state in {"degraded", "unknown"} and content.get("reason") else None,
+        )
+
+    async def _reported_trading_section(self, request: ProjectionRequest) -> ProjectionSection:
+        """reported_trading — trading reported for a person or agent (WO-18, ADR-015).
+
+        Read from trading observations brokers, exchanges and the tenant's own bots
+        report, under the same visibility rules as the profile reads. Modes stay
+        apart (backtest, practice, paper, live, unknown): nothing is summed across
+        them and no return is computed. Amounts and results are as reported."""
+        title = "Reported trading"
+        section_id = "reported_trading"
+        if request.subject.kind not in _REPORTED_TRADING_SUBJECTS:
+            return ProjectionSection(
+                id=section_id, state="not_applicable", title=title,
+                content={"reason": "reported_trading_applies_to_person_and_agent_subjects"},
+            )
+        from identity.profile.trading import recent_activity, summarize_activity
+
+        try:
+            activity = await recent_activity(request.tenantId, request.subject.id)
+        except Exception:  # noqa: BLE001 - source failure is unknown, never empty
+            activity = {"state": "unavailable", "reason": "store_unavailable", "items": []}
+        state = {"available": "available", "empty": "empty",
+                 "suppressed": "suppressed"}.get(activity.get("state"), "unknown")
+        if state == "available" and activity.get("truncated"):
+            state = "degraded"
+        items = activity.get("items") or []
+        content: dict[str, Any] = {
+            **summarize_activity(items),
+            "shown": activity.get("shown", 0),
+            "suppressed": activity.get("suppressed", 0),
+            "truncated": bool(activity.get("truncated")),
+            "positionsAndResults": [
+                {"observationId": i["observation_id"], "kind": i["kind"], "mode": i["mode"],
+                 "observedAt": i["observed_at"], "provider": i["provider"],
+                 "instrument": i.get("instrument"), "details": i.get("details") or {}}
+                for i in items if i["kind"] in _REPORTED_TRADING_RESULT_KINDS
+            ][:_MAX_REPORTED_TRADING_RESULTS],
+            "executionByAether": False,
+            "verified": False,
+            "note": "Reported by the source; modes are kept apart and no return is computed.",
+        }
+        if state == "unknown":
+            content["reason"] = activity.get("reason") or "reported_trading_unavailable"
+        warnings = None
+        if state == "unknown":
+            warnings = [content["reason"]]
+        elif state == "degraded":
+            warnings = ["reported_trading_history_truncated"]
+        return ProjectionSection(
+            id=section_id, state=state, title=title,  # type: ignore[arg-type]
+            content=content, warnings=warnings,
         )
 
     def _findings_section(

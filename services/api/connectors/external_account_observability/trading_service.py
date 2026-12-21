@@ -11,7 +11,8 @@ For each reported observation the service:
 4. writes Bronze + an outbox event through the canonical spine (the relay
    projects ``silver_agent_execution_facts``), and the scoped graph relationships.
 
-A receipt confirms intake only. Projection is asynchronous.
+A receipt confirms intake only. A projection that fails after the observation
+is stored is finished by a retry of the same report (both are idempotent).
 """
 
 from __future__ import annotations
@@ -204,6 +205,7 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
         if existing.get("tenant_id") != tenant_id:
             return IntakeResult(status="conflict", reason="observation_conflict")
         if existing.get("digest") == obs.digest():
+            await _finish_projection(tenant_id, obs, obs_id, existing)
             return IntakeResult(status="duplicate", observation_id=obs_id,
                                 route=existing.get("route"), consistency=existing.get("consistency"))
         return IntakeResult(status="conflict", observation_id=obs_id, reason="observation_conflict")
@@ -228,10 +230,39 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
         return IntakeResult(status=status, observation_id=obs_id,
                             reason=None if status == "duplicate" else "observation_conflict")
 
-    outbox = await _project_spine(tenant_id, obs, obs_id, route)
-    graph = await _project_graph(tenant_id, obs, obs_id, route)
+    outbox, graph = await _finish_projection(tenant_id, obs, obs_id, record)
     return IntakeResult(status="accepted", observation_id=obs_id, route=route,
                         consistency=consistency, outbox_written=outbox, graph_mutations=graph)
+
+
+async def _finish_projection(tenant_id: str, obs: TradingObservation, obs_id: str,
+                             stored: dict[str, Any]) -> tuple[int, int]:
+    """Run whichever projection has not succeeded for this stored observation.
+
+    Both projections are idempotent (the spine dedups on the provider event id,
+    graph edges are keyed per relationship), so a retry of the same report
+    finishes a projection that failed after the observation was stored. Each
+    success is recorded on the observation so later retries skip it.
+    """
+    done = dict(stored.get("projection") or {})
+    if done.get("spine") and done.get("graph"):
+        return 0, 0
+    route = stored.get("route") or []
+    outbox = graph = 0
+    if not done.get("spine"):
+        written = await _project_spine(tenant_id, obs, obs_id, route)
+        if written is not None:
+            done["spine"], outbox = True, written
+    if not done.get("graph"):
+        persisted = await _project_graph(tenant_id, obs, obs_id, route)
+        if persisted is not None:
+            done["graph"], graph = True, persisted
+    try:
+        await repo().update(obs_id, {"tenant_id": tenant_id, "projection": done})
+    except Exception as exc:  # noqa: BLE001 — the next retry projects again (idempotent)
+        logger.warning("trading projection state not recorded",
+                       extra={"observation_id": obs_id, "error": type(exc).__name__})
+    return outbox, graph
 
 
 async def ingest_batch(tenant_id: str, items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -250,7 +281,7 @@ async def ingest_batch(tenant_id: str, items: list[dict[str, Any]]) -> dict[str,
     return {"results": results, "counts": counts}
 
 
-async def _project_spine(tenant_id: str, obs: TradingObservation, obs_id: str, route: list[dict[str, Any]]) -> int:
+async def _project_spine(tenant_id: str, obs: TradingObservation, obs_id: str, route: list[dict[str, Any]]) -> Optional[int]:
     from actions.agentic_observability.pipeline import ingest_observation
 
     agent_id = obs.actor.id if obs.actor.kind == "agent" else None
@@ -283,12 +314,12 @@ async def _project_spine(tenant_id: str, obs: TradingObservation, obs_id: str, r
             },
         )
         return result.outbox_written
-    except Exception as exc:  # noqa: BLE001 — stored observation stays; projection can be replayed
+    except Exception as exc:  # noqa: BLE001 — stored observation stays; a retry finishes it
         logger.warning("trading spine projection failed", extra={"observation_id": obs_id, "error": type(exc).__name__})
-        return 0
+        return None
 
 
-async def _project_graph(tenant_id: str, obs: TradingObservation, obs_id: str, route: list[dict[str, Any]]) -> int:
+async def _project_graph(tenant_id: str, obs: TradingObservation, obs_id: str, route: list[dict[str, Any]]) -> Optional[int]:
     from actions.agentic_observability.foundation import persist_mutations
     from connectors.external_account_observability.trading_graph import build_trading_mutations
 
@@ -298,7 +329,7 @@ async def _project_graph(tenant_id: str, obs: TradingObservation, obs_id: str, r
         return projection.graph_mutations_persisted
     except Exception as exc:  # noqa: BLE001
         logger.warning("trading graph projection failed", extra={"observation_id": obs_id, "error": type(exc).__name__})
-        return 0
+        return None
 
 
 def _short(exc: Exception) -> str:

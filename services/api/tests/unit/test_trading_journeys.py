@@ -113,3 +113,42 @@ def test_revoking_the_principal_consent_hides_reports_and_refuses_new_ones():
     out = _run(__import__("connectors.external_account_observability.trading_service",
                           fromlist=["ingest_batch"]).ingest_batch(T, late))
     assert out["counts"] == {"consent_denied": len(late)}
+
+
+def _value360_section(kind: str, subject_id: str):
+    from shared.intelligence_projections import ProjectionRequest, ProjectionSubject
+    from value.economic.economic360_provider import Economic360Provider
+
+    request = ProjectionRequest(projectionId="economic360", tenantId=T,
+                                subject=ProjectionSubject(kind=kind, id=subject_id))
+    return _run(Economic360Provider()._reported_trading_section(request))  # noqa: SLF001
+
+
+def test_value360_reported_trading_keeps_modes_apart_and_computes_no_return():
+    _ingest("alpaca_paper_bracket.json")
+    _ingest("hyperliquid_testnet.json")
+    person = _value360_section("entity", "user-7")
+    assert person.state == "available"
+    assert person.content["by_mode"] == {"paper": len(_journey("alpaca_paper_bracket.json"))}
+    assert person.content["verified"] is False and person.content["executionByAether"] is False
+    assert {r["kind"] for r in person.content["positionsAndResults"]} == {"fill", "position"}
+    assert all(r["mode"] == "paper" for r in person.content["positionsAndResults"])
+    # No figure is summed or turned into a return.
+    assert not any(k in person.content for k in ("pnl", "return", "total_usd", "net_return"))
+    agent = _value360_section("agent", "perp-agent")
+    assert set(agent.content["by_mode"]) == {"practice"}
+
+
+def test_value360_reported_trading_states():
+    assert _value360_section("campaign", "camp-1").state == "not_applicable"
+    assert _value360_section("entity", "nobody").state == "empty"
+
+
+def test_value360_reported_trading_is_unknown_with_the_feature_off(monkeypatch):
+    from config import settings as settings_mod
+
+    cfg = settings_mod.settings.trading_observability
+    monkeypatch.setattr(settings_mod.settings, "trading_observability", type(cfg)())
+    section = _value360_section("entity", "user-7")
+    assert section.state == "unknown"
+    assert section.content["reason"] == "feature_off"

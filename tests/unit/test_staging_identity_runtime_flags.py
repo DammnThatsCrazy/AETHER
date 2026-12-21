@@ -4,7 +4,7 @@ config/release/feature_flags/staging.yaml declares the Identity Continuity runti
 "staging ON for proof", but those flags default off in settings.py and nothing
 passed them to the ECS task. Staging therefore ran with identity resolution
 disabled (rehearsal run 43365158651). The ECS module now sets them on staging
-tasks only; this test keeps that list equal to the manifest's identity block.
+tasks only; this test keeps the manifest's identity block at the head of that list.
 """
 
 from __future__ import annotations
@@ -38,8 +38,12 @@ def _manifest_task_environment() -> list[str]:
     return list(flags["task_environment"])
 
 
-def test_task_environment_is_the_manifest_identity_block():
-    assert _manifest_task_environment() == _manifest_identity_block()
+def test_task_environment_starts_with_the_manifest_identity_block():
+    # task_environment has since grown into the list of every default-off flag
+    # staging sets (other lanes are appended after the identity block), so the
+    # identity block must lead it, in order and complete.
+    identity = _manifest_identity_block()
+    assert _manifest_task_environment()[: len(identity)] == identity
 
 
 def test_ecs_reads_the_task_environment_from_the_manifest():
