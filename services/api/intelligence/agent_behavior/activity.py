@@ -73,7 +73,8 @@ def agent_journey(facts: Iterable[AgentFact], root_agent: str, *,
               "status": f.status or f.outcome, "tool": f.tool_name, "decision": f.decision_ref}
              for i, f in enumerate(mine)]
     root_journeys = {f.attr("journeyId", "journey_id") for f in mine if f.agent_ref == root_agent} - {None}
-    matched = [h for h in handoffs if h.get("journey_id") in root_journeys]
+    matched = [h for h in handoffs if h.get("journey_id") in root_journeys
+               and h.get("link_basis") == "explicit_handoff"]
     if matched:
         join = c.observed({"journey_id": matched[0]["journey_id"], "link_basis": matched[0].get("link_basis")},
                           [f.event_id for f in mine if f.attr("journeyId", "journey_id") == matched[0]["journey_id"]][:5])

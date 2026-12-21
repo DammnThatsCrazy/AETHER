@@ -1131,6 +1131,11 @@ def create_app() -> FastAPI:
             "Intelligence Graph: Agent layer disabled (set IG_AGENT_LAYER=true to enable)"
         )
 
+    # Workstream E runtime reads. Read-only and safe to mount always: each
+    # source that is switched off is reported as unavailable, never guessed.
+    from actions.agent.execution_explain_routes import router as runtime_reads_router
+    app.include_router(runtime_reads_router)  # /v1/executions/{id}/explain, /v1/devices
+
     if ig.enable_commerce_layer:
         from value.commerce.routes import router as commerce_router
         app.include_router(commerce_router)

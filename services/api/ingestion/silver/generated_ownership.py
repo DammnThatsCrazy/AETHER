@@ -21,6 +21,7 @@ PROJECTOR_ORDER: tuple[str, ...] = (
     "ServerOperationProjector",
     "AgentExecutionProjector",
     "AIInvocationProjector",
+    "AIClientObservationProjector",
     "Web3TransactionProjector",
     "X402FlowProjector",
     "StablecoinProjector",
@@ -51,6 +52,7 @@ PROJECTOR_TABLES: dict[str, str] = {
     "ServerOperationProjector": "silver_server_operation_facts",
     "AgentExecutionProjector": "silver_agent_execution_facts",
     "AIInvocationProjector": "ai_execution_facts",
+    "AIClientObservationProjector": "ai_client_observations",
     "Web3TransactionProjector": "silver_web3_transaction_facts",
     "X402FlowProjector": "silver_x402_flow_facts",
     "StablecoinProjector": "silver_stablecoin_facts",
@@ -81,6 +83,7 @@ PROJECTOR_ACTIVITY_ROLES: dict[str, str] = {
     "ServerOperationProjector": "no_activity",
     "AgentExecutionProjector": "fact_emitter",
     "AIInvocationProjector": "no_activity",
+    "AIClientObservationProjector": "no_activity",
     "Web3TransactionProjector": "fact_emitter",
     "X402FlowProjector": "fact_emitter",
     "StablecoinProjector": "no_activity",
@@ -111,6 +114,7 @@ PROJECTOR_EVENT_FAMILIES: dict[str, tuple[str, ...]] = {
     "ServerOperationProjector": ("server",),
     "AgentExecutionProjector": ("agent",),
     "AIInvocationProjector": ("agent",),
+    "AIClientObservationProjector": ("agent",),
     "Web3TransactionProjector": ("wallet", "web3_lc"),
     "X402FlowProjector": (),
     "StablecoinProjector": ("stablecoin",),
@@ -401,6 +405,9 @@ PROJECTOR_EVENT_TYPES: dict[str, tuple[str, ...]] = {
     ),
     "AIInvocationProjector": (
         "ai_invocation_observed",
+    ),
+    "AIClientObservationProjector": (
+        "ai_invocation_client_observed",
     ),
     "Web3TransactionProjector": (
         "allowance_changed_observed",

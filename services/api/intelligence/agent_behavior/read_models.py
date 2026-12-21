@@ -14,14 +14,15 @@ from typing import Any, Callable, Iterable, Optional
 
 from intelligence.agent_behavior import contracts as c
 from intelligence.agent_behavior.activity import agent_journey
-from intelligence.agent_behavior.decisions import project_decisions
+from intelligence.agent_behavior.decisions import decision_groups, project_decisions
 from intelligence.agent_behavior.dynamics import (
     counterfactual_without_constraint, decision_attribution, influence_graph,
 )
 from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.model import build_behavior_model
 from intelligence.agent_behavior.responsibility import decompose
-from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS
+from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_EVENTS, EXECUTION_EVENTS
+from intelligence.agent_behavior.work_scope import WorkLinks
 
 READ_MODEL_VERSION = "1"
 
@@ -57,27 +58,30 @@ def _instant(value: str) -> Any:
     return coerce_utc_lenient(value) or MIN_INSTANT
 
 
-def _approval_timeline(facts: Iterable[AgentFact]) -> dict[str, list[tuple[Any, str, str]]]:
-    """``authorization_ref -> [(instant, event_id, status)]`` in time order."""
-    timeline: dict[str, list[tuple[Any, str, str]]] = {}
+def _approval_timeline(facts: Iterable[AgentFact]) -> dict[str, list[tuple[Any, str, str, AgentFact]]]:
+    """``authorization_ref -> [(instant, event_id, status, fact)]`` in time order."""
+    timeline: dict[str, list[tuple[Any, str, str, AgentFact]]] = {}
     for f in facts:
         status = _AUTHORIZATION_STATUS.get(f.event_type)
         if status and f.authorization_ref:
-            timeline.setdefault(f.authorization_ref, []).append((_instant(f.occurred_at), f.event_id, status))
+            timeline.setdefault(f.authorization_ref, []).append((_instant(f.occurred_at), f.event_id, status, f))
     for entries in timeline.values():
-        entries.sort()
+        entries.sort(key=lambda e: e[:3])
     return timeline
 
 
-def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str, str]]]) -> Optional[str]:
+def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str, str, AgentFact]]],
+                          facts: Iterable[AgentFact] = (), *, links: Optional[WorkLinks] = None) -> Optional[str]:
     """The action's authorization reference only when that authorization's latest
     status at the action's time is ``granted``. The same id is used for requested,
-    granted and denied, so the reference alone is not evidence of approval."""
+    granted and denied, so the reference alone is not evidence of approval. An
+    approval recorded for another run's reuse of the id approves nothing here."""
     ref = f.authorization_ref
     if not ref:
         return None
+    links = links or WorkLinks(facts)
     at = _instant(f.occurred_at)
-    at_or_before = [e for e in timeline.get(ref, []) if e[0] <= at]
+    at_or_before = [e for e in timeline.get(ref, []) if e[0] <= at and links.same_work(e[3], f)]
     return ref if at_or_before and at_or_before[-1][2] == "granted" else None
 
 
@@ -182,7 +186,8 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
     actions = [f for f in mine if f.amount is not None and (
         f.event_type.startswith("agent_transaction_") or f.event_type.startswith("agent_execution_"))]
     approvals = _approval_timeline(facts)
-    observed = [_observed_action(f, _granted_approval_ref(f, approvals)) for f in actions]
+    links = WorkLinks(facts)
+    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links)) for f in actions]
     checks = [check_action(a, grants, _prior_spends(actions, observed, i)).to_dict() | {"event_id": a.event_id}
               for i, a in enumerate(observed)]
     value = attribute(
@@ -240,6 +245,7 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
     governance = _governance(facts, agent_ref, model, list(grants), queued_reviews)
     decisions = [d for d in project_decisions([f for f in facts if f.agent_ref == agent_ref])["decisions"]
                  if d["decision_actor"].get("value") == agent_ref]
+    overrides = human_overrides(facts)
     partial = "partial" if truncated else "available"
     have = bool(model["evidence"]["facts"])
     return {
@@ -261,7 +267,10 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
                 "decision_id": d["decision_id"], "status": d["status"],
                 "disposition": d["disposition"]["disposition"],
                 "objective": d["objective"].get("value"), "opened_at": d["opened_at"],
-                "missing": d["missing"], "evidence": list(d["evidence"])[:25],
+                "missing": d["missing"], "evidence": list(d["evidence"])[:25], "scope": d["scope"],
+                # What a person changed on this decision, and whether a result of
+                # the same work is on record. An unlinked result stays open.
+                "overrides": [o for o in overrides if o["event_id"] in set(d["evidence"])],
             } for d in decisions], None if decisions else "no decisions reconstructed"),
             "journey": _section(partial if have else "unavailable",
                                 agent_journey(facts, agent_ref, handoffs=handoffs) if have else None),
@@ -279,16 +288,26 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
 
 
 def decision_detail(facts: list[AgentFact], decision_id: str, *,
-                    grants: Iterable[dict[str, Any]] = ()) -> Optional[dict[str, Any]]:
-    decisions = {d["decision_id"]: d for d in project_decisions(facts)["decisions"]}
-    env = decisions.get(decision_id)
-    if env is None:
+                    grants: Iterable[dict[str, Any]] = (), agent_ref: Optional[str] = None,
+                    run_id: Optional[str] = None, deployment_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """One decision with its attribution. A decision id reused by several runs is
+    ``ambiguous`` until the caller names the run; evidence is never merged."""
+    found = [d for d in project_decisions(facts)["decisions"] if d["decision_id"] == decision_id
+             and (agent_ref is None or d["decision_actor"].get("value") == agent_ref)
+             and (run_id is None or d["scope"]["run_id"] == run_id)
+             and (deployment_id is None or d["scope"]["deployment_id"] == deployment_id)]
+    if not found:
         return None
+    if len(found) > 1:
+        return {"state": "ambiguous", "reason": "decision_id_reused_across_runs", "decision_id": decision_id,
+                "envelope": None, "candidates": [{**d["scope"], "opened_at": d["opened_at"]} for d in found]}
+    env = found[0]
     actor = env["decision_actor"].get("value")
     model = build_behavior_model(facts, actor) if actor else None
     action_fact = next((f for f in reversed(facts) if f.event_id in set(env["evidence"])
                         and (f.amount is not None or f.event_type == "agent_action_selected")), None)
     return {
+        "state": "available",
         "envelope": env,
         "attribution": decision_attribution(env, facts),
         "responsibility": decompose(action_fact, facts, grants=grants) if action_fact else None,
@@ -298,18 +317,94 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
 
 # --- Profile360 human-agent reconciliation (WO-113) -----------------------------------
 
+_ACT_EVENTS = EXECUTION_EVENTS | (ECONOMIC_EVENTS - {"agent_quote_received", "agent_price_evaluated"})
+
+
+def _distinct_acts(facts: list[AgentFact], links: WorkLinks) -> int:
+    """Acts, not reports of them: phases sharing an action id are one act, and a
+    selection is the same act as the execution its decision led to."""
+    acts = [f for f in facts if f.event_type in _ACT_EVENTS or f.event_type == "agent_action_selected"]
+    by_action: dict[str, list[AgentFact]] = defaultdict(list)
+    for f in acts:
+        if f.action_ref:
+            by_action[f.action_ref].append(f)
+    count = sum(len(links.split(group)) for group in by_action.values())
+    rest = [f for f in acts if not f.action_ref]
+    by_decision: dict[str, list[AgentFact]] = defaultdict(list)
+    for f in rest:
+        if f.decision_ref:
+            by_decision[f.decision_ref].append(f)
+    for ref, group in by_decision.items():
+        numbered = [f for f in acts if f.action_ref and f.decision_ref == ref]
+        count += sum(1 for part in links.split(group)
+                     if not any(links.same_work(f, n) for f in part for n in numbered))
+    return count + sum(1 for f in rest if not f.decision_ref)
+
+
+def work_under_grants(human_entity_id: str, facts: list[AgentFact], grants: Iterable[dict[str, Any]],
+                      links: Optional[WorkLinks] = None) -> list[AgentFact]:
+    """Facts recorded under one of this person's grants, active when they happened.
+
+    A fact that cites the grant is attributed directly. Others are attributed
+    only through the same decision, action or task, and never when the fact, or
+    anything else in that work, names another person or another grant.
+    """
+    from actions.delegation.authority_boundary import grant_active_at
+
+    links = links or WorkLinks(facts)
+    mine = {str(g.get("delegation_id") or g.get("id")): g for g in grants
+            if g.get("grantor_entity_id") == human_entity_id and (g.get("delegation_id") or g.get("id"))}
+
+    def cites(f: AgentFact) -> bool:
+        grant = mine.get(f.delegation_id or "")
+        return bool(grant) and grant.get("grantee_entity_id") == f.agent_ref \
+            and grant_active_at(grant, f.occurred_at) is True
+
+    def someone_elses(f: AgentFact) -> bool:
+        return (f.delegation_id or None) is not None or f.principal_id not in (None, human_entity_id)
+
+    kept = {id(f) for f in facts if cites(f)}
+    works: list[list[AgentFact]] = []
+    for name in ("decision_ref", "action_ref", "task_ref"):
+        shared: dict[str, list[AgentFact]] = defaultdict(list)
+        for f in facts:
+            if getattr(f, name):
+                shared[getattr(f, name)].append(f)
+        works.extend(group for same in shared.values() for group in links.split(same))
+    works = [w for w in works if not any(id(f) not in kept and someone_elses(f) for f in w)]
+    grew = bool(kept)
+    while grew:
+        grew = False
+        for work in works:
+            missing = [id(f) for f in work if id(f) not in kept]
+            if missing and len(missing) < len(work):
+                kept.update(missing)
+                grew = True
+    return [f for f in facts if id(f) in kept]
+
+
 def profile360_agents(human_entity_id: str, facts: list[AgentFact],
                       grants: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    """Agents acting for a person, without merging identities.
+    """Agents acting for a person, and the work each did under that person's grants.
 
-    An agent is linked only by a recorded grant from this person or a declared
-    beneficiary on the agent's own facts."""
+    The roster and the work are separate questions. An agent is on the roster
+    by a recorded grant or a declared beneficiary; that alone claims none of its
+    work, because the same agent can also work for someone else. Every number
+    counts only facts :func:`work_under_grants` ties to this person.
+    A revoked grant lists nobody; it still attributes earlier work of an agent
+    that another active grant (or declaration) keeps on the roster.
+    """
+    grants = list(grants)
     granted = sorted({g["grantee_entity_id"] for g in grants
-                      if g.get("grantor_entity_id") == human_entity_id and g.get("grantee_entity_id")})
-    declared = sorted({f.agent_ref for f in facts if f.principal_id == human_entity_id and f.agent_ref})
+                      if g.get("grantor_entity_id") == human_entity_id and g.get("grantee_entity_id")
+                      and not g.get("revoked_at")})
+    named = [f for f in facts if f.principal_id == human_entity_id and f.agent_ref]
+    roster = sorted(set(granted) | {f.agent_ref for f in named})
+    links = WorkLinks(facts)
+    work = work_under_grants(human_entity_id, facts, grants, links)
     agents = []
-    for ref in sorted(set(granted) | set(declared)):
-        model = build_behavior_model(facts, ref)
+    for ref in roster:
+        model = build_behavior_model(work, ref)
         agents.append({
             "agent_ref": ref,
             "link_basis": "recorded_grant" if ref in granted else "declared_beneficiary",
@@ -321,9 +416,12 @@ def profile360_agents(human_entity_id: str, facts: list[AgentFact],
         "human_entity_id": human_entity_id,
         "agents": agents,
         "identity_merge": "not_performed",
-        "agent_mediated_actions": sum(1 for f in facts if f.agent_ref in {a["agent_ref"] for a in agents}),
+        "agent_mediated_actions": _distinct_acts([f for f in work if f.agent_ref in set(roster)], links),
+        "agent_mediated_actions_basis": "applicable_grant",
+        # The agent's own claim about who an act was for; never proof of a grant.
+        "declared_beneficiary_actions": _distinct_acts(named, links),
         "human_direct_actions_observed": human_direct,
-        "coupling": human_agent_coupling(human_entity_id, facts, [a["agent_ref"] for a in agents]),
+        "coupling": human_agent_coupling(human_entity_id, work, roster),
     }
 
 
@@ -341,44 +439,108 @@ def communications(facts: Iterable[AgentFact], agent_ref: str) -> dict[str, Any]
             "content": "not_stored", "evidence": [f.event_id for f in msgs][:25]}
 
 
+def _result_of(f: AgentFact) -> Optional[str]:
+    if f.event_type == "agent_human_override_observed":
+        return None
+    return f.outcome or (f.event_type if f.event_type.endswith(("_succeeded", "_failed")) else None)
+
+
+# Agents name results in their own words; these are the ones whose meaning is plain.
+# Any other word stands for itself, so it agrees only with the same word.
+_RESULT_WORDS = {
+    **dict.fromkeys(("success", "successful", "succeeded", "ok", "completed", "complete", "done", "passed",
+                     "settled", "approved", "allowed"), "success"),
+    **dict.fromkeys(("failure", "failed", "fail", "error", "errored", "denied", "rejected", "declined", "blocked",
+                     "aborted", "cancelled", "canceled", "timeout", "timed_out"), "failure"),
+    **dict.fromkeys(("pending", "in_progress", "started", "queued"), "pending"),
+}
+
+
+def _result_meaning(f: AgentFact) -> str:
+    """``success``, ``failure``, ``pending``, or the reported word itself."""
+    word = "_".join((f.outcome or "").strip().lower().replace("-", " ").split())
+    if word in _RESULT_WORDS:
+        return _RESULT_WORDS[word]
+    if word.endswith("_failed") or f.event_type.endswith("_failed"):
+        return "failure"
+    if f.event_type.endswith("_succeeded"):
+        return "success"
+    return "pending" if word.startswith("pending_") else word
+
+
+_OVERRIDE_REFS = ("action_ref", "decision_ref", "task_ref", "run_id")
+
+
+def _same_target(override: AgentFact, result: AgentFact) -> bool:
+    """The result names the override's most specific reference, and contradicts none of the others.
+
+    One decision can hold several actions, so a result that names no action does
+    not answer an override of one."""
+    name = next((n for n in _OVERRIDE_REFS if getattr(override, n)), None)
+    return name is not None and getattr(result, name) == getattr(override, name) and not any(
+        getattr(override, n) and getattr(result, n) and getattr(override, n) != getattr(result, n)
+        for n in _OVERRIDE_REFS[:2])
+
+
+def _override_outcome(override: AgentFact, facts: list[AgentFact], links: WorkLinks) -> dict[str, Any]:
+    """The result recorded for the overridden work itself.
+
+    Matched on the most specific reference the override reports, inside its own
+    work. Nothing matching, or only results still pending, leaves it ``open``;
+    results that disagree in meaning, or that belong to several pieces of work,
+    are ``ambiguous``. Being next in time is never a match."""
+    at = _instant(override.occurred_at)
+    after = sorted((
+        g for g in facts if g is not override and _same_target(override, g) and _result_of(g)
+        and _result_meaning(g) != "pending" and _instant(g.occurred_at) > at
+        and links.same_work(override, g)), key=fact_order)
+    evidence = [g.event_id for g in after]
+    if not after:
+        return {"outcome_state": "open", "outcome_after": None, "outcome_evidence": []}
+    if len({_result_meaning(g) for g in after}) > 1 or len(links.split(after)) > 1:
+        return {"outcome_state": "ambiguous", "outcome_after": None, "outcome_evidence": evidence[:25]}
+    return {"outcome_state": "linked", "outcome_after": _result_of(after[0]), "outcome_evidence": evidence[:1]}
+
+
 def human_overrides(facts: Iterable[AgentFact]) -> list[dict[str, Any]]:
     facts = list(facts)
-    out = []
-    for f in facts:
-        if not (f.event_type == "agent_human_override_observed" or f.human_override):
-            continue
-        after = next((g for g in facts if g.agent_ref == f.agent_ref and g.occurred_at > f.occurred_at
-                      and (g.outcome or g.event_type.endswith(("_succeeded", "_failed")))), None)
-        out.append({
-            "event_id": f.event_id, "agent_ref": f.agent_ref, "decision": f.decision_ref,
-            "overridden_by": c.declared(f.attr("overriddenBy", "overridden_by"), [f.event_id]).to_dict()
-            if f.attr("overriddenBy", "overridden_by") else c.unknown("overriding human not reported").to_dict(),
-            "override_kind": f.attr("overrideKind", "override_kind") or "unspecified",
-            "outcome_after": (after.outcome or after.event_type) if after else None,
-            "outcome_evidence": [after.event_id] if after else [],
-        })
-    return out
+    links = WorkLinks(facts)
+    return [{
+        "event_id": f.event_id, "agent_ref": f.agent_ref, "decision": f.decision_ref,
+        "overridden_by": c.declared(f.attr("overriddenBy", "overridden_by"), [f.event_id]).to_dict()
+        if f.attr("overriddenBy", "overridden_by") else c.unknown("overriding human not reported").to_dict(),
+        "override_kind": f.attr("overrideKind", "override_kind") or "unspecified",
+        **_override_outcome(f, facts, links),
+    } for f in facts if f.event_type == "agent_human_override_observed" or f.human_override]
 
 
 def human_agent_coupling(human_entity_id: str, facts: Iterable[AgentFact], agents: Iterable[str]) -> dict[str, Any]:
     agents = set(agents)
     facts = [f for f in facts if f.agent_ref in agents]
-    requested = {f.authorization_ref or f.decision_ref: f for f in facts
-                 if f.event_type == "agent_authorization_requested" and (f.authorization_ref or f.decision_ref)}
-    latencies = []
+    links = WorkLinks(facts)
+    asks: dict[str, list[AgentFact]] = defaultdict(list)
     for f in facts:
         key = f.authorization_ref or f.decision_ref
-        if f.event_type in {"agent_authorization_granted", "agent_authorization_denied"} and key in requested:
-            a, b = _ts(requested[key].occurred_at), _ts(f.occurred_at)
+        if f.event_type == "agent_authorization_requested" and key:
+            asks[key].append(f)
+    requests = [(key, part) for key, group in asks.items() for part in links.split(group)]
+    latencies = []
+    for f in facts:
+        if f.event_type not in {"agent_authorization_granted", "agent_authorization_denied"}:
+            continue
+        key = f.authorization_ref or f.decision_ref
+        matched = [part for ref, part in requests if ref == key and any(links.same_work(ask, f) for ask in part)]
+        if len(matched) == 1:
+            a, b = _ts(matched[0][-1].occurred_at), _ts(f.occurred_at)
             if a and b:
                 latencies.append((b - a).total_seconds())
     escalations = sum(1 for f in facts if f.event_type == "agent_escalated_to_human")
     overrides = len(human_overrides(facts))
-    decisions = len({f.decision_ref for f in facts if f.decision_ref})
+    decisions = len(decision_groups([f for f in facts if f.decision_ref]))
     return {
         "human_entity_id": human_entity_id,
         "agents": sorted(agents),
-        "approval_requests": len(requested),
+        "approval_requests": len(requests),
         "approval_latency_seconds_median": sorted(latencies)[len(latencies) // 2] if latencies else None,
         "escalations": escalations,
         "overrides": overrides,

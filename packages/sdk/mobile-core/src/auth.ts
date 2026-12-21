@@ -49,17 +49,50 @@ const DEFAULT_TOKEN_KEY = 'aether.access_token';
  * ever passing through logs or in-memory globals.
  */
 export class SecureStoreAuthProvider implements AuthProvider {
-  constructor(private readonly store: SecureStore, private readonly key: string = DEFAULT_TOKEN_KEY) {}
+  private epoch = 0;
+
+  /**
+   * `beforeNewSession` runs before a new session's token is stored, so the app can
+   * forget the previous person. If it fails, the new token is not stored.
+   */
+  constructor(
+    private readonly store: SecureStore,
+    private readonly key: string = DEFAULT_TOKEN_KEY,
+    private readonly beforeNewSession?: () => Promise<void>,
+  ) {}
+
+  /** Changes whenever the session does, so a slow read can tell whose session it began in. */
+  get sessionEpoch(): number {
+    return this.epoch;
+  }
 
   getAccessToken(): Promise<string | null> {
     return this.store.get(this.key);
   }
 
-  async setAccessToken(token: string): Promise<void> {
-    await this.store.set(this.key, token);
+  /** Store a token. Pass `sameSession` only when refreshing the current person's own token. */
+  async setAccessToken(token: string, opts: { sameSession?: boolean } = {}): Promise<void> {
+    if (opts.sameSession) {
+      await this.store.set(this.key, token);
+      return;
+    }
+    await this.changeSession(async () => {
+      await this.beforeNewSession?.();
+      await this.store.set(this.key, token);
+    });
   }
 
   async clear(): Promise<void> {
-    await this.store.delete(this.key);
+    await this.changeSession(() => this.store.delete(this.key));
+  }
+
+  /** Counted before and after: a read that starts midway may still carry the old token. */
+  private async changeSession(change: () => Promise<void>): Promise<void> {
+    this.epoch += 1;
+    try {
+      await change();
+    } finally {
+      this.epoch += 1;
+    }
   }
 }

@@ -117,6 +117,7 @@ export const EVENT_CONSENT_PURPOSE: Readonly<Record<string, string>> = {
   "agentic_account_connected_observed": "agent",
   "agentic_account_disconnected_observed": "agent",
   "agentic_account_observed": "agent",
+  "ai_invocation_client_observed": "agent",
   "ai_invocation_observed": "agent",
   "alias_link_confirmed": "analytics",
   "alias_link_requested": "analytics",

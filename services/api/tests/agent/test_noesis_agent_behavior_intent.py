@@ -174,7 +174,7 @@ async def test_dispatch_reads_the_same_model_as_the_http_route(service, registry
     assert {s.resource_type for s in response.evidence.sources} == set(agent_behavior_adapter.SOURCES)
 
     request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(
-        tenant_id=T, user_id="u", site_ids=[], require_permission=lambda _: None)))
+        tenant_id=T, user_id="u", site_ids=[], require_permission=lambda _: None, has_permission=lambda _: True)))
     route = (await agent_routes.agent_behavior_read_model(AGENT, request))["data"]
     assert model["sections"]["behavior"] == route["sections"]["behavior"]
     assert model["sections"]["decisions"] == route["sections"]["decisions"]

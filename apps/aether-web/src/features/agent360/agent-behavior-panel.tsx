@@ -22,6 +22,16 @@ function rate(value: unknown): string {
   return `${Math.round(Number(env.value) * 100)}%${interval}`;
 }
 
+const words = (value: unknown) => String(value).replace(/_/g, ' ');
+
+/** One sentence for a human change to a decision: what is linked, open or in conflict. */
+function overrideSentence(override: ValueRecord): string {
+  const kind = override.override_kind && override.override_kind !== 'unspecified' ? ` (${words(override.override_kind)})` : '';
+  const outcome = override.outcome_state === 'linked' ? `Outcome: ${words(override.outcome_after)}.`
+    : override.outcome_state === 'ambiguous' ? 'Reported outcomes disagree.' : 'Outcome unconfirmed.';
+  return `A person changed this decision${kind}. ${outcome}`;
+}
+
 const STATE_VARIANT = { available: 'success', partial: 'warning', unavailable: 'default' } as const;
 
 /** Agent360 behavior: what the agent usually does, the evidence, and what Aether cannot see. */
@@ -52,7 +62,10 @@ export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
         </p>
         {query.isLoading && !model && <LoadingState lines={4} />}
         {query.error && <ErrorState title="Behavior unavailable" message={query.error} onRetry={query.refetch} />}
-        {model && !sections && (
+        {model && !sections && model.source_status === 'ambiguous_runtime_binding' && (
+          <EmptyState title="Several runtimes report as this agent" description="Their behavior is not merged or guessed. Open one runtime reference to see its behavior." />
+        )}
+        {model && !sections && model.source_status !== 'ambiguous_runtime_binding' && (
           <EmptyState title="Behavior could not be read" description="The behavior source was unavailable for this request." />
         )}
         {sections && state === 'unavailable' && (
@@ -82,10 +95,19 @@ export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
               {decisions.length ? (
                 <ul className="divide-y divide-border-default text-xs">
                   {decisions.slice(0, 10).map(decision => (
-                    <li className="grid gap-1 py-1 sm:grid-cols-3" key={String(decision.decision_id)}>
-                      <span className="font-mono">{String(decision.decision_id)}</span>
+                    // Runs can reuse a local decision id; its first event is unique.
+                    <li className="grid gap-1 py-1 sm:grid-cols-3" key={Array.isArray(decision.evidence) ? String(decision.evidence[0]) : String(decision.decision_id)}>
+                      <span className="font-mono">
+                        <span>{String(decision.decision_id)}</span>
+                        {decisions.some(other => other !== decision && other.decision_id === decision.decision_id) && (
+                          <span className="block text-text-secondary">{String(asRecord(decision.scope).run_id ?? 'run not reported')}</span>
+                        )}
+                      </span>
                       <span>{String(decision.disposition)}</span>
                       <span className="text-text-secondary">{String(decision.status)}</span>
+                      {asList(decision.overrides).map(override => (
+                        <p className="sm:col-span-3" key={String(override.event_id)}>{overrideSentence(override)}</p>
+                      ))}
                     </li>
                   ))}
                 </ul>

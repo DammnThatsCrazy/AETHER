@@ -14,18 +14,22 @@ import { theme } from '@aether/mobile-ui';
 
 import { TabBar } from './components/TabBar';
 import { navigate } from './navigator';
-import type { AppTab } from './routes';
+import type { AppTab, PushedRoute } from './routes';
 import AccountScreen from './screens/AccountScreen';
 import AlertsScreen from './screens/AlertsScreen';
 import CopilotScreen from './screens/CopilotScreen';
+import DevicesScreen from './screens/DevicesScreen';
+import ExecutionExplainScreen from './screens/ExecutionExplainScreen';
 import ExploreScreen from './screens/ExploreScreen';
 import TodayScreen from './screens/TodayScreen';
 
 export default function App(): React.JSX.Element {
   const [tab, setTab] = useState<AppTab>('Today');
+  const [pushed, setPushed] = useState<PushedRoute | null>(null);
 
   const selectTab = (next: AppTab): void => {
     setTab(next);
+    setPushed(null);
     // Keep the typed navigator in sync — root tabs are pushed routes, so deep-link
     // / goBack semantics stay coherent with the registry in `packages/ui/mobile`.
     navigate(next);
@@ -34,11 +38,15 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.body}>
-        {tab === 'Today' && <TodayScreen />}
-        {tab === 'Copilot' && <CopilotScreen />}
-        {tab === 'Explore' && <ExploreScreen />}
-        {tab === 'Alerts' && <AlertsScreen />}
-        {tab === 'Account' && <AccountScreen />}
+        {pushed?.name === 'Devices' && <DevicesScreen />}
+        {pushed?.name === 'ExecutionExplain' && <ExecutionExplainScreen actionId={pushed.actionId} run={pushed.run} />}
+        {pushed === null && tab === 'Today' && <TodayScreen />}
+        {pushed === null && tab === 'Copilot' && <CopilotScreen />}
+        {pushed === null && tab === 'Explore' && <ExploreScreen />}
+        {pushed === null && tab === 'Alerts' && <AlertsScreen />}
+        {pushed === null && tab === 'Account' && (
+          <AccountScreen onOpenDevices={() => setPushed({ name: 'Devices' })} />
+        )}
       </View>
       <TabBar active={tab} onSelect={selectTab} />
     </SafeAreaView>

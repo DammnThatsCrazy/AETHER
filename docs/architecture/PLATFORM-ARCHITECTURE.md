@@ -84,10 +84,10 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:d1f3b5a04828f7b4c51ca941be0fa51aeecfaa95089856d3e1d477762681c139"
-  "scripts/generate_feature_surface_manifest.py": "sha256:947b46417eba43a8977cc931a39453ce7dd32f229a21633dad6eec6cf052c8dc"
-  "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
+  "packages/shared/": "sha256:024de0693b3f9eb607f1ddd785143e0a1040cb414d5368cdd4f4d91e0b542dc5"
+  "scripts/generate_feature_surface_manifest.py": "sha256:3d432c4e3494719432ddd20cf8baca78738d9c3d19b2df3dc13d93feb81880e3"
+  "services/api/actions/agent/agent360_provider.py": "sha256:348e91e88994c45718d635f33c0884d567d52e5d0dfc316f3c4d0e7c54db2dd3"
+  "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -114,8 +114,8 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:276268e8b10b50085ea97554bd18bfa0002f4a28397183fcc768f9b24d3a3c90"
-  "services/api/middleware/middleware.py": "sha256:57f869e48b10078798febadae48c8e537548a50cdbb3c316683ccb4364b1d5a8"
+  "services/api/main.py": "sha256:b663a9451071ce3c4716cafcc133bbaf2a4c96265e9f081e5f5514f8bbb894ec"
+  "services/api/middleware/middleware.py": "sha256:1b46f249de98447a7ebde874dff96e84559bd00ec68e0897922274904ba40b2f"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
@@ -187,6 +187,13 @@ surfaces creates another graph writer, identity resolver, or action authority.
 The Access Kit can also create and read back a bounded continuation through
 the existing principal-scoped continuation API when that feature is enabled;
 this records context for later resolution, not a graph write or external action.
+Two runtime reads (Workstream E) join existing records without writing:
+`GET /v1/executions/{id}/explain?run=` grades one action's model-call attempts,
+roles, grant and cost field by field, and `GET /v1/devices` lists the caller's
+own installations with exact-ID evidence. Client apps' own model-call reports
+(`ai_invocation_client_observed`) are kept apart as declared evidence and never
+become server facts; when both describe one call, the client's account stays
+beside the server's.
 Batch responses can return the real consent, usage, and audit references that
 their owning authorities persisted. SDK batch payloads share a minimum
 cross-platform wire vector, while the optional Envelope-B field remains behind
@@ -1003,7 +1010,9 @@ route parity: `not_applicable` when the external agent registry is off,
 `suppressed` without a server-derived `agent_behavior` read authorization for
 the same tenant, subject and projection, and `degraded` when the behavior source
 is unavailable or capped. Agent refs stay source-reported. A canonical Agent
-subject reads behavior under the one runtime ref its tenant admin bound to it
+subject reads behavior under the one runtime ref its tenant admin bound to it,
+limited to the deployments those bindings name and judged against grants made
+to either id
 (several bound refs, or a ref that is also bound to another canonical Agent,
 are `unknown`, never a pick), and each served section cites
 its Silver fact IDs as evidence. The behavior risk pass applies the same
@@ -1013,7 +1022,8 @@ Experience 360 frame runtime issues that authorization only when
 the caller holds `agent:manage`. On Agent 360 it is tied to the optional
 `agent_behavior` slot. On Profile 360 it is tied to the `agent_delegations` slot
 for a person, whose section then lists the agents acting for that person
-(recorded grant or declared beneficiary, never an identity merge). Under the
+(recorded grant or declared beneficiary, never an identity merge) and counts
+only the work done under that person's own grants. Under the
 same authorization, both surfaces carry the shared WO-13 agent timeline as
 their own `agent_timeline` section, whose state is the timeline's state.
 Profile 360 shows it for the person across their agents, bound to the
@@ -1574,6 +1584,10 @@ Tenant Mirror surface until an equivalent resolver and parity proof exist.
 The `/settings/agents` page (connect the tenant's own AI agents from the
 generated agent catalog) is exempt as tenant self-configuration; operator review
 of agent access goes through the Agent Interface and the audit ledger.
+The `/executions/:actionId` execution-explain page is exempt for the same
+reason as Agent 360: it assembles execution, model-call, client-report,
+installation, agent-config and delegation records that are not projected into
+the tenant graph, so no tenant-mirror reader exists for it.
 The pre-authentication `/signin` entry and the `/derivatives/oauth/return`
 redirect landing (it completes the tenant's own venue link and renders no tenant
 data) are exempt, and so is `/derivatives/propagation`: its runs live in the

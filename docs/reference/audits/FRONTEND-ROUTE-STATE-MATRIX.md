@@ -36,6 +36,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
 | `/noesis` | Noesis conversations and answers | no | I | A | A | A | I | `noesis-page.test.tsx`, `noesis-workspace.test.tsx` |
 | `/agents/:agentId` | Agent 360 profile and evidence-linked operations | no | I | — | I | — | — | gap |
+| `/executions/:actionId` | `/v1/executions/{id}/explain` (Workstream E) | no | A | A | A | A | — | `execution-explain-page.test.tsx` |
 | `/settings` | tenant profile, notifications, keys | yes | A | A | A | A | I | route-state family and `settings-shell.test.tsx` |
 | `/settings/notifications` | notification preferences | yes | I | A | A | — | I | parameterized route-state family |
 | `/settings/data-exchange` | data-exchange settings, capabilities, artifact history | no | I | A | A | A | A | `data-exchange-section.test.tsx`, `data-exchange.spec.ts` |
@@ -204,15 +205,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 175 data-bearing route patterns above: 84 Aether and
+The denominator is the 176 data-bearing route patterns above: 85 Aether and
 91 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 37 / 175 (21.1%) | tracked for every route |
-| Empty-state assertions | 158 / 175 (90.3%) | at least 90% overall |
-| Error/unavailable assertions | 139 / 175 (79.4%) | 100% of critical routes |
-| Populated-state assertions | 71 / 175 (40.6%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 176 (21.6%) | tracked for every route |
+| Empty-state assertions | 159 / 176 (90.3%) | at least 90% overall |
+| Error/unavailable assertions | 140 / 176 (79.5%) | 100% of critical routes |
+| Populated-state assertions | 72 / 176 (40.9%) | tracked for every route |
 | Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

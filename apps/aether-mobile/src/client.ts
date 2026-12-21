@@ -11,6 +11,7 @@ import * as SecureStore from 'expo-secure-store';
 import {
   AetherMobileClient,
   SecureStoreAuthProvider,
+  forgetDevice,
   type CryptoProvider,
   type FetchLike,
   type MobileConfig,
@@ -30,7 +31,12 @@ export const secureStore: SecureStoreInterface = {
   delete: (key) => SecureStore.deleteItemAsync(key),
 };
 
-export const auth = new SecureStoreAuthProvider(secureStore);
+/** A new session first forgets the previous person: their cached reads, receipt and token. */
+export const auth: SecureStoreAuthProvider = new SecureStoreAuthProvider(
+  secureStore,
+  undefined,
+  () => forgetDevice(secureStore, auth),
+);
 
 /**
  * expo-crypto-backed PKCE primitives — the canonical Hermes-safe implementation.

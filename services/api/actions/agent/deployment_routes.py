@@ -13,7 +13,7 @@ agentic observability operator pattern (admin permission).
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
@@ -772,10 +772,14 @@ async def agent_behavior_read_model(agent_ref: str, request: Request):
     _require_registry_enabled()
     tenant = _tenant(request)
     # Same builder as the agent360 projection provider's behavior sections.
-    from actions.agent.behavior_read_model import build_agent_behavior_read_model
+    from actions.agent.behavior_read_model import read_agent_behavior
 
     try:
-        data = await build_agent_behavior_read_model(tenant.tenant_id, agent_ref)
+        # A canonical Agent id is read through its runtime binding, as the
+        # Agent 360 frame does; an ambiguous binding is reported, never guessed.
+        # Journey handoffs have their own ``read`` gate, so they need it here too.
+        data = await read_agent_behavior(
+            tenant.tenant_id, agent_ref, include_handoffs=tenant.has_permission("read"))
     except Exception as exc:
         logger.warning("agent behavior read model unavailable",
                        extra={"tenant_id": tenant.tenant_id, "error": type(exc).__name__})
@@ -841,19 +845,32 @@ async def behavior_calibration(agent_ref: str, request: Request):
 
 
 @lineage_router.get("/{agent_ref}/decisions/{decision_id}")
-async def agent_decision_detail(agent_ref: str, decision_id: str, request: Request):
+async def agent_decision_detail(
+    agent_ref: str, decision_id: str, request: Request,
+    run: Annotated[Optional[str], Query(max_length=256)] = None,
+    deployment: Annotated[Optional[str], Query(max_length=256)] = None,
+):
     """One reconstructed DecisionEnvelope with attribution, responsibility roles
-    and a labelled counterfactual."""
+    and a labelled counterfactual. An id reused by several runs returns
+    ``state: ambiguous`` with the runs to choose from; pass ``run``."""
     _require_registry_enabled()
     tenant = _tenant(request)
+    from actions.agent.behavior_read_model import load_grant_history, resolve_runtime_ref, within_deployments
     from intelligence.agent_behavior.read_models import decision_detail
-    from repositories.repos import DelegationRepository
 
+    # The id the behavior read was asked with works here too.
+    runtime_ref, basis, bound_deployments = await resolve_runtime_ref(tenant.tenant_id, agent_ref)
+    if runtime_ref is None:
+        return APIResponse(data={"state": basis, "decision_id": decision_id, "envelope": None}).to_dict()
+    canonical_agent_id = agent_ref if bound_deployments else None
+    agent_ref = runtime_ref
     facts, _ = await _behavior_facts(tenant.tenant_id, agent_ref)
+    facts = within_deployments(facts, agent_ref, bound_deployments)
     # A historical decision is judged against the grant that applied at the time.
-    grants = await DelegationRepository().history_for(agent_ref, tenant.tenant_id)
-    detail = decision_detail(facts, decision_id, grants=grants)
-    if detail is None or detail["envelope"]["decision_actor"].get("value") != agent_ref:
+    grants = await load_grant_history(tenant.tenant_id, agent_ref, canonical_agent_id)
+    detail = decision_detail(facts, decision_id, grants=grants, agent_ref=agent_ref,
+                             run_id=run, deployment_id=deployment)
+    if detail is None:
         raise NotFoundError("decision not found")
     return APIResponse(data=detail).to_dict()
 

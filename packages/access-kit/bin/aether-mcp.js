@@ -14,6 +14,7 @@ import { registerEntityTools } from '../src/entity-tools.mjs';
 import { registerAccountContextTool } from '../src/account-context-tools.mjs';
 import { registerAccessOperationTools } from '../src/access-operation-tools.mjs';
 import { registerDomainReadTools } from '../src/domain-read-tools.mjs';
+import { registerRuntimeReadTools } from '../src/runtime-read-tools.mjs';
 import { registerAttributionReadTools } from '../src/attribution-read-tools.mjs';
 import { registerTradingReadTools } from '../src/trading-read-tools.mjs';
 import { registerProfile360Tools } from '../src/profile360-tools.mjs';
@@ -137,6 +138,7 @@ export function createAccessMcpServer(
   // or analytics; each tool registers only when its operation is offered to
   // this caller, so delegated OAuth sessions see none of them.
   registerDomainReadTools(server, accessEnv);
+  registerRuntimeReadTools(server, accessEnv);
   registerAttributionReadTools(server, accessEnv);
   // WO-18 trading observability reads: consent-gated financial activity, so
   // each registers only for API key and session callers, never delegated OAuth.

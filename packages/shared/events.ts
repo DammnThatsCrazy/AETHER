@@ -129,6 +129,7 @@ export type EventType =
   | 'agent_evaluation_observed'
   | 'agent_cost_observed'
   | 'ai_invocation_observed'
+  | 'ai_invocation_client_observed'
   | 'agent_grounding_observed'
   | 'agent_guardrail_observed'
   | 'agent_human_override_observed'
@@ -774,6 +775,7 @@ export const EVENT_FAMILY: Record<EventType, EventFamily> = {
   agent_evaluation_observed: 'agent',
   agent_cost_observed: 'agent',
   ai_invocation_observed: 'agent',
+  ai_invocation_client_observed: 'agent',
   agent_grounding_observed: 'agent',
   agent_guardrail_observed: 'agent',
   agent_human_override_observed: 'agent',
@@ -1234,6 +1236,7 @@ export const EVENT_CONSENT_PURPOSE: Record<EventType, string> = {
   agent_evaluation_observed: 'agent',
   agent_cost_observed: 'agent',
   ai_invocation_observed: 'agent',
+  ai_invocation_client_observed: 'agent',
   agent_grounding_observed: 'agent',
   agent_guardrail_observed: 'agent',
   agent_human_override_observed: 'agent',
@@ -1912,6 +1915,7 @@ export const EVENT_SEMANTIC_LEVEL: Record<EventType, SemanticLevel> = {
   agent_evaluation_observed: 'B',
   agent_cost_observed: 'B',
   ai_invocation_observed: 'B',
+  ai_invocation_client_observed: 'B',
   agent_grounding_observed: 'B',
   agent_guardrail_observed: 'B',
   agent_human_override_observed: 'B',
@@ -2303,6 +2307,7 @@ export const SDK_EMITTABLE_EVENT_TYPES: readonly EventType[] = [
   'account_recovery_completed',
   'device_registered',
   'device_revoked',
+  'ai_invocation_client_observed',
   'agent_objective_created',
   'agent_objective_started',
   'agent_objective_modified',

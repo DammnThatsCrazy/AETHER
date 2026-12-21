@@ -168,6 +168,10 @@ known_prefixes:
   # WO-17 work evidence (FEATURE_WORK_EVIDENCE): reads need analytics, case,
   # grant, attempt and cost records write, reviewer annotations write.
   - /v1/work-evidence
+  # Workstream E runtime reads (always mounted): execution explain and the
+  # caller's own device inventory; both need read and are capability-audited.
+  - /v1/executions
+  - /v1/devices
   - /v1/analytics
   - /v1/assets
   - /v1/attribution

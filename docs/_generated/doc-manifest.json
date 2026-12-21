@@ -2482,6 +2482,20 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_AND_CHOICE_PROGRAM.md",
+      "title": "Agent Attribution and Agent Choice — Delivery Program",
+      "slug": "plans/agent-attribution-and-choice-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
       "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
       "slug": "plans/ai-visibility-phases",
@@ -2709,6 +2723,33 @@
       "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_D_PLAN.md",
       "title": "Production Specification v1.1 — Workstream D Plan (attribution graph and one shared conversion reader)",
       "slug": "plans/production-spec-v1-1-workstream-d-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream E Design",
+      "slug": "plans/production-spec-v1-1-workstream-e-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream E Plan",
+      "slug": "plans/production-spec-v1-1-workstream-e-plan",
       "section": "architecture",
       "visibility": "I",
       "audience": [
@@ -10071,6 +10112,22 @@
       "status": "stable",
       "since_version": "0.1.0",
       "estimated_read_minutes": 15,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/reference/api/EXECUTION_EXPLAIN_API.md",
+      "title": "Execution Explain and Devices API Reference",
+      "slug": "api/execution-explain",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "dev-senior",
+        "dev-junior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
       "toc_depth": 3,
       "canonical_owner": "platform@aether"
     },

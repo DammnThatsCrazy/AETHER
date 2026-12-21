@@ -14,7 +14,7 @@ estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
   "packages/shared/contracts/semantic-core-registry.json": "sha256:66c3055a8e5c253940a4808962b8e679f77bb00437aa39709ca057b3d2b48c35"
-  "services/api/shared/semantic/": "sha256:ab46da9facfdc8bdd4b3c0155269dcb91b1dcda7b7d9f4ef21c7ed4ad913184d"
+  "services/api/shared/semantic/": "sha256:5413e826476585ea946732bad2074ead3e641805622d74b34fb37a7e08aa5660"
 ---
 
 # Semantic Core
@@ -108,7 +108,7 @@ message, agent and entitlement events, and every canonical provider
   `properties.{noun}_id`, `properties.{noun}Id`, `properties.{kind}_id` and
   `properties.id`. Derived facts are labelled `binding: derived`, and a curated
   binding always wins. The rules are closed-vocabulary and validated by the
-  generator; 40 SDK event types are curated and 409 derived.
+  generator; 40 SDK event types are curated and 410 derived.
 - An event type outside the registry (and a non-canonical provider event type)
   becomes an `observed` fact on an `event` object, so unmapped coverage is
   visible rather than silent.
