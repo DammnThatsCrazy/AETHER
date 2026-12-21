@@ -475,3 +475,14 @@ async def test_repository_sources_read_real_stores(monkeypatch):
         )
     out = await reader.explain(tenant, action, workflow_run_id="run-1")
     assert [a["invocation_id"] for a in out["attempts"]] == ["inv-1"]
+
+
+@pytest.mark.asyncio
+async def test_an_unresolved_requesting_device_makes_the_explanation_partial():
+    sources = FakeSources(
+        execution=_execution(delegation_id=None),
+        facts=[_paid("inv-1", request_installation_id="inst-gone", executing_installation_id=None)],
+    )
+    out = await _reader(sources).explain(TENANT, ACTION, workflow_run_id="run-1")
+    assert [g["code"] for g in out["gaps"]] == ["installation_unresolved"]
+    assert (out["state"], out["reason"]) == ("partial", "installation_unresolved")

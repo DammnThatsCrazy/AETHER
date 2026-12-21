@@ -254,6 +254,8 @@ class ExecutionExplainReader:
         )
         for a in attempts:
             a.pop("_request_installation_id")
+        # Resolved before `state` is decided: an unresolved device is a gap too.
+        request_installation = self._installation(first_request_installation, installations, gaps)
 
         for name, state in status.items():
             if state == UNAVAILABLE:
@@ -289,7 +291,7 @@ class ExecutionExplainReader:
             "request_origin": {
                 "principal_id": operator,
                 "triggered_by_event_id": execution.get("triggered_by_event_id"),
-                "installation": self._installation(first_request_installation, installations, gaps),
+                "installation": request_installation,
                 "grade": OBSERVED if operator else UNAVAILABLE,
             },
             "attempts": attempts,

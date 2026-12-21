@@ -11,7 +11,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_files: [services/api/actions/agent/execution_explain.py, services/api/actions/agent/execution_explain_routes.py, services/api/ingestion/mobile/inventory.py, services/api/ingestion/silver/projectors/ai_client_observation_projector.py]
 source_hashes:
-  "services/api/actions/agent/execution_explain.py": "sha256:5ea442076fd9a9acc4f95512e4004be8b14c5a2d90a3390a7b2cb6652f7350f6"
+  "services/api/actions/agent/execution_explain.py": "sha256:9a3a317da4777918c90b9fc06f984c6f0badbb58d8098a5ca372a98147fd6cd5"
   "services/api/actions/agent/execution_explain_routes.py": "sha256:ec3f09dbeed9021b530434bed5ee9ea5920ba275ea80221d9116ef6ec649148d"
   "services/api/ingestion/mobile/inventory.py": "sha256:bcf087f3f503c4256d8b7f7c7818e8ab7a1cd16cf96f71f701de07bb683aba17"
   "services/api/ingestion/silver/projectors/ai_client_observation_projector.py": "sha256:7398811475a671e6ffe5f0d12bbf25018e205ccf166f6c01350a64db05de3a80"
