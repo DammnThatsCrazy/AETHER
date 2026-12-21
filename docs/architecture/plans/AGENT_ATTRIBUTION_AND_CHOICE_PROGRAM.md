@@ -204,6 +204,12 @@ result                                            ^ reopened
 gap      eligibility of B at d0: not recorded
 ```
 
+**First view.** Choice 360 opens on the full timeline, from the request to the
+latest known result, with nothing singled out. The options table is one step away.
+
+**An agent's stated reason** is recorded as a short category, never its text. It
+appears as the agent's claim, marked supported, contradicted or unproven.
+
 **Look.** A forensic instrument: thin lines, evidence marks, a time ruler,
 exact numbers. Every view has an equivalent table and works by keyboard.
 
@@ -241,7 +247,9 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
   reopened; an agent acted outside its recorded permission; the same switch
   happened three times in a week. Each links to its evidence and says what is
   unknown. The permission alert waits for the R08 and R10 repairs, and reports
-  what happened; it never blocks anything.
+  what happened; it never blocks anything. Alerts appear inside Aether first.
+  Email follows and says only that something needs a look. Phone alerts wait for
+  a separate go-ahead on mobile distribution.
 - **Names.** Customers see the bold names alone: Flight Recorder, Ghost Market,
   Agent Weather, Parallel Worlds, Choice 360. Screen-reader labels and the docs
   still say what each one does.
@@ -278,6 +286,24 @@ not reused.
 | L3 | Ghost Market | P2 option lists; PR 1c for any money shown | Our sessions and the demo |
 | L4 | Agent Weather | PR 1d; dependency versions from P8 | The demo, then our sessions |
 | L5 | Parallel Worlds: rule replay, then estimates | L3 | Estimates only where they beat the baseline |
+| L6 | Rewind from failure, echo finder, agent leaderboard, human effort meter, instruction lineage | L1 trust check; P4 for held work; P6 for lineage | Our sessions |
+
+**What L6 adds**
+
+- **Rewind from failure.** Walks back from reopened work through each fork, and
+  marks the earliest point where another allowed option was visible. It does not
+  claim that option would have worked.
+- **Echo finder.** Finds other decisions with the same shape.
+- **Agent leaderboard.** Ranks by the share of accepted work not reopened,
+  rejected or reversed within seven days, adjusted for the kind of task. An agent
+  needs 20 finished pieces of work with full follow-up; below that it is `not
+  ranked`. Agents whose ranges overlap share a rank. Sample sizes and sessions
+  that were not imported are always shown.
+- **Human effort meter.** Review, correction and re-asking that each kind of
+  agent work returned to people. It measures the work, never a person's speed.
+- **Instruction lineage.** Links each instruction version to the runs that used
+  it, by version and digest, without storing the text. A change after an edit is
+  shown as an association, not a cause.
 
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
@@ -335,7 +361,9 @@ Each step is a gate for the next:
 5. A shared model, tool or outage is not evidence that agents communicated.
 6. Missing evidence is `unknown` or `partial`. A rate without its denominator
    is withheld.
-7. No cross-tenant benchmark and no universal reputation score.
+7. No cross-tenant benchmark and no portable reputation score. The agent
+   leaderboard ranks a tenant's own agents, for that tenant only, and never
+   ranks people.
 
 ## Measures
 
