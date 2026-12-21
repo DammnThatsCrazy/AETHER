@@ -41,6 +41,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/settings/data-exchange` | data-exchange settings, capabilities, artifact history | no | I | A | A | A | A | `data-exchange-section.test.tsx`, `data-exchange.spec.ts` |
 | `/settings/integrations` | tenant integration catalog and connections | yes | I | A | A | A | I | `settings-integrations-section.test.tsx` |
 | `/settings/integrations/connectors` | connector registry and connections | yes | I | A | A | A | I | `connectors-page.test.tsx` |
+| `/settings/integrations/trading-platforms` | trading coverage, platform label search, Dune label feed | no | I | A | A | A | A | `trading-platforms-page.test.tsx` |
 | `/settings/sdk-fleet` | SDK fleet health, silent SDKs, remote config | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
 | `/settings/webhooks` | webhook endpoint management | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
 | `/settings/notification-preferences` | notification preferences (quiet hours, digest) | no | I | n/a | A | A | I | `settings-sections-route-state.test.tsx` |

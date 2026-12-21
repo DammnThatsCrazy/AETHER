@@ -76,6 +76,10 @@ def _feature_flags(settings) -> dict[str, bool]:
         "ai_visibility_probes_enabled": settings.ai_visibility.enabled and settings.ai_visibility.probes_enabled,
         "work_evidence_enabled": settings.work_evidence.enabled,
         "work_evidence_marketplace_enabled": settings.work_evidence.enabled and settings.work_evidence.marketplace_enabled,
+        # WO-18: observation only; Aether never trades, signs or moves funds.
+        "trading_observability_enabled": settings.trading_observability.enabled,
+        "trading_platform_labels_enabled": (settings.trading_observability.enabled
+                                            and settings.trading_observability.platform_labels_enabled),
     }
 
 # Profile360 sub-resources that Aether can surface per tenant.

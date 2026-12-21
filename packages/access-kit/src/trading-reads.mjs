@@ -73,7 +73,7 @@ export async function getTradingActivity(input, env = process.env) {
 
 export async function getAgentTrading(input, env = process.env) {
   const result = await requestAether(`/v1/profile/${enc(input.entity_id)}/agent/trading`, undefined, env);
-  return pass(result, `/agents/${enc(input.entity_id)}?tab=trading`);
+  return pass(result, `/agents/${enc(input.entity_id)}#trading`);
 }
 
 export async function getTradingCoverage(input, env = process.env) {

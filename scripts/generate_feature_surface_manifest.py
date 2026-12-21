@@ -157,6 +157,13 @@ NON_SURFACE: dict[str, str] = {
         "tenant-mirror store reader for them and no operator page yet, so it is not "
         "a byte-parity Tenant Mirror surface (same class as /compare)"
     ),
+    "/settings/integrations/trading-platforms": (
+        "Trading platforms (WO-18, ADR-015) is the tenant's own label sources (registry, private Dune "
+        "label queries, granted Olympus Labs labels) and trading observation coverage; they live in the "
+        "trading_* and platform label stores, not in the tenant graph; there is no tenant-mirror store "
+        "reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface "
+        "(same class as /compare)"
+    ),
     "/work-evidence": (
         "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: "
         "cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* "

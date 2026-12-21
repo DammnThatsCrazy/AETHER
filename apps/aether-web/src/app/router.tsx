@@ -62,6 +62,7 @@ const RewardRailSetupPage = lazy(() => import('@aether-app/pages/rewards').then(
 const CampaignBuilderPage = lazy(() => import('@aether-app/pages/rewards').then(m => ({ default: m.CampaignBuilderPage })));
 const SuggestionsPage = lazy(() => import('@aether-app/pages/suggestions').then(m => ({ default: m.SuggestionsPage })));
 const Cluster360Page = lazy(() => import('@aether-app/pages/cluster360').then(m => ({ default: m.Cluster360Page })));
+const TradingPlatformsPage = lazy(() => import('@aether-app/pages/settings/integrations/trading-platforms').then(m => ({ default: m.TradingPlatformsPage })));
 const DeliveryHistoryPage = lazy(() => import('@aether-app/pages/settings/integrations/delivery-history').then(m => ({ default: m.DeliveryHistoryPage })));
 const DeploymentsPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentsPage })));
 const DeploymentDetailPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentDetailPage })));
@@ -188,6 +189,7 @@ export function AppRouter() {
                 <Route path="/settings/webhooks" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/agents" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/integrations/connectors" element={<PageSuspense><ConnectorsPage /></PageSuspense>} />
+                <Route path="/settings/integrations/trading-platforms" element={<PageSuspense><TradingPlatformsPage /></PageSuspense>} />
                 <Route path="/notifications" element={<PageSuspense><NotificationCenterPage /></PageSuspense>} />
                 <Route path="/onboarding/implementation" element={<PageSuspense><OnboardingPage /></PageSuspense>} />
                 <Route path="/billing" element={<PageSuspense><BillingPage /></PageSuspense>} />

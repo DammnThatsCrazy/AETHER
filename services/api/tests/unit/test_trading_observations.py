@@ -308,6 +308,19 @@ def test_coverage_reports_denominators():
     assert out["label_feeds"]["tenant_dune"]["state"] == "no_grant"
 
 
+def test_coverage_counts_only_the_requested_window():
+    from connectors.external_account_observability import trading_service as svc
+    from connectors.external_account_observability.trading_coverage import coverage
+
+    _run(svc.stats_repo().insert("old-day", {
+        "stats_id": "old-day", "tenant_id": T, "provider": "phantom", "day": "2020-01-01",
+        "counts": {"accepted": 40, "route_steps": 80},
+    }))
+    _run(svc.ingest_one(T, base()))
+    src = {s["provider"]: s for s in _run(coverage(T, days=7))["sources"]}["phantom"]
+    assert src["attempts"] == 1 and src["accepted"] == 1
+
+
 def _client():
     from fastapi import FastAPI, Request
     from fastapi.testclient import TestClient

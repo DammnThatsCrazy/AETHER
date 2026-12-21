@@ -12,6 +12,7 @@ import {
 } from '@aether-app/features/agent360';
 import { AgentCommunicationPanel } from '@aether-app/features/agent-communication';
 import { AgentWorkEvidencePanel } from '@aether-app/features/work-evidence';
+import { AgentTradingPanel } from '@aether-app/features/trading';
 import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 import { PatternSectionPanel } from '@aether-app/features/pattern-discovery';
 
@@ -187,6 +188,7 @@ export function Agent360Page() {
       <AgentBehaviorPanel agentRef={agentId} />
       <AgentCommunicationPanel agentEntityId={agentId} />
       <AgentWorkEvidencePanel agentRef={agentId} />
+      <AgentTradingPanel agentId={agentId} />
       <AgentRunEvidencePanel agentId={agentId} />
     </main>
   );

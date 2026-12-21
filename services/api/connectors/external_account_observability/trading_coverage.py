@@ -10,7 +10,7 @@ and denominator so a gap can be compared against provider totals.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 
@@ -35,8 +35,12 @@ async def coverage(tenant_id: str, *, days: int = 30) -> dict[str, Any]:
 
     stats = await stats_repo().find_many(filters={"tenant_id": tenant_id}, limit=days * 200,
                                          sort_by="day", sort_order="desc")
+    # Stats rows are one per provider per UTC day; count only the window.
+    first_day = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date().isoformat()
     by_source: dict[str, dict[str, int]] = {}
     for row in stats:
+        if str(row.get("day") or "") < first_day:
+            continue
         acc = by_source.setdefault(row["provider"], {})
         for key, value in (row.get("counts") or {}).items():
             acc[key] = acc.get(key, 0) + int(value)

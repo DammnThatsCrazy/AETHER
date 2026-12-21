@@ -111,7 +111,7 @@ test('activity and agent reads encode the entity, drop tenant_id and add a deep 
   assert.equal(activity.data.deep_link, '/users/user%201?tab=trading');
   const agent = await invokeAccessOperation('trading.agent', { entity_id: 'agent/1' }, keyEnv);
   assert.equal(calls[1].url.pathname, '/v1/profile/agent%2F1/agent/trading');
-  assert.equal(agent.data.deep_link, '/agents/agent%2F1?tab=trading');
+  assert.equal(agent.data.deep_link, '/agents/agent%2F1#trading');
 });
 
 test('coverage and platform search pass their query parameters', async (t) => {
