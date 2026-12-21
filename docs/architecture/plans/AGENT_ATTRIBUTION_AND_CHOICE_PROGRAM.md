@@ -241,6 +241,24 @@ allowed, default) and never names a winner. Estimates unlock for a tenant only
 when they beat a simple baseline on held-back past decisions, and the score is
 shown with the result. Both carry the existing `counterfactual_estimate` label.
 
+**Rule replay rules**
+
+- **Four changes, one at a time:** remove a forced default, change a permission,
+  change a spending limit, or take an option away.
+- **It stops at the fork.** It shows which options the changed rule leaves open
+  and says the choice between them is unknown. It never names a likely pick or a
+  result.
+- **Each decision is replayed on its own.** A change to one decision does not
+  alter the spend, permissions or options recorded for later ones.
+- **Missing evidence is counted.** A decision whose rule, price or options were
+  not recorded is `not replayable`, and that number is always shown.
+- **It is read-only.** Changing a rule here never changes a real rule.
+- **Saving keeps the recipe, not the result:** the changed rule, the scope and
+  the evidence date. Opening it runs it again under the viewer's current access
+  and says that the evidence has changed where it has.
+- **Access.** Anyone who can see the decisions can run one, within their own
+  privacy level. What-ifs never enter a case file or leave the tenant.
+
 **Also in scope**
 
 - **Agents ask why they lost.** Choice 360 is readable through Access Kit, MCP
