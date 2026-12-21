@@ -345,15 +345,17 @@ repair behind that number has landed.
 **Our own sessions.** New sessions only, and none from before collection
 starts. Recorded: tools available and chosen, retries, switches, handoffs, test
 results and pull-request outcomes. Never recorded: prompts, code or file
-contents. Records stay in an Aether on the owner's machine.
+contents. Records stay in an Aether on the owner's machine and are deleted
+automatically after 90 days.
 
 | Order | Agent | First coverage |
 | --- | --- | --- |
 | 1 | Claude Code | Imported cloud sessions, then local ones |
 | 2 | Codex | The same, where its sessions can write the file |
 | 3 | OpenCode, then Hermes | The same; neither is in the agent name registry yet |
-| With its host | DeepSeek | Recorded as the model used inside another agent, unless it is run as an agent itself |
-| Not covered | ChatGPT and Claude chat | `not observed`: hosted, with no local record |
+| 4 | DeepSeek, run as its own agent | Wherever it leaves a session record |
+| With its host | DeepSeek inside another agent | Recorded as the model; the host is the agent |
+| Not covered | ChatGPT, Claude chat and DeepSeek chat | `not observed`: hosted, with no local record |
 
 Most of this work runs in the cloud, so **the import file is built first**. At the
 end of a session it writes one small record holding only the fields above; the
@@ -393,13 +395,45 @@ synthetic. Publishing it needs a separate go-ahead.
 The whole dataset is seeded in L2. A storyline becomes fully explorable when its
 lens ships; until then the city does not advertise it.
 
+### Capture test, 21 December 2026
+
+A throwaway test ran three short synthetic Claude Code sessions (2.1.354) inside
+a cloud container and compared what lifecycle hooks recorded with what happened.
+It used no product code and no real session.
+
+| Field | Result |
+| --- | --- |
+| Order, tool, time, duration and model of each call | Captured; all five calls matched |
+| Failure, retry, then switch to another tool | Captured |
+| Session killed partway | Kept every event up to the kill; the unfinished call has no result |
+| Prompts, file contents and command output | Not in the record; planted markers did not appear |
+| Built-in tools available to the agent | Not in the hooks; found in the session transcript, whose format is internal and may change |
+| Which command-line programs were available | Not captured. Only the shell and the program that ran are known |
+| Permission refused | The request is captured without a call ID. The transcript labels it `user-rejected` even though no person was present |
+| The agent's stated reason | Not captured |
+
+What this means for the design:
+
+- Ghost Market and the options table can rely on tool-level options. For
+  command-line programs, options are `not observed` unless the agent declares them.
+- A refusal is recorded as `not permitted`, never as a person's decision, unless
+  separate evidence shows a person answered.
+- Compound shell commands need their own handling: the test read only the first
+  program in a command.
+- Every event is written as it happens, so a cut-off session still yields a
+  partial file.
+
+Not tested: hooks in a full session started from the app, subagents, connected
+(MCP) tools, long sessions, and the other agents.
+
 ### What success means
 
 Each step is a gate for the next:
 
 1. **Trusted.** The product owner compares 30 explained decisions, hard cases
    included, with the raw session record. One wrong claim fails the check; a
-   marked gap does not.
+   marked gap does not. After a failure the cause is fixed, a test is added for
+   it, and the owner reviews 30 decisions they have not seen.
 2. **Useful.** A finding leads to a real change in our tools, defaults or
    instructions, compared before and after.
 3. **Wanted.** An outside team asks to connect its own agents.
