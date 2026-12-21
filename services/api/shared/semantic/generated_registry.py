@@ -1533,6 +1533,17 @@ SEMANTIC_BINDINGS: dict[str, dict] = {
         "valueAmount": [],
         "valueCurrency": []
     },
+    "sdk:ai_invocation_client_observed": {
+        "action": "observed",
+        "derived": True,
+        "eventType": "ai_invocation_client_observed",
+        "objectId": ("properties.agent_id", "properties.agentId", "properties.id"),
+        "objectKind": "agent",
+        "qualifyObjectId": False,
+        "source": "sdk",
+        "valueAmount": [],
+        "valueCurrency": []
+    },
     "sdk:ai_invocation_observed": {
         "action": "observed",
         "derived": True,

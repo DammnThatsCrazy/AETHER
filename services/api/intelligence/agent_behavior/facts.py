@@ -122,6 +122,7 @@ class AgentFact:
     currency: Optional[str] = None
     model_id: Optional[str] = None
     human_override: bool = False
+    parent_run_id: Optional[str] = None
     attributes: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -191,6 +192,7 @@ def fact_from_row(row: dict[str, Any]) -> AgentFact:
         currency=_ref(col("currency")),
         model_id=_ref(row.get("model_id")),
         human_override=bool(row.get("human_override")),
+        parent_run_id=_ref(row.get("parent_run_id")),
         attributes=dict(payload),
     )
 

@@ -16,6 +16,7 @@ from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior import contracts as c
 from intelligence.agent_behavior.facts import AgentFact
+from intelligence.agent_behavior.work_scope import WorkLinks
 
 ROLES = (
     "objective_owner", "initiating_actor", "instruction_source", "decision_actor",
@@ -64,6 +65,7 @@ def decompose(
     facts = [f for f in facts if f.tenant_id == action.tenant_id]
     grants = list(grants)
     parents = _spawn_parents(facts)
+    links = WorkLinks(facts)
     roles: dict[str, c.Claim] = {}
     agent = action.agent_ref
 
@@ -71,7 +73,7 @@ def decompose(
                                 else c.unknown("action fact carries no agent reference"))
 
     selected = [f for f in facts if f.event_type == "agent_action_selected" and action.decision_ref
-                and f.decision_ref == action.decision_ref]
+                and f.decision_ref == action.decision_ref and links.same_work(f, action)]
     roles["decision_actor"] = (c.observed(selected[0].agent_ref, [selected[0].event_id]) if selected
                                and selected[0].agent_ref else
                                c.unknown("no action selection observed for this decision"))
@@ -87,7 +89,8 @@ def decompose(
 
     auth = [f for f in facts if f.event_type == "agent_authorization_granted"
             and (f.authorization_ref and f.authorization_ref == action.authorization_ref
-                 or f.decision_ref and f.decision_ref == action.decision_ref)]
+                 or f.decision_ref and f.decision_ref == action.decision_ref)
+            and links.same_work(f, action)]
     approver = auth[0].attr("approverActorId", "approver_actor_id") if auth else None
     if approver:
         roles["authorization_actor"] = c.declared(approver, [auth[0].event_id])
@@ -105,7 +108,8 @@ def decompose(
         )
 
     owners = [f for f in facts if f.event_type == "agent_objective_created" and action.objective_ref
-              and f.objective_ref == action.objective_ref and f.attr("ownerActorId", "owner_actor_id")]
+              and f.objective_ref == action.objective_ref and links.same_work(f, action)
+              and f.attr("ownerActorId", "owner_actor_id")]
     roles["objective_owner"] = (c.declared(owners[0].attr("ownerActorId", "owner_actor_id"), [owners[0].event_id])
                                 if owners else c.unknown("no objective owner declared"))
 

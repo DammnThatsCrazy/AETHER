@@ -113,7 +113,7 @@ export type {
   ReadOfflineOptions,
   WriteOfflineOptions,
 } from './offline';
-export { createOfflineCache } from './offline';
+export { createOfflineCache, readThrough } from './offline';
 
 // Fail-closed selection of the device's own installation (exact receipt match).
 export type { InstallationExpectation, InstallationReceipt } from './installation-select';
@@ -123,3 +123,17 @@ export {
   selectOwnInstallation,
   selectOwnPrincipalId,
 } from './installation-select';
+
+// The device's own session: registration receipt, scoped cache, sign-out purge.
+export type { DeviceScope } from './device-session';
+export {
+  createScopedProjectionCache,
+  projectionCacheNamespace,
+  forgetDevice,
+  purgeDeviceSession,
+  readForSession,
+  receiptScopedCache,
+  SessionChangedError,
+  receiptFromInstallation,
+  registerAndRemember,
+} from './device-session';

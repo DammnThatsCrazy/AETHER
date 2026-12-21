@@ -260,3 +260,59 @@ def test_access_kit_reads_the_same_metadata_and_never_a_body_or_a_write(journey,
     assert kit["refused"] == {name: [403, True] for name in (
         "payload", "render", "translate", "ingest", "analysis_run", "retention")}
     assert kit["write_stored"] is False
+
+
+SAM_EVIDENCE = ["ac-sam-correct", "ac-sam-done", "ac-sam-select"]
+PAT_EVIDENCE = ["ac-pat-ask", "ac-pat-correct", "ac-pat-select"]
+
+
+def test_pats_run_changes_nothing_about_sams_result(journey):
+    two = journey["two_people"]
+    assert two["sam_shared"] == two["sam_alone"]
+    [agent] = two["sam_shared"]["agents"]
+    assert (agent["agent_ref"], agent["runtime_refs"], agent["decisions"]) == ("ac-helper", ["ac-helper-rt"], 1)
+    assert two["sam_shared"]["agent_mediated_actions"] == 1
+    assert (two["sam_shared"]["coupling"]["overrides"], two["sam_shared"]["coupling"]["approval_requests"]) == (1, 0)
+    assert (two["pat"]["coupling"]["overrides"], two["pat"]["coupling"]["approval_requests"]) == (1, 1)
+
+
+def test_the_two_runs_keep_their_own_decision_and_outcome(journey):
+    decisions = journey["two_people"]["behavior"]["canonical"]["decisions"]
+    assert {run: row["evidence"] for run, row in decisions.items()} == {
+        "ac-run-sam": SAM_EVIDENCE, "ac-run-pat": PAT_EVIDENCE}
+    assert decisions["ac-run-sam"]["overrides"] == [{
+        "event_id": "ac-sam-correct", "outcome_state": "linked", "outcome_after": "agent_execution_succeeded",
+        "outcome_evidence": ["ac-sam-done"]}]
+    # Sam's success came next in time; it is still not Pat's outcome.
+    assert decisions["ac-run-pat"]["overrides"] == [{
+        "event_id": "ac-pat-correct", "outcome_state": "open", "outcome_after": None, "outcome_evidence": []}]
+
+
+def test_behavior_is_the_same_from_the_api_the_access_kit_and_agent_360(journey):
+    two = journey["two_people"]
+    canonical = two["behavior"]["canonical"]
+    assert canonical["basis"] == "tenant_admin_explicit_binding"
+    assert two["behavior"]["cli"] == two["behavior"]["mcp_http"] == canonical
+    assert two["behavior"]["runtime"]["decisions"] == canonical["decisions"]
+    assert two["frame"]["decisions"] == {"ac-run-sam": SAM_EVIDENCE, "ac-run-pat": PAT_EVIDENCE}
+    assert two["detail"] == {
+        "None": {"state": "ambiguous", "evidence": [], "candidates": ["ac-run-pat", "ac-run-sam"]},
+        "ac-run-sam": {"state": "available", "evidence": SAM_EVIDENCE, "candidates": []},
+        "ac-run-pat": {"state": "available", "evidence": PAT_EVIDENCE, "candidates": []}}
+
+
+def test_a_restricted_caller_learns_no_behavior_not_even_a_count(journey):
+    restricted = journey["two_people"]["restricted"]
+    for read in ("behavior", "principal"):
+        assert restricted[read]["status"] == 403
+        assert "ac-run-" not in restricted[read]["text"] and "agent_mediated_actions" not in restricted[read]["text"]
+    assert restricted["frame"] == {"state": "suppressed", "decisions": {}, "names_a_decision": False}
+    assert journey["two_people"]["frame"]["names_a_decision"] is True
+
+
+def test_revoking_one_grant_ends_only_that_persons_authority(journey):
+    two = journey["two_people"]
+    assert two["allowed_before"] == {"sam": True, "pat": True}
+    assert two["allowed_after"] == {"sam": False, "pat": True}
+    assert two["pat_after_revoke"] == two["pat"]
+    assert two["behavior_after_revoke"]["decisions"] == two["behavior"]["canonical"]["decisions"]

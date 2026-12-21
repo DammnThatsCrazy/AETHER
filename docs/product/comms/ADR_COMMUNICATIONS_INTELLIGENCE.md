@@ -13,8 +13,9 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Comms projection and campaign resolution for communication rows are unchanged; this document needs no other change.'}
   - {'commit': '40402de1', 'reason': 'Reviewed 40402de1..journey lifecycle projector (WO-08 dropoffs): the dispatcher gains JourneyLifecycleProjector for journey lifecycle events only. Communication fan-out and activity ownership in these ADRs are unchanged.'}
   - {'commit': 'ec845504', 'reason': 'Reviewed ec845504..refund adjustments (WO-08 revenue_events): the dispatcher now calls the reported refund/chargeback revenue-adjustment writer after a RevenueProjector result for order_refunded and chargeback_observed; communication fan-out and activity ownership are unchanged.'}
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector after AIInvocationProjector for client model-call reports only. Communication fan-out and activity ownership are unchanged.'}
 source_hashes:
-  "services/api/ingestion/silver/dispatcher.py": "sha256:b0449b2889d17dec32d1299a47a14080733b5f424b6ba78153b5836ffc1f4403"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
   "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
 ---

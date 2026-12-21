@@ -14,7 +14,14 @@ export interface AppRoutes extends RouteMap {
   Explore: undefined;
   Alerts: undefined;
   Account: undefined;
+  /** Workstream E: pushed from Account. */
+  Devices: undefined;
+  /** Workstream E: one action's runtime story, opened by a deep link. */
+  ExecutionExplain: { actionId: string; run: string };
 }
 
 /** The five root tabs. */
-export type AppTab = keyof AppRoutes;
+export type AppTab = 'Today' | 'Copilot' | 'Explore' | 'Alerts' | 'Account';
+
+/** Routes pushed over the tabs. */
+export type PushedRoute = { name: 'Devices' } | { name: 'ExecutionExplain'; actionId: string; run: string };

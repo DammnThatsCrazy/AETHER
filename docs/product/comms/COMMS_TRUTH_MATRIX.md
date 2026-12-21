@@ -13,10 +13,11 @@ reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. The comms capability matrix rows are unchanged; this document needs no other change.'}
   - {'commit': '40402de1', 'reason': 'Reviewed 40402de1..journey lifecycle projector (WO-08 dropoffs): the dispatcher gains JourneyLifecycleProjector (journey_started..journey_checkpoint into silver_journey_step_facts) and the adapters map those rows to web2 activities. Communication projection is untouched; the audit rows stay a dated snapshot.'}
   - {'commit': 'ec845504', 'reason': 'Reviewed ec845504..refund adjustments (WO-08 revenue_events): the dispatcher now calls the reported refund/chargeback revenue-adjustment writer after a RevenueProjector result for order_refunded and chargeback_observed; communication projection is untouched and the audit rows stay a dated snapshot.'}
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the registry gains ai_invocation_client_observed (family agent) and the dispatcher its AIClientObservationProjector; no communication event, projector or adapter row changes, and the audit rows stay a dated snapshot.'}
 source_hashes:
-  "packages/shared/contracts/event-registry.json": "sha256:5b347708443a5474a6e5f34a66aa10c8b1e375acf595acd0c7a8c7fe5b6e7977"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "services/api/connectors/integrations/connectors/adapters.py": "sha256:f308f8c9b61fb9516998ec4859ab1c3879bda32d8a596d620544961e8f933b9a"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:b0449b2889d17dec32d1299a47a14080733b5f424b6ba78153b5836ffc1f4403"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"
   "services/api/journeys/measurement/silver_adapters.py": "sha256:36f66d428285f2139f40ed8c3371edc5c211e134f494be985e6f4f50deecb6ae"
 ---

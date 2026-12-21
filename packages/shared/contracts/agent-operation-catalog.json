@@ -76,9 +76,11 @@
         "campaigns_show",
         "continuations_create",
         "continuations_get",
+        "devices_list",
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "execution_explain",
         "governed_connection",
         "governed_coverage",
         "governed_graph_changes",
@@ -130,9 +132,11 @@
         "campaigns_show",
         "continuations_create",
         "continuations_get",
+        "devices_list",
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "execution_explain",
         "governed_connection",
         "governed_coverage",
         "governed_graph_changes",
@@ -167,9 +171,11 @@
         "attribution_findings_list",
         "attribution_task_chain",
         "attribution_timeline",
+        "devices_list",
         "entities_get",
         "entities_list",
         "entities_neighborhood",
+        "execution_explain",
         "governed_connection",
         "governed_coverage",
         "governed_graph_changes",
@@ -281,6 +287,8 @@
               "campaigns.show",
               "visibility.overview",
               "visibility.gaps",
+              "executions.explain",
+              "devices.list",
               "attribution.explain_conversion",
               "attribution.conversions",
               "attribution.campaign_graph",
@@ -1056,6 +1064,38 @@
       }
     },
     {
+      "name": "devices_list",
+      "title": "List my devices",
+      "description": "Your own registered app installations (revoked ones too) with platform, app version, roles seen in the window (reporter, executor, requester) and last evidence time, plus coverage over non-revoked installations. ratio is null when either count cannot be known. Never returns device names or push tokens. Default window: the last seven days.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "start": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "entities_get",
       "title": "Get a tenant entity",
       "description": "Read one entity through the existing tenant-scoped /v1/entities/{entity_id} API. Tenant scope comes from one explicit AETHER_API_KEY or AETHER_SESSION_TOKEN, or from the local OS credential store after aether auth login; tenant IDs and arbitrary metadata are omitted.",
@@ -1129,6 +1169,34 @@
         },
         "required": [
           "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "execution_explain",
+      "title": "Explain one action's runtime",
+      "description": "One action in one run: its model-call attempts in retry order (requested model, served model and version, where it ran, status, cost), the agent's creator, owner, operator and parent, the grant it ran under and its gaps. Every field has a grade: observed (server fact), declared (client report or configuration) or unavailable. cost_total is null unless every attempt has an observed cost in one currency; read total_state.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "action_id",
+          "run"
         ],
         "additionalProperties": false
       }
@@ -2172,6 +2240,32 @@
       "owner": "ai_visibility",
       "cli": "aether visibility gaps",
       "mcp": "visibility_gaps",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "executions.explain",
+      "description": "Explain one action in one run: its model-call attempts in retry order (requested and served model, where it ran, status, cost), the agent's creator, owner, operator and parent, the grant it ran under and the gaps. Every field is graded observed, declared or unavailable; cost_total is null unless every attempt has an observed cost in one currency. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/executions/{action_id}/explain",
+      "owner": "agent_runtime",
+      "cli": "aether executions explain",
+      "mcp": "execution_explain",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "devices.list",
+      "description": "List your own registered app installations with platform, app version, the roles each played in the window and its last evidence time, plus coverage over non-revoked installations. Never returns device names or push tokens. Read-only.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/devices",
+      "owner": "agent_runtime",
+      "cli": "aether devices list",
+      "mcp": "devices_list",
       "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"

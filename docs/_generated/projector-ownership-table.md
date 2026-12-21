@@ -22,19 +22,20 @@ Projectors in EXACT dispatcher order (ADR-C3). Activity ownership is ADR-C4: one
 | 11 | `ServerOperationProjector` | `silver_server_operation_facts` | no_activity | `server` | 11 | 0 |
 | 12 | `AgentExecutionProjector` | `silver_agent_execution_facts` | fact_emitter | `agent` | 97 | 97 |
 | 13 | `AIInvocationProjector` | `ai_execution_facts` | no_activity | `agent` | 1 | 0 |
-| 14 | `Web3TransactionProjector` | `silver_web3_transaction_facts` | fact_emitter | `wallet`, `web3_lc` | 17 | 17 |
-| 15 | `X402FlowProjector` | `silver_x402_flow_facts` | fact_emitter | — | 6 | 6 |
-| 16 | `StablecoinProjector` | `silver_stablecoin_facts` | no_activity | `stablecoin` | 26 | 0 |
-| 17 | `DerivativesProjector` | `silver_derivatives_facts` | no_activity | `derivatives` | 33 | 0 |
-| 18 | `InteropProjector` | `silver_interop_facts` | no_activity | `interop` | 31 | 0 |
-| 19 | `ConversionProjector` | `canonical_conversions` | fact_emitter | `commerce`, `ecommerce`, `identity_lc` | 11 | 7 |
-| 20 | `CardLinkedProjector` | `card_linked_flow_facts` | no_activity | `commerce`, `reward`, `wallet` | 6 | 0 |
-| 21 | `SocialIdentityProjector` | `silver_social_identity_facts` | no_activity | — | 1 | 0 |
-| 22 | `SocialConnectionProjector` | `silver_social_connection_facts` | no_activity | — | 1 | 0 |
-| 23 | `SocialInteractionProjector` | `silver_social_interaction_facts` | no_activity | — | 1 | 0 |
-| 24 | `SocialContentProjector` | `silver_social_content_facts` | no_activity | — | 1 | 0 |
-| 25 | `SocialCommunityMembershipProjector` | `silver_social_community_facts` | no_activity | — | 1 | 0 |
-| 26 | `SocialMetricProjector` | `silver_social_metric_facts` | no_activity | — | 1 | 0 |
+| 14 | `AIClientObservationProjector` | `ai_client_observations` | no_activity | `agent` | 1 | 0 |
+| 15 | `Web3TransactionProjector` | `silver_web3_transaction_facts` | fact_emitter | `wallet`, `web3_lc` | 17 | 17 |
+| 16 | `X402FlowProjector` | `silver_x402_flow_facts` | fact_emitter | — | 6 | 6 |
+| 17 | `StablecoinProjector` | `silver_stablecoin_facts` | no_activity | `stablecoin` | 26 | 0 |
+| 18 | `DerivativesProjector` | `silver_derivatives_facts` | no_activity | `derivatives` | 33 | 0 |
+| 19 | `InteropProjector` | `silver_interop_facts` | no_activity | `interop` | 31 | 0 |
+| 20 | `ConversionProjector` | `canonical_conversions` | fact_emitter | `commerce`, `ecommerce`, `identity_lc` | 11 | 7 |
+| 21 | `CardLinkedProjector` | `card_linked_flow_facts` | no_activity | `commerce`, `reward`, `wallet` | 6 | 0 |
+| 22 | `SocialIdentityProjector` | `silver_social_identity_facts` | no_activity | — | 1 | 0 |
+| 23 | `SocialConnectionProjector` | `silver_social_connection_facts` | no_activity | — | 1 | 0 |
+| 24 | `SocialInteractionProjector` | `silver_social_interaction_facts` | no_activity | — | 1 | 0 |
+| 25 | `SocialContentProjector` | `silver_social_content_facts` | no_activity | — | 1 | 0 |
+| 26 | `SocialCommunityMembershipProjector` | `silver_social_community_facts` | no_activity | — | 1 | 0 |
+| 27 | `SocialMetricProjector` | `silver_social_metric_facts` | no_activity | — | 1 | 0 |
 
 ## Convergent activity emitters
 

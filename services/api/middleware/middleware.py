@@ -107,6 +107,11 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/campaigns"): "campaigns.list",
     ("GET", "/v1/ai-visibility/overview"): "visibility.overview.read",
     ("GET", "/v1/ai-visibility/gaps"): "visibility.gaps.read",
+    # Workstream E runtime reads: one action's graded runtime story and the
+    # caller's own installations. Both need only ``read``, so delegated
+    # sessions reach them through the read allowlist.
+    ("GET", "/v1/executions/{action_id}/explain"): "executions.explain.read",
+    ("GET", "/v1/devices"): "devices.list.read",
     # Workstream D attribution reads, through the one shared conversion reader.
     # The graph route is a POST query (a body of limits), never a write.
     ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions"): "attribution.conversions.list",

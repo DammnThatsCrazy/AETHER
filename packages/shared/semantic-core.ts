@@ -1636,6 +1636,18 @@ export const semanticBindings = [
   {
     action: 'observed',
     derived: true,
+    eventType: 'ai_invocation_client_observed',
+    id: 'sdk:ai_invocation_client_observed',
+    objectId: ['properties.agent_id', 'properties.agentId', 'properties.id'],
+    objectKind: 'agent',
+    qualifyObjectId: false,
+    source: 'sdk',
+    valueAmount: [],
+    valueCurrency: []
+  },
+  {
+    action: 'observed',
+    derived: true,
     eventType: 'ai_invocation_observed',
     id: 'sdk:ai_invocation_observed',
     objectId: ['properties.agent_id', 'properties.agentId', 'properties.id'],

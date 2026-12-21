@@ -1119,6 +1119,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "executions-actionId",
+      "aether_route": "/executions/:actionId",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Execution explain (Workstream E) assembles one agent action from the agent_execution, ai_invocation and ai_client_observations stores plus installation, agent config and delegation records; that composite evidence is not projected into the tenant graph and has no tenant-mirror store reader, so it is not a byte-parity Tenant Mirror surface (same class as /agents/:agentId). Operators read it through the same read-permission API, which is capability-audited as executions.explain.read",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "interoperability",
       "aether_route": "/interoperability",
       "tenant_parity_required": true,

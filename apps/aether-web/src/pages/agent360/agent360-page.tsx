@@ -111,7 +111,9 @@ export function Agent360Page() {
             {executions.length ? <ul className="divide-y divide-border-default">
               {executions.map((execution, index) => (
                 <li className="flex flex-wrap justify-between gap-2 py-2 text-xs" key={display(execution.execution_id, String(index))}>
-                  <span className="font-mono text-text-primary">{display(execution.execution_id)}</span>
+                  {typeof execution.execution_id === 'string' && typeof execution.workflow_run_id === 'string' && execution.workflow_run_id
+                    ? <Link className="font-mono text-text-primary underline" to={`/executions/${encodeURIComponent(execution.execution_id)}?run=${encodeURIComponent(execution.workflow_run_id)}`}>{display(execution.execution_id)}</Link>
+                    : <span className="font-mono text-text-primary">{display(execution.execution_id)}</span>}
                   <span className="text-text-secondary">{display(execution.status)} · {display(execution.ended_at || execution.started_at)}</span>
                 </li>
               ))}

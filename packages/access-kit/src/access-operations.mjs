@@ -93,6 +93,7 @@ import {
   listCommunicationInterpretations,
   listCommunicationObservations,
 } from './agent-communication.mjs';
+import { devicesListInput, executionExplainInput, getExecutionExplain, listDevices } from './runtime-reads.mjs';
 
 // This is the Access Kit adapter's closed dispatch table. It describes calls
 // this package can make; it is not a tenant grant or an Aether server registry.
@@ -564,6 +565,26 @@ const definitions = [
     mcp: 'visibility_gaps',
     input: visibilityGapsInput,
     call: (input, env) => getVisibilityGaps(input, env),
+  },
+  {
+    id: 'executions.explain',
+    description: 'Explain one action in one run: its model-call attempts in retry order (requested and served model, where it ran, status, cost), the agent\'s creator, owner, operator and parent, the grant it ran under and the gaps. Every field is graded observed, declared or unavailable; cost_total is null unless every attempt has an observed cost in one currency. Read-only.',
+    api: 'GET /v1/executions/{action_id}/explain',
+    owner: 'agent_runtime',
+    cli: 'aether executions explain',
+    mcp: 'execution_explain',
+    input: executionExplainInput,
+    call: (input, env) => getExecutionExplain(input, env),
+  },
+  {
+    id: 'devices.list',
+    description: 'List your own registered app installations with platform, app version, the roles each played in the window and its last evidence time, plus coverage over non-revoked installations. Never returns device names or push tokens. Read-only.',
+    api: 'GET /v1/devices',
+    owner: 'agent_runtime',
+    cli: 'aether devices list',
+    mcp: 'devices_list',
+    input: devicesListInput,
+    call: (input, env) => listDevices(input, env),
   },
   {
     id: 'attribution.explain_conversion',

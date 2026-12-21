@@ -2705,6 +2705,33 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream E Design",
+      "slug": "plans/production-spec-v1-1-workstream-e-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream E Plan",
+      "slug": "plans/production-spec-v1-1-workstream-e-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/PUBLIC-AGENT-REGISTRY.md",
       "title": "Public Agent Registry — Zero-Install Agent, Principal and Relationship Resolution",
       "slug": "plans/public-agent-registry",
@@ -10042,6 +10069,22 @@
       "status": "stable",
       "since_version": "0.1.0",
       "estimated_read_minutes": 15,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/reference/api/EXECUTION_EXPLAIN_API.md",
+      "title": "Execution Explain and Devices API Reference",
+      "slug": "api/execution-explain",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "dev-senior",
+        "dev-junior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
       "toc_depth": 3,
       "canonical_owner": "platform@aether"
     },

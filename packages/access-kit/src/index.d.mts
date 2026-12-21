@@ -38,7 +38,9 @@ export type AccessOperationId =
   | 'campaigns.list'
   | 'campaigns.show'
   | 'visibility.overview'
-  | 'visibility.gaps';
+  | 'visibility.gaps'
+  | 'executions.explain'
+  | 'devices.list';
 
 /** Exactly one identifier; it is sent in the request body, never the URL. */
 export type Profile360Identifier =
@@ -206,6 +208,15 @@ export interface AccessClient {
     explain(requestRef: string): Promise<AccessResult>;
     /** GET /v1/observability/agent/origins/coverage: per-hop evidence-state counts for a window of at most 31 days. */
     coverage(input?: { from?: string; to?: string }): Promise<AccessResult>;
+  };
+  /** Workstream E runtime reads. Every field is graded observed, declared or unavailable. */
+  executions: {
+    /** GET /v1/executions/{action_id}/explain?run=: one action's attempts, roles, grant, cost and gaps. */
+    explain(actionId: string, options: { run: string }): Promise<AccessResult>;
+  };
+  devices: {
+    /** GET /v1/devices: the caller's own installations with evidence and coverage (default: last seven days). */
+    list(input?: { start?: string; end?: string; cursor?: string; limit?: number }): Promise<AccessResult>;
   };
   /** WO-15 agent ↔ agent communication metadata reads. None returns a message body. */
   communications: {

@@ -42,6 +42,26 @@ const server = setupServer(
       observability: { state: 'available', data: { what_aether_cannot_see: ['decision'] } },
     },
   }))),
+  http.get(`${API}/v1/agent/agents/two-runtimes/behavior`, () => HttpResponse.json(envelope({
+    agent_ref: 'two-runtimes', source_status: 'ambiguous_runtime_binding', sections: null,
+  }))),
+  http.get(`${API}/v1/agent/agents/shared-agent/behavior`, () => HttpResponse.json(envelope({
+    agent_ref: 'shared-agent',
+    sections: {
+      behavior: { state: 'available', data: {} },
+      decisions: {
+        state: 'available',
+        data: [
+          { decision_id: 'd-1', disposition: 'executed', status: 'closed', evidence: ['s-1'], scope: { run_id: 'run-sam' },
+            overrides: [{ event_id: 'o-1', override_kind: 'corrected_amount', outcome_state: 'linked', outcome_after: 'agent_execution_succeeded' }] },
+          { decision_id: 'd-1', disposition: 'executed', status: 'open', evidence: ['p-1'], scope: { run_id: 'run-pat' },
+            overrides: [{ event_id: 'o-2', override_kind: 'unspecified', outcome_state: 'open', outcome_after: null }] },
+          { decision_id: 'd-2', disposition: 'executed', status: 'closed', evidence: ['p-2'], scope: { run_id: 'run-pat' },
+            overrides: [{ event_id: 'o-3', override_kind: 'rejected', outcome_state: 'ambiguous', outcome_after: null }] },
+        ],
+      },
+    },
+  }))),
 );
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -76,5 +96,20 @@ describe('Agent 360 behavior panel', () => {
     expect(await screen.findByText('No behavior observed yet')).toBeInTheDocument();
     expect(screen.getByText('no facts for this agent')).toBeInTheDocument();
     expect(screen.queryByText('Tool success')).not.toBeInTheDocument();
+  });
+
+  it('says a binding is ambiguous instead of calling the source unavailable', async () => {
+    renderPanel('two-runtimes');
+    expect(await screen.findByText('Several runtimes report as this agent')).toBeInTheDocument();
+    expect(screen.queryByText('Behavior could not be read')).not.toBeInTheDocument();
+  });
+
+  it('keeps two runs that reuse one decision id apart, and states each human change with its outcome', async () => {
+    renderPanel('shared-agent');
+    expect(await screen.findByText('run-sam')).toBeInTheDocument();
+    expect(screen.getAllByText('d-1')).toHaveLength(2);
+    expect(screen.getByText('A person changed this decision (corrected amount). Outcome: agent execution succeeded.')).toBeInTheDocument();
+    expect(screen.getByText('A person changed this decision. Outcome unconfirmed.')).toBeInTheDocument();
+    expect(screen.getByText('A person changed this decision (rejected). Reported outcomes disagree.')).toBeInTheDocument();
   });
 });

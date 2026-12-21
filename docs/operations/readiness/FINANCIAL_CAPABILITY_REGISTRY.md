@@ -23,10 +23,12 @@ source_files:
   - services/api/value/derivatives/topic_contract.py
   - services/api/value/stablecoins/models.py
   - scripts/validate_financial_capability_registry.py
+reviewed_source_commits:
+  - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:13e13c2e9a8d90992b9b583ab2fe614c307b890d06ea09335e449188c5a1c9ad"
+  "config/route_registry.yaml": "sha256:6c373f3b9e63458de921e2748652e4fddcfa133e0d091059f91aa5f456993c63"
   "config/service_classification.yaml": "sha256:b52a4f9a31990bc06d6d4bd7e3f07b751aa02756c4b2cf567759fae836a46986"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"

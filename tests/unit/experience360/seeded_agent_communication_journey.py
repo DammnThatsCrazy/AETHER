@@ -27,6 +27,9 @@ manifest is unchanged), on local in-memory storage. One seeded merchant:
   outside party.
 * **A deployment revision**: one sub-agent self-reports a model change; it is
   ``reported_unverified``, never verified.
+* **One agent working for two people**: overlapping runs that reuse one local
+  decision id, a corrected case, a revoked grant, and a caller without
+  ``agent:manage``. Neither person's result moves the other's.
 * **Duplicate and late reports**: a report sent twice is stored once; a report
   that arrives last but happened first sorts first in the run sequence.
 * **Translation failure**: translating an opaque body is refused (nothing was
@@ -73,6 +76,9 @@ GHOST = "ac-ghost-rt"             # a runtime reference no admin bound
 EXTERNAL = "partner:cn-portal"    # an outside party (Mandarin submission)
 ROOT_RUN = "ac-run-root"
 VECTOR = [0.125, -0.5, 0.75, 0.25, -0.0625, 0.875, -0.375, 0.5]
+# One agent that works for two people at once (behavior attribution).
+HELPER, HELPER_DECISION = "ac-helper", "d-1"
+PEOPLE = {"sam": "ac-sam", "pat": "ac-pat"}
 JAPANESE = "在庫の確認をお願いします。明日の朝までに数量を報告してください。"
 MANDARIN = "我们已经提交了本季度的订单预测，请在周五之前确认交货时间。"
 
@@ -134,6 +140,124 @@ def _frame_claims(frame: dict) -> dict:
                 out.setdefault(slot["id"], [])
                 out[slot["id"]] = sorted(set(out[slot["id"]]) | {e["id"] for e in claim.get("evidenceRefs") or []})
                 out[f"{slot['id']}:claimState"] = [claim.get("claimState")]
+    return out
+
+
+def _two_people(client, call, raw, at) -> dict:
+    """One agent works for Sam and Pat in overlapping runs that reuse decision id ``d-1``."""
+    from dependencies.providers import get_registry
+    from ingestion.silver import writer as silver
+
+    for person in PEOPLE.values():
+        call("POST", "/v1/entities", {"entity_id": person, "entity_type": "human", "display_name": person})
+        call("POST", "/v1/consent/records", {
+            "anonymous_id": person, "user_id": person, "purposes": ["analytics", "agent"], "granted": True,
+            "source": "seeded_agent_communication", "mode": "opt_in", "idempotency_key": f"consent-{person}"})
+    call("POST", "/v1/entities", {"entity_id": HELPER, "entity_type": "agent", "display_name": HELPER,
+                                  "parent_entity_id": PEOPLE["sam"]})
+    call("POST", "/v1/agents", {"agent_id": HELPER, "owner_entity_id": PEOPLE["sam"], "model": "model-x",
+                                "tools": ["refund"]})
+    deployment = call("POST", "/v1/agent/deployments", {
+        "agent_id": ref(HELPER), "agent_source_namespace": "custom", "display_name": HELPER,
+        "external_platform": "custom_marketplace", "capability_scopes": ["refund"]})["data"]["id"]
+    call("PUT", f"/v1/agent/deployments/{deployment}/identity-binding", {"canonical_agent_entity_id": HELPER})
+    for name, person in PEOPLE.items():
+        call("POST", "/v1/delegations", {
+            "delegation_id": f"ac-del-{name}", "grantor_entity_id": person, "grantee_entity_id": HELPER,
+            "scope": {"actions": [f"refund_{name}"], "resources": ["*"]}, "starts_at": "2026-11-01T00:00:00Z"})
+
+    def event(name: str, eid: str, kind: str, seconds: int, **props) -> dict:
+        return {"id": f"ac-{name}-{eid}", "type": kind, "timestamp": at(seconds), "userId": PEOPLE[name],
+                "anonymousId": PEOPLE[name], "sessionId": f"ac-session-{name}",
+                "properties": {"runId": f"ac-run-{name}", "agentId": ref(HELPER), "delegationId": f"ac-del-{name}",
+                               "decisionId": HELPER_DECISION, **props},
+                "context": {"agentDeployment": {"deploymentId": deployment},
+                            "library": {"name": "@olympuslabs/aether-node", "version": "0.1.0-alpha.0"}}}
+
+    def send(events: list[dict], stored: int) -> None:
+        accepted = call("POST", "/v1/batch", {"sentAt": at(1000), "batch": events})
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            rows = [r for r in silver._local_tables.get("silver_agent_execution_facts", {}).values()
+                    if r.get("agent_id") == ref(HELPER)]
+            if len(rows) >= stored:
+                return
+            time.sleep(0.1)
+        raise SystemExit(f"agent facts were not projected: {len(rows)} of {stored}: "
+                         f"{sorted(str(r.get('source_event_id')) for r in rows)} {accepted}")
+
+    def person(name: str) -> dict:
+        return call("GET", f"/v1/agent/agents/principals/{PEOPLE[name]}/agents")["data"]
+
+    def behavior(agent: str, headers: dict | None = None) -> dict:
+        response = raw("GET", f"/v1/agent/agents/{agent}/behavior", headers=headers)
+        if response.status_code != 200:
+            return {"status": response.status_code, "text": response.text}
+        data = response.json()["data"]
+        rows = data["sections"]["decisions"]["data"] or []
+        return {"status": 200, "basis": data.get("agent_ref_basis"), "decisions": {
+            row["scope"]["run_id"]: {"evidence": sorted(row["evidence"]), "overrides": [
+                {k: o[k] for k in ("event_id", "outcome_state", "outcome_after", "outcome_evidence")}
+                for o in row["overrides"]]} for row in rows}}
+
+    def allowed(name: str) -> bool:
+        return call("POST", "/v1/delegations/validate", {
+            "grantee_entity_id": HELPER, "action": f"refund_{name}", "resource": "order:1"})["data"]["allowed"]
+
+    sam = [event("sam", "select", "agent_action_selected", 400),
+           event("sam", "correct", "agent_decision_completed", 420, humanOverride=True, overriddenBy=PEOPLE["sam"],
+                 overrideKind="corrected_amount"),
+           event("sam", "done", "agent_execution_succeeded", 460)]
+    send(sam, 3)
+    out = {"sam_alone": person("sam")}
+    # Pat's run overlaps Sam's, reuses the local decision id, and its first
+    # event arrives last.
+    pat = [event("pat", "correct", "agent_decision_completed", 430, humanOverride=True, overriddenBy=PEOPLE["pat"]),
+           event("pat", "ask", "agent_authorization_requested", 440)]
+    send(pat, 5)
+    send([event("pat", "select", "agent_action_selected", 410)], 6)
+    send([*sam, *pat], 6)  # every report again
+    out["sam_shared"], out["pat"] = person("sam"), person("pat")
+
+    out["behavior"] = {"canonical": behavior(HELPER), "runtime": behavior(ref(HELPER)), **{
+        surface: behavior(HELPER, {"x-aether-access-surface": surface, "x-aether-access-client": surface})
+        for surface in ("cli", "mcp_http")}}
+    out["detail"] = {}
+    for run in (None, "ac-run-sam", "ac-run-pat"):
+        data = raw("GET", f"/v1/agent/agents/{HELPER}/decisions/{HELPER_DECISION}",
+                   params={"run": run} if run else None).json()["data"]
+        out["detail"][str(run)] = {
+            "state": data["state"], "evidence": sorted((data["envelope"] or {}).get("evidence") or []),
+            "candidates": sorted(c["run_id"] for c in data.get("candidates") or [])}
+
+    def framed(headers: dict | None = None) -> dict:
+        body = raw("POST", "/v1/experience360/frames",
+                   {"surfaceId": "agent360", "subject": {"kind": "agent", "id": HELPER}}, headers=headers).json()
+        slot = next(sl for sl in body["slots"] if sl["id"] == "agent_behavior")
+        rows = [row for section in (slot.get("content") or {}).get("sections") or []
+                if section["sectionId"] == "behavior_decisions" for row in section["content"]["data"]]
+        text = json.dumps(body)
+        return {"state": slot["state"],
+                "decisions": {row["scope"]["run_id"]: sorted(row["evidence"]) for row in rows},
+                # Execution history needs only ``read``; decisions and corrections do not.
+                "names_a_decision": any(t in text for t in (f'"{HELPER_DECISION}"', "corrected_amount"))}
+
+    out["frame"] = framed()
+    # The same tenant without ``agent:manage``: refused, and told no count.
+    key = "ak_ac_reader_without_agent_manage_0001"
+    client.portal.call(lambda: get_registry().api_key_validator.register_api_key(
+        api_key=key, tenant_id=TENANT, role="editor", tier="gamma", permissions=["read", "write"]))
+    reader = {"X-API-Key": key}
+    roster = raw("GET", f"/v1/agent/agents/principals/{PEOPLE['sam']}/agents", headers=reader)
+    out["restricted"] = {"behavior": behavior(HELPER, reader), "frame": framed(reader),
+                         "principal": {"status": roster.status_code, "text": roster.text}}
+    # Revoking Sam's grant stops new work for Sam; it neither ends Pat's grant
+    # nor rewrites what Sam's run did while the grant was active.
+    out["allowed_before"] = {name: allowed(name) for name in PEOPLE}
+    call("POST", "/v1/delegations/ac-del-sam/revoke", {})
+    out["allowed_after"] = {name: allowed(name) for name in PEOPLE}
+    out["pat_after_revoke"] = person("pat")
+    out["behavior_after_revoke"] = behavior(HELPER)
     return out
 
 
@@ -526,6 +650,9 @@ def _journey() -> dict:
                                   "views": [{"state": v["state"], "evidenceIds": v["evidenceIds"]}
                                             for v in _frame_views(body)]}
         out["unauthorized_frames"] = unauthorized
+
+        # ── One agent, two people: whose work, which outcome, which grant ─
+        out["two_people"] = _two_people(client, call, raw, at)
 
         # ── Erasure: the person's DSR removes the message to them ─────────
         before = {

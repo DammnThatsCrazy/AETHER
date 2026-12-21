@@ -448,6 +448,7 @@ object Aether : DefaultLifecycleObserver {
         "agent_evaluation_observed" to "agent",
         "agent_cost_observed" to "agent",
         "ai_invocation_observed" to "agent",
+        "ai_invocation_client_observed" to "agent",
         "agent_grounding_observed" to "agent",
         "agent_guardrail_observed" to "agent",
         "agent_human_override_observed" to "agent",

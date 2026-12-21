@@ -56,6 +56,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
     'usage.summary',
     'ads.sources', 'campaigns.list', 'campaigns.show', 'visibility.overview', 'visibility.gaps',
+    'executions.explain', 'devices.list',
     'attribution.explain_conversion', 'attribution.conversions', 'attribution.campaign_graph', 'attribution.coverage',
   ]);
   const campaignReads = new Set(['ads.sources', 'attribution.explain_conversion', 'attribution.conversions',

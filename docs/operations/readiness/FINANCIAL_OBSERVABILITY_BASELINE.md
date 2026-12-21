@@ -27,6 +27,7 @@ source_files:
 reviewed_source_commits:
   - commit: "7a8c1db94"
     reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; financial observability wiring and baselines are unchanged.'}
 source_hashes:
   "config/readiness/features/agentic-x402.yaml": "sha256:ec203e0b0e415c0687560b3789381b3a3a299f3aa9191f7e80455457cb6fd6d1"
   "config/readiness/features/card-linked-payments.yaml": "sha256:9ca83bcafa071741b917fc51ed0aa254df4edd16e08a32f444b01062b413454a"
@@ -38,7 +39,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:ce18348adf3b91341e38cfcac2de1db1675f4faeb1e9277d1cc10c56103995ee"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
-  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
+  "services/api/main.py": "sha256:b663a9451071ce3c4716cafcc133bbaf2a4c96265e9f081e5f5514f8bbb894ec"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"

@@ -1,7 +1,7 @@
 <!-- DO NOT EDIT — generated from packages/shared/contracts/event-registry.json -->
 <!-- Run: python scripts/generate_contracts.py -->
 
-# Aether Event Registry (453 types, contract v0.1.0-alpha.0)
+# Aether Event Registry (454 types, contract v0.1.0-alpha.0)
 
 | Event Type | Family | Required Purposes | Privacy Class | Retention Class | Description |
 |---|---|---|---|---|---|
@@ -256,6 +256,7 @@
 | `agent_evaluation_observed` | `agent` | agent | behavioral | standard_90d | Agent evaluation result observed |
 | `agent_cost_observed` | `agent` | agent | behavioral | standard_90d | Agent inference or tool cost observed |
 | `ai_invocation_observed` | `agent` | agent | behavioral | standard_90d | AI model invocation observed — identity, usage, cost, latency, quality, and outcome correlation; no raw prompt or completion content |
+| `ai_invocation_client_observed` | `agent` | agent | behavioral | standard_90d | A client app's own report of a model call (installation, compute site, requested and served model, retry parent); graded as a client declaration and never promoted to a server fact; no prompt or completion content |
 | `agent_grounding_observed` | `agent` | agent | behavioral | standard_90d | Agent grounding evidence observed |
 | `agent_guardrail_observed` | `agent` | agent | behavioral | standard_90d | Agent guardrail evaluation observed |
 | `agent_human_override_observed` | `agent` | agent | behavioral | standard_90d | Human override of agent action observed |
