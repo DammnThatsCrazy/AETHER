@@ -92,8 +92,9 @@ from the authenticated envelope, and a mismatched claim is rejected. A
 repeated report with the same content is a duplicate; a repeated report with
 different content is a conflict, kept separately. Each row records
 `installation_state` (`resolved`, `revoked`, `unresolved`) and
-`server_fact_state` (`matched`, `pending`); a pending report is linked when
-its server fact arrives. It shares the `execution_facts_enabled` switch with
+`server_fact_state` (`matched`, `pending`) as of when the report arrived. No job
+updates `pending` later; explain matches reports to server facts by invocation
+ID on every read, so it does not depend on that field. It shares the `execution_facts_enabled` switch with
 server model-call facts.
 
 ## Access Kit
