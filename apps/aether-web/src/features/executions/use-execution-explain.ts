@@ -79,6 +79,9 @@ export const explanationSchema = z.object({
 }).passthrough();
 export type ExecutionExplanation = z.infer<typeof explanationSchema>;
 
+/** The API wraps every successful answer; `restClient` validates the whole body. */
+const explanationEnvelope = z.object({ data: explanationSchema }).passthrough();
+
 export function executionExplainPath(actionId: string, run: string): string {
   return `/v1/executions/${encodeURIComponent(actionId)}/explain?run=${encodeURIComponent(run)}`;
 }
@@ -87,7 +90,9 @@ export function useExecutionExplain(actionId?: string, run?: string) {
   const enabled = Boolean(actionId && run);
   return useQuery({
     key: `execution-explain:${actionId ?? ''}:${run ?? ''}`,
-    fetcher: () => restClient.get(executionExplainPath(actionId ?? '', run ?? ''), explanationSchema),
+    fetcher: () => restClient
+      .get(executionExplainPath(actionId ?? '', run ?? ''), explanationEnvelope)
+      .then((response) => response.data),
     enabled,
     staleTime: 30_000,
   });
