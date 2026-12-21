@@ -208,7 +208,7 @@ exact numbers. Every view has an equivalent table and works by keyboard.
 
 | Setting | Shows | Rule |
 | --- | --- | --- |
-| Groups only | Teams or segments, with small groups withheld | Always available |
+| Groups only | Teams or segments; groups under 5 people are hidden, and an admin can raise that floor but not lower it | Always available |
 | Work only (default) | What people instructed, approved, corrected or reversed around agent work | Within the viewer's existing permissions |
 | Full | Human choices and journeys beside agent ones | Tenant admin allows it, the person has consented, and each use is logged |
 
@@ -228,7 +228,10 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
   observed` unless that company shares the record.
 - **Sealed case files.** One decision exported with its timeline, evidence,
   gaps and access scope, plus a content digest that reveals tampering. Later
-  erasure must be able to mark or revoke a file.
+  erasure must be able to mark or revoke a file. A file stays inside the tenant
+  unless an admin releases it to a named outside person, with an expiry date,
+  people hidden by default and every opening logged. The outside person opens it
+  through Aether, because a downloaded copy could not be recalled.
 - **Decision fingerprints.** A small mark drawn from a decision's shape:
   options, retries, switches, reversals. Never computed for a person.
 - **Then and now.** What Aether knew at a chosen time beside what it knows now.
@@ -237,12 +240,18 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
 
 | Approach | Gains | Costs |
 | --- | --- | --- |
-| **1. One shared reader over existing facts (recommended)** | One answer for web, graph, API and agents. Corrections and erasure apply on the next read | Tenant-wide Ghost Market totals are slow without help |
+| **1. One shared reader over existing facts (chosen)** | One answer for web, graph, API and agents. Corrections and erasure apply on the next read | Tenant-wide Ghost Market totals are slow without help |
 | 2. A stored decision ledger from day one | Fast totals and history | Another store to erase, replay and reconcile before the joins are proven |
 | 3. Decisions and options written into the graph | Native to traversal | Lenses may not add a write path; hidden options could leak through neighbor counts |
 
-Start with approach 1. Add a rebuildable summary store only when Ghost Market
-measurements show it is needed. Status: **awaiting approval**.
+Approach 1 was chosen on 21 December 2026: the joins are not yet proven, one
+read path keeps permissions and erasure simple, and a store can be added later
+without changing a screen. Add a summary store only if Ghost Market misses two
+seconds for its first page on representative data. It must be rebuildable from
+the facts and never becomes a source of truth.
+
+"Then and now" needs the time each fact arrived. Intake records it, but the
+behavior reader does not carry it today, so L1 adds it.
 
 Adding Choice 360 changes the canonical 360 specification, its registry digest
 and the tests that pin 18 surfaces. Those change together, deliberately. The
@@ -265,19 +274,34 @@ repair behind that number has landed.
 **Our own sessions.** New sessions only, and none from before collection
 starts. Recorded: tools available and chosen, retries, switches, handoffs, test
 results and pull-request outcomes. Never recorded: prompts, code or file
-contents.
+contents. Records stay in an Aether on the owner's machine.
+
+| Order | Agent | First coverage |
+| --- | --- | --- |
+| 1 | Claude Code | Local sessions in full |
+| 2 | Codex | Local sessions in full |
+| 3 | OpenCode, then Hermes | Local sessions; neither is in the agent name registry yet |
+| With its host | DeepSeek | Recorded as the model used inside another agent, unless it is run as an agent itself |
+| Not covered | ChatGPT and Claude chat | `not observed`: hosted, with no local record |
+
+Any agent that runs in the cloud contributes only its pull requests, checks and
+whether the work held. Its options, retries and switches are `not observed`, so
+cloud runs never enter a selection or substitution rate. Each agent must pass
+the trust check below before the next one starts.
 
 **Agent city.** One synthetic week with buyers, sellers, brokers, reviewers and
 coding agents in several tenants. It contains the USD 100 payment that was
 partly refunded and reopened, and the day a provider update hit forty agents.
-Each tenant sees only its own side.
+Each tenant sees only its own side. It is an explorable tenant in the real
+product, always labeled synthetic. Publishing it needs a separate go-ahead.
 
 ### What success means
 
 Each step is a gate for the next:
 
-1. **Trusted.** A reviewer compares a sample of explained decisions with the raw
-   session record and finds no wrong claim, only marked gaps.
+1. **Trusted.** The product owner compares 30 explained decisions, hard cases
+   included, with the raw session record. One wrong claim fails the check; a
+   marked gap does not.
 2. **Useful.** A finding leads to a real change in our tools, defaults or
    instructions, compared before and after.
 3. **Wanted.** An outside team asks to connect its own agents.
@@ -313,9 +337,7 @@ Each step is a gate for the next:
 
 | Decision | Needed before |
 | --- | --- |
-| Approve approach 1 and this design | Any build |
-| Reviewer for the trust check on explained decisions | L1 acceptance |
-| Smallest group shown under Groups only | L2 |
+| Approve this design | Any build |
 | Derivatives provider scope in the baseline test: five or eight | Phase 0; settle from the shipped providers |
 | First outside partner and its task log | The live payment pilot |
 
