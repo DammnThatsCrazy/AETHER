@@ -795,6 +795,42 @@ suites:
     evidence_artifact: "ci-evidence/suites/experience360-journeys.json"
     quarantine: null
 
+  # Contracts the agent attribution work relies on: provider scope, staging
+  # identity flags and cross-service campaign flows. In memory, no network.
+  - id: root-baseline-contracts
+    suite_role: component
+    subsystem: root
+    owner: platform
+    components: [verification-control-plane]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: medium
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 20
+    hard_runtime_budget_seconds: 180
+    paths: ["tests/chaos", "tests/integration", "tests/unit"]
+    runner: [
+      "python",
+      "scripts/run_pytest_files.py",
+      "tests/chaos/test_certification_readiness.py",
+      "tests/integration/test_backend_e2e.py",
+      "tests/unit/test_staging_identity_runtime_flags.py",
+      "--workers", "3",
+    ]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/root-baseline-contracts.json"
+    quarantine: null
+
   # Cross-role agent correlation (WO-13) and the seeded work-evidence journey
   # (WO-17): public routes end to end, in-memory stores, no network.
   - id: agent-correlation-journeys

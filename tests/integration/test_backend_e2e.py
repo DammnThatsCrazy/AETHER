@@ -103,14 +103,6 @@ class FakeCache:
 class TestCampaignAttributionE2E:
     """Campaign attribution — uses canonical AttributionResolver (per-conversion)."""
 
-    @pytest.fixture(autouse=True)
-    def setup(self):
-        """Reset campaign state between tests."""
-        from journeys.campaign import routes
-        # _touchpoint_store removed; touchpoints now persisted via TouchpointRepository
-        routes._repo._store.clear()
-        yield
-
     @pytest.mark.asyncio
     async def test_full_attribution_flow(self):
         """Credit weights from AttributionResolver sum to 1.0 and attribute the full revenue."""
@@ -172,19 +164,13 @@ class TestCampaignAttributionE2E:
 
     @pytest.mark.asyncio
     async def test_tenant_isolation_on_attribution(self):
-        """Campaign belongs to tenant-A, not tenant-B."""
-        from journeys.campaign.routes import _repo
+        """A campaign created by tenant-A cannot be read by tenant-B."""
+        from journeys.campaign.repository import CampaignRegistryRepository
 
-        campaign_id = str(uuid.uuid4())
-        await _repo.insert(campaign_id, {
-            "tenant_id": "tenant-A",
-            "name": "Test",
-            "channel": "email",
-        })
-
-        campaign = await _repo.find_by_id(campaign_id)
-        assert campaign is not None
-        assert campaign["tenant_id"] != "tenant-B"
+        repo = CampaignRegistryRepository()
+        created = await repo.create("tenant-A", "Test", channel="email")
+        assert await repo.get_by_id("tenant-A", created["campaign_id"]) is not None
+        assert await repo.get_by_id("tenant-B", created["campaign_id"]) is None
 
 
 # =========================================================================

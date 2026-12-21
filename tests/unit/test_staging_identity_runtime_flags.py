@@ -4,7 +4,7 @@ config/release/feature_flags/staging.yaml declares the Identity Continuity runti
 "staging ON for proof", but those flags default off in settings.py and nothing
 passed them to the ECS task. Staging therefore ran with identity resolution
 disabled (rehearsal run 43365158651). The ECS module now sets them on staging
-tasks only; this test keeps that list equal to the manifest's identity block.
+tasks only; this test keeps every required identity flag in that list.
 """
 
 from __future__ import annotations
@@ -20,17 +20,50 @@ STAGING_FLAGS = ROOT / "config/release/feature_flags/staging.yaml"
 SETTINGS = ROOT / "services/api/config/settings.py"
 
 
-def _manifest_identity_block() -> list[str]:
-    lines = STAGING_FLAGS.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if "Identity Continuity runtime" in line)
-    flags = []
-    for line in lines[start + 1:]:
-        match = re.fullmatch(r"\s+- ([A-Z0-9_]+)", line)
-        if not match:
-            break
-        flags.append(match.group(1))
-    assert flags, "staging manifest identity block is empty"
-    return flags
+# Named here, not read back from the manifest: a check against the same file
+# could never notice a flag being dropped from it.
+REQUIRED_IDENTITY_FLAGS = frozenset({
+    "IDENTITY_RESOLUTION_ENABLED",
+    "IDENTITY_AUTO_MERGE_ENABLED",
+    "IDENTITY_MANUAL_REVIEW_ENABLED",
+    "IDENTITY_CONFLICT_DETECTION_ENABLED",
+    "IDENTITY_SPLIT_ENABLED",
+    "IDENTITY_MANUAL_SPLIT_ENABLED",
+    "IDENTITY_AUTO_SPLIT_CANDIDATES_ENABLED",
+    "SDK_LATE_BINDING_ENABLED",
+    "ANONYMOUS_TO_KNOWN_BINDING_ENABLED",
+    "MULTI_SDK_IDENTITY_STITCHING_ENABLED",
+    "CONNECTOR_BACKFILL_IDENTITY_RESOLUTION_ENABLED",
+    "PROJECTION_RESTATEMENT_ENABLED",
+    "CAMPAIGN_RESTATEMENT_ENABLED",
+    "VALUE_RESTATEMENT_ENABLED",
+    "IDENTITY_EXPLAINABILITY_ENABLED",
+    "TENANT_IDENTITY_ACTIVATION_DASHBOARD_ENABLED",
+    "AGENT_IDENTITY_RESOLUTION_ENABLED",
+    "JOURNEY_HANDOFF_ENABLED",
+    "JOURNEY_ACTIVITY_REBUILD_ENABLED",
+    "AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED",
+    "AETHER_VENUE_ACCOUNT_LINKS_ENABLED",
+    "AETHER_PROPAGATION_LENS_ENABLED",
+    "AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED",
+    "AGENTIC_OBS_CANONICAL_SPINE_ENABLED",
+    "AETHER_ACTIVATION_ENABLED",
+    "AETHER_AI_EXECUTION_FACTS_ENABLED",
+    "AETHER_BACKEND_EPISODE_ENGINE_ENABLED",
+    "AETHER_OBSERVATION_ENVELOPE_ENABLED",
+    "AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED",
+    "AETHER_PAYMENT_RAILS_ENABLED",
+    "AETHER_PROVIDER_STRIPE_ENABLED",
+    "AETHER_PROVIDER_COINBASE_ENABLED",
+    "AETHER_PROVIDER_MOONPAY_ENABLED",
+    "AETHER_PROVIDER_BRIDGE_ENABLED",
+    "AETHER_PROVIDER_PRIVY_ENABLED",
+    "AETHER_SOCIAL360_ENABLED",
+    "AETHER_AGENT_BEHAVIOR_JOBS_ENABLED",
+    "FEATURE_FLOW_TRACE",
+    "AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED",
+    "IG_COMMERCE_LAYER",
+})
 
 
 def _manifest_task_environment() -> list[str]:
@@ -38,8 +71,14 @@ def _manifest_task_environment() -> list[str]:
     return list(flags["task_environment"])
 
 
-def test_task_environment_is_the_manifest_identity_block():
-    assert _manifest_task_environment() == _manifest_identity_block()
+def test_every_required_identity_flag_is_in_the_task_environment():
+    # The manifest also carries non-identity flags, so this is a subset check.
+    assert REQUIRED_IDENTITY_FLAGS <= set(_manifest_task_environment())
+
+
+def test_task_environment_has_no_duplicates():
+    flags = _manifest_task_environment()
+    assert len(flags) == len(set(flags))
 
 
 def test_ecs_reads_the_task_environment_from_the_manifest():
