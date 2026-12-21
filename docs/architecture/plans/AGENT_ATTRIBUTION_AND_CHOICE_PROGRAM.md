@@ -224,6 +224,18 @@ exact numbers. Every view has an equivalent table and works by keyboard.
 The admin sets the ceiling. A viewer can go lower, never higher. The setting is
 applied on the server before anything is joined or counted.
 
+**Ghost Market rules.** A ghost is an option the record shows the agent could
+see and did not end up using. There are three kinds: passed over, blocked by a
+rule (including a forced default), and tried but failed. An option that was
+never offered is not a ghost. A task that no visible option completed appears as
+marked empty ground, grouped by the missing capability where one was recorded
+and `reason unknown` where it was not.
+
+**Agent Weather rules.** It says `exposed`, never `caused by`. Exposed tasks are
+shown beside tasks that were not exposed, with the number whose dependencies are
+unknown. It can list which tasks and agents depend on something today; it does
+not predict whether or when that will change.
+
 **Parallel Worlds is staged.** Rule replay changes a recorded rule (listed,
 allowed, default) and never names a winner. Estimates unlock for a tenant only
 when they beat a simple baseline on held-back past decisions, and the score is
@@ -355,7 +367,7 @@ synthetic. Publishing it needs a separate go-ahead.
 | --- | --- | --- |
 | The USD 100 payment | Switch, acceptance, USD 20 refund, reopened on day six | Flight Recorder, Choice 360 |
 | The provider update | Forty agents exposed; some switch, some stall | Agent Weather |
-| The invisible default | A seller was never compared; a platform default sent the work elsewhere | Ghost Market, Parallel Worlds |
+| The invisible default | The seller was on the list every time, but a forced default sent the work elsewhere. The operator sees the rule; the seller's own view says `not observed` | Ghost Market, Parallel Worlds |
 | The confident liar | An agent claims it chose the cheapest tool; only one was ever looked at | Choice 360 |
 | The stale price | A correction goes out; some agents keep using the old price | Flight Recorder; full tracing arrives with P7 |
 | The overreach | Spending continues after permission was revoked; Aether reports and does not intervene | Choice 360, live alerts; standing instructions arrive with P6 |
