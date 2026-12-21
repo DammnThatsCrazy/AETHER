@@ -338,11 +338,30 @@ observed`, and it never enters a selection or substitution rate. The number of
 such sessions is shown beside every rate. Each agent must pass the trust check
 below before the next one starts.
 
-**Agent city.** One synthetic week with buyers, sellers, brokers, reviewers and
-coding agents in several tenants. It contains the USD 100 payment that was
-partly refunded and reopened, and the day a provider update hit forty agents.
-Each tenant sees only its own side. It is an explorable tenant in the real
-product, always labeled synthetic. Publishing it needs a separate go-ahead.
+**Agent city.** Five synthetic companies, about 60 agents and 2,000 tasks in one
+busy week, then a quiet second week so that "held for seven days" can be true or
+false. It is an explorable set of tenants in the real product, always labeled
+synthetic. Publishing it needs a separate go-ahead.
+
+- **Point of view.** A visitor switches between companies and sees the same week
+  from each. Every company is its own tenant; views are never merged, and each
+  shows its own gaps.
+- **Time.** Drag to any moment or press play. Both read the same recorded data,
+  so every visit is identical and every claim can be checked.
+- **Checking.** Each storyline has a written answer key, compared in tests with
+  what the product shows.
+
+| Storyline | What the evidence shows | Best seen in |
+| --- | --- | --- |
+| The USD 100 payment | Switch, acceptance, USD 20 refund, reopened on day six | Flight Recorder, Choice 360 |
+| The provider update | Forty agents exposed; some switch, some stall | Agent Weather |
+| The invisible default | A seller was never compared; a platform default sent the work elsewhere | Ghost Market, Parallel Worlds |
+| The confident liar | An agent claims it chose the cheapest tool; only one was ever looked at | Choice 360 |
+| The stale price | A correction goes out; some agents keep using the old price | Flight Recorder; full tracing arrives with P7 |
+| The overreach | Spending continues after permission was revoked; Aether reports and does not intervene | Choice 360, live alerts; standing instructions arrive with P6 |
+
+The whole dataset is seeded in L2. A storyline becomes fully explorable when its
+lens ships; until then the city does not advertise it.
 
 ### What success means
 
