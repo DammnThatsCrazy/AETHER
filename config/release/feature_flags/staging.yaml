@@ -165,6 +165,12 @@ runtime:
       - FEATURE_WORK_EVIDENCE
       - FEATURE_WORK_EVIDENCE_MARKETPLACE
       - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # WO-18 trading observability. Staging only; production stays off.
+      # Accepts reported trading observations and private platform labels;
+      # Aether never trades, signs, protects orders or moves funds (ADR-012,
+      # ADR-015). Live provider captures need approval at staging.
+      - FEATURE_TRADING_OBSERVABILITY
+      - FEATURE_TRADING_PLATFORM_LABELS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED
@@ -301,6 +307,12 @@ runtime:
       - FEATURE_WORK_EVIDENCE
       - FEATURE_WORK_EVIDENCE_MARKETPLACE
       - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # WO-18 trading observability. Staging only; production stays off.
+      # Accepts reported trading observations and private platform labels;
+      # Aether never trades, signs, protects orders or moves funds (ADR-012,
+      # ADR-015). Live provider captures need approval at staging.
+      - FEATURE_TRADING_OBSERVABILITY
+      - FEATURE_TRADING_PLATFORM_LABELS
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_PROFILE360_ENABLED

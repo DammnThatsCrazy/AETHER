@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:dc4c9bee5aab3f1a67e9a671bae7e8f8c9f0aa8e02b1f1874f4e97f7641d7ddd"
-  "scripts/generate_feature_surface_manifest.py": "sha256:14334adc1228bf081e67ec1328f7f812c28582056d9d4fda7d08c6750b1fc10d"
+  "packages/shared/": "sha256:d7a16174d5e9bedbb06afd19e56bf81c58c08b2e1205e0f8ce598d19fde68398"
+  "scripts/generate_feature_surface_manifest.py": "sha256:947b46417eba43a8977cc931a39453ce7dd32f229a21633dad6eec6cf052c8dc"
   "services/api/actions/agent/agent360_provider.py": "sha256:dbd86c09256897a78a55777aad62b63319ad0787dd2232f71d5fe37f2ddccb0d"
   "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -101,7 +101,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
+  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
@@ -114,8 +114,8 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:4338b564025c77e19a98e40729e5c87342c17d3b07a64fde7a18eb1a31d2b6e2"
-  "services/api/middleware/middleware.py": "sha256:6c8f1ea3591e577875fc807c4057dee6734e2983be5c563225e2ed5c18f613b6"
+  "services/api/main.py": "sha256:276268e8b10b50085ea97554bd18bfa0002f4a28397183fcc768f9b24d3a3c90"
+  "services/api/middleware/middleware.py": "sha256:57f869e48b10078798febadae48c8e537548a50cdbb3c316683ccb4364b1d5a8"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
@@ -741,6 +741,13 @@ the same as the `/v1/work-evidence` reads
 view is `suppressed` and nothing is read. `FEATURE_WORK_EVIDENCE` off is
 `disabled`; a historical window is `unknown` (attempts are current state). The
 view claims no slot.
+
+With `FEATURE_TRADING_OBSERVABILITY` on, Agent 360 also carries `trading`
+(WO-18, ADR-015): the agent's reported trading decisions, strategies, desk
+roles and platforms, built from trading observations by
+`identity/profile/trading.py`. Profile 360's trading profile gains
+`activity`. Both are observation-only.
+
 `implementationState` is repo metadata describing
 
 how far a projection has been converged onto the plane (`in_flight` = an
@@ -2017,6 +2024,7 @@ Three additive service modules mount conditionally via `main.py` behind feature 
 | `services/api/tenancy/surfaces` | `FEATURE_TENANT_SURFACES` | `/v1/tenant-surfaces` |
 | `services/api/actions/agent_communication` | `FEATURE_AGENT_COMMUNICATIONS` | `/v1/agent-communications` |
 | `services/api/intelligence/work_evidence` | `FEATURE_WORK_EVIDENCE` (`FEATURE_WORK_EVIDENCE_MARKETPLACE`, `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`) | `/v1/work-evidence` |
+| `services/api/connectors/external_account_observability` (trading) | `FEATURE_TRADING_OBSERVABILITY` (`FEATURE_TRADING_PLATFORM_LABELS`) | `/v1/observability/external-accounts/trading-observations`, `/v1/web3/trading-platforms`, `/v1/web3/classify/trading-platform`, `/v1/integrations/connectors/dune/platform-feed`, `/v1/profile/{id}/trading-activity`, `/v1/profile/{id}/agent/trading`, `/v1/admin/trading-platforms` |
 
 These services are fully additive — they add no startup overhead when their flags are disabled. They share the graph client, event producer, and investigation repository with existing services. The `FraudIntelligenceConfig` dataclass in `config/settings.py` owns the fraud-intelligence flags and tuning parameters (`max_network_depth`, `max_flow_trace_hops`).
 

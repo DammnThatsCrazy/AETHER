@@ -1,0 +1,106 @@
+---
+title: Trading Observability (WO-18)
+slug: source-of-truth/trading-observability
+section: reference
+visibility: I
+audience: [architect, dev-senior, ops]
+status: experimental
+since_version: 0.1.0
+canonical_owner: backend@aether
+source_files: [services/api/connectors/external_account_observability/trading.py, services/api/connectors/external_account_observability/trading_service.py, services/api/connectors/external_account_observability/trading_graph.py, services/api/connectors/external_account_observability/trading_coverage.py, services/api/connectors/external_account_observability/trading_routes.py, services/api/connectors/dune_feeder/platform_labels.py, services/api/graph/web3/trading_platforms.py, services/api/identity/profile/trading.py, packages/shared/contracts/trading-platform-registry.json]
+estimated_read_minutes: 8
+---
+
+# Trading Observability (WO-18)
+
+Aether records reported trading done elsewhere, by people and by the agents
+acting for them. It never trades, signs, protects orders, holds keys or moves
+funds ([ADR-015](../../architecture/decisions/ADR-015-trading-observability.md)).
+Amounts, prices and results are as reported and are not independently verified.
+
+## Observations
+
+`POST /v1/observability/external-accounts/trading-observations` takes one
+observation; `.../trading-observations/batch` takes `{observations: [...]}`
+with 1 to 100 items and answers each one. Both need `write`, and intake needs
+`FEATURE_TRADING_OBSERVABILITY`, `AGENTIC_OBSERVABILITY_ENABLED` and
+`AGENTIC_EXTERNAL_ACCOUNTS_ENABLED`.
+
+| Field | Rule |
+|---|---|
+| `kind` | One of 15: `control`, `seat`, `review`, `follow_up`, `session`, `strategy`, `watch`, `intent`, `order`, `fill`, `rejection`, `position`, `liquidity`, `portfolio`, `performance`. Each maps onto an existing canonical agent event (`KIND_EVENT`). |
+| `provider`, `provider_event_id` | The identity key is `tenant | provider | provider_event_id`. |
+| `observed_at` | ISO 8601 with a time zone. |
+| `market_family` | `web3`, `brokerage` or `prediction_market`. |
+| `mode` | `backtest`, `practice`, `paper`, `live` or `unknown`. |
+| `actor`, `principal`, `delegation_id` | The actor is required. A principal must differ from the actor, only an agent acts for a principal, and `delegation_id` is required exactly when there is a principal. |
+| `route` | Up to 16 steps, each with a role (`wallet_app`, `aggregator`, `venue`, `pool`, `protocol`, `bridge`, `broker`, `launchpad`, `reporting_source`, `other`) and exactly one of `platform_id`, `hostname` or `contract_address` (with `chain_id`). |
+| `details` | Kind-specific: a broker-held stop needs `stop_order_id`; a fill needs `order_id` or `transaction_hash`; wins plus losses never exceed trades; liquidity needs `pool_id` and `chain_id`; an outcome contract needs `market_id` and `outcome`; a review needs `policy_id` and at most 64 gates. Money is an exact decimal string, never a float. |
+| `execution_by_aether` | Always `false`. Execution and secret fields are refused anywhere in the body. |
+
+Answers: `accepted` (201), `duplicate` (200, the same digest again),
+`conflict` (409, the same identity with a different body), `consent_denied`
+(403) and `invalid` (422). A review marked `approved` while a gate failed or
+was stale is stored with `consistency.status: inconsistent`.
+
+**Consent.** Each human actor or principal needs a `financial_activity`
+receipt, and `web3` too when the market family is web3 or the route or
+instrument names a chain. Agents need none. A revoked receipt refuses new
+reports and suppresses stored ones on read.
+
+**Spine and graph.** An accepted report goes to Bronze and the outbox with
+provider event id `trading:<observation_id>`. Graph edges are excluded from
+the counted layers, keyed once per relationship and carry no amounts:
+`ACTED_ON_PORTFOLIO`, `OWNS_REPORTED_PORTFOLIO`, `DELEGATES_TRADING_TO` (human
+principal) or `DELEGATED_TO` (agent principal), `PORTFOLIO_ROUTED_VIA` (known
+steps only), `PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`. The
+reported portfolio is a `TRADING_ACCOUNT` vertex with id
+`trading_account:reported:<sha24(tenant|portfolio)>`.
+
+## Platform labels
+
+Sources: `registry` (the 94 built-in references), `tenant_registry` (up to
+10,000 rows a tenant uploads), `tenant_dune` (the tenant's own Dune queries)
+and `olympus_dune` (operator queries, visible to a tenant only with a grant).
+
+- A tenant Dune feed holds up to 10 queries. Saving one needs the signed-in
+  user's `authorize_private_labels`; the grant is `tenant_byod_data` with
+  rights `lake`, `graph` and `insights`. The Olympus grant is
+  `olympus_provider` with `baseline`, `graph` and `insights`.
+- A result is published only when its run completed, was not partial, has 1 to
+  1,000 rows and no personal or trade columns. A refused pull keeps the
+  previous snapshot. A source whose active rows exceed 10,000 is withheld.
+- The schedule refreshes hourly; a rollback restores a query's previous
+  snapshot and needs the schedule stopped; revoking the grant stops label reads
+  at once.
+- Classification is exact. A step resolves to one label (`known`), none
+  (`unknown`) or several (`ambiguous`, with candidates). A label identifies a
+  platform and creates no trade, integration or ownership claim.
+
+Routes: `GET /v1/web3/trading-platforms?q=`, `POST
+/v1/web3/classify/trading-platform` (`{step}` or `{route}`, a read), `PUT
+/v1/web3/trading-platforms/registry`, `GET|PUT
+/v1/integrations/connectors/dune/platform-feed` with `POST .../refresh`,
+`.../schedule`, `.../rollback` and `.../revoke`, and the operator routes under
+`/v1/admin/trading-platforms`. All need `FEATURE_TRADING_PLATFORM_LABELS`.
+
+## Reads
+
+- `GET /v1/profile/{entity_id}/trading-activity`: up to 50 recent
+  observations where the entity is actor, owner or principal (51 scanned per
+  role). State `available`, `empty`, `suppressed` (consent no longer holds) or
+  `unavailable` (the read failed or the flag is off), never conflated.
+- `GET /v1/profile/{entity_id}/agent/trading`: the agent's decisions (`review`,
+  `intent`, `rejection`, `strategy`, `follow_up`, `control`, `seat`),
+  strategies, desk roles, principals, route platforms and counts by kind and
+  mode, with the number of inconsistent reviews. Agent 360 composes it as
+  `profile.trading`.
+- `GET /v1/profile/{id}/trading-profile` adds `activity` when the flag is on.
+- `GET .../trading-observations/coverage?days=1..90`: per provider, attempts,
+  accepted, duplicates, conflicts, consent denials, invalid, missing actor
+  evidence and unknown and ambiguous route steps, each with numerator,
+  denominator and rate; newest report and data age; label feed states, label
+  age and failed pulls. Only stats inside the window count.
+
+The Access Kit names the five reads above (`trading.*`), keeps them off
+delegated OAuth sessions, and names no trading write.

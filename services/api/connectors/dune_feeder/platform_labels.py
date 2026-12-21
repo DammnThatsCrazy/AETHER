@@ -71,14 +71,35 @@ class PublicationRefused(Exception):
         self.reason = reason
 
 
+# One class per table so the storage-policy inventory sees each persistent store.
+class _LabelSnapshotRepository(BaseRepository):
+    def __init__(self) -> None:
+        super().__init__("trading_platform_label_snapshots")
+
+
+class _LabelGrantRepository(BaseRepository):
+    def __init__(self) -> None:
+        super().__init__("trading_platform_label_grants")
+
+
+class _LabelFeedRepository(BaseRepository):
+    def __init__(self) -> None:
+        super().__init__("trading_platform_label_feeds")
+
+
+class _TenantRegistryRepository(BaseRepository):
+    def __init__(self) -> None:
+        super().__init__("trading_platform_tenant_registry")
+
+
 class LabelStores:
     """Snapshots, grants, schedules and tenant registry rows."""
 
     def __init__(self) -> None:
-        self.snapshots = BaseRepository("trading_platform_label_snapshots")
-        self.grants = BaseRepository("trading_platform_label_grants")
-        self.feeds = BaseRepository("trading_platform_label_feeds")
-        self.registry = BaseRepository("trading_platform_tenant_registry")
+        self.snapshots = _LabelSnapshotRepository()
+        self.grants = _LabelGrantRepository()
+        self.feeds = _LabelFeedRepository()
+        self.registry = _TenantRegistryRepository()
 
 
 _stores: Optional[LabelStores] = None

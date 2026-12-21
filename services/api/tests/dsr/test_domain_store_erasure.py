@@ -72,6 +72,26 @@ async def test_agentic_observability_erases_the_agent_subject_and_cascades():
     assert receipt.detail["obs_agent_messages"] == 2 and receipt.records_impacted == sum(receipt.detail.values())
 
 
+
+async def test_agentic_observability_erases_trading_observations_naming_the_subject():
+    w = W()
+    t = w.tenant
+    base = {"tenant_id": t, "actor_id": "desk-bot", "owner_id": "acct-owner", "principal_id": None}
+    await put("trading_observations", "o1", {**base, "observation_id": "o1", "actor_id": w.agent})
+    await put("trading_observations", "o2", {**base, "observation_id": "o2", "principal_id": w.user})
+    await put("trading_observations", "o3", {**base, "observation_id": "o3", "owner_id": w.entity})
+    await put("trading_observations", "o4", {**base, "observation_id": "o4"})
+    await put("trading_observations", "o5", {**base, "tenant_id": w.other_tenant, "observation_id": "o5",
+                                             "actor_id": w.agent})
+
+    receipt = (await planes.erase_agentic_observability_plane(w.subject()))[
+        planes.AGENTIC_OBSERVABILITY_COMPONENT]
+    assert receipt.status == "completed"
+    # Actor, principal and owner each match exactly; an unrelated row and another tenant stay.
+    assert {r["observation_id"] for r in rows("trading_observations", t)} == {"o4"}
+    assert len(rows("trading_observations", w.other_tenant)) == 1
+    assert receipt.detail["trading_observations"] == 3
+
 async def test_financial_holdings_cascade_from_owned_accounts():
     w = W()
     t = w.tenant

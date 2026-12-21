@@ -49,7 +49,7 @@ source_hashes:
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
-  "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
+  "services/api/identity/profile/agent.py": "sha256:2b61b764301b8767ea6ee7cd8ee99b3abaa53b336f644d0597401d32f5504982"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
@@ -329,6 +329,13 @@ case tool ranked above Aether annotations. It needs a `work_evidence` read
 authorization (the caller's `analytics` permission); otherwise the view is
 `suppressed` and nothing is read. It adds no claim: acceptance is what the
 tenant's reviewers said, not an Aether assessment.
+
+Agent 360 adds `trading` (WO-18, ADR-015) behind `FEATURE_TRADING_OBSERVABILITY`:
+the agent's reported trading decisions, strategies, desk roles and the
+platforms they routed through, read from trading observations that brokers,
+exchanges and the tenant's own bots report. Aether records these; it never
+places orders, signs or moves funds (ADR-012). Revoked or unauthorized sources
+are suppressed, and platform names follow the label grant.
 
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.
@@ -661,6 +668,7 @@ historical replay, or additional authority scopes.
 | `services/agents/workers/discovery/` | Web crawling, chain monitoring, social listening. All observational. |
 | `services/agents/workers/enrichment/` | Entity resolution, profile enrichment, semantic tagging. Data transformation only. |
 | `packages/shared/trading-profile.ts` | Aggregated trading/financial profile data model. Observational. |
+| `services/api/connectors/external_account_observability/trading.py`, `trading_service.py`, `trading_routes.py` (WO-18) | Reported trading observations (15 kinds, from control and strategy through intent, order, fill, rejection, position and performance) with platform classification. Observation-only: no order placement, signing or fund movement. |
 | `docs/reference/source-of-truth/REWARD_NO_CUSTODY_MODEL.md` | Explicit non-execution policy. Correctly defines AETHER as non-custodial. |
 
 ## Bucket 2 — Ambiguous: could imply AETHER executes

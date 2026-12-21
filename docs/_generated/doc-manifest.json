@@ -2295,6 +2295,20 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/decisions/ADR-015-trading-observability.md",
+      "title": "ADR-015: Trading Observability",
+      "slug": "decisions/adr-015-trading-observability",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/decisions/agent-behavior/ADR-AB-001-bounded-intelligence-domain.md",
       "title": "ADR-AB-001: Agent behavior is a bounded intelligence domain, not a platform",
       "slug": "decisions/agent-behavior/adr-ab-001-bounded-intelligence-domain",
@@ -2774,6 +2788,21 @@
       "audience": [
         "architect",
         "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/TRADING_OBSERVABILITY_PHASES.md",
+      "title": "WO-18 — Trading Observability",
+      "slug": "plans/trading-observability-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer"
       ],
       "status": "experimental",
       "since_version": "0.1.0",
@@ -12882,6 +12911,22 @@
       ],
       "status": "stable",
       "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/reference/source-of-truth/TRADING_OBSERVABILITY.md",
+      "title": "Trading Observability (WO-18)",
+      "slug": "source-of-truth/trading-observability",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
+      "canonical_owner": "backend@aether"
     },
     {
       "path": "docs/reference/source-of-truth/UNIFIED_PLATFORM_BASELINE_AUDIT.md",

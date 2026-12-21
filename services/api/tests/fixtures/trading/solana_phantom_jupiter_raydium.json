@@ -1,0 +1,66 @@
+{
+  "provenance": "Synthetic fixture in the shape a Phantom-wallet trading agent reports (WO-18 S7). Not captured from a live account; live capture happens at staging with approval.",
+  "journey": "An agent screens a Solana token, a desk review approves it, the swap routes Phantom -> Jupiter -> Raydium -> pool and fills; a second intent is rejected by the risk desk.",
+  "observations": [
+    {
+      "kind": "watch", "provider": "phantom", "provider_event_id": "sol-watch-1",
+      "observed_at": "2026-12-18T09:00:00Z", "market_family": "web3", "mode": "live",
+      "actor": {"kind": "agent", "id": "sniper-1"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-sol-1", "portfolio_id": "pf-sol",
+      "instrument": {"asset_class": "token", "symbol": "SNURF", "chain_id": "solana", "address": "SNURFxN4pY7r1sCrpZ5vdbmLDRbeTmN7c9SkXr7hJzQ"},
+      "details": {"reason": "volume_spike"}
+    },
+    {
+      "kind": "review", "provider": "phantom", "provider_event_id": "sol-review-1",
+      "observed_at": "2026-12-18T09:00:30Z", "market_family": "web3", "mode": "live",
+      "actor": {"kind": "agent", "id": "sniper-1"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-sol-1", "portfolio_id": "pf-sol",
+      "desk": {"team_id": "desk-sol", "role": "risk", "run_id": "run-1", "ticket_id": "tkt-1"},
+      "policy_id": "sol-entry", "policy_version": "3",
+      "instrument": {"asset_class": "token", "symbol": "SNURF", "chain_id": "solana", "address": "SNURFxN4pY7r1sCrpZ5vdbmLDRbeTmN7c9SkXr7hJzQ"},
+      "details": {"decision": "approved", "gates": [
+        {"name": "liquidity_usd", "outcome": "pass", "value": "48210.00", "threshold": "25000"},
+        {"name": "holder_concentration", "outcome": "pass", "value": "0.18", "threshold": "0.30"}
+      ]}
+    },
+    {
+      "kind": "intent", "provider": "phantom", "provider_event_id": "sol-intent-1",
+      "observed_at": "2026-12-18T09:00:40Z", "market_family": "web3", "mode": "live",
+      "actor": {"kind": "agent", "id": "sniper-1"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-sol-1", "portfolio_id": "pf-sol",
+      "route": [
+        {"role": "wallet_app", "platform_id": "phantom"},
+        {"role": "aggregator", "hostname": "jup.ag"},
+        {"role": "venue", "platform_id": "raydium"},
+        {"role": "pool", "chain_id": "solana", "contract_address": "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2"}
+      ],
+      "instrument": {"asset_class": "token", "symbol": "SNURF", "chain_id": "solana", "address": "SNURFxN4pY7r1sCrpZ5vdbmLDRbeTmN7c9SkXr7hJzQ"},
+      "quote_asset": "SOL",
+      "details": {"side": "buy", "quantity": "1250.5", "limit_price": "0.00041"}
+    },
+    {
+      "kind": "fill", "provider": "phantom", "provider_event_id": "sol-fill-1",
+      "observed_at": "2026-12-18T09:00:43Z", "market_family": "web3", "mode": "live",
+      "actor": {"kind": "agent", "id": "sniper-1"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-sol-1", "portfolio_id": "pf-sol",
+      "route": [
+        {"role": "wallet_app", "platform_id": "phantom"},
+        {"role": "aggregator", "hostname": "jup.ag"},
+        {"role": "venue", "platform_id": "raydium"},
+        {"role": "pool", "chain_id": "solana", "contract_address": "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2"}
+      ],
+      "instrument": {"asset_class": "token", "symbol": "SNURF", "chain_id": "solana", "address": "SNURFxN4pY7r1sCrpZ5vdbmLDRbeTmN7c9SkXr7hJzQ"},
+      "quote_asset": "SOL",
+      "details": {"quantity": "1250.5", "price": "0.000409", "fee": "0.000005", "transaction_hash": "4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn", "wallet_address": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "chain_id": "solana"}
+    },
+    {
+      "kind": "rejection", "provider": "phantom", "provider_event_id": "sol-reject-2",
+      "observed_at": "2026-12-18T09:05:00Z", "market_family": "web3", "mode": "live",
+      "actor": {"kind": "agent", "id": "sniper-1"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-sol-1", "portfolio_id": "pf-sol",
+      "desk": {"team_id": "desk-sol", "role": "risk", "ticket_id": "tkt-2"},
+      "instrument": {"asset_class": "token", "symbol": "RUGGY", "chain_id": "solana", "address": "RUGGYq1n3wE8Fh5d2CzJ9tLpXy7KmB4vN6sQaHrT8eU"},
+      "details": {"reason": "mint_authority_not_renounced"}
+    }
+  ]
+}

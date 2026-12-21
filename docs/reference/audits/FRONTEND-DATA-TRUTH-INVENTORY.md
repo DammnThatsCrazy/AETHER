@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:a510d9bbd27cdfe2e0a831b1d78469e11ebe3f43acdd7160eabf1db437beb4ca"
+  "apps/aether-web/": "sha256:26080300ece48094529d3cce1c226657df4dbf9bb0e201d58e8ee580e298d922"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -95,6 +95,14 @@ The Agent 360 work evidence panel and the run's work evidence section
 server's state, verdicts, tally and accepted share as returned. The client
 computes no rates and treats an unreviewed attempt as unreviewed, not rejected.
 Nothing is read while `work_evidence_enabled` is off.
+
+The trading panels (`features/trading/trading-panels.tsx`) and the Trading
+platforms page read `/v1/profile/{id}/trading-activity`,
+`/v1/profile/{id}/agent/trading` and the trading coverage endpoint, and show
+the server's observations, states (`empty`, `suppressed`, `unavailable`) and
+rates as returned. The client computes no classification or attribution rate,
+and shows platform names only when `trading_platform_labels_enabled` is on.
+Nothing is read while `trading_observability_enabled` is off.
 
 Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and

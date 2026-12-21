@@ -1,0 +1,115 @@
+"""WO-18 S7: recorded fixture journeys, end to end through intake and reads.
+
+The fixtures under tests/fixtures/trading are synthetic, in each provider's
+report shape (Phantom/Jupiter/Raydium on Solana, Alpaca paper, Hyperliquid
+testnet). Live captures happen at staging, with approval. Aether only
+observes these reports; it never trades, signs or moves funds.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.unit.test_trading_observations import REVOKED, T, _env, _run  # noqa: F401  (autouse fixture)
+
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "trading"
+
+
+def _journey(name: str) -> list[dict]:
+    body = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    assert "Synthetic fixture" in body["provenance"]
+    return body["observations"]
+
+
+def _ingest(name: str) -> dict:
+    from connectors.external_account_observability import trading_service as svc
+
+    return _run(svc.ingest_batch(T, _journey(name)))
+
+
+@pytest.mark.parametrize("name", [
+    "solana_phantom_jupiter_raydium.json", "alpaca_paper_bracket.json", "hyperliquid_testnet.json",
+])
+def test_every_fixture_observation_is_accepted_once_and_replays_as_duplicates(name):
+    first = _ingest(name)
+    assert first["counts"] == {"accepted": len(_journey(name))}, first["results"]
+    again = _ingest(name)
+    assert again["counts"] == {"duplicate": len(_journey(name))}
+
+
+def test_solana_route_is_classified_step_by_step_and_the_rejection_is_kept():
+    out = _ingest("solana_phantom_jupiter_raydium.json")
+    fill = next(r for r in out["results"] if r["index"] == 3)
+    statuses = [(s["role"], s["status"]) for s in fill["route"]]
+    assert statuses[:3] == [("wallet_app", "known"), ("aggregator", "known"), ("venue", "known")]
+    # The pool contract is not in any label source: it stays unknown, never guessed.
+    assert statuses[3] == ("pool", "unknown")
+    from identity.profile.trading import agent_trading
+
+    profile = _run(agent_trading(T, "sniper-1"))
+    kinds = {d["kind"] for d in profile["decisions"]}
+    assert {"review", "intent", "rejection"} <= kinds
+    assert profile["principals"] == [{"kind": "human", "id": "user-7"}]
+    assert {p["platform_id"] for p in profile["platforms"]} >= {"phantom", "raydium"}
+    assert profile["summary"]["inconsistent_reviews"] == 0
+
+
+def test_alpaca_paper_bracket_partial_fills_fee_and_broker_held_stop():
+    _ingest("alpaca_paper_bracket.json")
+    from identity.profile.trading import recent_activity
+
+    activity = _run(recent_activity(T, "user-7"))
+    assert activity["state"] == "available"
+    fills = [i for i in activity["items"] if i["kind"] == "fill"]
+    assert sorted(f["details"]["quantity"] for f in fills) == ["4", "6"]
+    # Decimals stay exact strings as reported (Decimal("0.00") keeps its scale).
+    assert {f["details"]["fee"] for f in fills} == {"0.00", "0.02"}
+    order = next(i for i in activity["items"] if i["details"].get("order_class") == "bracket")
+    assert order["mode"] == "paper"
+    assert order["details"]["stop"]["kind"] == "broker_held"
+    # The person is both the owner and the principal; the agent is the actor.
+    assert all(set(i["roles"]) == {"owner", "principal"} for i in activity["items"])
+    assert all(i["actor"] == {"kind": "agent", "id": "equity-bot"} for i in activity["items"])
+
+
+def test_hyperliquid_testnet_is_practice_mode_and_needs_no_human_consent():
+    out = _ingest("hyperliquid_testnet.json")
+    assert out["counts"] == {"accepted": 5}
+    from identity.profile.trading import agent_trading
+
+    profile = _run(agent_trading(T, "perp-agent"))
+    assert profile["summary"]["by_mode"] == {"practice": 5}
+    assert profile["strategies"] == ["funding-carry-v2"]
+    assert profile["principals"] == []
+    assert {"strategy", "control"} <= {d["kind"] for d in profile["decisions"]}
+
+
+def test_coverage_across_the_three_journeys_counts_each_source_with_denominators():
+    for name in ("solana_phantom_jupiter_raydium.json", "alpaca_paper_bracket.json", "hyperliquid_testnet.json"):
+        _ingest(name)
+    _ingest("alpaca_paper_bracket.json")  # a full replay
+    from connectors.external_account_observability.trading_coverage import coverage
+
+    out = _run(coverage(T, days=90))
+    by = {s["provider"]: s for s in out["sources"]}
+    assert set(by) == {"phantom", "alpaca_paper", "hyperliquid_testnet"}
+    assert by["alpaca_paper"]["attempts"] == 10 and by["alpaca_paper"]["accepted"] == 5
+    assert by["alpaca_paper"]["duplicates"] == {"numerator": 5, "denominator": 10, "rate": 0.5}
+    # Two Solana route steps reached the pool contract and stayed unknown.
+    assert by["phantom"]["unknown_route_steps"]["numerator"] == 2
+    assert by["phantom"]["unknown_route_steps"]["denominator"] == 8
+
+
+def test_revoking_the_principal_consent_hides_reports_and_refuses_new_ones():
+    _ingest("alpaca_paper_bracket.json")
+    REVOKED.add(("user-7", "financial_activity"))
+    from identity.profile.trading import recent_activity
+
+    assert _run(recent_activity(T, "user-7"))["state"] == "suppressed"
+    late = _journey("solana_phantom_jupiter_raydium.json")
+    out = _run(__import__("connectors.external_account_observability.trading_service",
+                          fromlist=["ingest_batch"]).ingest_batch(T, late))
+    assert out["counts"] == {"consent_denied": len(late)}
