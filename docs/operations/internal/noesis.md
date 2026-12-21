@@ -116,7 +116,8 @@ which builds the read model with the same bounded Silver read and governance
 inputs as `GET /v1/agent/agents/{agent_ref}/behavior`. A disabled registry
 returns `service_disabled`, a caller without `agent:manage` gets `forbidden`
 (nothing is read), and fleet-wide scope or a missing agent ref asks the user to refine.
-A canonical Agent id is read under its one bound runtime reference; when several are
+A canonical Agent id is read under its one bound runtime reference, limited to the
+deployments that binding names; when several are
 bound, or the binding cannot be read, the answer says so and `sufficient=False`.
 No observed facts gives `sufficient=False`, which does not mean the agent is inactive.
 

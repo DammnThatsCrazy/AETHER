@@ -246,8 +246,12 @@ class Agent360Source(Protocol):
         self, tenant_id: str, agent_id: str, limit: int
     ) -> Agent360ReadBatch: ...
 
-    async def behavior_read_model(self, tenant_id: str, agent_id: str) -> Agent360ReadBatch:
-        """One-row batch holding the shared behavior read model (optional seam)."""
+    async def behavior_read_model(
+        self, tenant_id: str, agent_id: str, *, canonical_agent_id: Optional[str] = None
+    ) -> Agent360ReadBatch:
+        """One-row batch holding the shared behavior read model (optional seam).
+
+        With ``canonical_agent_id``, only facts from the deployments its bindings name."""
         ...
 
     async def bound_runtime_refs(
@@ -681,6 +685,26 @@ class RepositoryAgent360Source:
         """Public seam over :meth:`_bound_runtime_refs` for the behavior crosswalk."""
         return await self._bound_runtime_refs(tenant_id, canonical_agent_entity_id)
 
+    async def bound_deployments(
+        self, tenant_id: str, canonical_agent_entity_id: str, runtime_ref: str
+    ) -> Optional[set[str]]:
+        """Deployments whose active binding ties ``runtime_ref`` to a canonical Agent; None when unreadable."""
+        try:
+            rows = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical_agent_entity_id,
+                         "status": "active"},
+                limit=_BINDING_SCAN + 1,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not unbound
+            return None
+        return {
+            str(row["source_deployment_id"]) for row in rows or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("canonical_agent_entity_id") == canonical_agent_entity_id
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and row.get("source_agent_ref") == runtime_ref and row.get("source_deployment_id")
+        }
+
     async def _bound_runtime_refs(self, tenant_id: str, canonical_agent_entity_id: str) -> Optional[set[str]]:
         """Runtime source refs actively bound to a canonical Agent; None when unreadable."""
         try:
@@ -939,14 +963,22 @@ class RepositoryAgent360Source:
             scope_known=batch.scope_known,
         )
 
-    async def behavior_read_model(self, tenant_id: str, agent_id: str) -> Agent360ReadBatch:
+    async def behavior_read_model(
+        self, tenant_id: str, agent_id: str, *, canonical_agent_id: Optional[str] = None
+    ) -> Agent360ReadBatch:
         """Rebuild the behavior read model with the route's shared builder.
 
         Identity is already composed by Agent360 itself, so continuity review
         items are not re-read here."""
         from actions.agent.behavior_read_model import build_agent_behavior_read_model
 
-        model = await build_agent_behavior_read_model(tenant_id, agent_id, include_reviews=False)
+        deployments = None
+        if canonical_agent_id is not None:
+            deployments = await self.bound_deployments(tenant_id, canonical_agent_id, agent_id)
+            if not deployments:
+                raise RuntimeError("the bound deployments for this canonical agent could not be read")
+        model = await build_agent_behavior_read_model(
+            tenant_id, agent_id, include_reviews=False, deployments=deployments)
         return Agent360ReadBatch(rows=[model], truncated=bool(model.get("source_truncated")))
 
     async def communications(self, tenant_id: str, agent_id: str, limit: int) -> Agent360ReadBatch:
@@ -3648,9 +3680,9 @@ class Agent360Provider:
             ), [], []
         runtime_ref = agent_id
         binding_basis = "source_reported"
+        bound: Optional[set[str]] = set()
         if canonical_agent_id and agent_id == canonical_agent_id:
             refs_reader = getattr(self._source, "bound_runtime_refs", None)
-            bound: Optional[set[str]] = set()
             if callable(refs_reader):
                 try:
                     bound = await refs_reader(tenant_id, canonical_agent_id)
@@ -3677,7 +3709,9 @@ class Agent360Provider:
         truncated = False
         if callable(loader):
             try:
-                batch = await loader(tenant_id, runtime_ref)
+                # A bound canonical Agent reads only the deployments its bindings name.
+                scope = {"canonical_agent_id": canonical_agent_id} if bound else {}
+                batch = await loader(tenant_id, runtime_ref, **scope)
                 rows = batch.rows if isinstance(batch, Agent360ReadBatch) else batch
                 truncated = bool(getattr(batch, "truncated", False))
                 if (

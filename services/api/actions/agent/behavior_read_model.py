@@ -185,10 +185,22 @@ async def _recorded_handoffs(tenant_id: str, agent_ref: str, facts: list[Any]) -
     return found
 
 
-async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True) -> BehaviorInputs:
+def within_deployments(facts: list[Any], agent_ref: str, deployments: Optional[set[str]]) -> list[Any]:
+    """Drop the agent's own facts from deployments a binding does not name.
+
+    ``None`` means no binding limits the read. A spawned worker's facts are kept:
+    a binding names where the agent runs, not where its workers do."""
+    if deployments is None:
+        return facts
+    return [f for f in facts if f.agent_ref != agent_ref or f.deployment_id in deployments]
+
+
+async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True,
+                               deployments: Optional[set[str]] = None) -> BehaviorInputs:
     from repositories.repos import DelegationRepository
 
     facts, truncated = await load_behavior_facts(tenant_id, agent_ref)
+    facts = within_deployments(facts, agent_ref, deployments)
     # Historical facts are judged against the grant that applied when each action
     # happened, so expired and revoked grants are loaded too; check_action and
     # decompose evaluate every grant's start, end and revocation per action.
@@ -197,19 +209,28 @@ async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handof
     return BehaviorInputs(facts=facts, truncated=truncated, grants=list(grants or []), handoffs=handoffs)
 
 
-async def resolve_runtime_ref(tenant_id: str, agent_id: str) -> tuple[Optional[str], str]:
-    """``(runtime ref, basis)`` for an agent id that may be a canonical Agent.
+async def resolve_runtime_ref(tenant_id: str, agent_id: str) -> tuple[Optional[str], str, Optional[set[str]]]:
+    """``(runtime ref, basis, bound deployments)`` for an id that may be a canonical Agent.
 
     Uses the Agent 360 frame's own binding read, so the page panel and the frame
-    agree. Several bound references are ambiguous: none is picked or merged."""
+    agree. Several bound references are ambiguous: none is picked or merged. A
+    canonical Agent's behavior is limited to the deployments its bindings name;
+    a runtime reference asked for directly has no such limit (``None``)."""
     from actions.agent.agent360_provider import RepositoryAgent360Source
 
-    bound = await RepositoryAgent360Source().bound_runtime_refs(tenant_id, agent_id)
+    source = RepositoryAgent360Source()
+    bound = await source.bound_runtime_refs(tenant_id, agent_id)
     if bound is None:
-        return None, "runtime_binding_unreadable"
+        return None, "runtime_binding_unreadable", None
     if len(bound) > 1:
-        return None, "ambiguous_runtime_binding"
-    return (next(iter(bound)), "tenant_admin_explicit_binding") if bound else (agent_id, "source_reported")
+        return None, "ambiguous_runtime_binding", None
+    if not bound:
+        return agent_id, "source_reported", None
+    runtime_ref = next(iter(bound))
+    deployments = await source.bound_deployments(tenant_id, agent_id, runtime_ref)
+    if not deployments:
+        return None, "runtime_binding_unreadable", None
+    return runtime_ref, "tenant_admin_explicit_binding", deployments
 
 
 async def agent_continuity_reviews(tenant_id: str, agent_ref: str) -> list[dict[str, Any]]:
@@ -241,9 +262,11 @@ def compose_behavior_read_model(inputs: BehaviorInputs, agent_ref: str, *,
 
 async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
                                           include_reviews: bool = True,
-                                          include_handoffs: bool = True) -> dict[str, Any]:
+                                          include_handoffs: bool = True,
+                                          deployments: Optional[set[str]] = None) -> dict[str, Any]:
     """The Agent360 behavior read model for one tenant-scoped, source-reported agent ref."""
-    inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=include_handoffs)
+    inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=include_handoffs,
+                                        deployments=deployments)
     reviews = await agent_continuity_reviews(tenant_id, agent_ref) if include_reviews else None
     return compose_behavior_read_model(inputs, agent_ref, queued_reviews=reviews)
 
@@ -257,10 +280,11 @@ async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs
     What ``GET /v1/agent/agents/{agent_ref}/behavior`` and Noesis both return. A
     binding that is ambiguous or unreadable is stated in ``source_status`` with
     no sections; behavior is never guessed or merged across references."""
-    runtime_ref, basis = await resolve_runtime_ref(tenant_id, agent_id)
+    runtime_ref, basis, deployments = await resolve_runtime_ref(tenant_id, agent_id)
     if runtime_ref is None:
         return {"agent_ref": agent_id, "source_status": basis, "sections": None}
-    model = await build_agent_behavior_read_model(tenant_id, runtime_ref, include_handoffs=include_handoffs)
+    model = await build_agent_behavior_read_model(tenant_id, runtime_ref, include_handoffs=include_handoffs,
+                                                  deployments=deployments)
     return {**model, "requested_agent_ref": agent_id, "agent_ref_basis": basis}
 
 

@@ -445,23 +445,59 @@ def _result_of(f: AgentFact) -> Optional[str]:
     return f.outcome or (f.event_type if f.event_type.endswith(("_succeeded", "_failed")) else None)
 
 
+# Agents name results in their own words; these are the ones whose meaning is plain.
+# Any other word stands for itself, so it agrees only with the same word.
+_RESULT_WORDS = {
+    **dict.fromkeys(("success", "successful", "succeeded", "ok", "completed", "complete", "done", "passed",
+                     "settled", "approved", "allowed"), "success"),
+    **dict.fromkeys(("failure", "failed", "fail", "error", "errored", "denied", "rejected", "declined", "blocked",
+                     "aborted", "cancelled", "canceled", "timeout", "timed_out"), "failure"),
+    **dict.fromkeys(("pending", "in_progress", "started", "queued"), "pending"),
+}
+
+
+def _result_meaning(f: AgentFact) -> str:
+    """``success``, ``failure``, ``pending``, or the reported word itself."""
+    word = "_".join((f.outcome or "").strip().lower().replace("-", " ").split())
+    if word in _RESULT_WORDS:
+        return _RESULT_WORDS[word]
+    if word.endswith("_failed") or f.event_type.endswith("_failed"):
+        return "failure"
+    if f.event_type.endswith("_succeeded"):
+        return "success"
+    return "pending" if word.startswith("pending_") else word
+
+
+_OVERRIDE_REFS = ("action_ref", "decision_ref", "task_ref", "run_id")
+
+
+def _same_target(override: AgentFact, result: AgentFact) -> bool:
+    """The result names the override's most specific reference, and contradicts none of the others.
+
+    One decision can hold several actions, so a result that names no action does
+    not answer an override of one."""
+    name = next((n for n in _OVERRIDE_REFS if getattr(override, n)), None)
+    return name is not None and getattr(result, name) == getattr(override, name) and not any(
+        getattr(override, n) and getattr(result, n) and getattr(override, n) != getattr(result, n)
+        for n in _OVERRIDE_REFS[:2])
+
+
 def _override_outcome(override: AgentFact, facts: list[AgentFact], links: WorkLinks) -> dict[str, Any]:
     """The result recorded for the overridden work itself.
 
     Matched on the most specific reference the override reports, inside its own
-    work. Nothing matching leaves it ``open``; results that disagree, or that
-    belong to several pieces of work, are ``ambiguous``. Being next in time is
-    never a match."""
-    name = next((n for n in ("decision_ref", "action_ref", "task_ref", "run_id") if getattr(override, n)), None)
+    work. Nothing matching, or only results still pending, leaves it ``open``;
+    results that disagree in meaning, or that belong to several pieces of work,
+    are ``ambiguous``. Being next in time is never a match."""
     at = _instant(override.occurred_at)
-    after = [] if name is None else sorted((
-        g for g in facts if g is not override and getattr(g, name) == getattr(override, name)
-        and _result_of(g) and _instant(g.occurred_at) > at and links.same_work(override, g)), key=fact_order)
+    after = sorted((
+        g for g in facts if g is not override and _same_target(override, g) and _result_of(g)
+        and _result_meaning(g) != "pending" and _instant(g.occurred_at) > at
+        and links.same_work(override, g)), key=fact_order)
     evidence = [g.event_id for g in after]
     if not after:
         return {"outcome_state": "open", "outcome_after": None, "outcome_evidence": []}
-    failed = {(_result_of(g) or "").endswith("failed") for g in after}
-    if len(failed) > 1 or len(links.split(after)) > 1:
+    if len({_result_meaning(g) for g in after}) > 1 or len(links.split(after)) > 1:
         return {"outcome_state": "ambiguous", "outcome_after": None, "outcome_evidence": evidence[:25]}
     return {"outcome_state": "linked", "outcome_after": _result_of(after[0]), "outcome_evidence": evidence[:1]}
 

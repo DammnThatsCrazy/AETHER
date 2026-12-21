@@ -138,6 +138,34 @@ def test_conflicting_outcomes_are_ambiguous_and_name_their_evidence():
     assert ov["outcome_evidence"] == ["ok", "bad"]
 
 
+@pytest.mark.parametrize("first,second,state", [
+    ("success", "failure", "ambiguous"), ("completed", "denied", "ambiguous"), ("OK", "resolution_failed", "ambiguous"),
+    ("bought", "returned", "ambiguous"),
+    ("success", "completed", "linked"), ("failure", "error", "linked"), ("bought", "bought", "linked"),
+    ("pending_resolution", "success", "linked"),
+])
+def test_results_are_compared_by_meaning_not_by_their_last_word(first, second, state):
+    facts = [_override(), fact("one", "agent_outcome_recorded", 3, decision_ref="d-1", outcome=first),
+             fact("two", "agent_outcome_recorded", 4, decision_ref="d-1", outcome=second)]
+    [ov] = human_overrides(facts)
+    assert ov["outcome_state"] == state
+    if first.startswith("pending"):  # a result that is still pending is not the outcome
+        assert (ov["outcome_after"], ov["outcome_evidence"]) == ("success", ["two"])
+
+
+def test_an_overridden_action_never_takes_another_actions_result():
+    other = fact("other", "agent_execution_succeeded", 3, decision_ref="d-1", action_ref="a-2")
+    unnamed = fact("unnamed", "agent_execution_succeeded", 4, decision_ref="d-1")
+    override = _override(action_ref="a-1")
+    assert human_overrides([override, other, unnamed])[0]["outcome_state"] == "open"
+    mine = fact("mine", "agent_execution_failed", 5, decision_ref="d-1", action_ref="a-1")
+    [ov] = human_overrides([override, other, unnamed, mine])
+    assert (ov["outcome_state"], ov["outcome_evidence"]) == ("linked", ["mine"])
+    # An action id reused under another decision is another action.
+    reused = fact("reused", "agent_execution_failed", 5, decision_ref="d-2", action_ref="a-1")
+    assert human_overrides([override, reused])[0]["outcome_state"] == "open"
+
+
 def test_an_override_without_a_run_is_ambiguous_when_two_runs_reuse_its_decision_id():
     facts = [_override(run=None, deployment=None),
              fact("s", "agent_execution_succeeded", 3, decision_ref="d-1"),
@@ -350,11 +378,59 @@ async def test_the_composer_supplies_recorded_handoffs_for_the_agents_own_journe
 @pytest.mark.asyncio
 async def test_a_canonical_agent_id_reads_its_bound_runtime_reference(stores):
     resolve = behavior_read_model.resolve_runtime_ref
-    assert await resolve(T, "unbound") == ("unbound", "source_reported")
+    assert await resolve(T, "unbound") == ("unbound", "source_reported", None)
     await _bind("rt-1", "dep-1")
-    assert await resolve(T, "agent-canonical") == ("rt-1", "tenant_admin_explicit_binding")
+    assert await resolve(T, "agent-canonical") == ("rt-1", "tenant_admin_explicit_binding", {"dep-1"})
     await _bind("rt-2", "dep-2")
-    assert await resolve(T, "agent-canonical") == (None, "ambiguous_runtime_binding")
+    assert await resolve(T, "agent-canonical") == (None, "ambiguous_runtime_binding", None)
+
+
+@pytest.mark.asyncio
+async def test_a_canonical_agents_behavior_is_limited_to_its_bound_deployment(stores, monkeypatch):
+    from actions.agent.agent360_provider import RepositoryAgent360Source
+
+    async def load(tenant_id, ref):
+        return [fact("mine", "agent_action_selected", 1, agent="rt-1", decision_ref="d-mine"),
+                fact("other", "agent_action_selected", 2, agent="rt-1", deployment="dep-9", decision_ref="d-other"),
+                fact("none", "agent_action_selected", 3, agent="rt-1", deployment=None, decision_ref="d-none")], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
+    await _bind("rt-1", "dep-1")
+
+    def decisions(model):
+        return sorted(row["decision_id"] for row in model["sections"]["decisions"]["data"])
+
+    assert decisions(await behavior_read_model.read_agent_behavior(T, "agent-canonical")) == ["d-mine"]
+    source = RepositoryAgent360Source()
+    batch = await source.behavior_read_model(T, "rt-1", canonical_agent_id="agent-canonical")
+    assert decisions(batch.rows[0]) == ["d-mine"]
+    # The runtime reference itself still reads everything reported under it.
+    assert decisions(await behavior_read_model.read_agent_behavior(T, "rt-1")) == ["d-mine", "d-none", "d-other"]
+    # A second deployment bound to the same Agent is included.
+    await _bind("rt-1", "dep-9", namespace="ns-2")
+    assert decisions(await behavior_read_model.read_agent_behavior(T, "agent-canonical")) == ["d-mine", "d-other"]
+
+
+@pytest.mark.asyncio
+async def test_decision_detail_is_limited_to_the_bound_deployment(stores, monkeypatch):
+    from actions.agent import deployment_routes
+    from shared.common.common import NotFoundError
+
+    async def load(tenant_id, ref):
+        return [fact("mine", "agent_action_selected", 1, agent="rt-1", decision_ref="d-mine"),
+                fact("other", "agent_action_selected", 2, agent="rt-1", deployment="dep-9", decision_ref="d-other")], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
+    monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
+    monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+    await _bind("rt-1", "dep-1")
+
+    async def read(decision_id):
+        return (await deployment_routes.agent_decision_detail("agent-canonical", decision_id, None))["data"]
+
+    assert await read("d-mine")
+    with pytest.raises(NotFoundError):
+        await read("d-other")
 
 
 def test_a_decision_row_carries_the_override_and_whether_an_outcome_is_linked():

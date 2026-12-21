@@ -495,8 +495,9 @@ class _CrosswalkSource(_BehaviorOnlySource):
         super().__init__(model)
         self.bound, self.read_refs = bound, []
 
-    async def behavior_read_model(self, tenant_id, agent_id):
+    async def behavior_read_model(self, tenant_id, agent_id, *, canonical_agent_id=None):
         self.read_refs.append(agent_id)
+        self.canonical_agent_id = canonical_agent_id
         return await super().behavior_read_model(tenant_id, agent_id)
 
     async def bound_runtime_refs(self, tenant_id, canonical_agent_entity_id):
@@ -519,6 +520,7 @@ async def test_a_canonical_agent_reads_behavior_under_its_one_bound_runtime_ref(
     sections, claims, reasons = await _canonical_behavior(source)
     by_id = {s.id: s for s in sections}
     assert source.read_refs == ["gsc-buyer"] and reasons == []
+    assert source.canonical_agent_id == "agent-buyer"  # the source limits facts to its bound deployments
     binding = by_id["behavior"].content["binding"]
     assert binding["agentRef"] == "gsc-buyer"
     assert binding["agentRefBasis"] == "tenant_admin_explicit_binding"

@@ -17,7 +17,7 @@ reviewed_source_commits:
     reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; the economic interoperability routes and architecture are unchanged.'}
 source_hashes:
-  "services/api/actions/agent/deployment_routes.py": "sha256:99c47a6a759d98f961f4ca9d9f86ea640698e3a0dc8588f9e460df58d063376a"
+  "services/api/actions/agent/deployment_routes.py": "sha256:954fff6f0a3c5e46ec2834049ef1c4697328bc84254ef75ebe2a3ae16f80dffe"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"

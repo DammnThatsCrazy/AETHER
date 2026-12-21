@@ -855,16 +855,17 @@ async def agent_decision_detail(
     ``state: ambiguous`` with the runs to choose from; pass ``run``."""
     _require_registry_enabled()
     tenant = _tenant(request)
-    from actions.agent.behavior_read_model import resolve_runtime_ref
+    from actions.agent.behavior_read_model import resolve_runtime_ref, within_deployments
     from intelligence.agent_behavior.read_models import decision_detail
     from repositories.repos import DelegationRepository
 
     # The id the behavior read was asked with works here too.
-    runtime_ref, basis = await resolve_runtime_ref(tenant.tenant_id, agent_ref)
+    runtime_ref, basis, bound_deployments = await resolve_runtime_ref(tenant.tenant_id, agent_ref)
     if runtime_ref is None:
         return APIResponse(data={"state": basis, "decision_id": decision_id, "envelope": None}).to_dict()
     agent_ref = runtime_ref
     facts, _ = await _behavior_facts(tenant.tenant_id, agent_ref)
+    facts = within_deployments(facts, agent_ref, bound_deployments)
     # A historical decision is judged against the grant that applied at the time.
     grants = await DelegationRepository().history_for(agent_ref, tenant.tenant_id)
     detail = decision_detail(facts, decision_id, grants=grants, agent_ref=agent_ref,
