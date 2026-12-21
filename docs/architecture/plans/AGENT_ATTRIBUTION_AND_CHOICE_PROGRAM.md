@@ -305,6 +305,10 @@ not reused.
   it, by version and digest, without storing the text. A change after an edit is
   shown as an association, not a cause.
 
+**Review stops in the first stretch.** The owner reviews four milestones, each
+with something to try or screenshots: the privacy leak fixed, session import,
+Flight Recorder, Choice 360. L2 follows once the trust check passes.
+
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
 
@@ -323,8 +327,10 @@ contents. Records stay in an Aether on the owner's machine.
 
 Most of this work runs in the cloud, so **the import file is built first**. At the
 end of a session it writes one small record holding only the fields above; the
-owner downloads it and imports it into the local Aether. Importing the same file
-twice changes nothing. Nothing is stored anywhere else.
+owner downloads it and imports it into the local Aether. Before import it
+shows a summary (counts, tools, time range, gaps) with every field open to
+inspection, and the owner confirms once per file. A file that contains prompts,
+code or file contents is refused. Importing the same file twice changes nothing. Nothing is stored anywhere else.
 
 A cloud session whose file was not downloaded contributes only its pull request,
 checks and whether the work held. Its options, retries and switches are `not
