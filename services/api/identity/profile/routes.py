@@ -1109,11 +1109,22 @@ async def get_trading_profile(
     window: str = Query(default="30d"),
     intel: IntelligenceAggregator = Depends(_get_intel_agg),
 ):
-    """On-chain trading behavior: favorite pairs, protocol loyalty, gas strategy, slippage."""
+    """On-chain trading behavior: favorite pairs, protocol loyalty, gas strategy, slippage.
+
+    With FEATURE_TRADING_OBSERVABILITY the response adds ``activity``: recent
+    reported trading observations for this person (Trading & DeFi, WO-18).
+    """
     tenant = request.state.tenant
     tenant.require_permission("read")
     _validate_window(window)
-    return APIResponse(data=await intel.trading_profile(user_id, tenant.tenant_id, window=window)).to_dict()
+    data = await intel.trading_profile(user_id, tenant.tenant_id, window=window)
+    from config.settings import settings as _settings
+
+    if _settings.trading_observability.enabled and isinstance(data, dict):
+        from identity.profile.trading import recent_activity
+
+        data = {**data, "activity": await recent_activity(tenant.tenant_id, user_id)}
+    return APIResponse(data=data).to_dict()
 
 
 @router.get("/{user_id}/location-history")

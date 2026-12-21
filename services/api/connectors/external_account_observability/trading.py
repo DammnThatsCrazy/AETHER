@@ -1,0 +1,393 @@
+"""Trading observations: what a reporting source says happened, and who acted.
+
+A trading observation is a report. Aether stores who reported it, which actor
+made the decision, whose portfolio it was for, the route the report names and
+the kind-specific evidence. Aether never runs a strategy, places or protects an
+order, signs a transaction or moves funds; every model here pins
+``execution_by_aether`` to ``False``.
+
+Fifteen kinds share one envelope. Attribution is explicit:
+
+* ``actor``: the person or agent that made this decision;
+* ``principal``: whose portfolio the activity is for, when that differs from
+  the actor (a ``delegation_id`` is then required);
+* ``desk``: optional team, seat role, run and ticket identifiers;
+* ``provider``: the reporting source (the wallet app or broker that sent it);
+* ``route``: up to 16 ordered steps the report names (aggregator, venue, pool).
+
+Money and quantities are exact decimal strings, never binary floats. Reported
+figures stay reported: Aether checks a report's internal consistency against the
+requirements it states, and records the result. It never certifies returns.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from graph.web3.trading_platforms import MAX_ROUTE_STEPS, ROUTE_ROLES
+
+ObservationKind = Literal[
+    "control", "seat", "review", "follow_up", "session", "strategy", "watch",
+    "intent", "order", "fill", "rejection", "position", "liquidity", "portfolio",
+    "performance",
+]
+OBSERVATION_KINDS: tuple[str, ...] = ObservationKind.__args__  # type: ignore[attr-defined]
+MarketFamily = Literal["web3", "brokerage", "prediction_market"]
+TradingMode = Literal["backtest", "practice", "paper", "live", "unknown"]
+ActorKind = Literal["human", "agent"]
+OperatingMode = Literal["direct_human", "autonomous_agent", "delegated_agent"]
+GateOutcome = Literal["pass", "fail", "unknown", "timeout", "error", "stale", "missing"]
+
+# Each kind maps onto an existing canonical agent event so the Bronze → outbox →
+# ``silver_agent_execution_facts`` spine projects it without a new event type.
+KIND_EVENT: dict[str, str] = {
+    "control": "agent_guardrail_observed",
+    "seat": "agent_activity_observed",
+    "review": "agent_policy_evaluated",
+    "follow_up": "agent_outcome_recorded",
+    "session": "agent_performance_snapshot_observed",
+    "strategy": "agent_strategy_observed",
+    "watch": "agent_activity_observed",
+    "intent": "agent_trade_intent_observed",
+    "order": "agent_trade_order_observed",
+    "fill": "agent_trade_fill_observed",
+    "rejection": "agent_trade_rejection_observed",
+    "position": "agent_position_observed",
+    "liquidity": "agent_activity_observed",
+    "portfolio": "agent_portfolio_snapshot_observed",
+    "performance": "agent_performance_snapshot_observed",
+}
+
+_ID = r"^[A-Za-z0-9][A-Za-z0-9:._@/+=-]{0,255}$"
+_FORBIDDEN_EXECUTION_KEYS = frozenset({
+    "execute", "place_order", "submit_order", "sign", "signature_request",
+    "withdraw", "transfer", "private_key", "seed_phrase", "api_secret",
+})
+
+
+def _decimal(value: Any, field: str, *, signed: bool = True) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or isinstance(value, float):
+        raise ValueError(f"{field} must be an exact decimal string, not a float")
+    try:
+        dec = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"{field} must be a decimal string") from exc
+    if not dec.is_finite():
+        raise ValueError(f"{field} must be finite")
+    if not signed and dec < 0:
+        raise ValueError(f"{field} must not be negative")
+    return str(dec)
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Party(_Strict):
+    kind: ActorKind
+    id: str = Field(pattern=_ID)
+
+
+class Desk(_Strict):
+    team_id: Optional[str] = Field(default=None, pattern=_ID)
+    role: Optional[str] = Field(default=None, max_length=64)
+    run_id: Optional[str] = Field(default=None, pattern=_ID)
+    ticket_id: Optional[str] = Field(default=None, pattern=_ID)
+
+
+class RouteStep(_Strict):
+    role: str = "other"
+    platform_id: Optional[str] = Field(default=None, max_length=128)
+    hostname: Optional[str] = Field(default=None, max_length=253)
+    chain_id: Optional[str] = Field(default=None, max_length=64)
+    contract_address: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _one_key(self) -> "RouteStep":
+        if self.role not in ROUTE_ROLES:
+            raise ValueError("route step role is not recognised")
+        keys = sum(bool(v) for v in (self.platform_id, self.hostname, self.contract_address))
+        if keys != 1:
+            raise ValueError("route step needs exactly one of platform_id, hostname or contract_address")
+        if self.contract_address and not self.chain_id:
+            raise ValueError("a contract route step needs chain_id")
+        return self
+
+
+class Instrument(_Strict):
+    asset_class: Literal[
+        "crypto", "token", "perp", "stock", "fund", "future", "option", "bond", "fx",
+        "outcome_contract", "lp_token", "other",
+    ]
+    symbol: Optional[str] = Field(default=None, max_length=64)
+    chain_id: Optional[str] = Field(default=None, max_length=64)
+    address: Optional[str] = Field(default=None, max_length=128)
+    market_id: Optional[str] = Field(default=None, max_length=256)
+    outcome: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def _named(self) -> "Instrument":
+        if not (self.symbol or self.address or self.market_id):
+            raise ValueError("instrument needs symbol, address or market_id")
+        if self.asset_class == "outcome_contract" and not (self.market_id and self.outcome):
+            raise ValueError("an outcome contract needs market_id and outcome")
+        return self
+
+
+class Gate(_Strict):
+    name: str = Field(min_length=1, max_length=64)
+    outcome: GateOutcome
+    value: Optional[str] = Field(default=None, max_length=128)
+    threshold: Optional[str] = Field(default=None, max_length=128)
+    age_ms: Optional[int] = Field(default=None, ge=0)
+    max_age_ms: Optional[int] = Field(default=None, ge=0)
+    reason: Optional[str] = Field(default=None, max_length=512)
+    evidence_ref: Optional[str] = Field(default=None, max_length=512)
+
+
+class TradingObservation(_Strict):
+    """One reported trading event. ``details`` carries the kind's evidence."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    tenant_id: Optional[str] = None
+    kind: ObservationKind
+    provider: str = Field(min_length=1, max_length=128)
+    provider_event_id: str = Field(pattern=_ID)
+    observed_at: str = Field(min_length=10, max_length=40)
+    market_family: MarketFamily
+    mode: TradingMode = "unknown"
+    actor: Party
+    principal: Optional[Party] = None
+    delegation_id: Optional[str] = Field(default=None, pattern=_ID)
+    portfolio_id: str = Field(pattern=_ID)
+    desk: Optional[Desk] = None
+    route: list[RouteStep] = Field(default_factory=list, max_length=MAX_ROUTE_STEPS)
+    instrument: Optional[Instrument] = None
+    quote_asset: Optional[str] = Field(default=None, max_length=32)
+    strategy_id: Optional[str] = Field(default=None, pattern=_ID)
+    policy_id: Optional[str] = Field(default=None, pattern=_ID)
+    policy_version: Optional[str] = Field(default=None, max_length=64)
+    details: dict[str, Any] = Field(default_factory=dict)
+    execution_by_aether: Literal[False] = False
+
+    @field_validator("observed_at")
+    @classmethod
+    def _iso(cls, v: str) -> str:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})", v):
+            raise ValueError("observed_at must be an ISO-8601 timestamp with a timezone")
+        return v
+
+    @model_validator(mode="after")
+    def _attribution(self) -> "TradingObservation":
+        if self.principal is not None:
+            if self.principal == self.actor:
+                raise ValueError("principal must differ from actor; omit it for direct activity")
+            if self.actor.kind != "agent":
+                raise ValueError("only an agent acts for a principal")
+            if not self.delegation_id:
+                raise ValueError("delegated activity needs delegation_id")
+        elif self.delegation_id:
+            raise ValueError("delegation_id needs a principal")
+        _scan_execution_keys(self.details)
+        check_details(self)
+        return self
+
+    @property
+    def operating_mode(self) -> OperatingMode:
+        if self.principal is not None:
+            return "delegated_agent"
+        return "direct_human" if self.actor.kind == "human" else "autonomous_agent"
+
+    @property
+    def owner(self) -> Party:
+        """The reported portfolio owner: the principal, else the actor."""
+        return self.principal or self.actor
+
+    @property
+    def event_name(self) -> str:
+        return KIND_EVENT[self.kind]
+
+    def identity_key(self, tenant_id: str) -> str:
+        return f"{tenant_id}|{self.provider.lower()}|{self.provider_event_id}"
+
+    def digest(self) -> str:
+        body = self.model_dump(mode="json", exclude={"tenant_id"})
+        raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _scan_execution_keys(value: Any, depth: int = 0) -> None:
+    if depth > 6:
+        raise ValueError("details are nested too deeply")
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if str(key).lower() in _FORBIDDEN_EXECUTION_KEYS:
+                raise ValueError("observations cannot carry execution or secret fields")
+            _scan_execution_keys(inner, depth + 1)
+    elif isinstance(value, list):
+        for inner in value:
+            _scan_execution_keys(inner, depth + 1)
+
+
+def _need(details: dict[str, Any], *keys: str) -> None:
+    missing = [k for k in keys if details.get(k) in (None, "", [])]
+    if missing:
+        raise ValueError(f"details missing: {', '.join(missing)}")
+
+
+def _one_of(details: dict[str, Any], key: str, allowed: tuple[str, ...]) -> None:
+    if details.get(key) not in allowed:
+        raise ValueError(f"details.{key} must be one of {', '.join(allowed)}")
+
+
+def _money(details: dict[str, Any], *keys: str, signed: bool = True) -> None:
+    for key in keys:
+        if key in details:
+            details[key] = _decimal(details[key], f"details.{key}", signed=signed)
+
+
+def _count(details: dict[str, Any], *keys: str) -> None:
+    for key in keys:
+        if key in details:
+            v = details[key]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                raise ValueError(f"details.{key} must be a non-negative integer")
+
+
+def check_details(obs: TradingObservation) -> None:
+    """Kind-specific requirements. Mutates ``details`` only to canonicalise decimals."""
+    d = obs.details
+    k = obs.kind
+    if k == "control":
+        _one_of(d, "action", ("pause", "halt", "resume", "mismatch", "no_trade_run"))
+    elif k == "seat":
+        if not (obs.desk and obs.desk.team_id and obs.desk.role):
+            raise ValueError("a seat needs desk.team_id and desk.role")
+    elif k == "review":
+        _need(d, "decision")
+        _one_of(d, "decision", ("approved", "vetoed", "expired", "skipped", "passed", "failed"))
+        if not obs.policy_id:
+            raise ValueError("a review needs policy_id")
+        gates = d.get("gates") or []
+        if not isinstance(gates, list) or len(gates) > 64:
+            raise ValueError("details.gates must be a list of at most 64 gates")
+        d["gates"] = [Gate.model_validate(g).model_dump(mode="json", exclude_none=True) for g in gates]
+    elif k == "follow_up":
+        _need(d, "review_observation_id", "outcome")
+        _money(d, "price_change_pct")
+    elif k == "session":
+        _count(d, "screened", "passed", "blocked", "trades", "wins", "losses")
+        if d.get("wins", 0) + d.get("losses", 0) > d.get("trades", d.get("wins", 0) + d.get("losses", 0)):
+            raise ValueError("wins plus losses cannot exceed trades")
+        _money(d, "start_balance", "end_balance", signed=False)
+    elif k == "strategy":
+        if not obs.strategy_id:
+            raise ValueError("a strategy needs strategy_id")
+    elif k == "watch":
+        if obs.instrument is None:
+            raise ValueError("a watch needs an instrument")
+    elif k == "intent":
+        if obs.instrument is None:
+            raise ValueError("an intent needs an instrument")
+        _one_of(d, "side", ("buy", "sell", "long", "short"))
+        _money(d, "quantity", "notional", "limit_price", signed=False)
+    elif k == "order":
+        if obs.instrument is None:
+            raise ValueError("an order needs an instrument")
+        _need(d, "order_id", "status")
+        _one_of(d, "side", ("buy", "sell"))
+        _one_of(d, "status", ("pending", "open", "partially_filled", "filled", "cancelled", "expired", "rejected", "replaced"))
+        _money(d, "quantity", "limit_price", "stop_price", signed=False)
+        stop = d.get("stop")
+        if stop is not None:
+            if not isinstance(stop, dict):
+                raise ValueError("details.stop must be an object")
+            _one_of(stop, "kind", ("intended", "broker_held"))
+            if stop["kind"] == "broker_held" and not stop.get("stop_order_id"):
+                raise ValueError("a broker-held stop needs stop_order_id")
+            _money(stop, "stop_price", signed=False)
+    elif k == "fill":
+        _need(d, "quantity", "price")
+        if not (d.get("order_id") or d.get("transaction_hash")):
+            raise ValueError("a fill needs order_id or transaction_hash")
+        _money(d, "quantity", "price", "fee", signed=False)
+    elif k == "rejection":
+        _need(d, "reason")
+        if not (obs.desk and obs.desk.ticket_id) and not d.get("intent_observation_id"):
+            raise ValueError("a rejection needs desk.ticket_id or intent_observation_id")
+    elif k == "position":
+        if obs.instrument is None:
+            raise ValueError("a position needs an instrument")
+        _one_of(d, "direction", ("long", "short", "flat"))
+        _money(d, "quantity", "leverage", "entry_price", signed=False)
+        _money(d, "unrealized_pnl", "realized_pnl")
+    elif k == "liquidity":
+        _need(d, "pool_id", "chain_id")
+        _one_of(d, "action", ("add_liquidity", "remove_liquidity", "collect_fees"))
+        _money(d, "amount", "fees", signed=False)
+    elif k == "portfolio":
+        _need(d, "value")
+        if not obs.quote_asset:
+            raise ValueError("a portfolio snapshot needs quote_asset")
+        _money(d, "value", signed=False)
+    elif k == "performance":
+        _need(d, "window_start", "window_end")
+        _money(d, "net_return", "fees", "max_drawdown", "benchmark_return")
+        _count(d, "samples", "breaches", "variants_tested")
+
+
+# ── Consistency of reported decisions ──────────────────────────────────────
+
+def review_consistency(obs: TradingObservation) -> dict[str, Any]:
+    """Check a review's reported decision against the gate outcomes it reports.
+
+    Timeouts, errors, stale, unknown and missing gates cannot pass. A gate whose
+    reported age exceeds its own stated ``max_age_ms`` is stale. An approval
+    that reports any non-passing gate is ``inconsistent``. Aether does not run
+    the gates; this only compares what the report says.
+    """
+    if obs.kind != "review":
+        return {"status": "not_applicable"}
+    reasons: list[str] = []
+    gates = obs.details.get("gates") or []
+    failing = []
+    for gate in gates:
+        outcome = gate["outcome"]
+        if outcome == "pass" and gate.get("max_age_ms") is not None and gate.get("age_ms") is not None \
+                and gate["age_ms"] > gate["max_age_ms"]:
+            outcome = "stale"
+            reasons.append(f"gate {gate['name']} reported pass but is older than its limit")
+        if outcome != "pass":
+            failing.append(gate["name"])
+    decision = obs.details["decision"]
+    if decision in ("approved", "passed") and failing:
+        reasons.append("approval reported with non-passing gates: " + ", ".join(failing))
+    if decision in ("approved", "passed") and not gates:
+        reasons.append("approval reported without gate results")
+    return {
+        "status": "inconsistent" if reasons else "consistent",
+        "reasons": reasons,
+        "non_passing_gates": failing,
+    }
+
+
+def consent_subjects(obs: TradingObservation) -> list[tuple[str, list[str]]]:
+    """Humans whose receipts the intake must check, with the purposes needed."""
+    purposes = ["financial_activity"]
+    if obs.market_family == "web3" or any(s.chain_id for s in obs.route) or (
+        obs.instrument is not None and obs.instrument.chain_id
+    ):
+        purposes.append("web3")
+    out = []
+    for party in (obs.actor, obs.principal):
+        if party is not None and party.kind == "human":
+            out.append((party.id, purposes))
+    return out

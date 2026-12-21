@@ -1481,6 +1481,26 @@ class WorkEvidenceConfig:
 
 
 @dataclass(frozen=True)
+class TradingObservabilityConfig:
+    """Trading observability (connectors/external_account_observability, WO-18, ADR-015).
+
+    ``enabled`` accepts reported trading observations (15 kinds, single and
+    batch) and serves the Trading & DeFi, Agent 360 decision and coverage reads.
+    ``platform_labels_enabled`` turns on the private tenant Dune label feed and
+    the operator-managed Olympus Labs feed. Aether observes reports only; it
+    never trades, signs, protects orders or moves funds (ADR-012).
+    ``olympus_query_ids`` is the operator allowlist for the shared feed and is
+    empty by default.
+    """
+
+    enabled: bool = _env_bool("FEATURE_TRADING_OBSERVABILITY", False)
+    platform_labels_enabled: bool = _env_bool("FEATURE_TRADING_PLATFORM_LABELS", False)
+    olympus_query_ids: tuple[str, ...] = field(default_factory=lambda: tuple(
+        q.strip() for q in os.getenv("AETHER_OLYMPUS_TRADING_PLATFORM_QUERY_IDS", "").split(",") if q.strip()
+    ))
+
+
+@dataclass(frozen=True)
 class AIVisibilityConfig:
     """AI visibility / answer engine optimisation (intelligence/ai_visibility, ADR-013).
 
@@ -2341,6 +2361,7 @@ class Settings:
     fraud_intelligence: FraudIntelligenceConfig = field(default_factory=FraudIntelligenceConfig)
     ai_visibility: AIVisibilityConfig = field(default_factory=AIVisibilityConfig)
     work_evidence: WorkEvidenceConfig = field(default_factory=WorkEvidenceConfig)
+    trading_observability: TradingObservabilityConfig = field(default_factory=TradingObservabilityConfig)
     tenant_surface_communication: TenantSurfaceCommunicationConfig = field(
         default_factory=TenantSurfaceCommunicationConfig)
     pattern_discovery: PatternDiscoveryConfig = field(default_factory=PatternDiscoveryConfig)
