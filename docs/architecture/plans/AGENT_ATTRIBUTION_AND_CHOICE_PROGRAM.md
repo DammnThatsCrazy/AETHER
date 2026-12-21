@@ -101,6 +101,11 @@ and select those suites in pull-request CI. Until then a new failure in them is
 invisible. The provider scope assertion expects five derivatives providers and
 finds eight; decide which is right before changing either side.
 
+**Settled 21 December 2026:** the first release covers all eight derivatives
+providers: Hyperliquid, dYdX, GMX, Drift, Polymarket, Kalshi, Bybit and Coinbase
+futures. The approved list and both count assertions move to match. All eight
+stay `credential_waiting`; this is a scope decision, not a readiness claim.
+
 **Exit:** the four suites pass, and removing a required flag makes one fail.
 
 ### Phase 1 — Repairs, before any new surface
@@ -111,6 +116,12 @@ finds eight; decide which is right before changing either side.
 | 1b. Deletion and silent caps | R01, R02, R03, R04, R16, R17, G05, WO-16 | Pages past the cap, or says the result is partial |
 | 1c. Money and counts | R05, R06, R09, WO-45, WO-46, WO-66, WO-67 | Source-scoped IDs, parsed UTC times, one currency per sum |
 | 1d. Measurement | R11, R12, R13, G02, G03, G04, WO-88 rotation | Results stop changing with unrelated or reordered input |
+
+**Shared-agent timeline rule (1a).** A task that cannot be tied to one person
+appears on no personal timeline. Each timeline says how many such tasks the agent
+has. That number never includes tasks known to belong to someone else, because it
+would reveal how much they did. The agent's own page still shows every task to
+people permitted to see it.
 
 1a goes first because it can show one person another person's work. The four
 are otherwise independent. In 1d, `contagion` either gains a real consumer or
@@ -209,6 +220,10 @@ latest known result, with nothing singled out. The options table is one step awa
 
 **An agent's stated reason** is recorded as a short category, never its text. It
 appears as the agent's claim, marked supported, contradicted or unproven.
+
+**Placement.** Flight Recorder is a layer on the graph. Opening a decision slides
+Choice 360 out beside it, and the same view has its own linkable page. The first
+version is Aether web only, designed for a desktop screen first.
 
 **Look.** A forensic instrument: thin lines, evidence marks, a time ruler,
 exact numbers. Every view has an equivalent table and works by keyboard.
@@ -485,7 +500,6 @@ Each step is a gate for the next:
 | Decision | Needed before |
 | --- | --- |
 | Approve this design | Any build |
-| Derivatives provider scope in the baseline test: five or eight | Phase 0; settle from the shipped providers |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register
