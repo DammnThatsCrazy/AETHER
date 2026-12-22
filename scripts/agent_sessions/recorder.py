@@ -207,7 +207,10 @@ def _test_result(read: _Command, payload: dict, succeeded: bool) -> str:
     # Only exit code 1 (101 for cargo) means tests ran and failed. Other codes
     # mean the runner could not start, was misused, or was stopped.
     codes = ("1", "101") if _program(read.calls[0][0]) == "cargo" else ("1",)
-    match = re.match(r"\s*(?:Error: )?Exit code (\d+)\b", str(payload.get("error") or ""))
+    error = str(payload.get("error") or "")
+    if re.search(r"No module named '?(pytest|unittest)\b|Missing script", error):
+        return "unknown"
+    match = re.match(r"\s*(?:Error: )?Exit code (\d+)\b", error)
     return "failed" if match and match[1] in codes and not read.joins else "unknown"
 
 

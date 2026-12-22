@@ -276,7 +276,8 @@ def test_a_test_result_is_claimed_only_when_the_shell_result_is_the_tests(sessio
     assert [event["result"] for event in session.only("test_result")] == [result]
 
 
-@pytest.mark.parametrize("error", ["Exit code 4\nno such option", "Exit code 127", "Command timed out", ""])
+@pytest.mark.parametrize("error", ["Exit code 4\nno such option", "Exit code 1\n/usr/bin/python3: No module named pytest",
+                                   "Exit code 1\nnpm error Missing script: \"test\"", "Exit code 127", "Command timed out", ""])
 def test_a_test_command_that_did_not_run_its_tests_is_not_a_failed_test(session, error):
     session.shell("pytest -q", event="PostToolUseFailure", error=error)
     assert session.only("test_result")[0]["result"] == "unknown"
@@ -434,3 +435,22 @@ def test_a_failure_inside_the_recorder_is_counted_as_a_gap(rec, session, monkeyp
     monkeypatch.setattr(rec, "_read_command", broken)
     assert session.send("PreToolUse", tool_name="Bash", tool_use_id="t1", tool_input={"command": "ls"}) is None
     assert session.gaps()["recorder_error"] == 1
+
+
+# ── The hooks in this repository ─────────────────────────────────────────────
+
+
+def test_every_hook_calls_the_recorder_with_a_short_timeout():
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+    hook = {"type": "command", "timeout": 5,
+            "command": 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_sessions/recorder.py" hook'}
+    assert settings == {"hooks": {event: [{"hooks": [hook]}] for event in (
+        "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+        "PermissionRequest", "PermissionDenied", "SubagentStart", "SubagentStop", "PostCompact",
+        "Stop", "SessionEnd")}}
+
+
+def test_the_hook_settings_are_shared_through_git():
+    ignored = subprocess.run(["git", "check-ignore", "--no-index", ".claude/settings.json"], cwd=ROOT,
+                             capture_output=True, text=True, check=False)
+    assert ignored.returncode == 1, ignored.stdout + ignored.stderr
