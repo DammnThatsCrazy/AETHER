@@ -13,6 +13,7 @@ telemetry plane validates against. Agent refs stay source-reported.
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -28,7 +29,9 @@ MAX_AGENTS_PER_PASS = 500
 @dataclass
 class PassReport:
     window: tuple[str, str]
+    agents_total: int = 0        # active agents when the pass began
     agents_seen: int = 0
+    agents_not_reached: int = 0  # left for a later pass
     snapshots_recorded: int = 0
     drift_detected: int = 0
     assessments_persisted: int = 0
@@ -51,51 +54,41 @@ def last_complete_day(now: Optional[datetime] = None) -> tuple[str, str]:
     return start.strftime(fmt), end.strftime(fmt)
 
 
-# Where the next pass resumes. A process-local position is enough: a restart
-# only restarts the rotation, and every pass stays bounded.
-_rotation_after: Optional[tuple[str, str]] = None
-
-
 def fair_batch(pairs: Iterable[tuple[str, str]], limit: int,
-               after: Optional[tuple[str, str]] = None) -> list[tuple[str, str]]:
+               after: Optional[tuple[str, str]] = None,
+               registered: Iterable[tuple[str, str]] = ()) -> list[tuple[str, str]]:
     """Next bounded batch, resuming after ``after`` and interleaving tenants.
 
     Tenants are taken round-robin so one tenant cannot fill the batch, and the
-    order is rotated to start after the previous pass's last pair, so every
-    active agent is visited within ceil(n / limit) passes."""
+    order is rotated to start after the last finished agent, so every active
+    agent is visited within ceil(n / limit) passes. Places come from every
+    ``registered`` agent, not only the active ones in ``pairs``, so an agent
+    that is switched off moves no other agent's place."""
+    active = set(pairs)
     by_tenant: dict[str, list[str]] = defaultdict(list)
-    for tenant_id, agent_id in sorted(set(pairs)):
+    for tenant_id, agent_id in sorted(active | set(registered)):
         by_tenant[tenant_id].append(agent_id)
-    order: list[tuple[str, str]] = []
-    queues = [(t, list(agents)) for t, agents in sorted(by_tenant.items())]
-    while queues:
-        for tenant_id, agents in queues:
-            order.append((tenant_id, agents.pop(0)))
-        queues = [(t, a) for t, a in queues if a]
-    if after in order:
-        start = order.index(after) + 1
+    place = {(t, a): (turn, t) for t, agents in by_tenant.items() for turn, a in enumerate(agents)}
+    order = sorted(active, key=place.__getitem__)
+    if after is not None:
+        # An agent no longer registered had the place its tenant's next one has now.
+        gone = (bisect_left(by_tenant.get(after[0], []), after[1]), after[0])
+        start = (bisect_right(order, place[after], key=place.__getitem__) if after in place
+                 else bisect_left(order, gone, key=place.__getitem__))
         order = order[start:] + order[:start]
     return order[:limit]
 
 
-async def active_agents(limit: int = MAX_AGENTS_PER_PASS) -> list[tuple[str, str]]:
-    """Next fair batch of distinct ``(tenant_id, agent_id)`` of active registered
-    deployments, advancing the rotation.
+async def active_agents() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Distinct ``(tenant_id, agent_id)`` of the active and of all registered deployments.
 
     A system-level enumeration (like retention sweeps); every later read is
     tenant-scoped."""
-    global _rotation_after
     from actions.agent.deployments import get_deployment_repository
 
-    pairs = {
-        (r["tenant_id"], r["agent_id"])
-        for r in await get_deployment_repository().list_all()
-        if r.get("status") == "active" and r.get("tenant_id") and r.get("agent_id")
-    }
-    batch = fair_batch(pairs, limit, _rotation_after)
-    if batch:
-        _rotation_after = batch[-1]
-    return batch
+    rows = [r for r in await get_deployment_repository().list_all() if r.get("tenant_id") and r.get("agent_id")]
+    return ({(r["tenant_id"], r["agent_id"]) for r in rows if r.get("status") == "active"},
+            {(r["tenant_id"], r["agent_id"]) for r in rows})
 
 
 async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], report: PassReport) -> None:
@@ -182,9 +175,25 @@ async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[
 
 async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[str, str]]] = None,
                    tenants: Optional[list[str]] = None) -> PassReport:
+    """One pass: the named ``agents``, or the next batch of all active ones.
+
+    The place in the rotation is saved after each finished agent, so a pass that
+    stops halfway is continued, not started over. A job that finds the place
+    already moved leaves the rest to the job that moved it."""
+    from repositories.repos import BehaviorRotationRepository
+
     window = last_complete_day(now)
     report = PassReport(window=window)
-    for tenant_id, agent_ref in (agents if agents is not None else await active_agents()):
+    rotation = BehaviorRotationRepository() if agents is None else None
+    position = None
+    if rotation is not None:
+        active, registered = await active_agents()
+        position = await rotation.position()
+        agents = fair_batch(active, MAX_AGENTS_PER_PASS, position, registered)
+        report.agents_total = len(active)
+    else:
+        report.agents_total = len(agents)
+    for tenant_id, agent_ref in agents:
         report.agents_seen += 1
         try:
             await run_agent(tenant_id, agent_ref, window, report)
@@ -193,6 +202,16 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
         except Exception as exc:  # noqa: BLE001 - one agent must not stop the pass
             report.errors.append(f"{tenant_id}:{agent_ref}:{type(exc).__name__}")
             metrics.increment("agent_behavior_job_errors_total")
+        if rotation is not None:
+            try:
+                if not await rotation.advance(position, (tenant_id, agent_ref)):
+                    break
+                position = (tenant_id, agent_ref)
+            except Exception as exc:  # noqa: BLE001 - an unsaved place only repeats work
+                if (error := f"rotation:{type(exc).__name__}") not in report.errors:
+                    report.errors.append(error)
+                metrics.increment("agent_behavior_job_errors_total")
+    report.agents_not_reached = report.agents_total - report.agents_seen
     metrics.increment("agent_behavior_job_snapshots_total", value=report.snapshots_recorded)
     await expire_continuity_reviews(report, tenants=tenants)
     return report

@@ -31,7 +31,7 @@ export const LAYER_COUNT = RELATIONSHIP_LAYERS.length; // must be 4
 export const LAYER_DESCRIPTIONS: Record<RelationshipLayer, { label: string; description: string }> = {
   H2H: {
     label: 'Human-to-Human',
-    description: 'Identity graph: merges, referrals, clusters, behavioral similarity',
+    description: 'Identity graph: merges, referrals, behavioral similarity',
   },
   H2A: {
     label: 'Human-to-Agent',

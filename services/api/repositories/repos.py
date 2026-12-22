@@ -4727,6 +4727,32 @@ class StorageLegalHoldRepository(BaseRepository):
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+class BehaviorRotationRepository(BaseRepository):
+    """Where the daily agent behavior job continues after a restart.
+
+    One platform-owned row with the last agent the job finished. It is moved
+    only by the job that read the position it replaces, so of two jobs one
+    keeps going and the other sees ``False``.
+    """
+
+    ROW_ID = "agent_behavior_daily"
+
+    def __init__(self) -> None:
+        super().__init__("agent_behavior_rotation")
+
+    async def position(self) -> Optional[tuple[str, str]]:
+        row = await self.find_by_id(self.ROW_ID)
+        return (row["after_tenant_id"], row["after_agent_id"]) if row else None
+
+    async def advance(self, expected: Optional[tuple[str, str]], new: tuple[str, str]) -> bool:
+        record = {"tenant_id": "platform", "after_tenant_id": new[0], "after_agent_id": new[1]}
+        if expected is None:
+            return await self.insert_if_absent(self.ROW_ID, record, "platform")
+        return await self.replace_if_matches(
+            self.ROW_ID, record, "platform",
+            {"after_tenant_id": expected[0], "after_agent_id": expected[1]})
+
+
 class PropagationRunRepository(BaseRepository):
     """Saved propagation runs of one tenant (derived intelligence).
 

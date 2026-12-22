@@ -2822,6 +2822,25 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # Where the daily agent behavior job continues: one platform-owned row with
+  # the last finished tenant and agent ref. No payload, no person.
+  - resource_type: agent_behavior_rotation
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: false
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   # Principal <-> agent lineage (actions/agent_lineage). A derived, rebuildable
   # read model over Silver facts, authority records and bindings: dropping it
   # loses no evidence. It names principals, so the DSR component
