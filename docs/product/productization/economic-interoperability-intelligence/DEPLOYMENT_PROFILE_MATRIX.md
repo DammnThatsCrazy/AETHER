@@ -18,7 +18,7 @@ source_files:
   - scripts/release/check_staging_task_definition_contract.py
 canonical_owner: platform@aether
 source_hashes:
-  "config/environments/.env.example": "sha256:058e146412b243d493f04872ab2d504a793bc10859474f6141867e027656480f"
+  "config/environments/.env.example": "sha256:6ae8e81fe6ed9dc132519274da57eba102f1e648b18668e2eb8eddb245a3b03f"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "infra/aws/terraform/modules/secrets/main.tf": "sha256:29607ea44951c132385a375626cb9dafd213a9f26fb87ce8d1694b6fd74524da"
   "infra/aws/terraform/modules/secrets/outputs.tf": "sha256:5c5a051e56e3e00f811c86663f6a2e8a9f8fd34df133723fef76e7ea1338f816"
@@ -26,7 +26,7 @@ source_hashes:
   "scripts/bootstrap_aws_secrets.py": "sha256:ae5e53eee269aad3fa855ad2b2494d99738b32532fe6101cf9d2f86134f81d9c"
   "scripts/lib/preflight_env.py": "sha256:e465c85941e68d7e0375827096a51a2783a03e99606d137090a4bec9582fbc94"
   "scripts/release/check_staging_task_definition_contract.py": "sha256:4b3f1c7c917710b145b834163c3136d0915279f57d58315cd4ba9fa201a0566b"
-  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
+  "services/api/config/settings.py": "sha256:02b91c45909437ba74236eb54f3f4535c8787b5511ee8cd29bc2942454279e7f"
 ---
 
 # Deployment Profile Matrix

@@ -27,11 +27,11 @@ reviewed_source_commits:
     reason: "Reviewed 7a8c1db94 (Workstream B origin records): shared/integration_contracts/ only gains origin.py, the origin record models for agent origin attribution; no provider runtime contract changed, so no body change was required."
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
 source_hashes:
-  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
+  "services/api/config/settings.py": "sha256:02b91c45909437ba74236eb54f3f4535c8787b5511ee8cd29bc2942454279e7f"
   "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
   "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
-  "services/api/main.py": "sha256:38492766fcf0444c919b7ad170f9951334464832d9725753e076cb409edfbaf6"
+  "services/api/main.py": "sha256:cdde8cc6eda9f517c804aa275ede16fb5332d30dcc9f5316d2dbe9e6bcaaa483"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:53dfd166e4b6bddedf89e1e41f40909d1787939b704acf6334b89a7cfd194cc8"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"

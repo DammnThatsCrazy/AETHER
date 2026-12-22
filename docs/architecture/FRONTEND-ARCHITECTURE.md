@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:bd2748d7196b13c6ef258692870e4e01f33d7fa323e6a62fc1cca73fca221188"
+  "apps/aether-web/src/": "sha256:bfb9821d72189a9564f53de46244526b5748fc5c55e5dbcd05f6a0d941d1400b"
   "apps/kyber-web/src/": "sha256:3172c938ed1683e5092c13bd2a5c99b42d6453e8a084ccfb960045a65dbdcb62"
-  "packages/ui/core/src/": "sha256:3c9341fbb20dc9fdc094b5c0e015cf851bcaab66e97f84ac7ddfc8f504ce433d"
+  "packages/ui/core/src/": "sha256:d389c4187466e30623598203872b52ee163d9488409f88d47d8d11bee146938e"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -437,6 +437,12 @@ and graph stages the readiness checklist does not report show as not reported
 rather than in progress. The previous guided page remains at
 `/activation/guided`, and the operator implementation checklist at
 `/onboarding/implementation`.
+
+`/imports/agent-sessions` (development only) imports a content-free record of a
+coding-agent session. The page shows every field of the file and what importing
+it would do before it offers the import button, sends exactly the text that was
+inspected, and lists or deletes only the signed-in person's own sessions. Where
+`AGENT_SESSION_IMPORT_ENABLED` is off it says that import is turned off.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the

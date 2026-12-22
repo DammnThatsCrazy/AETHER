@@ -45,11 +45,11 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:c28e4cc14c28b71e6a2e6fd0cc71d8d50e129a576ff4c2413b503dbbf9e36a50"
+  "services/api/actions/": "sha256:5438b3b8e3a4386090930bf368186726ab6f6a8ee0efe8327600c7701a641143"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:2e9df2d6059322425ad7779e05dff3b0365575bc3ea44ba2e028dd2c3d48c22e"
-  "services/api/governance/": "sha256:e0672b70324d73b5a319ce73a53311e912bdbd0e767162a42166ba91cb00aa98"
+  "services/api/governance/": "sha256:4cc2b73804d218ecc08d8dbe4335badd440e3375fca8c51d85bdb02b75be0364"
   "services/api/graph/": "sha256:a0cf9395dc9f6c4beb7d959a3a99533e266b7d37572b3e8480235f519487d9a3"
   "services/api/identity/": "sha256:f38467f58467644892dd1bf1ea8f65a8f99f21c35bfeb09c4b6033a23d597a57"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
