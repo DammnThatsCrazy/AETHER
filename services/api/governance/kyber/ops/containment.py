@@ -535,6 +535,16 @@ class ContainmentService:
         if control == AGENT_CONTROL and scope == "global" and target:
             raise BadRequestError("a fleet-wide agent stop has no target; use the tenant scope to stop one")
 
+        # The agent reads only a tenant's stop or the fleet's. Any other switch
+        # would read as active while the agent kept running.
+        if control == AGENT_CONTROL and scope != "global" and (
+            scope != "tenant" or not (target or "").strip()
+        ):
+            raise BadRequestError(
+                "the agent can be stopped for one named tenant or for the whole fleet; "
+                f"a {scope!r} switch with target {target!r} would not stop it"
+            )
+
         # Before the lookup, so asking again repairs a switch the agent missed.
         await _set_agent_stop(
             scope, target, control, enabled=True, actor_id=actor_id, reason=reason

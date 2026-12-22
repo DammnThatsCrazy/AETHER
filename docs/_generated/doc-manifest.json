@@ -1719,6 +1719,23 @@
       "since_version": "0.1.0"
     },
     {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/data-boundaries.md",
+      "title": "Data Boundaries — Fences Around Observed Data",
+      "slug": "blueprints/universal-governance-assurance/data-boundaries",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
       "path": "docs/architecture/concepts/journeys.md",
       "title": "Journeys",
       "slug": "concepts/journeys",

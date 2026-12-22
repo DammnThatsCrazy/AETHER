@@ -151,6 +151,12 @@ canonical contracts. It is never copied as a large metadata object onto every
 graph edge. The existing truth levels (L0 raw evidence through inferred
 relationships) in the root architecture stay the fidelity vocabulary.
 
+**Data boundaries.** Each bubble of data (tenant, surface, data category) sits
+behind a fence: vault, electric, wrought iron, or picket. The fence says what a
+viewer may see and what a viewer may touch. Floors are enforced in CI from the
+signal-use matrix, and the honest external posture is recorded with them. See
+[Data boundaries](data-boundaries.md).
+
 *Example.* A customer allows identity resolution across two tenant surfaces but
 forbids combining that data for marketing. Aether may resolve the identity
 where authorized (surface policy in `tenant-surface-registry.json`, purposes in

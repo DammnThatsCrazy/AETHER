@@ -38,6 +38,7 @@ JOURNEYS = (
     "seeded_comms_journey.py",
     "seeded_social_journey.py",
     "seeded_onboarding_journey.py",
+    "seeded_choice_journey.py",
 )
 
 

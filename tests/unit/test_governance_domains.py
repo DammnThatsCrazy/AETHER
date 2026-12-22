@@ -115,3 +115,66 @@ def test_unmapped_legacy_control_fails(sandbox: Path) -> None:
 def test_missing_legacy_evidence_fails(sandbox: Path) -> None:
     (sandbox / "services/api/governance/security/retention.py").unlink()
     assert any("DM-retention evidence path missing" in e for e in vgd.validate(sandbox))
+
+
+# --- data boundaries ("fences") and posture ------------------------------
+
+def _edit_json(root: Path, rel: str, fn) -> None:
+    import json
+    path = root / rel
+    data = json.loads(path.read_text())
+    fn(data)
+    path.write_text(json.dumps(data))
+
+
+MATRIX = "packages/shared/contracts/signal-use-matrix.json"
+
+
+def _signal(data: dict, signal_type: str) -> dict:
+    return next(s for s in data["signals"] if s["signal_type"] == signal_type)
+
+
+@pytest.mark.parametrize(
+    ("flags", "fence"),
+    [
+        ({"allow_profile360": False, "allow_model_training": True}, "vault"),
+        ({"allow_profile360": True}, "electric"),
+        ({"allow_profile360": True, "allow_graph_projection": True}, "wrought_iron"),
+        ({"allow_profile360": True, "allow_identity_linking": True}, "wrought_iron"),
+        ({"allow_profile360": True, "allow_model_training": True}, "picket"),
+    ],
+)
+def test_fence_derivation(flags: dict, fence: str) -> None:
+    assert vgd.derive_fence(flags) == fence
+
+
+def test_allowing_training_on_wallet_data_fails(sandbox: Path) -> None:
+    _edit_json(sandbox, MATRIX, lambda d: _signal(d, "wallet_address").update(allow_model_training=True))
+    assert any("wallet_address" in e and "looser than its wrought_iron floor" in e
+               for e in vgd.validate(sandbox))
+
+
+def test_exposing_precise_location_to_the_graph_fails(sandbox: Path) -> None:
+    _edit_json(sandbox, MATRIX, lambda d: _signal(d, "location").update(allow_graph_projection=True))
+    assert any("looser than its electric floor" in e for e in vgd.validate(sandbox))
+
+
+def test_raising_a_fence_is_always_allowed(sandbox: Path) -> None:
+    _edit_json(sandbox, MATRIX, lambda d: _signal(d, "email_hash").update(allow_model_training=False))
+    assert vgd.validate(sandbox) == []
+
+
+def test_new_data_category_without_a_floor_fails(sandbox: Path) -> None:
+    def _add(d):
+        d["signals"].append({"signal_type": "heart_rate", "data_category": "health",
+                             "allow_profile360": True})
+    _edit_json(sandbox, MATRIX, _add)
+    assert any("'health'" in e and "no fence floor" in e for e in vgd.validate(sandbox))
+
+
+def test_posture_may_not_claim_compliance(sandbox: Path) -> None:
+    def _f(d):
+        d["posture_states"].append("soc2_compliant")
+        d["compliance_posture"][0]["state"] = "soc2_compliant"
+    _edit(sandbox, vgd.REGISTRY, _f)
+    assert any("may not claim compliance" in e for e in vgd.validate(sandbox))
