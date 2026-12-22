@@ -143,6 +143,19 @@ async def test_get_task_chain_tool(service, tenant_id) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cited", ["x" * 257, 7, {"id": "grant-1"}])
+async def test_an_oversized_or_non_text_grant_reference_is_refused(service, tenant_id, cited) -> None:
+    reply = await handle_jsonrpc(service, tenant_id, {
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "aether_register_task",
+                   "arguments": {"agent_platform": "xai_grok", "agent_ref": "bot", "delegation_id": cited}},
+    })
+    assert reply["result"]["isError"] is True
+    assert "delegation_id" in reply["result"]["content"][0]["text"]
+    assert await service.tasks.find_many(filters={"tenant_id": tenant_id}, limit=5) == []
+
+
+@pytest.mark.asyncio
 async def test_a_task_can_cite_the_grant_it_runs_under(service, tenant_id) -> None:
     async def register(**extra) -> dict:
         reply = await handle_jsonrpc(service, tenant_id, {

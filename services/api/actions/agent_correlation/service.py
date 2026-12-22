@@ -24,6 +24,7 @@ from shared.integration_contracts.source_roles import SOURCE_ROLES
 
 MAX_CHAIN_NODES = 100
 MAX_CHAIN_DEPTH = 6
+MAX_DELEGATION_ID_LENGTH = 256
 _REALMS = ("live", "test")
 
 # Where an agent can carry its token so the downstream record joins exactly.
@@ -115,6 +116,9 @@ class CorrelationService:
     ) -> dict[str, Any]:
         if self.keyring is None:
             raise CorrelationUnavailable("correlation token keys are not configured (AGENT_CORRELATION_TOKEN_KEYS)")
+        if delegation_id is not None and not (
+                isinstance(delegation_id, str) and len(delegation_id) <= MAX_DELEGATION_ID_LENGTH):
+            raise ValueError(f"delegation_id must be text of at most {MAX_DELEGATION_ID_LENGTH} characters")
         issued = issue_correlation_token(
             tenant_id=tenant_id,
             key_id=self.keyring.signing_key_id,

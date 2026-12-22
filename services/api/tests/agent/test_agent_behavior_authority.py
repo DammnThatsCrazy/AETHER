@@ -88,6 +88,26 @@ def test_a_limit_without_its_evidence_is_unknown_not_inside(scope, missing, reas
     assert check_action(act(**{missing: None}), [_grant("g1")]).status == INSIDE
 
 
+@pytest.mark.parametrize("limit", ["max_amount", "daily_limit", "human_approval_threshold"])
+@pytest.mark.parametrize("value", ["ten dollars", "NaN", True])
+def test_a_grant_limit_that_cannot_be_read_is_unknown_not_unlimited(limit, value):
+    r = check_action(act(), [_grant("g1", **{limit: value})])
+    assert (r.status, r.reasons) == (UNKNOWN, [f"{limit}_unreadable"])
+    assert signals_from_authority_checks(T, "agent-1", [r.to_dict()]) == []
+    # "*" and an absent value still mean no limit.
+    assert all(check_action(act(), [_grant("g1", **{limit: v})]).status == INSIDE for v in ("*", None))
+
+
+@pytest.mark.parametrize("bound", ["starts_at", "ends_at", "revoked_at"])
+def test_a_grant_time_that_cannot_be_read_is_unknown_not_active(bound):
+    r = check_action(act(), [{**_grant("g1"), bound: "soon"}])
+    assert (r.status, r.reasons) == (UNKNOWN, ["grant_window_unreadable"])
+    # A bound that can be read and rules the grant out still decides.
+    ended = {**_grant("g1"), "ends_at": "2026-10-02T00:00:00Z", "revoked_at": "2026-10-02T00:00:00Z", bound: "soon"}
+    assert check_action(act(), [ended]).reasons == ["grant_not_active_at_action_time"]
+    assert check_action(act(at="soon"), [_grant("g1")]).reasons == ["action_time_unknown"]
+
+
 def test_a_grant_open_to_any_resource_needs_no_resource():
     assert check_action(act(resource=None), [_grant("g1", resources=["*"])]).status == INSIDE
 

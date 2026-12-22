@@ -332,18 +332,25 @@ def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[st
                                                   or _signal_agents(timeline, lineage)[0]))
     for index, observation in enumerate(observations):
         observation["observation_id"] = f"obs-{index + 1}"
+    unassigned = int(timeline.get("unassigned_tasks") or 0)
+    if unassigned and completeness.get("timeline") == "available":
+        completeness = {**completeness, "timeline": "partial:unassigned_tasks"}
     base = {
         "contract_version": FINDING_CONTRACT_VERSION,
         "tenant_id": tenant_id,
         "principal_entity_id": principal_entity_id,
         "source_completeness": dict(sorted(completeness.items())),
+        # Tasks on the person's agents that no grant ties to one person.
+        "unassigned_tasks": unassigned,
         "verdict": None,
     }
     if not observations:
         return {**base, "state": "nothing_observed", "stored": False,
                 "note": ("No unusual or unexplained activity was observed in these bounded reads. "
                          "This is not a clearance: an absence proves nothing, and incomplete reads are "
-                         "listed in source_completeness.")}
+                         "listed in source_completeness."
+                         + (f" {unassigned} {'task' if unassigned == 1 else 'tasks'} on this person's agents could not "
+                            "be tied to one person and are not included." if unassigned else ""))}
     hypotheses = []
     for kind in sorted({o["kind"] for o in observations}):
         supporting = [o["observation_id"] for o in observations if o["kind"] == kind]

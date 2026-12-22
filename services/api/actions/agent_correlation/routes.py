@@ -32,7 +32,9 @@ from actions.agentic_observability.foundation import active_tenant_id, require_p
 from actions.agent_correlation.keys import CorrelationKeyError, configured_keyring
 from actions.agent_correlation.mappers import MappingError, catalog
 from actions.agent_correlation.mcp_server import handle_jsonrpc
-from actions.agent_correlation.service import CorrelationService, CorrelationUnavailable
+from actions.agent_correlation.service import (
+    MAX_DELEGATION_ID_LENGTH, CorrelationService, CorrelationUnavailable,
+)
 from config.settings import settings
 
 PREFIX = "/v1/observability/agent/correlation"
@@ -57,7 +59,7 @@ class RegisterTaskRequest(BaseModel):
     agent_ref: Optional[str] = Field(default=None, max_length=128)
     principal_ref: Optional[str] = Field(default=None, max_length=256)
     #: The grant this task runs under; checked against the record on every read.
-    delegation_id: Optional[str] = Field(default=None, max_length=256)
+    delegation_id: Optional[str] = Field(default=None, max_length=MAX_DELEGATION_ID_LENGTH)
     description: Optional[str] = Field(default=None, max_length=2000)
 
 

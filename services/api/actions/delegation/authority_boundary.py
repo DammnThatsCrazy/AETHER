@@ -10,7 +10,8 @@ proof of intent.
 Scope shape extends the engine's (``actions``, ``resources``, ``max_amount``)
 with the economic constraints the work orders require. Every key is optional;
 an absent constraint is "not constrained", not "violated". A constraint whose
-value the action did not report is ``unknown`` with ``<field>_not_reported``:
+value the action did not report is ``unknown`` with ``<field>_not_reported``,
+and a limit or grant time that cannot be read is ``unknown``, never "no limit":
 
     {
       "actions": ["purchase", "invoke_tool"],
@@ -45,9 +46,10 @@ def _dec(value: Any) -> Optional[Decimal]:
     if value in (None, "", "*") or isinstance(value, bool):
         return None
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
+    return number if number.is_finite() else None
 
 
 def _resource_matches(pattern: str, resource: str) -> bool:
@@ -121,6 +123,7 @@ def grant_active_at(grant: dict[str, Any], at: str) -> Optional[bool]:
     moment = _ts(at)
     if moment is None:
         return None
+    bounds = [grant.get(name) for name in ("starts_at", "ends_at", "revoked_at")]
     start, end, revoked = _ts(grant.get("starts_at")), _ts(grant.get("ends_at")), _ts(grant.get("revoked_at"))
     if start and moment < start:
         return False
@@ -128,7 +131,17 @@ def grant_active_at(grant: dict[str, Any], at: str) -> Optional[bool]:
         return False
     if revoked and moment >= revoked:
         return False
-    return True
+    # A bound that is set but unreadable may still rule the grant out.
+    return None if any(b not in (None, "") and _ts(b) is None for b in bounds) else True
+
+
+AMOUNT_LIMITS = ("max_amount", "daily_limit", "human_approval_threshold")
+
+
+def _unreadable_limits(scope: dict[str, Any]) -> list[str]:
+    """Amount limits that are set but cannot be read, so may have been broken."""
+    return [f"{k}_unreadable" for k in AMOUNT_LIMITS
+            if scope.get(k) not in (None, "", "*") and _dec(scope[k]) is None]
 
 
 def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: Decimal) -> list[str]:
@@ -156,8 +169,7 @@ def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: D
 
 def _missing_evidence(scope: dict[str, Any], act: ObservedAction) -> list[str]:
     """Limits the grant sets on something the action did not report."""
-    amount_limited = any(_dec(scope.get(k)) is not None
-                         for k in ("max_amount", "daily_limit", "human_approval_threshold"))
+    amount_limited = any(_dec(scope.get(k)) is not None for k in AMOUNT_LIMITS)
     return [f"{name}_not_reported" for name, limited, value in (
         ("resource", scope.get("resources") and "*" not in scope["resources"], act.resource),
         ("amount", amount_limited, _dec(act.amount)),
@@ -210,7 +222,9 @@ def check_action(
         needs_human = bool(threshold is not None and amount is not None and amount >= threshold)
         if needs_human and not act.human_approval_ref:
             reasons.append("human_approval_required_not_observed")
-        missing = (["action_time_unknown"] if active is None else []) + _missing_evidence(scope, act)
+        missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
+        if active is None:
+            missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")
         status = OUTSIDE if reasons else UNKNOWN if missing else INSIDE
         result = BoundaryResult(
             status, grant.get("delegation_id"), reasons + missing,

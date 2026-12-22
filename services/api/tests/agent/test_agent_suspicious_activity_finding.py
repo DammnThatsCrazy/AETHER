@@ -78,7 +78,8 @@ def _rows():
 
 def _patch_timeline(monkeypatch, rows, gaps=()):
     async def fake(tenant_id, reads, *, principal_entity_id=None, agent_entity_id=None, **_):
-        return T.AgentTimeline(tenant_id, principal_entity_id, agent_entity_id, rows=list(rows), gaps=list(gaps))
+        return T.AgentTimeline(tenant_id, principal_entity_id, agent_entity_id, rows=list(rows), gaps=list(gaps),
+                               unassigned_tasks=sum(g.get("count", 0) for g in gaps))
 
     monkeypatch.setattr(T, "build_agent_timeline", fake)
 
@@ -159,6 +160,26 @@ async def test_nothing_observed_is_not_stored_and_is_not_a_clearance(monkeypatch
     assert finding["state"] == "nothing_observed" and finding["stored"] is False
     assert finding["verdict"] is None and "not a clearance" in finding["note"]
     assert not repo.rows
+
+
+async def test_a_finding_says_when_tasks_were_left_out(monkeypatch):
+    left_out = {"kind": "tasks_not_tied_to_one_person", "agent_entity_id": AGENT, "count": 3}
+
+    async def open_with(rows, gaps):
+        _patch_timeline(monkeypatch, rows, gaps)
+        return await F.open_finding(TENANT, PERSON, opened_by="u1", timeline_reads=object(),
+                                    lineage_service=_Lineage(), signal_repo=_Signals([]), repo=_Repo())
+
+    quiet = await open_with([], [left_out])
+    assert quiet["state"] == "nothing_observed" and quiet["unassigned_tasks"] == 3
+    assert quiet["source_completeness"]["timeline"] == "partial:unassigned_tasks"
+    assert "3 tasks" in quiet["note"] and "not a clearance" in quiet["note"]
+    opened = await open_with(_rows(), [left_out])
+    assert opened["unassigned_tasks"] == 3 and opened["gaps"] == [left_out]
+    assert opened["source_completeness"]["timeline"] == "partial:unassigned_tasks"
+    # Nothing left out: no count to explain, and the read is complete.
+    clear = await open_with([], [])
+    assert clear["unassigned_tasks"] == 0 and "tasks" not in clear["note"]
 
 
 async def test_an_unreadable_lineage_is_listed_not_treated_as_empty(monkeypatch):
