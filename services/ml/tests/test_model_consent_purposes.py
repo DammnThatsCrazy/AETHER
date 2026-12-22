@@ -122,3 +122,32 @@ def test_current_registry_state_is_clean_in_process(validator, registry_keys):
     assert validator.collect_errors(
         list_models(), list_feature_contracts(), registry_keys
     ) == []
+
+
+def test_undeclared_inference_data_categories_is_rejected(validator, registry_keys):
+    from common.model_registry import get_model
+
+    mutated = dataclasses.replace(get_model("churn_prediction"), inference_data_categories=None)
+    errors = validator.collect_errors([mutated], [], registry_keys, validator.load_data_categories())
+    assert any(
+        "churn_prediction" in e and "inference_data_categories is undeclared" in e for e in errors
+    ), errors
+
+
+def test_unknown_inference_data_category_is_rejected(validator, registry_keys):
+    from common.model_registry import get_model
+
+    mutated = dataclasses.replace(
+        get_model("churn_prediction"), inference_data_categories=["session", "health"])
+    errors = validator.collect_errors([mutated], [], registry_keys, validator.load_data_categories())
+    assert errors == [
+        "model 'churn_prediction': inference_data_categories references unknown data category 'health'"
+    ]
+
+
+def test_empty_inference_data_categories_is_a_declaration(validator, registry_keys):
+    from common.model_registry import get_model
+
+    entry = get_model("anomaly_detection")
+    assert entry.inference_data_categories == []
+    assert validator.collect_errors([entry], [], registry_keys, validator.load_data_categories()) == []

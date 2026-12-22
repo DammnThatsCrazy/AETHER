@@ -12,7 +12,7 @@ estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
   "services/ml/common/feature_contracts.py": "sha256:42b763eaa9d0cd71191a3ab3b7b58f03c5176deff6c550979272449cc671bd99"
-  "services/ml/common/model_registry.py": "sha256:6b27000fbdabb8c3c614157cddd68e1ee45da6c1d729a41287c644c5e4d1b113"
+  "services/ml/common/model_registry.py": "sha256:2c9c61b4b054676d7342e41c9899aa8fcd36b7e858ac35b885c49f1dd89f00dd"
   "services/ml/serving/src/api.py": "sha256:6f4245be3d28dd75a1ba1495252ec6418cd66e28b13d7f2de9c1e26fe6443147"
   "services/ml/training/pipelines/train.py": "sha256:98f93d379b93e93aa1e9a80eec03c8d1697408d7b58339e42ef4076a4c4cdbd8"
 ---

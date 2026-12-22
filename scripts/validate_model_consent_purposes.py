@@ -11,6 +11,11 @@ including each feature contract's ``required_purposes`` in
 registry key. Purpose governance is fail-closed: a model with no declared
 purposes, or one referencing an unknown purpose, must never ship.
 
+Every model must also declare ``inference_data_categories`` (``[]`` is a
+declaration that it reads no person-level category), and each category must
+be a ``data_category`` of ``packages/shared/contracts/signal-use-matrix.json``:
+the inference gate enforces tenant data-boundary fences on exactly these.
+
 Exits 0 on success, 1 with one line per violation.
 """
 from __future__ import annotations
@@ -22,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ML_ROOT = ROOT / "services" / "ml"
 REGISTRY_JSON = ROOT / "packages" / "shared" / "contracts" / "consent-registry.json"
+SIGNAL_USE_MATRIX_JSON = ROOT / "packages" / "shared" / "contracts" / "signal-use-matrix.json"
 
 
 def load_registry_keys() -> frozenset[str]:
@@ -30,17 +36,40 @@ def load_registry_keys() -> frozenset[str]:
     return frozenset(p["key"] for p in data["purposes"])
 
 
-def collect_errors(models, contracts, registry_keys) -> list[str]:
+def load_data_categories() -> frozenset[str]:
+    """Data categories of the signal-use matrix (the fence vocabulary)."""
+    data = json.loads(SIGNAL_USE_MATRIX_JSON.read_text(encoding="utf-8"))
+    rows = data.get("signals") if isinstance(data, dict) else data
+    return frozenset(row["data_category"] for row in rows)
+
+
+def collect_errors(models, contracts, registry_keys, data_categories=None) -> list[str]:
     """Pure validation core (also exercised in-process by the ML test suite).
 
     Args:
         models: iterable of ModelEntry-like objects.
         contracts: iterable of FeatureContract-like objects.
         registry_keys: set of canonical consent purpose keys.
+        data_categories: signal-use matrix data categories; when given, every
+            declared ``inference_data_categories`` entry must be one of them.
     """
     errors: list[str] = []
 
     for entry in models:
+        declared = getattr(entry, "inference_data_categories", None)
+        if declared is None:
+            errors.append(
+                f"model '{entry.model_id}': inference_data_categories is "
+                "undeclared — declare the signal-use matrix categories its "
+                "serving inputs come from ([] for none); fail closed"
+            )
+        elif data_categories is not None:
+            for cat in declared:
+                if cat not in data_categories:
+                    errors.append(
+                        f"model '{entry.model_id}': inference_data_categories "
+                        f"references unknown data category '{cat}'"
+                    )
         for field_name in ("allowed_training_purposes", "required_inference_purposes"):
             purposes = getattr(entry, field_name)
             if not purposes:
@@ -82,7 +111,9 @@ def main() -> int:
     from common.model_registry import list_models
 
     registry_keys = load_registry_keys()
-    errors = collect_errors(list_models(), list_feature_contracts(), registry_keys)
+    errors = collect_errors(
+        list_models(), list_feature_contracts(), registry_keys, load_data_categories()
+    )
 
     if errors:
         print("model consent-purpose validation FAILED:", file=sys.stderr)

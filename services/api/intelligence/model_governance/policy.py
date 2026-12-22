@@ -35,6 +35,20 @@ def _entry(model_id: str):
         return None
 
 
+def inference_data_categories(model_id: str) -> Optional[tuple[str, ...]]:
+    """Signal-use matrix categories this model's serving inputs come from.
+
+    ``()`` when the model declares that it reads no person-level category;
+    ``None`` when the model is unknown or undeclared (the inference gate then
+    denies serving, fail closed).
+    """
+    entry = _entry(model_id)
+    declared = getattr(entry, "inference_data_categories", None) if entry is not None else None
+    if declared is None:
+        return None
+    return tuple(dict.fromkeys(declared))
+
+
 def consent_policy_version() -> Optional[str]:
     """Return the version of the consent contract used by policy decisions.
 

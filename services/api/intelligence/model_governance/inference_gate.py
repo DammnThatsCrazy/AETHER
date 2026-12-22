@@ -6,6 +6,15 @@ the canonical ``consent_policy_engine`` (so it lands in the same audit ledger an
 (operator switch ``ML_INFERENCE_POLICY_ENFORCE`` or the model's registry
 ``fail_closed_required`` flag), a subject missing the required purpose is denied;
 otherwise the gate is evidence-only so enabling it never breaks live inference.
+
+Tenant data-boundary fences are always enforced: when the tenant has raised a
+data category the model reads (``ModelEntry.inference_data_categories``) to a
+fence that forbids ``model_inference`` (``electric`` or ``vault``), serving is
+blocked whatever the enforcement switch says, because the raise is the
+tenant's explicit instruction. When the model's categories are unknown
+(undeclared, or the registry is unavailable) and the tenant has raised any
+fence, serving is blocked, since the raise might cover what the model reads.
+A fence store that cannot be read blocks serving too (fail closed).
 """
 from __future__ import annotations
 
@@ -97,12 +106,18 @@ class InferencePolicyGate:
                 missing.extend(decision.missing_purposes)
 
         missing = sorted(set(missing))
-        allowed = not missing
-        blocked = enforced and not allowed
-        reason = (
-            f"inference_denied:missing_consent:{','.join(missing)}"
-            if blocked else None
-        )
+        categories, fence_denials = await inference_fence_denials(tenant_id, model_id)
+        consent_ok = not missing
+        allowed = consent_ok and not fence_denials
+        if fence_denials:
+            blocked = True
+            reason = fence_denial_reason(fence_denials)
+        else:
+            blocked = enforced and not consent_ok
+            reason = (
+                f"inference_denied:missing_consent:{','.join(missing)}"
+                if blocked else None
+            )
         return InferenceGateResult(
             model_id=model_id,
             allowed=allowed,
@@ -112,8 +127,46 @@ class InferencePolicyGate:
             policy_decision_id=decision.policy_decision_id if decision else None,
             required_purposes=required,
             missing_purposes=missing,
+            data_categories=list(categories),
+            fence_denials=fence_denials,
             decision=decision,
         )
+
+
+async def inference_fence_denials(
+    tenant_id: Optional[str], model_id: str,
+) -> tuple[tuple[str, ...], dict[str, str]]:
+    """(categories the model reads, {category: reason} for those fenced off).
+
+    ``{"*": reason}`` when the model's categories are unknown while the tenant
+    has raised a fence, or when the tenant's fence store cannot be read.
+    """
+    if not tenant_id:
+        return (), {}
+    from governance.policy.fences import fence_resolver
+
+    categories = policy.inference_data_categories(model_id)
+    if categories is None:
+        try:
+            raised = await fence_resolver.has_raises(tenant_id)
+        except Exception:  # noqa: BLE001 - an unreadable fence store fails closed
+            return (), {"*": "fence_unavailable"}
+        return (), ({"*": "fence_categories_unknown"} if raised else {})
+    if not categories:
+        return categories, {}
+
+    blocks = await fence_resolver.raised_blocks(
+        tenant_id=tenant_id, use="model_inference", data_categories=categories,
+    )
+    if any(v.reason == "fence_unavailable" for v in blocks.values()):
+        return categories, {"*": "fence_unavailable"}
+    return categories, {cat: v.reason for cat, v in blocks.items() if v.reason}
+
+
+def fence_denial_reason(fence_denials: dict[str, str]) -> str:
+    return "inference_denied:" + ",".join(
+        f"{why}:{cat}" if cat != "*" else why for cat, why in sorted(fence_denials.items())
+    )
 
 
 inference_policy_gate = InferencePolicyGate()

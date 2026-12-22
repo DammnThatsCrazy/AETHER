@@ -490,6 +490,16 @@ async def predict(
             ip_address=getattr(request.client, "host", None) if request.client else None,
             user_agent=request.headers.get("user-agent"),
         )
+        if gate.blocked and gate.fence_denials:
+            # The tenant fenced a data category this model reads.
+            metrics.increment(
+                "ml_inference_fence_denied", labels={"model": canonical_id}
+            )
+            logger.warning(
+                "ML inference blocked by tenant data-boundary fence: model=%s categories=%s",
+                canonical_id, sorted(gate.fence_denials),
+            )
+            raise ForbiddenError(gate.reason or "inference denied: data-boundary fence")
         if gate.blocked:
             metrics.increment(
                 "ml_inference_consent_denied", labels={"model": canonical_id}
@@ -780,6 +790,20 @@ async def predict_batch(
         raise ForbiddenError(
             f"Batch prediction for '{canonical_id}' requires privileged access."
         )
+
+    # Tenant data-boundary fences: a batch serves predictions about many
+    # subjects, so a category the tenant fenced against model_inference blocks
+    # the whole batch. Fails closed when the fence store cannot be read.
+    from intelligence.model_governance.inference_gate import (
+        fence_denial_reason,
+        inference_fence_denials,
+    )
+    _categories, batch_fence_denials = await inference_fence_denials(
+        tenant.tenant_id, canonical_id
+    )
+    if batch_fence_denials:
+        metrics.increment("ml_inference_fence_denied", labels={"model": canonical_id})
+        raise ForbiddenError(fence_denial_reason(batch_fence_denials))
 
     # Pre-request extraction defense for batch
     defense = _get_defense_layer()

@@ -75,4 +75,9 @@ class InferenceGateResult(BaseModel):
     policy_decision_id: Optional[str] = None
     required_purposes: list[str] = Field(default_factory=list)
     missing_purposes: list[str] = Field(default_factory=list)
+    # Data categories the model reads (its registry declaration) and, for each
+    # one the tenant fenced against model_inference, the denial reason. A fence
+    # denial blocks serving whether or not consent enforcement is on.
+    data_categories: list[str] = Field(default_factory=list)
+    fence_denials: dict[str, str] = Field(default_factory=dict)
     decision: Optional[ConsentPolicyDecision] = None
