@@ -45,7 +45,7 @@ Objectives created before claims existed are still found by scan.
 - `services/api/actions/agent/worker_bridge.py` publishes objective steps to the Agent
   Layer's Celery broker **by task name** (`aether.agent.execute_objective_step`)
   with a canonical envelope: `tenant_id, objective_id, run_id, controller,
-  queue, idempotency_key, attempt, payload, created_at, request_id`
+  queue, idempotency_key, attempt, payload, created_at, request_id, run_pass`
   (+ optional `plan_id`/`step_id`). No cross-package import — the Agent Layer
   remains separately deployable.
 - Dispatch (`POST /v1/agent/dispatch`) publishes only when the runtime
@@ -63,12 +63,14 @@ Objectives created before claims existed are still found by scan.
 - **Hosted fail-closed:** a missing/unreachable broker raises
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).
-- Workers report back over HTTP with a **worker service credential**
-  (`agent:run_update` permission, mirroring the `agent:heartbeat` precedent):
+- Workers report back over HTTP with the **run pass** the API signs into each
+  job. It names one tenant and one run (`agent:run_update` permission), so one
+  worker pool serves every tenant:
   `POST /v1/agent/runs/{run_id}/status` (`running|completed|failed|retry`)
   with sanitized output/error. Operator tokens cannot spoof worker updates. A
-  key with only that permission reaches this route and the stop check below,
-  for its own tenant's runs, and is refused everywhere else.
+  pass reaches this route and the stop check below for its own run, and is
+  refused everywhere else. Jobs without one use `AETHER_WORKER_TOKEN`, a key
+  confined to those two routes for one tenant.
 - **A stop reaches running steps.** Before each step and each outside call the
   worker asks `GET /v1/agent/runs/{run_id}/stop-check` (same permission). On a
   stop it halts, and the run ends as `failed` with no retry; an operator replays

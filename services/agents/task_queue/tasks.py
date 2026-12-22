@@ -162,7 +162,10 @@ if _app is not None:
             return execute_objective_step_impl(envelope, will_retry=will_retry)
         except Exception as exc:
             if will_retry:
-                raise self.retry(exc=exc)
+                # Celery reprints the arguments for monitoring tools on every
+                # retry; the run's credential must not be in that text.
+                shown = repr({"run_id": envelope.get("run_id")})
+                raise self.retry(exc=exc, kwargsrepr=shown)
             raise
 
 
@@ -178,7 +181,7 @@ def execute_objective_step_impl(
 
     Envelope contract (backend services/api/services/agent/worker_bridge.py): tenant_id,
     objective_id, run_id, controller, queue, idempotency_key, attempt,
-    payload, created_at, request_id (+ optional plan_id/step_id).
+    payload, created_at, request_id, run_pass (+ optional plan_id/step_id).
 
     Lifecycle: mark the run ``running`` via the backend callback client,
     execute the step, then report ``completed`` — or ``retry``/``failed`` on
@@ -197,7 +200,7 @@ def execute_objective_step_impl(
     if not run_id or not tenant_id:
         raise ValueError("Envelope requires run_id and tenant_id")
 
-    client = get_backend_client()
+    client = get_backend_client(str(envelope.get("run_pass") or ""))
     worker_id = os.getenv("AETHER_WORKER_ID", "agent-layer-worker")
     client.post_run_status(run_id, "running", tenant_id=tenant_id, worker_id=worker_id)
     try:

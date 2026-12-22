@@ -184,3 +184,21 @@ def test_only_local_development_may_run_without_a_backend(monkeypatch):
     monkeypatch.setenv("AETHER_ENV", "production")
     with pytest.raises(StopUnconfirmed):
         client.stop_reason("run_1")
+
+
+def test_each_job_speaks_with_its_own_pass(monkeypatch, calls):
+    """One worker serves many tenants, so no job may use another job's credential."""
+    used = []
+
+    def answer(url, headers):
+        used.append((url.split("/runs/")[1], headers["Authorization"]))
+        return _answer(False)
+
+    monkeypatch.setattr(httpx, "get", lambda url, headers=None, **kw: answer(url, headers) if "/runs/" in url else None)
+    monkeypatch.setattr(httpx, "post", lambda url, headers=None, **kw: answer(url, headers))
+    monkeypatch.setattr(backend_client, "_client", BackendRunClient(base_url="https://api.example", token="shared"))
+    for run_id, run_pass in (("run_a", "pass-a"), ("run_b", "pass-b"), ("run_old", "")):
+        tasks.execute_objective_step_impl({**ENVELOPE, "run_id": run_id, "run_pass": run_pass})
+    expected = {"run_a": "Bearer pass-a", "run_b": "Bearer pass-b", "run_old": "Bearer shared"}
+    assert {(path.split("/")[0], auth) for path, auth in used} == set(expected.items())
+    assert {path.split("/")[1] for path, _ in used} == {"status", "stop-check"}

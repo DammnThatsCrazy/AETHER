@@ -209,8 +209,8 @@ async def test_successful_publish_sends_task_by_name_with_queue_and_idempotency(
         id = "celery-task-1"
 
     class FakeClient:
-        def send_task(self, name, kwargs=None, queue=None, headers=None):
-            sent.update({"name": name, "kwargs": kwargs, "queue": queue, "headers": headers})
+        def send_task(self, name, kwargs=None, queue=None, headers=None, kwargsrepr=None):
+            sent.update({"name": name, "kwargs": kwargs, "queue": queue, "headers": headers, "repr": kwargsrepr})
             return FakeAsyncResult()
 
     monkeypatch.setattr(worker_bridge, "_get_celery_client", lambda url: FakeClient())
@@ -221,6 +221,8 @@ async def test_successful_publish_sends_task_by_name_with_queue_and_idempotency(
     assert sent["queue"] == "discovery"
     assert sent["headers"] == {"idempotency_key": "idem-1"}
     assert sent["kwargs"] == {"envelope": envelope}
+    # Monitoring tools show this text, so the run's credential must not be in it.
+    assert envelope["run_id"] in sent["repr"] and envelope["run_pass"] not in sent["repr"]
 
 
 async def test_hosted_bridge_failure_marks_run_dispatch_failed(bridge_enabled, monkeypatch):
