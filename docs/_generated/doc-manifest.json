@@ -1689,6 +1689,36 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/README.md",
+      "title": "Aether Universal Governance, Trust & Continuous Assurance Blueprint",
+      "slug": "blueprints/universal-governance-assurance",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/current-state-reconciliation.md",
+      "title": "Universal Governance & Assurance — Current-State Reconciliation (PC-01, first pass)",
+      "slug": "blueprints/universal-governance-assurance/current-state-reconciliation",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
       "path": "docs/architecture/concepts/journeys.md",
       "title": "Journeys",
       "slug": "concepts/journeys",

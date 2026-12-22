@@ -1319,6 +1319,7 @@ suites:
       "scripts/run_pytest_files.py",
       "tests/unit/test_context_has_no_identity_merge_path.py",
       "tests/unit/test_cors_preflight_bypass.py",
+      "tests/unit/test_governance_domains.py",
       "tests/unit/test_ml_security_fixes.py",
       "tests/unit/test_model_governance.py",
       "tests/unit/test_privacy_manifests.py",

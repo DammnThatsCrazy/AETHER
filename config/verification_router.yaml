@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -95,6 +95,13 @@ checks:
     risk: high
     command: [python, scripts/validate_service_classification.py]
     runtime_budget_seconds: 10
+  # Governance registry: domain map, invariants, catalog domain tags, and the
+  # legacy compliance inventory's evidence paths (INV-EVIDENCE-INTEGRITY).
+  governance_domains:
+    owner: security
+    risk: high
+    command: [python, scripts/validate_governance_domains.py]
+    runtime_budget_seconds: 10
   # Any frontend change can orphan a file, and any ledger change can strand an
   # allowlist row, so the reachability check also runs in every PR-lane plan.
   frontend_reachability:
@@ -156,6 +163,10 @@ domains:
       scripts/agent_sessions/**: [root-unit-operations]
       .claude/settings.json: [root-unit-operations]
       config/release/feature_flags/**: [toolchain, repository_metadata, delivery_metadata, root-baseline-contracts]
+      config/governance_domains.yaml: [governance_domains]
+      config/control_catalog.yaml: [governance_domains]
+      scripts/compliance/**: [governance_domains]
+      scripts/validate_governance_domains.py: [governance_domains]
     minimum_lane: fast
   backend:
     owner: backend
