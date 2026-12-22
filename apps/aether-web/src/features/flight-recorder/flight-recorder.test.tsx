@@ -123,6 +123,15 @@ describe('FlightRecorder', () => {
     expect(rows[4]).toHaveTextContent('No result recorded');
   });
 
+  it('gives the result under what happened on a phone, in place of its own column', async () => {
+    await open();
+    expect(within(table()).getByRole('columnheader', { name: 'Result' })).toHaveClass('max-sm:hidden');
+    const cells = within(within(table()).getAllByRole('row')[2]!).getAllByRole('cell');
+    expect(cells[4]).toHaveClass('max-sm:hidden');
+    expect(cells[4]).toHaveTextContent('Failed after 1.2 s');
+    expect(within(cells[3]!).getByText('Failed after 1.2 s').closest('.sm\\:hidden')).not.toBeNull();
+  });
+
   it('moves between marks with the arrow keys and opens a decision with Enter', async () => {
     const opened = vi.fn();
     const ruler = await open({ onOpenDecision: opened });
