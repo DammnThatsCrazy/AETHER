@@ -326,8 +326,11 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
         if existing.get("digest") == obs.digest():
             projection = existing.get("projection") or {}
             if not (projection.get("spine") and projection.get("graph")):
-                # A pending projection publishes the report, so consent must
-                # still hold; a revoked receipt leaves it stored but unpublished.
+                # A pending projection publishes the report, so the erasure
+                # fence and consent must both still hold; either leaves it
+                # stored but unpublished.
+                if await _erased(tenant_id, obs):
+                    return IntakeResult(status="consent_denied", observation_id=obs_id, reason="subject_erased")
                 allowed, reason, _ = await _check_consent(tenant_id, obs)
                 if not allowed:
                     return IntakeResult(status="consent_denied", observation_id=obs_id, reason=reason)

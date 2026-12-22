@@ -915,3 +915,61 @@ def test_reconciliation_route_validates_its_window(monkeypatch):
     ok = _run(routes.profile_trading_reconciliation("user-7", request, portfolio_id=None,
                                                     from_="2026-12-01T00:00:00Z", to=None))
     assert ok["data"]["state"] == "empty"
+
+
+def test_a_pending_projection_is_not_finished_after_an_erasure(monkeypatch):
+    from connectors.external_account_observability import trading_service as svc
+    from governance.consent.erasure_fence import record_erasure_markers
+
+    real_graph = svc._project_graph
+
+    async def failing_graph(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(svc, "_project_graph", failing_graph)
+    first = _run(svc.ingest_one(T, base()))
+    assert first.status == "accepted"
+    monkeypatch.setattr(svc, "_project_graph", real_graph)
+    # The subject is erased while the stored report's projection is pending.
+    _run(record_erasure_markers(T, user_id="user-7", anonymous_id=None, submitted_at="2026-12-21T00:00:00Z"))
+    retry = _run(svc.ingest_one(T, base()))
+    assert (retry.status, retry.reason) == ("consent_denied", "subject_erased")
+    assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {"spine": True}
+
+
+def test_reconciliation_orders_by_instant_and_keeps_exact_amounts():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    big = "1000000000000.000000000000000001"
+    held = {"kind": "broker_held", "stop_order_id": 123, "stop_price": "180"}
+    reports = [
+        # Three hours earlier than o-b despite sorting later as text.
+        _broker("order", "oa", "2026-12-20T20:00:00+14:00", {"order_id": "o-a", "status": "open", "side": "buy",
+                                                              "quantity": "1"}),
+        _broker("order", "ob", "2026-12-20T09:00:00Z", {"order_id": "o-b", "status": "filled", "side": "buy",
+                                                         "quantity": big, "stop": held}),
+        _broker("fill", "fb", "2026-12-20T09:01:00Z", {"order_id": "o-b", "quantity": big, "price": "1",
+                                                        "fee": big}),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    assert [o["order_id"] for o in view["orders"]] == ["o-b", "o-a"]
+    ob = view["orders"][0]
+    assert (ob["filled_quantity"], ob["fees"], ob["issues"]) == (big, {"USD": big}, [])
+    # A numeric broker stop ID is returned as a string, as the web client expects.
+    assert ob["protection"]["stop_order_id"] == "123"
+
+
+def test_a_decimal_beyond_the_supported_precision_is_invalid():
+    from connectors.external_account_observability import trading_service as svc
+
+    too_many_digits = "1" * 41
+    tiny = "1E-41"
+    huge = "1E+41"
+    reports = [_broker("order", f"o-{i}", "2026-12-20T09:00:00Z", {"order_id": f"o-{i}", "status": "open",
+                                                                   "side": "buy", "quantity": q})
+               for i, q in enumerate([too_many_digits, tiny, huge, "1" * 40])]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"invalid": 3, "accepted": 1}

@@ -72,6 +72,12 @@ _FORBIDDEN_EXECUTION_KEYS = frozenset({
 })
 
 
+# Reported amounts are bounded so totals over a reconciliation window can be
+# computed exactly: 40 significant digits, magnitudes between 1E-40 and 1E+40.
+DECIMAL_MAX_DIGITS = 40
+DECIMAL_MAX_EXPONENT = 40
+
+
 def _decimal(value: Any, field: str, *, signed: bool = True) -> Optional[str]:
     if value is None:
         return None
@@ -83,6 +89,11 @@ def _decimal(value: Any, field: str, *, signed: bool = True) -> Optional[str]:
         raise ValueError(f"{field} must be a decimal string") from exc
     if not dec.is_finite():
         raise ValueError(f"{field} must be finite")
+    if not dec.is_zero() and (len(dec.as_tuple().digits) > DECIMAL_MAX_DIGITS
+                              or dec.adjusted() > DECIMAL_MAX_EXPONENT
+                              or dec.as_tuple().exponent < -DECIMAL_MAX_EXPONENT):
+        raise ValueError(f"{field} must have at most {DECIMAL_MAX_DIGITS} significant digits "
+                         f"and lie between 1E-{DECIMAL_MAX_EXPONENT} and 1E+{DECIMAL_MAX_EXPONENT}")
     if not signed and dec < 0:
         raise ValueError(f"{field} must not be negative")
     return str(dec)

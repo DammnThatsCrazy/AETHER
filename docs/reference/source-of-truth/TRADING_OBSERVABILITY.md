@@ -35,7 +35,7 @@ with 1 to 100 items and answers each one. Both need `write`, and intake needs
 | `mode` | `backtest`, `practice`, `paper`, `live` or `unknown`. |
 | `actor`, `principal`, `delegation_id` | The actor is required. A principal must differ from the actor, only an agent acts for a principal, and `delegation_id` is required exactly when there is a principal. |
 | `route` | Up to 16 steps, each with a role (`wallet_app`, `aggregator`, `venue`, `pool`, `protocol`, `bridge`, `broker`, `launchpad`, `reporting_source`, `other`) and exactly one of `platform_id`, `hostname` or `contract_address` (with `chain_id`). |
-| `details` | Kind-specific: a broker-held stop needs `stop_order_id`; a fill needs `order_id` or `transaction_hash`; wins plus losses never exceed trades; liquidity needs `pool_id` and `chain_id`; an outcome contract needs `market_id` and `outcome`; a review needs `policy_id` and at most 64 gates. Money is an exact decimal string, never a float. |
+| `details` | Kind-specific: a broker-held stop needs `stop_order_id`; a fill needs `order_id` or `transaction_hash`; wins plus losses never exceed trades; liquidity needs `pool_id` and `chain_id`; an outcome contract needs `market_id` and `outcome`; a review needs `policy_id` and at most 64 gates. Money is an exact decimal string, never a float, with at most 40 significant digits and a magnitude between 1E-40 and 1E+40, so window totals stay exact. |
 | `execution_by_aether` | Always `false`. Execution and secret fields are refused anywhere in the body. |
 
 Answers: `accepted` (201), `duplicate` (200, the same digest again),
@@ -69,8 +69,9 @@ these compare only what the report says.
 **Erasure fence.** A report is refused (`consent_denied`, reason
 `subject_erased`) when an erasure submitted at or after its `observed_at`
 covers any human actor or principal, so a provider retrying an old report
-cannot write an erased subject back. Activity observed after the erasure is
-new data.
+cannot write an erased subject back. A stored report whose projection is
+still pending is not published by a retry once the fence covers it, even if
+consent was renewed. Activity observed after the erasure is new data.
 
 **Consent.** Each human actor or principal needs a `financial_activity`
 receipt, and `web3` too when the market family is web3 or the route or
@@ -169,8 +170,8 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   (instants with a timezone, both exclusive) and portfolio. Per order, keyed by
   provider, portfolio, order id and mode with the newest report winning:
   quantity, filled quantity from the fills in the same mode naming it, fees by
-  asset from those fills, the protective stop
-  and its order id, and named issues (`overfilled`,
+  asset from those fills (summed exactly), the protective stop
+  and its order id (always a string), and named issues (`overfilled`,
   `status_says_filled_but_fills_short`, `fills_complete_but_status_open`,
   `fills_in_another_mode`, `protection_missing`). A fill naming the order in
   a mode with no order of its own is `fills_in_another_mode` and never counts
@@ -178,7 +179,8 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   even when the window has no reported orders; on-chain fills with only a transaction hash are
   counted per mode apart. Fees are totalled per mode and never across modes.
   Every row is consent-rechecked; up to 2,000 rows per role are scanned and up
-  to 500 orders returned (`truncated`, state `degraded`). The Profile Trading
+  to 500 orders returned, those with issues first and then newest by reported
+  instant whatever the timezone offset (`truncated`, state `degraded`). The Profile Trading
   & DeFi tab shows it with a 7/30/90-day or all-time window.
 - `GET /v1/profile/{id}/trading-profile` adds `activity` when the flag is on.
 - `GET .../trading-observations/coverage?days=1..90`: per provider, attempts,

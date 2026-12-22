@@ -209,7 +209,15 @@ def _dec(value: Any) -> Optional[Any]:
         number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
-    return number if number.is_finite() else None
+    if not number.is_finite():
+        return None
+    from connectors.external_account_observability.trading import DECIMAL_MAX_DIGITS, DECIMAL_MAX_EXPONENT
+
+    if not number.is_zero() and (len(number.as_tuple().digits) > DECIMAL_MAX_DIGITS
+                                 or number.adjusted() > DECIMAL_MAX_EXPONENT
+                                 or number.as_tuple().exponent < -DECIMAL_MAX_EXPONENT):
+        return None  # a row stored before intake bounded amounts; never rounded into a total
+    return number
 
 
 async def reconcile_orders(
@@ -231,11 +239,17 @@ async def reconcile_orders(
     Every row is consent-rechecked like the activity read. Amounts are as
     reported and are not independently verified.
     """
-    from decimal import Decimal
+    from datetime import timezone
+    from decimal import Context, Decimal, Inexact
 
     from config.settings import settings
-    from connectors.external_account_observability.trading import instant_sort_key
+    from connectors.external_account_observability.trading import instant_sort_key, observed_instant
     from connectors.external_account_observability.trading_service import repo
+
+    # Intake bounds amounts to 40 digits within 1E-40..1E+40, so a total over
+    # the scanned rows needs fewer than 100 digits; Inexact traps if not.
+    exact = Context(prec=100, traps=[Inexact])
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
 
     window = {"from_exclusive": after.isoformat() if after else None,
               "to_exclusive": before.isoformat() if before else None,
@@ -298,7 +312,9 @@ async def reconcile_orders(
         # cross-mode reference: reported as an issue, never counted here.
         elsewhere = [f for f in named if f["mode"] != mode and (k, f["mode"]) not in orders]
         matched.update(f["observation_id"] for f in own + elsewhere)
-        filled = sum((_dec((f.get("details") or {}).get("quantity")) or Decimal(0) for f in own), Decimal(0))
+        filled = Decimal(0)
+        for f in own:
+            filled = exact.add(filled, _dec((f.get("details") or {}).get("quantity")) or Decimal(0))
         quantity = _dec(details.get("quantity"))
         status = details.get("status")
         stop = details.get("stop") or {}
@@ -322,12 +338,12 @@ async def reconcile_orders(
                 continue
             asset = str(fd.get("fee_asset") or f.get("quote_asset") or "unknown")
             if f["mode"] == mode:
-                fees[asset] = fees.get(asset, Decimal(0)) + fee
+                fees[asset] = exact.add(fees.get(asset, Decimal(0)), fee)
             if f["observation_id"] in fee_counted:
                 continue  # a cross-mode fill can name orders in two modes; count its fee once
             fee_counted.add(f["observation_id"])
             per_mode = fees_by_mode.setdefault(f["mode"], {})
-            per_mode[asset] = per_mode.get(asset, Decimal(0)) + fee
+            per_mode[asset] = exact.add(per_mode.get(asset, Decimal(0)), fee)
         for issue in found_issues:
             issues[issue] = issues.get(issue, 0) + 1
         out_orders.append({
@@ -336,14 +352,17 @@ async def reconcile_orders(
             "quantity": str(quantity) if quantity is not None else None,
             "filled_quantity": str(filled), "fills": len(own),
             "fees": {asset: str(v) for asset, v in sorted(fees.items())},
-            "protection": {"kind": stop.get("kind") or "none", "stop_order_id": stop.get("stop_order_id"),
+            "protection": {"kind": stop.get("kind") or "none",
+                           "stop_order_id": str(stop["stop_order_id"]) if stop.get("stop_order_id") is not None
+                           else None,
                            "required": details.get("protection_required") is True},
             "last_reported_at": order["observed_at"], "issues": found_issues,
         })
     orphan_fills = sum(1 for v in fills.values() for f in v if f["observation_id"] not in matched)
     if orphan_fills:
         issues["orphan_fills"] = orphan_fills
-    out_orders.sort(key=lambda o: (bool(o["issues"]), o["last_reported_at"]), reverse=True)
+    out_orders.sort(key=lambda o: (bool(o["issues"]), observed_instant(o["last_reported_at"]) or epoch),
+                    reverse=True)
     if len(out_orders) > RECONCILE_ORDER_LIMIT:
         out_orders, truncated = out_orders[:RECONCILE_ORDER_LIMIT], True
     if not rows:
