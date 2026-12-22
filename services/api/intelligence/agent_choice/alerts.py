@@ -90,13 +90,14 @@ def _reopened(case_id: str, verdicts: list[dict], events: list[dict], since: dat
 def _outside(agent_ref: str, checks: list[dict], facts: list[Any], seen: set[str],
              since: datetime) -> list[dict[str, Any]]:
     """One alert for all of an agent's recent actions outside its permission that no alert names yet."""
-    from intelligence.agent_behavior.work_scope import economic_key
+    from intelligence.agent_behavior.work_scope import action_keys
     from shared.temporal.instant import coerce_utc_lenient
 
     by_event = {fact.event_id: fact for fact in facts}
+    keys = action_keys(facts)
     phases: dict[Any, list[Any]] = {}       # every report of one action
     for fact in facts:
-        phases.setdefault(economic_key(fact) or fact.event_id, []).append(fact)
+        phases.setdefault(keys[fact.event_id] or fact.event_id, []).append(fact)
 
     def acted(reports: list[Any]) -> bool:
         ends = [report.event_type for report in reports]
@@ -109,7 +110,7 @@ def _outside(agent_ref: str, checks: list[dict], facts: list[Any], seen: set[str
         at = coerce_utc_lenient(fact.occurred_at) if fact else None
         if check["status"] != "outside" or at is None or at < since:
             continue
-        action = economic_key(fact) or fact.event_id
+        action = keys[fact.event_id] or fact.event_id
         reports = phases[action]
         if acted(reports) and not any(report.event_id in seen for report in reports):
             latest_of[action] = max((at, check, fact), latest_of.get(action, (at, check, fact)),

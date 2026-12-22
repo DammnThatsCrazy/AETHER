@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior import contracts as c
 from intelligence.agent_behavior.facts import AgentFact, fact_order
-from intelligence.agent_behavior.work_scope import WorkLinks, economic_key
+from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
 ROLES = (
     "objective_owner", "initiating_actor", "instruction_source", "decision_actor",
@@ -89,8 +89,10 @@ def _as_begun(action: AgentFact, facts: Iterable[AgentFact], links: WorkLinks) -
     over while it ran. Its earlier phases say when it began and, where they
     agree, for which task and parent run.
     """
-    key = economic_key(action)
-    phases = [f for f in facts if key and economic_key(f) == key and links.same_work(f, action)]
+    facts = list(facts)
+    keys = action_keys([*facts, action])
+    key = keys[action.event_id]
+    phases = [f for f in facts if key and keys[f.event_id] == key and links.same_work(f, action)]
     if not phases:
         return action
     known: dict[str, Any] = {}
