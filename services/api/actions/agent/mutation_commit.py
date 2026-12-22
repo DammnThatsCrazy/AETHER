@@ -364,6 +364,12 @@ async def commit_approved_mutations(
             results.append(_result(mutation_id, "quarantined", f"risk_band={risk.band}"))
             continue
 
+        # Checked again before every write, so a stop engaged part-way through a
+        # batch halts the rest. The mutation stays approved for a later commit.
+        if (await repo.get_kill_switch(tenant_id)).get("enabled"):
+            results.append(_result(mutation_id, "kill_switch_engaged", "stopped before this write"))
+            continue
+
         try:
             if vertex is not None:
                 gateway_outcome = await gateway.apply(vertex_intent(
@@ -444,13 +450,13 @@ async def commit_approved_mutations(
         )
         results.append(_result(mutation_id, "committed"))
 
-    _blocked_statuses = {"approval_expired", "needs_reapproval", "stale_version"}
+    _blocked_statuses = {"approval_expired", "needs_reapproval", "stale_version", "kill_switch_engaged"}
     counts = {
         "committed": sum(1 for r in results if r["status"] == "committed"),
         "quarantined": sum(1 for r in results if r["status"] == "quarantined"),
         "failed": sum(1 for r in results if r["status"] in {"failed_commit", "missing"}),
         "skipped": sum(1 for r in results if r["status"] == "skipped_not_approved"),
-        # Re-approvable conflicts: expired/changed approval or a stale version.
+        # Expired/changed approval, a stale version, or a stop part-way through.
         "blocked": sum(1 for r in results if r["status"] in _blocked_statuses),
     }
     clean = counts["quarantined"] == 0 and counts["failed"] == 0 and counts["blocked"] == 0

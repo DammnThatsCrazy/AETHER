@@ -67,6 +67,13 @@ Objectives created before claims existed are still found by scan.
   (`agent:run_update` permission, mirroring the `agent:heartbeat` precedent):
   `POST /v1/agent/runs/{run_id}/status` (`running|completed|failed|retry`)
   with sanitized output/error. Operator tokens cannot spoof worker updates.
+- **A stop reaches running steps.** Before each step and each outside call the
+  worker asks `GET /v1/agent/runs/{run_id}/stop-check` (same permission). On a
+  stop it halts, and the run ends as `failed` with no retry; an operator replays
+  it after the release. A call already in flight finishes or times out first. If
+  the backend cannot answer, the step halts and is retried. While the stop is
+  engaged the backend also refuses the run's result, so nothing from it reaches
+  review. A graph commit checks again before every write.
 - Stuck-run detection: runs in `queued|running` beyond `RUN_STALE_SECONDS`
   surface via `GET /v1/agent/runs/stuck` and `sweep_stale_runs`; replay
   helpers create a fresh run from the same envelope. `GET /v1/agent/health`

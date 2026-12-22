@@ -21,7 +21,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
-from shared.common.common import BadRequestError, NotFoundError
+from shared.common.common import BadRequestError, ConflictError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 from actions.agent.runtime_repository import (
     MUTATION_CLASSES,
@@ -34,6 +34,10 @@ logger = get_logger("aether.service.agent.worker_runs")
 worker_router = APIRouter(prefix="/v1/agent/runs", tags=["Agent Worker Runs"])
 
 _runtime_repo = get_agent_runtime_repository()
+
+# Statuses in which a worker may still be executing a run.
+_LIVE_RUN_STATUSES = {"queued", "running", "retry"}
+_STOPPED = "Stopped by the agent kill switch"
 
 # Upper bound on how many proposals a single completed run may stage for review.
 _MAX_PROPOSED_MUTATIONS = int(os.getenv("AETHER_AGENT_MAX_PROPOSED_MUTATIONS", "50"))
@@ -165,6 +169,43 @@ async def get_run(run_id: str, request: Request):
     return _envelope(run, request)
 
 
+@worker_router.get("/{run_id}/stop-check")
+async def run_stop_check(run_id: str, request: Request):
+    """Whether the worker executing this run must halt now.
+
+    Workers ask before each step and each outside call, so an emergency stop
+    reaches work that has already started. A run that has ended must halt too: a
+    late retry must not revive it after the stop is released.
+    """
+    _require_bridge_enabled()
+    tenant = request.state.tenant
+    tenant.require_permission("agent:run_update")
+    run = await _runtime_repo.get_run(tenant.tenant_id, run_id)
+    if run is None:
+        raise NotFoundError("Worker run")
+    reason = ""
+    if (await _runtime_repo.get_kill_switch(tenant.tenant_id)).get("enabled"):
+        reason = _STOPPED
+    elif run.get("status") not in _LIVE_RUN_STATUSES:
+        reason = f"The run has already ended as '{run.get('status')}'"
+    return _envelope({"stop": bool(reason), "reason": reason}, request)
+
+
+async def _refuse_if_stopped(tenant_id: str, run_id: str, actor: str, request_id: str) -> None:
+    """End a live run whose agent is stopped, keeping nothing it reports.
+
+    This holds even for a worker that never asked whether to halt.
+    """
+    if not (await _runtime_repo.get_kill_switch(tenant_id)).get("enabled"):
+        return
+    run = await _runtime_repo.get_run(tenant_id, run_id)
+    if run is None or run.get("status") not in _LIVE_RUN_STATUSES:
+        return
+    await _runtime_repo.fail_run(tenant_id, run_id, error=_STOPPED, actor_id=actor, request_id=request_id)
+    metrics.increment("agent_worker_runs_stopped", labels={"controller": run.get("controller", "unknown")})
+    raise ConflictError(_STOPPED)
+
+
 @worker_router.post("/{run_id}/status")
 async def update_run_status(run_id: str, body: RunStatusUpdate, request: Request):
     """Worker execution callback: running / completed / failed / retry.
@@ -178,6 +219,8 @@ async def update_run_status(run_id: str, body: RunStatusUpdate, request: Request
     tenant = request.state.tenant
     tenant.require_permission("agent:run_update")
     actor = body.worker_id or "worker"
+    if body.status != "failed":
+        await _refuse_if_stopped(tenant.tenant_id, run_id, actor, _request_id(request))
     if body.status == "running":
         run = await _runtime_repo.start_run(
             tenant.tenant_id, run_id, worker_id=body.worker_id, request_id=_request_id(request)
@@ -225,7 +268,6 @@ async def _replay_and_dispatch(tenant, run_id: str, request: Request) -> dict[st
     a non-runnable objective (replay_run refuses those). Hosted bridge failure
     marks the replay dispatch_failed and re-raises, mirroring the dispatch path.
     """
-    from shared.common.common import ConflictError
     from actions.agent import worker_bridge
     from actions.agent.worker_bridge import BridgeUnavailableError
 

@@ -11,6 +11,9 @@ dropping credentials when the host changes or ``https`` downgrades to ``http``.
 
 This mirrors the backend's ``shared.security.ssrf`` check; the Agent Layer is
 a separate deployable and cannot import backend modules.
+
+Every outside call a worker makes goes through this module (:class:`Client`,
+:func:`get`, :func:`post`), which asks whether the agent has been stopped first.
 """
 
 from __future__ import annotations
@@ -18,6 +21,10 @@ from __future__ import annotations
 import ipaddress
 import socket
 import urllib.parse
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any
 
 import httpx
 
@@ -25,6 +32,63 @@ MAX_REDIRECTS = 3
 _NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _CREDENTIAL_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
+
+
+class StepStopped(BaseException):
+    """The running step must halt now.
+
+    Not an ``Exception``: workers carry on past ordinary call failures, and a
+    stop must not be one of the things they carry on past. ``unconfirmed`` holds
+    the error when the step halted because nobody could say whether it may run.
+    """
+
+    def __init__(self, reason: str, unconfirmed: Exception | None = None) -> None:
+        super().__init__(reason)
+        self.unconfirmed = unconfirmed
+
+
+_stop_check: ContextVar[Callable[[], str | None] | None] = ContextVar("stop_check", default=None)
+
+
+@contextmanager
+def stop_check(reason_to_stop: Callable[[], str | None]) -> Iterator[None]:
+    """Ask *reason_to_stop* before each outside call made inside this block."""
+    token = _stop_check.set(reason_to_stop)
+    try:
+        yield
+    finally:
+        _stop_check.reset(token)
+
+
+def check_stop() -> None:
+    """Raise :class:`StepStopped` if the running step must halt."""
+    check = _stop_check.get()
+    if check is None:
+        return
+    try:
+        reason = check()
+    except Exception as exc:
+        raise StepStopped(str(exc), unconfirmed=exc) from exc
+    if reason:
+        raise StepStopped(reason)
+
+
+class Client(httpx.Client):
+    """An ``httpx.Client`` that sends nothing once the step is stopped."""
+
+    def send(self, *args: Any, **kwargs: Any) -> httpx.Response:
+        check_stop()
+        return super().send(*args, **kwargs)
+
+
+def get(url: str, **kwargs: Any) -> httpx.Response:
+    check_stop()
+    return httpx.get(url, **kwargs)
+
+
+def post(url: str, **kwargs: Any) -> httpx.Response:
+    check_stop()
+    return httpx.post(url, **kwargs)
 
 
 class UnsafeDestinationError(ValueError):

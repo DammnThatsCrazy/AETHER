@@ -22,6 +22,7 @@ from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
 from workers.base import BaseWorker
+from workers import outbound
 from workers.outbound import UnsafeDestinationError, fetch_public
 
 logger = logging.getLogger("aether.worker.profile_enricher")
@@ -178,7 +179,7 @@ class ProfileEnricherWorker(BaseWorker):
 
         # Fetch homepage and parse meta tags
         try:
-            with httpx.Client(
+            with outbound.Client(
                 timeout=_HTTP_TIMEOUT,
                 headers={"User-Agent": "Aether-Enricher/1.0"},
             ) as client:
@@ -302,7 +303,7 @@ class ProfileEnricherWorker(BaseWorker):
         # Try to extract bio/location from GitHub if reachable
         if github_url and ("bio" in missing or "location" in missing):
             try:
-                with httpx.Client(
+                with outbound.Client(
                     timeout=_HTTP_TIMEOUT,
                     follow_redirects=True,
                     headers={"User-Agent": "Aether-Enricher/1.0"},
@@ -372,7 +373,7 @@ class ProfileEnricherWorker(BaseWorker):
 
         # Try Etherscan-like public API for basic wallet data
         try:
-            with httpx.Client(
+            with outbound.Client(
                 timeout=_HTTP_TIMEOUT,
                 headers={"User-Agent": "Aether-Enricher/1.0"},
             ) as client:
@@ -467,7 +468,7 @@ def _extract_social_links(html: str) -> list[str]:
 def _check_url_reachable(url: str) -> bool:
     """Quick HEAD request to verify a URL is reachable."""
     try:
-        with httpx.Client(
+        with outbound.Client(
             timeout=10.0,
             follow_redirects=True,
             headers={"User-Agent": "Aether-Enricher/1.0"},
