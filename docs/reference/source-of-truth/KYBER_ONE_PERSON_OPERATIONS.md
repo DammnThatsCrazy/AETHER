@@ -54,7 +54,12 @@ Objectives created before claims existed are still found by scan.
   Paused/cancelled/blocked/awaiting-review/failed/completed objectives cannot
   dispatch; the kill switch blocks all dispatch. Any admin credential can
   engage it. Only a signed-in admin can release it, so a stopped agent cannot
-  start itself again.
+  start itself again. Kyber's `activate_kill_switch` command stops one tenant, or
+  every tenant when none is named. A Kyber operator with
+  `kyber.command.kill_switch` releases either one with `POST
+  /v1/kyber/ops/containment/deactivate`: control `agent_runtime`, scope `global`
+  (or `tenant` with its id as the target). A tenant cannot lift a fleet-wide
+  stop, and sees that it is in place but not who engaged it or why.
 - **Hosted fail-closed:** a missing/unreachable broker raises
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).

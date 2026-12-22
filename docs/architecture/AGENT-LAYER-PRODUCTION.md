@@ -40,7 +40,7 @@ Kyber points to the backend with `VITE_API_BASE_URL` when `VITE_KYBER_ENV` is `l
 - `POST /v1/agent/dispatch` to dispatch a controller step.
 - `GET /v1/agent/review-batches` plus approve/reject routes for the Review Queue. Only a signed-in person can approve; a key or service credential is refused.
 - `GET /v1/agent/events` for the Feed / Timeline.
-- `POST /v1/agent/kill-switch` for tenant-scoped emergency stop/release. Any admin credential can stop; only a signed-in admin can release.
+- `POST /v1/agent/kill-switch` for tenant-scoped emergency stop/release. Any admin credential can stop; only a signed-in admin can release. The answer also covers a fleet-wide stop, which only a Kyber operator can release.
 - `POST /v1/agent/controllers/heartbeat` and `GET /v1/agent/controllers/status` for worker/controller status.
 
 All routes require an authenticated tenant context. Mutating routes require action-specific permissions such as `agent:dispatch`, `agent:pause`, `agent:approve`, `agent:heartbeat`, or `admin` for the kill switch.
@@ -66,7 +66,7 @@ Agents must never write canonical graph state directly. They stage mutation prop
 - **Process restart:** objectives, runs, review batches, events, and heartbeats are reloadable from the durable store.
 - **Worker lost/stuck:** queue depth and heartbeat age identify stale controllers; recovery should create a new worker run with the same idempotency key.
 - **Redis unavailable in hosted mode:** startup/request handling fails closed instead of silently switching to in-memory state.
-- **Kill switch engaged:** objective submission and dispatch are blocked until a signed-in admin releases the switch.
+- **Kill switch engaged:** objective submission and dispatch are blocked until a signed-in admin releases the switch, or a Kyber operator releases a fleet-wide one.
 - **Rejected mutation:** mutation remains non-canonical and is auditable in the timeline.
 
 ## Launch checklist

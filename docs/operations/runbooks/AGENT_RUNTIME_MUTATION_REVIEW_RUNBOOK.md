@@ -12,7 +12,7 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "services/api/actions/agent/mutation_commit.py": "sha256:738e936f630f69091a278cece603ae64e35be3c074d3b740f0e84f582bff5cfc"
-  "services/api/actions/agent/runtime_repository.py": "sha256:40faa2e405baadb9974ee14fed3d433731959fe38fce64ef99f103462106b780"
+  "services/api/actions/agent/runtime_repository.py": "sha256:3702d278f402b42bc03c235a1512db9a34e9c1d05e4579d50c595926745bc789"
 ---
 
 # Agent Runtime & Mutation Review Runbook

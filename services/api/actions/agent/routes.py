@@ -627,15 +627,18 @@ async def get_audit_trail(request: Request, limit: int = 50):
 async def toggle_kill_switch(body: KillSwitchAction, request: Request):
     """Engage or release the tenant-scoped agent kill switch.
 
-    Any admin credential may engage it; only a signed-in admin may release it."""
+    Any admin credential may engage it; only a signed-in admin may release it.
+    The answer is what the tenant is left with: releasing its own stop does not
+    lift a fleet-wide one, which only a Kyber operator can release."""
     tenant = request.state.tenant
     tenant.require_permission("admin")
     enabled = body.action == "engage"
     actor_id = _actor_id(request) if enabled else _require_person(request, "admin")
-    state = await _runtime_repo.set_kill_switch(tenant.tenant_id, enabled, actor_id, body.reason, _request_id(request))
+    await _runtime_repo.set_kill_switch(tenant.tenant_id, enabled, actor_id, body.reason, _request_id(request))
+    state = await _runtime_repo.get_kill_switch(tenant.tenant_id)
     logger.warning("Agent kill switch action=%s tenant=%s request_id=%s", body.action, tenant.tenant_id, _request_id(request))
     metrics.increment("agent_kill_switch_toggled", labels={"enabled": str(enabled).lower()})
-    return _envelope({"kill_switch": enabled, "action": body.action, "state": state}, request)
+    return _envelope({"kill_switch": state["enabled"], "action": body.action, "state": state}, request)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

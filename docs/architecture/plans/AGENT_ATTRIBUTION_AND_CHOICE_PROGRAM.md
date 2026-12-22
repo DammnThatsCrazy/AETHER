@@ -566,7 +566,7 @@ Needed before any agent operates Aether or Kyber.
 
 | # | Decision | Today | Recommendation |
 | --- | --- | --- | --- |
-| B1 | What stop means | The durable stop blocks new work and graph commits for one tenant. **Defect:** Kyber's fleet-wide stop is saved, but the agent never reads it; Kyber reports it as unconfirmed. A running step checks only its own local setting | One stop for the agent everywhere, checked before every step and tool call |
+| B1 | What stop means | The durable stop blocks new work and graph commits, for one tenant or, from Kyber, for every tenant. A running step checks only its own local setting | One stop for the agent everywhere, checked before every step and tool call |
 | B2 | Spending limit | Hourly and daily caps exist, but no code reports cost to them; an objective has no budget field | A cap per mission and per day. Stop when the cap is reached or the cost is unknown |
 | B3 | Model and fallback | Not chosen for this agent | A fixed model version, changed only after its tests pass. On a fallback it may only read |
 | B4 | What starts work | People, schedules, webhooks and automatic wake-ups are all designed in | People start work. Alerts and schedules may only propose it |
