@@ -302,10 +302,10 @@ class _FakeCommandService:
         return SimpleNamespace(model_dump=lambda: {}, metadata={})
 
     async def execute(self, *args, **kwargs):  # noqa: ARG002
-        return {}
+        return {"command": {"status": "verified", "metadata": {}}}
 
     async def verify(self, *args, **kwargs):  # noqa: ARG002
-        return {}
+        return {"command": {"status": "verified", "metadata": {}}}
 
 
 @pytest.mark.parametrize("handler,service_method", [
