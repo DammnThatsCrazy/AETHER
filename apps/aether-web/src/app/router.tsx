@@ -67,6 +67,7 @@ const DeliveryHistoryPage = lazy(() => import('@aether-app/pages/settings/integr
 const DeploymentsPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentsPage })));
 const DeploymentDetailPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentDetailPage })));
 const ImportsPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.ImportsPage })));
+const AgentSessionsPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.AgentSessionsPage })));
 const ImportDetailPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.ImportDetailPage })));
 const PaymentRailsPage = lazy(() => import('@aether-app/pages/payment-rails').then(m => ({ default: m.PaymentRailsPage })));
 const AIEfficiencyPage = lazy(() => import('@aether-app/pages/ai-efficiency').then(m => ({ default: m.AIEfficiencyPage })));
@@ -231,6 +232,7 @@ export function AppRouter() {
                 <Route path="/deployments" element={<PageSuspense><DeploymentsPage /></PageSuspense>} />
                 <Route path="/deployments/:id" element={<PageSuspense><DeploymentDetailPage /></PageSuspense>} />
                 <Route path="/imports" element={<PageSuspense><ImportsPage /></PageSuspense>} />
+                <Route path="/imports/agent-sessions" element={<PageSuspense><AgentSessionsPage /></PageSuspense>} />
                 <Route path="/imports/:id" element={<PageSuspense><ImportDetailPage /></PageSuspense>} />
                 <Route path="/payment-rails" element={<PageSuspense><PaymentRailsPage /></PageSuspense>} />
                 <Route path="/ai-efficiency" element={<PageSuspense><AIEfficiencyPage /></PageSuspense>} />
