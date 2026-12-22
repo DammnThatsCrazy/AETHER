@@ -172,3 +172,14 @@ async def test_a_tenant_stop_ordered_during_a_fleet_stop_outlives_it():
     assert await _stopped(tenant) is True
     await _release(**switch)
     assert await _stopped(tenant) is False
+
+
+@pytest.mark.parametrize("scope,target", [
+    ("environment", "production"), ("region", "us-east-1"), ("feature", "f"),
+    ("connector", "c"), ("worker", "w"), ("model", "m"), ("tenant", None), ("tenant", " "),
+])
+async def test_an_agent_stop_that_would_stop_nothing_is_refused(scope, target):
+    switch = {"scope": scope, "target": target, "control": "agent_runtime"}
+    with pytest.raises(BadRequestError):
+        await containment_service.activate(**switch, actor_id="operator-1", reason="incident")
+    assert not await containment_service.active_switches(scope=scope, control="agent_runtime")

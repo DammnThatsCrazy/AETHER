@@ -61,7 +61,7 @@ ProjectionRegistryState = Literal[tuple(PROJECTION_IMPLEMENTATION_STATES)]
 # populations, sources, connections, clusters and relationships too.
 ProjectionSubjectKind = Literal[tuple(PROJECTION_SUBJECT_KINDS)]
 
-# The 18-product-surface catalog is generated from the same canonical
+# The 19-product-surface catalog is generated from the same canonical
 # projection-registry JSON, but is being introduced alongside these contracts.
 # Keep imports usable while that generated artifact is refreshed. Once present,
 # the runtime values below become the exact static Literal vocabularies used by
@@ -750,7 +750,7 @@ class Experience360FrameSlot(ProjectionContract):
 
 
 class Experience360Frame(ProjectionContract):
-    """Unified backend response for all 18 product 360 surfaces.
+    """Unified backend response for all 19 product 360 surfaces.
 
     This is a governed read/projection envelope. It does not claim ownership of
     canonical truth; each slot keeps its provider lineage and epistemic state.

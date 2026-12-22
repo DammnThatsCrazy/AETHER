@@ -33,9 +33,9 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:174eacf761d8001ead402048f51bc82981fa91aa14dd035de0fbec66d6856999"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
-  "services/api/actions/agent/": "sha256:41d1872fe4557b6ccfcb67e914c847cdf197c16ed041276cffcbbf9858540429"
+  "services/api/actions/agent/": "sha256:1c68d6437bc860554ab2cad4134187295e04a2bcafa14f12f336f07288a9d7c7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -59,7 +59,7 @@ source_hashes:
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -131,14 +131,14 @@ source-of-truth documents.
 ## 360 provider addendum (2026-10-23)
 
 The backend mounts `POST /v1/experience360/frames` and
-`GET /v1/experience360/catalog` for the exact 18-surface backend contract in
+`GET /v1/experience360/catalog` for the exact 19-surface backend contract in
 `docs/reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md`.
 The supplemental architectural blueprint is supporting context; it does not
-expand that backend catalog. All 18 catalog entries now carry source-aligned
+expand that backend catalog. All 19 catalog entries now carry source-aligned
 contract metadata and required-slot IDs. This source-alignment marker does not
 mean that a provider fills every required slot or meets the complete surface
-contract. The registry contains 24 technical projections; 9 are marked
-`implemented` and 15 `in_flight`, and all 24 register at startup.
+contract. The registry contains 25 technical projections; 9 are marked
+`implemented` and 16 `in_flight`, and all 25 register at startup.
 
 Journey360 and Risk360 associated action requests can include the execution's
 tenant-scoped, time-checked recorded delegation decision. The execute endpoint
@@ -344,12 +344,12 @@ economic, and outcome projections. Tenant policy runs before provider reads.
 Delegation parties resolve only through exact tenant-scoped canonical entity
 rows; a missing or duplicate party binding leaves the authority slot unknown
 or conflicted. Event-time delegation evidence remains separate from verified
-external execution. All 24 technical providers register at app startup (9
-`implemented`, 15 `in_flight`), but registration does not prove required-slot
+external execution. All 25 technical providers register at app startup (9
+`implemented`, 16 `in_flight`), but registration does not prove required-slot
 conformance. Unknown, missing, and degraded states are preserved. Complete
 episode-to-payment references, complete source evidence, policy and freshness
 behavior, and surface-level golden coverage remain follow-on work across the
-18 surfaces; none is claimed by the mounted route or catalog.
+19 surfaces; none is claimed by the mounted route or catalog.
 
 The 2026-10-23 provider wave adds three bounded joins without closing their
 product surfaces. Episode360 `timeline` resolves only observation IDs persisted
@@ -543,7 +543,7 @@ claim currently supports an Agent driver score; source-reported telemetry alone
 does not. Agent360's typed two-edge delegation view requires one complete,
 continuous path with exact records and canonical party evidence. The view does
 not establish transitive authority, effective authorization, or permission to
-execute. These are partial backend paths and do not complete the 18 surfaces.
+execute. These are partial backend paths and do not complete the 19 surfaces.
 
 The 2026-10-23 provider slice also adds Value360 `ltv` evidence over exact
 subject-linked canonical conversions. Only confirmed or adjusted rows with
@@ -900,7 +900,7 @@ semantic observation. The live validated-event consumer now produces that
 association for classified observations with a supported resolved subject type,
 authenticated namespace, aware occurrence time, and evidence. Unsupported inputs
 remain unlinked; full timeline coverage, policy, freshness, historical completeness,
-and continuity remain unknown. These changes leave the 18 product surfaces partial.
+and continuity remain unknown. These changes leave the 19 product surfaces partial.
 
 ## Bucket 6 — Profile360/graph gap
 

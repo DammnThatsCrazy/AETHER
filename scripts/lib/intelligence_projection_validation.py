@@ -273,6 +273,16 @@ _OUTPUT_SECTIONS = frozenset(
         "ltv",
         "attribution_credits",
         "value_reconciliation",
+        # Choice360: one section per slot, so no slot carries another's content.
+        "decision_request",
+        "decision_available",
+        "decision_permitted",
+        "decision_recommended",
+        "decision_selected",
+        "decision_attempted",
+        "decision_replaced",
+        "decision_fulfilled",
+        "decision_evidence_trace",
         # Economic360 trading reported for a person or agent (WO-18).
         "reported_trading",
         "summary",
@@ -497,6 +507,7 @@ EXPECTED_PRODUCT_360_SURFACE_IDS = frozenset(
         "account360",
         "agent360",
         "campaign360",
+        "choice360",
         "commerce360",
         "communications360",
         "episode360",
@@ -1959,7 +1970,7 @@ def _validate_slot_freshness(slots: object, surface: dict, sid: str) -> list[Vio
 
 
 def validate_product_surface_catalog(reg: dict) -> list[Violation]:
-    """Validate the 18-product 360 catalog and its projection crosswalk.
+    """Validate the 19-product 360 catalog and its projection crosswalk.
 
     Product surfaces are a distinct catalog from technical projection
     providers. ``catalog_only`` bindings state only that an explicit mapping
@@ -2017,12 +2028,12 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                 "product surface ids must be strings and unique",
             )
         )
-    if valid_ids != EXPECTED_PRODUCT_360_SURFACE_IDS or len(surfaces) != 18:
+    if valid_ids != EXPECTED_PRODUCT_360_SURFACE_IDS or len(surfaces) != 19:
         violations.append(
             Violation(
                 "product_surface_catalog",
                 "error",
-                "productSurfaces must contain exactly the registered 18 product 360 ids",
+                "productSurfaces must contain exactly the registered 19 product 360 ids",
             )
         )
 

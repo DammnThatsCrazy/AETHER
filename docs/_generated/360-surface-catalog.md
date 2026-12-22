@@ -5,9 +5,9 @@
 
 Catalog version: `0.2.0`
 
-This product catalog has 18 surface contracts and is separate from the 24-row technical projection provider registry. Projection mappings are `catalog_only` candidate section bindings. Direct surface-provider mappings use a separate namespace; `runtime_wired` confirms a frame-runtime call path for the declared subjects and slots, not full surface completion.
+This product catalog has 19 surface contracts and is separate from the 25-row technical projection provider registry. Projection mappings are `catalog_only` candidate section bindings. Direct surface-provider mappings use a separate namespace; `runtime_wired` confirms a frame-runtime call path for the declared subjects and slots, not full surface completion.
 
-The 18 product contracts and their lens lists are aligned to the recovered primary backend 360 source of truth. `source_aligned` describes blueprint alignment only. A slot needs a canonical provider read and governed frame evidence before it can be considered implemented; the binding and gap columns below show the current limits.
+The 19 product contracts and their lens lists are aligned to the recovered primary backend 360 source of truth. `source_aligned` describes blueprint alignment only. A slot needs a canonical provider read and governed frame evidence before it can be considered implemented; the binding and gap columns below show the current limits.
 Declared binding counts are registry coverage, not proof that a slot or surface is complete. A bound slot can still return unknown, degraded, stale, or suppressed for a request.
 
 ## Frame lifecycle states
@@ -32,6 +32,7 @@ Declared binding counts are registry coverage, not proof that a slot or surface 
 | [Account 360](#account-360) | source_aligned | `entity` | 11 | 11/11 | 0 | 0 | 4 | `economic360`, `profile360`, `relationship360` | `Account360Provider` (runtime_wired) |
 | [Agent 360](#agent-360) | source_aligned | `agent`, `entity` | 11 | 11/11 | 0 | 0 | 5 | `agent360`, `communication360`, `economic360`, `execution360`, `outcome360`, `relationship360`, `risk360` | — |
 | [Campaign360](#campaign360) | source_aligned | `campaign` | 11 | 11/11 | 0 | 0 | 0 | `campaign360`, `communication360`, `outcome360` | — |
+| [Choice 360](#choice-360) | source_aligned | `decision` | 9 | 9/9 | 2 | 0 | 0 | `choice360` | — |
 | [Commerce 360](#commerce-360) | source_aligned | `entity`, `campaign`, `journey`, `product`, `offer` | 11 | 11/11 | 0 | 0 | 0 | `commerce360` | — |
 | [Communications 360](#communications-360) | source_aligned | `message`, `thread`, `profile`, `campaign`, `episode`, `agent`, `journey`, `source` | 11 | 11/11 | 0 | 0 | 0 | `communication360` | — |
 | [Episode 360](#episode-360) | source_aligned | `episode`, `entity`, `campaign` | 11 | 11/11 | 0 | 0 | 1 | `communication360`, `campaign360`, `episode360`, `profile360`, `relationship360` | — |
@@ -222,6 +223,56 @@ Required backend capabilities: `experience360.frame.compose`, `experience360.ten
 Capability and provider status is contract metadata only: `registry_requirements_not_route_attestation`. Provider implementation states are copied from the technical registry and do not imply runtime readiness.
 
 Lens alignment: `source_aligned`; expected count `8`; lens ids: `campaign`, `signals`, `journey`, `attribution`, `value`, `communications`, `risk`, `provenance`.
+
+## Choice 360
+
+Product surface id: `choice360`
+Contract status: `source_aligned`
+Subject kinds: `decision`
+
+One decision of a tracked agent: who asked, what was available and allowed, what was chosen, tried and replaced, and what is not known. Development only.
+
+### Domain slots
+
+| Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
+|---|---|---|---|---|---|---|---|
+| `attempted` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_attempted` | — | Disclosed: 1 limitation(s) | The option an execution was reported for. |
+| `available` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_available` | — | Disclosed: 1 limitation(s) | The options the agent reported that it considered or found. |
+| `evidence_trace` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_evidence_trace` | — | Disclosed: 1 limitation(s) | The options with their results, the path taken, the gaps, and the number of facts that were observed. |
+| `fulfilled` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_fulfilled` | — | Partial: `Delivery is not joined to the decision, so whether the request was fulfilled is not known.` | Whether what was asked for was delivered. |
+| `permitted` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_permitted` | — | Disclosed: 1 limitation(s) | The options that a recorded policy or authorization check allowed. |
+| `recommended` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_recommended` | — | Disclosed: 1 limitation(s) | The option another party recommended, when the agent reported one. |
+| `replaced` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_replaced` | — | Partial: `No source records that a tracked agent replaced one option with another.` | The option that was given up for another one. |
+| `request` | required |  | `observations`, `identity` | `choice360` (primary): subjects `decision`; `decision_request` | — | Disclosed: 1 limitation(s) | Who the work was for, then each agent from the top down to the one that decided. |
+| `selected` | required |  | `observations` | `choice360` (primary): subjects `decision`; `decision_selected` | — | Disclosed: 1 limitation(s) | The option the agent reported selecting. |
+
+### Projection provider bindings
+
+| Projection | Binding | Provider implementation metadata | Capability keys |
+|---|---|---|---|
+| `choice360` | `catalog_only` (primary) | `in_flight` | `choice360.read` |
+
+### Direct surface-provider bindings
+
+| Provider class | Provider kind | Binding status | Subjects | Domain slots | Implementation | Frame-runtime call site |
+|---|---|---|---|---|---|---|
+| none declared | — | — | — | — | — | — |
+
+### Authority and governance contract
+
+Canonical authorities: `identity`, `observations`.
+
+The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.
+
+Freshness requirement: source timestamps `preserve`; missing timestamps become `unknown`; stale slots become `mark_affected_slots_stale`. Maximum age is unset pending authority-specific configuration.
+
+Policy requirement: tenant scope `true`, authorization before read `true`, policy evaluation `per_projection_before_composition`, historical consent `required_when_applicable`, redaction `suppress_disallowed_slot_without_inference`.
+
+Required backend capabilities: `experience360.frame.compose`, `experience360.tenant_scope.enforce`, `experience360.policy.evaluate`, `experience360.freshness.evaluate`, `experience360.evidence.provenance`.
+
+Capability and provider status is contract metadata only: `registry_requirements_not_route_attestation`. Provider implementation states are copied from the technical registry and do not imply runtime readiness.
+
+Lens alignment: `source_aligned`; expected count `4`; lens ids: `agentic`, `execution`, `policy`, `identity`.
 
 ## Commerce 360
 

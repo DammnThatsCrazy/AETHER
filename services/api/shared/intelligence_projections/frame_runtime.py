@@ -189,6 +189,9 @@ async def build_experience360_frame(
     agent_behavior_slots = [slot for slot in {
         ("agent360", "agent"): ("agent_behavior", "actor_attribution"),
         ("profile360", "entity"): ("agent_delegations",),
+        ("choice360", "decision"): (
+            "request", "available", "permitted", "recommended", "selected", "attempted", "replaced", "fulfilled",
+            "evidence_trace"),
     }.get((request.surfaceId, request.subject.kind), ()) if slot in readable_slot_ids]
     if agent_behavior_slots and callable(agent_behavior_evaluator):
         try:

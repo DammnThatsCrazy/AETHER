@@ -109,7 +109,7 @@ def test_communications_slots_use_isolated_sections_and_exact_risk_subjects() ->
 
 def test_generated_catalog_exposes_all_slots_direct_providers_and_gaps() -> None:
     catalog = platform_contracts.gen_product_360_surface_catalog_md(_registry())
-    assert "This product catalog has 18 surface contracts" in catalog
+    assert "This product catalog has 19 surface contracts" in catalog
     assert "originally reviewed 3,013-line" not in catalog
     assert "| Direct surface provider | Implementation gap |" in catalog
     assert "| Unbound required slots |" in catalog
@@ -266,8 +266,8 @@ def test_product_surface_contract_metadata_matches_primary_blueprint() -> None:
             "requiredSlotIds": re.findall(r"- `([^`]+)`", required_section.group("slots")),
         }
 
-    assert len(blueprint_by_surface) == 18
-    assert len(registry["productSurfaces"]) == 18
+    assert len(blueprint_by_surface) == 19
+    assert len(registry["productSurfaces"]) == 19
     assert all(
         surface["contractStatus"] == "source_aligned"
         for surface in registry["productSurfaces"]
@@ -604,7 +604,7 @@ def test_direct_provider_metadata_is_generated_into_contracts_and_catalog_docs()
     assert "`Identity360Provider` (runtime_wired)" in catalog_docs
     assert "`Account360Provider` (runtime_wired)" in catalog_docs
     assert "not full surface completion" in catalog_docs
-    assert "18 surface contracts" in catalog_docs
+    assert "19 surface contracts" in catalog_docs
     assert f"{len(registry['projections'])}-row technical projection provider registry" in catalog_docs
 
 

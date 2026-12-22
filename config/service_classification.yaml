@@ -33,7 +33,7 @@ services:
   agent: {class: experimental, stage: intelligence, reason: "agent orchestration, task management and worker coordination"}
   agent_access_intelligence: {class: experimental, stage: intelligence, reason: "agent capability catalog, authority and governance"}
   agent_behavior: {class: experimental, stage: intelligence, reason: "derived, rebuildable agent behavior projections over canonical agent facts (ADR-AB-001)"}
-  agent_choice: {class: experimental, stage: intelligence, reason: "pure reader that turns one imported agent session into an ordered run for the Flight Recorder; stores and changes nothing"}
+  agent_choice: {class: experimental, stage: intelligence, reason: "reads one imported agent session as an ordered run (Flight Recorder) and explains one agent decision (Choice 360); stores and changes nothing"}
   agent_interface: {class: beta, stage: product, reason: "Agent Interface read over the access audit ledger: agent clients, reads, outcomes, evidence"}
   agent_lineage: {class: experimental, stage: intelligence, reason: "derived, rebuildable principal to agent lineage read model over canonical evidence"}
   agent_communication: {class: experimental, stage: intake, reason: "WO-15 observation-only agent-to-agent communication capture, crosswalk resolution and audited payload access (FEATURE_AGENT_COMMUNICATIONS)"}

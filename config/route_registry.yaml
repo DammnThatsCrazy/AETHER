@@ -164,6 +164,9 @@ known_prefixes:
   # Imported agent sessions (AGENT_SESSION_IMPORT_ENABLED): a signed-in person
   # inspects, imports, reads and deletes their own; API keys are refused.
   - /v1/agent-sessions
+  # Choice 360 (CHOICE360_ENABLED): one agent decision explained. Read only. A
+  # decision from an imported session is read only by the person who imported it.
+  - /v1/choice360
   - /v1/agents
   # WO-16 AI visibility (FEATURE_AI_VISIBILITY): reads need analytics, edits
   # write, source credentials admin; probe runs also FEATURE_AI_VISIBILITY_PROBES.

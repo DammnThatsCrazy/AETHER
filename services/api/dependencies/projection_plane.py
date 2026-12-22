@@ -61,6 +61,7 @@ IN_FLIGHT_PROVIDER_IDS: tuple[str, ...] = (
     "memory360",
     "commerce360",
     "workflow360",
+    "choice360",
 )
 
 REGISTERED_PROJECTION_IDS: tuple[str, ...] = (
@@ -169,6 +170,9 @@ def register_implemented_projection_providers(
     from intelligence.workflow.workflow360_provider import (
         register_provider as _register_workflow360,
     )
+    from intelligence.agent_choice.choice360_provider import (
+        register_provider as _register_choice360,
+    )
 
     for pid, register in (
         ("economic360", _register_economic360),
@@ -195,6 +199,7 @@ def register_implemented_projection_providers(
         ("memory360", _register_memory360),
         ("commerce360", _register_commerce360),
         ("workflow360", _register_workflow360),
+        ("choice360", _register_choice360),
     ):
         if registry.get(pid) is None:
             register(registry)

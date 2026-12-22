@@ -277,14 +277,15 @@ class RequestAccessPolicyEvaluator:
         """Server-derived ``agent_behavior`` read decision.
 
         Used by Agent 360 behavior sections and by Profile 360's
-        ``agent_delegations`` (the agents acting for a person). Parity with ``GET /v1/agent/agents/{agent_ref}/behavior``: the caller
+        ``agent_delegations`` (the agents acting for a person), and by every slot
+        of Choice 360. Parity with ``GET /v1/agent/agents/{agent_ref}/behavior``: the caller
         must hold ``agent:manage`` on the frame's own tenant. The frame body
         cannot supply this decision; only the authenticated request can.
         """
         actor = tenant_actor(self._request)
         scope = (frame_request.surfaceId, frame_request.subject.kind)
         if actor.tenant_id != frame_request.tenantId or scope not in {
-            ("agent360", "agent"), ("profile360", "entity"),
+            ("agent360", "agent"), ("profile360", "entity"), ("choice360", "decision"),
         }:
             raise ValueError("agent behavior policy scope mismatch")
         tenant = getattr(getattr(self._request, "state", None), "tenant", None)

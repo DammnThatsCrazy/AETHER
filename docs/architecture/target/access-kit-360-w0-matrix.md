@@ -40,7 +40,7 @@ Server vocabulary is preserved verbatim; the adapter never promotes a state.
 | Backed and testable | Profile360 `identity_spine`, `entity_identity`, `known_unknown_resolution`, `evidence_trace`, `evidence_and_limitations` (subject kind `entity`) | Recommended first slice |
 | Partial, safe degraded read | Profile360: 9 slots flagged partial | Readable; partial/unknown preserved |
 | Unbound | Profile360 `likely_next_states` | Server reports unknown; never complete |
-| Catalog-only / other surfaces | Agent360, Journey360, Execution360, Risk360 and the rest of the 18 surfaces | Not offered by the adapter (narrowed to Profile360); not individually audited |
+| Catalog-only / other surfaces | Agent360, Journey360, Execution360, Risk360 and the rest of the 19 surfaces | Not offered by the adapter (narrowed to Profile360); not individually audited |
 | Denied | Slots whose authority domain the actor lacks (e.g. EDITOR → `tenant_operator` lacks `data_exchange`, so `evidence_*` are `suppressed`) | HTTP 200, per-slot `suppressed`, no `content` |
 
 The adapter now allows only Profile360, the W0 recommendation

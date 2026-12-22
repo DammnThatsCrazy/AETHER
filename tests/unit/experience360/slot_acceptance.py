@@ -19,6 +19,11 @@ from typing import Any
 
 #: journey -> surface -> slots the journey proves ``available``.
 PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
+    "choice": {
+        # replaced and fulfilled stay partial: no source records either.
+        "choice360": ("request", "available", "permitted", "recommended", "selected", "attempted",
+                      "evidence_trace"),
+    },
     "agentic": {
         "agent360": ("execution_history", "tool_usage"),
         "execution360": ("actor_attribution", "inputs_outputs", "plan_steps"),

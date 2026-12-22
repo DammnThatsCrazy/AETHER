@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:174eacf761d8001ead402048f51bc82981fa91aa14dd035de0fbec66d6856999"
 ---
 
 # 360 System Blueprint
@@ -18,8 +18,8 @@ source_hashes:
 ## Authority and scope
 
 The product catalog in `packages/shared/contracts/intelligence-projection-registry.json`
-defines **18 backend 360 surfaces** and **196 required domain slots**. The
-technical projection registry has 24 projection implementations and is a
+defines **19 backend 360 surfaces** and **205 required domain slots**. The
+technical projection registry has 25 projection implementations and is a
 separate inventory. A product slot may bind to one or more technical
 projections; a registered binding does not prove full behavior.
 
@@ -162,11 +162,12 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
 
-Of 196 required slots, none carries a build gap and 140 carry only
+Of 205 required slots, 2 carry a build gap and 147 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
-with evidence (the WO-08 slot acceptance ledger). **All 18 surfaces**
-have no build gap today.
+with evidence (the WO-08 slot acceptance ledger). The other **18
+surfaces** have no build gap today. Choice360 has two: no source records that a
+tracked agent replaced one option with another, or that a request was fulfilled.
 
 | Surface | Required | Build gaps | Slots with a build gap | Disclosure only |
 |---|---:|---:|---|---:|
@@ -188,6 +189,7 @@ have no build gap today.
 | Memory360 | 10 | 0 | none | 4 |
 | Commerce360 | 11 | 0 | none | 7 |
 | Support360 | 10 | 0 | none | 10 |
+| Choice360 | 9 | 2 | `replaced`, `fulfilled` | 7 |
 
 Communications360 response events also expose explicit `In-Reply-To` associations
 through bounded exact tenant/provider/account/thread Silver target reads. Only
