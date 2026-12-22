@@ -2722,7 +2722,8 @@ class _PersonTimelineReads:
         return [{"agent_entity_id": "agent-7", "attribution_class": "verified"}], False
 
     async def grants_for_agent(self, tenant_id, refs):
-        return [{"delegation_id": "g-1", "grantor_entity_id": "person-1", "starts_at": "2026-11-01T00:00:00Z"}]
+        return [{"delegation_id": "g-1", "grantor_entity_id": "person-1", "starts_at": "2026-11-01T00:00:00Z",
+                 "created_at": "2026-11-01T00:00:00Z"}]
 
     async def source_refs_for_agent(self, tenant_id, agent):
         return {("claude", "claude-src-7")}

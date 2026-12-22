@@ -54,6 +54,11 @@ A task whose declared person is someone else with a grant to the agent is that
 person's: it is neither shown nor counted. A declared name that matches nobody's
 grant, such as an email, is unassigned.
 
+The grant must also have been recorded by the time the task was issued, so nobody
+can claim earlier work by writing an earlier start date. When another agent made
+a grant, the person behind it is unknown, so rule 2 does not apply. Records linked
+to a task the person is not shown are left out too.
+
 Everything else is unassigned. Existing tasks of agents shared by several people
 cite no grant, so they leave personal timelines and are counted instead. They
 remain on the agent's own timeline.

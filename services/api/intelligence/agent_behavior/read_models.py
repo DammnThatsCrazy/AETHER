@@ -22,7 +22,7 @@ from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.model import build_behavior_model
 from intelligence.agent_behavior.responsibility import decompose
 from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_EVENTS, EXECUTION_EVENTS
-from intelligence.agent_behavior.work_scope import WorkLinks
+from intelligence.agent_behavior.work_scope import WorkLinks, economic_key
 
 READ_MODEL_VERSION = "1"
 
@@ -89,7 +89,7 @@ def _cited_grants(actions: Iterable[AgentFact]) -> dict[Any, set[str]]:
     """The grants cited by any phase of each correlated action."""
     cited: dict[Any, set[str]] = {}
     for f in actions:
-        key = _economic_key(f)
+        key = economic_key(f)
         if key and f.delegation_id:
             cited.setdefault(key, set()).add(f.delegation_id)
     return cited
@@ -101,7 +101,7 @@ def _observed_action(f: AgentFact, approval_ref: Optional[str] = None,
 
     # A later phase often omits the citation; the action's other phases supply it
     # when they agree on one grant.
-    others = (cited or {}).get(_economic_key(f)) or set()
+    others = (cited or {}).get(economic_key(f)) or set()
     grant_ref = f.delegation_id or (next(iter(others)) if len(others) == 1 else None)
     return ObservedAction(
         event_id=f.event_id, actor_ref=f.agent_ref or "", occurred_at=f.occurred_at,
@@ -122,22 +122,6 @@ _PHASE_RANK = {
 }
 
 
-def _economic_key(f: AgentFact) -> Optional[tuple[str, str]]:
-    """Explicit source correlation for one economic action across its phases.
-
-    A reported action id correlates phases on its own. An object reference names a
-    target (a product can be bought twice), so it correlates only together with
-    the same decision or task. Nothing is inferred from amount or timing, so
-    uncorrelated events stay distinct.
-    """
-    if f.action_ref:
-        return (f.agent_ref or "", f"action:{f.action_ref}")
-    scope = f.decision_ref or (f"task:{f.task_ref}" if f.task_ref else None)
-    if f.object_type and f.object_id and scope:
-        return (f.agent_ref or "", f"object:{f.object_type}:{f.object_id}|{scope}")
-    return None
-
-
 # References decompose() reads from an action, plus the currency value totals
 # need; a correlated action keeps any reported on an earlier phase when its most
 # final phase omits them.
@@ -154,7 +138,7 @@ def distinct_actions(actions: list[AgentFact]) -> list[AgentFact]:
 
     groups: dict[Any, list[AgentFact]] = {}
     for f in actions:
-        groups.setdefault(_economic_key(f) or ("event", f.event_id), []).append(f)
+        groups.setdefault(economic_key(f) or ("event", f.event_id), []).append(f)
     chosen = []
     for group in groups.values():
         ordered = sorted(group, key=fact_order)
@@ -169,10 +153,10 @@ def distinct_actions(actions: list[AgentFact]) -> list[AgentFact]:
 def _prior_spends(actions: list[AgentFact], observed: list[Any], index: int) -> list[Any]:
     """Earlier spends for the boundary check, counting each correlated action once
     and never the current action's own earlier phases."""
-    current = _economic_key(actions[index])
+    current = economic_key(actions[index])
     latest: dict[Any, Any] = {}
     for f, o in zip(actions[:index], observed[:index]):
-        key = _economic_key(f)
+        key = economic_key(f)
         if key is not None and key == current:
             continue
         latest[key or ("event", f.event_id)] = o

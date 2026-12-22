@@ -219,6 +219,17 @@ def test_a_step_handed_down_under_its_own_name_keeps_its_root():
     assert decompose(facts[2], facts)["initiating_actor"]["value"] == "root"
 
 
+def test_a_later_phase_keeps_the_task_and_time_the_purchase_began_with():
+    settled = ("agent_transaction_settled", "w", {"amount": "5", "actionId": "buy-1"})
+    facts = _facts(_delegates("P1", "t1"), _acts("t2", actionId="buy-1"), settled)
+    assert _instructed(facts[2], facts) == (None, "unknown")
+    facts = _facts(_delegates("P1", "t1"), _acts("t1", actionId="buy-1"), _delegates("P2", "t2"), settled)
+    assert _instructed(facts[3], facts) == ("P1", "observed")
+    # No task anywhere: only P1 had handed over work when the purchase began.
+    facts = _facts(_delegates("P1"), _acts(actionId="buy-1"), _delegates("P2"), settled)
+    assert _instructed(facts[3], facts) == ("P1", "observed")
+
+
 def test_influence_shows_only_what_reaches_this_agent():
     mine = [_delegates("top", child="parent"), _delegates("parent", child="a"), _delegates("a", child="helper"),
             ("agent_policy_evaluated", "a", {"policyId": "spend", "decision": "deny"})]

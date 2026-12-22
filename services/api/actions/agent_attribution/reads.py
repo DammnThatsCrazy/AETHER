@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from actions.agent_attribution.timeline import wallet_ref
+from actions.agent_attribution.timeline import TASK_OBSERVATION_PREFIX, wallet_ref
 
 BINDING_SCAN_LIMIT = 50
 # ``DelegationRepository.history_for`` returns one page of this size. A full page
@@ -170,6 +170,13 @@ class GovernedTimelineReads:
             return await self._correlation_service().chain_for_task(tenant_id, task_ref)
         except Exception:  # noqa: BLE001 - reported by the builder as an unavailable chain
             return None
+
+    async def tasks_proving_record(self, tenant_id: str, observation_id: str) -> Optional[set[str]]:
+        chain = await self._correlation_service().chain_for_observation(tenant_id, observation_id)
+        if chain is None or chain.get("truncated"):
+            return None
+        return {str(n["observation_id"])[len(TASK_OBSERVATION_PREFIX):] for n in chain["observations"]
+                if str(n["observation_id"]).startswith(TASK_OBSERVATION_PREFIX)}
 
     async def proven_wallets(self, tenant_id: str, principal_entity_id: str) -> Optional[set[str]]:
         """Wallets the person proved control of by signature.

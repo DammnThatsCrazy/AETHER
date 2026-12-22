@@ -11,12 +11,12 @@ similar behavior) is capped and can never assert control.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior import contracts as c
 from intelligence.agent_behavior.facts import AgentFact, fact_order
-from intelligence.agent_behavior.work_scope import WorkLinks
+from intelligence.agent_behavior.work_scope import WorkLinks, economic_key
 
 ROLES = (
     "objective_owner", "initiating_actor", "instruction_source", "decision_actor",
@@ -82,6 +82,25 @@ def _handed_down(agent: str, work: AgentFact, handoffs: dict[str, list[_Handoff]
     return chosen, ""
 
 
+def _as_begun(action: AgentFact, facts: Iterable[AgentFact], links: WorkLinks) -> AgentFact:
+    """The action as its first reported phase began.
+
+    A settled purchase often omits its task, and other work may have been handed
+    over while it ran. Its earlier phases say when it began and, where they
+    agree, for which task and parent run.
+    """
+    key = economic_key(action)
+    phases = [f for f in facts if key and economic_key(f) == key and links.same_work(f, action)]
+    if not phases:
+        return action
+    known: dict[str, Any] = {}
+    for name in ("task_ref", "parent_run_id"):
+        values = {getattr(f, name) for f in phases} - {None}
+        if not getattr(action, name) and len(values) == 1:
+            known[name] = values.pop()
+    return replace(action, occurred_at=min([action, *phases], key=fact_order).occurred_at, **known)
+
+
 def _root(first: _Handoff, handoffs: dict[str, list[_Handoff]]) -> tuple[Optional[str], list[str]]:
     """The top of the chain above one handoff, or None when it cannot be told."""
     seen, chain, step = {first.child, first.parent}, [first.fact.event_id], first
@@ -121,7 +140,8 @@ def decompose(
                                and selected[0].agent_ref else
                                c.unknown("no action selection observed for this decision"))
 
-    given, why_not = _handed_down(agent, action, handoffs) if agent else ([], "action fact carries no agent reference")
+    begun = _as_begun(action, facts, links)
+    given, why_not = _handed_down(agent, begun, handoffs) if agent else ([], "action fact carries no agent reference")
     if given:
         roles["instruction_source"] = c.observed(given[-1].parent, [h.fact.event_id for h in given])
         root, chain = _root(given[-1], handoffs)

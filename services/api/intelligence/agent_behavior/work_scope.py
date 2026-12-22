@@ -37,6 +37,22 @@ def scope_dict(facts: Iterable[AgentFact]) -> dict[str, Any]:
     return out
 
 
+def economic_key(f: AgentFact) -> Optional[tuple[str, str]]:
+    """Explicit source correlation for one economic action across its phases.
+
+    A reported action id correlates phases on its own. An object reference names a
+    target (a product can be bought twice), so it correlates only together with
+    the same decision or task. Nothing is inferred from amount or timing, so
+    uncorrelated events stay distinct.
+    """
+    if f.action_ref:
+        return (f.agent_ref or "", f"action:{f.action_ref}")
+    scope = f.decision_ref or (f"task:{f.task_ref}" if f.task_ref else None)
+    if f.object_type and f.object_id and scope:
+        return (f.agent_ref or "", f"object:{f.object_type}:{f.object_id}|{scope}")
+    return None
+
+
 def _agrees(a: Optional[str], b: Optional[str]) -> bool:
     return a is None or b is None or a == b
 

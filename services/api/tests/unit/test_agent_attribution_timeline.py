@@ -32,7 +32,8 @@ def _link(vid: str, a: str, b: str, status: str, cls: str, key: str) -> dict[str
 
 
 def _grant(ref: str, grantor: str, **window: Any) -> dict[str, Any]:
-    return {"delegation_id": ref, "grantor_entity_id": grantor, "starts_at": "2026-11-01T00:00:00Z", **window}
+    return {"delegation_id": ref, "grantor_entity_id": grantor, "starts_at": "2026-11-01T00:00:00Z",
+            "created_at": "2026-11-01T00:00:00Z", **window}
 
 
 class FakeReads:
@@ -93,6 +94,7 @@ class FakeReads:
         }
         self.calls: list[tuple[str, Any]] = []
         self.grants: Optional[list[dict[str, Any]]] = [_grant("g-person", PERSON)]
+        self.proven_tasks: dict[str, Optional[set[str]]] = {}
 
     async def agents_for_principal(self, tenant_id, principal, limit):
         assert tenant_id == T and principal == PERSON
@@ -111,6 +113,9 @@ class FakeReads:
     async def chain_for_task(self, tenant_id, task_ref):
         self.calls.append(("chain", task_ref))
         return self.chains.get(task_ref)
+
+    async def tasks_proving_record(self, tenant_id, observation_id):
+        return self.proven_tasks.get(observation_id, set())
 
     async def proven_wallets(self, tenant_id, principal):
         return self.wallets
@@ -369,6 +374,67 @@ def test_a_grant_from_my_own_agent_does_not_look_like_another_person() -> None:
     assert _refs(result) == set() and result["unassigned_tasks"] == 1
 
 
+def test_a_shared_orchestrators_hand_off_is_not_proof_for_either_person() -> None:
+    # The orchestrator works for A and B, so its grant to the helper may be B's work.
+    reads = SharedAgentReads()
+    reads.agents.append({"agent_entity_id": "agent-orch", "attribution_class": "verified"})
+    reads.refs["agent-orch"] = {("claude", "orch-src")}
+    reads.grants = [_grant("g-orch", "agent-orch"), _grant("g-a", A)]
+    reads.tasks = [_shared_task("t-1")]
+    full = _run(reads, principal_entity_id=A)
+    assert _refs(full) == set() and full["unassigned_tasks"] == 1
+    # Filtering to one agent must not change whose task it is.
+    filtered = _run(reads, principal_entity_id=A, agent_entity_id="agent-shared")
+    assert _refs(filtered) == set() and filtered["unassigned_tasks"] == 1
+
+
+def test_a_record_proven_for_someone_elses_task_is_not_shown_as_nearby() -> None:
+    def run(owners: Optional[set[str]]) -> dict[str, Any]:
+        reads = SharedAgentReads()
+        reads.tasks = [_shared_task("t-a-0", delegation_id="g-a"), _shared_task("t-a-1", delegation_id="g-a"),
+                       _shared_task("t-b-0", delegation_id="g-b")]
+        reads.chains["t-a-0"] = {
+            "observations": [_node("claude:report:1", "agent_runtime", "2026-12-01T10:01:00+00:00")],
+            "proven_links": [], "gaps": [], "truncated": False,
+            "unproven_links": [_link("v1", "claude:report:1", "shop:order:777", "candidate",
+                                     "TEMPORALLY_CORRELATED", "time_window")]}
+        reads.proven_tasks = {"shop:order:777": owners}
+        return _run(reads, principal_entity_id=A)
+
+    assert "777" in json.dumps(run(set())) and "777" in json.dumps(run({"t-a-1"}))
+    hidden = run({"t-b-0"})
+    assert "777" not in json.dumps(hidden) and hidden["truncated"] is False
+    # Not knowing whose record it is leaves it out, and says the answer is partial.
+    unknown = run(None)
+    assert "777" not in json.dumps(unknown) and unknown["truncated"] is True
+
+
+def test_a_shared_record_does_not_bring_in_the_other_persons_work() -> None:
+    # Both people's tasks touched order 7, so one chain reaches both.
+    reads = SharedAgentReads()
+    reads.tasks = [_shared_task("t-a-0", delegation_id="g-a"), _shared_task("t-b-0", delegation_id="g-b")]
+    at = "2026-12-01T10:01:00+00:00"
+    token, ref = ("DETERMINISTIC_BINDING", "aether_correlation_token"), ("DETERMINISTIC_BINDING", "object_ref")
+    reads.chains["t-a-0"] = {
+        "observations": [_node("aether_mcp:task:t-a-0", "agent_runtime", at, kind="task_registered"),
+                         _node("call:a", "tool_bridge", at), _node("shop:order:7", "system_of_record", at),
+                         _node("call:b", "tool_bridge", at), _node("stripe:pay:b", "system_of_record", at),
+                         _node("aether_mcp:task:t-b-0", "agent_runtime", at, kind="task_registered")],
+        "proven_links": [_link("v1", "call:a", "aether_mcp:task:t-a-0", "linked", *token),
+                         _link("v2", "call:a", "shop:order:7", "linked", *ref),
+                         _link("v3", "call:b", "shop:order:7", "linked", *ref),
+                         _link("v4", "call:b", "aether_mcp:task:t-b-0", "linked", *token),
+                         _link("v5", "call:b", "stripe:pay:b", "linked", *ref)],
+        "unproven_links": [_link("v6", "call:b", "shop:order:8", "candidate", "TENANT_DECLARED",
+                                 "declared_object_ref")],
+        "gaps": [], "truncated": False}
+    shown = _run(reads, principal_entity_id=A)
+    assert {r.get("observation_id") for r in shown["rows"]} == {None, "call:a", "shop:order:7"}
+    # The agent's own page still shows the whole chain.
+    agent = _run(reads, agent_entity_id="agent-shared")
+    assert "stripe:pay:b" in {r.get("observation_id") for r in agent["rows"]}
+
+
 def test_subject_is_required() -> None:
     with pytest.raises(ValueError):
         asyncio.run(build_agent_timeline(T, FakeReads()))
@@ -438,6 +504,25 @@ def test_adapter_binds_only_active_tenant_admin_refs() -> None:
     reads = GovernedTimelineReads(bindings=bindings)
     assert asyncio.run(reads.source_refs_for_agent(T, "a1")) == {("anthropic", "src-1")}
     assert asyncio.run(GovernedTimelineReads(bindings=_Repo([], fail=True)).source_refs_for_agent(T, "a1")) is None
+
+
+def test_adapter_says_which_tasks_prove_a_record() -> None:
+    class Chains:
+        def __init__(self, chain: Any) -> None:
+            self.chain = chain
+
+        async def chain_for_observation(self, tenant_id: str, observation_id: str) -> Any:
+            return self.chain
+
+    def read(chain: Any) -> Any:
+        return asyncio.run(GovernedTimelineReads(correlation=Chains(chain)).tasks_proving_record(T, "o-1"))
+
+    nodes = [_node("o-1", "system_of_record", "x"),
+             _node("aether_mcp:task:t-9", "agent_runtime", "x", kind="task_registered")]
+    assert read({"observations": nodes, "truncated": False}) == {"t-9"}
+    assert read({"observations": nodes[:1], "truncated": False}) == set()
+    assert read({"observations": nodes[:1], "truncated": True}) is None
+    assert read(None) is None
 
 
 class _Grants:

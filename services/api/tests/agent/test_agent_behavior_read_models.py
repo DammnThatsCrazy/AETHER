@@ -409,6 +409,42 @@ def test_root_journey_loads_descendant_activity():
     assert truncated is True and behavior_read_model.MAX_JOURNEY_DESCENDANTS < 40
 
 
+def test_delegations_into_the_agent_are_loaded_up_the_chain():
+    """Spawn edges alone name the wrong parent when the task came by delegation."""
+    import asyncio
+
+    from actions.agent.behavior_read_model import load_behavior_facts
+    from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+    from intelligence.agent_behavior.responsibility import decompose
+
+    rows = [r for i, (etype, agent, props) in enumerate([
+        ("agent_subagent_spawned", "P1", {"parentAgentId": "P1", "childAgentId": "w"}),
+        ("agent_delegated_task", "root", {"delegatedToAgentId": "P2", "taskId": "t2"}),
+        ("agent_delegated_task", "P2", {"delegatedToAgentId": "w", "taskId": "t2"}),
+        ("agent_delegated_task", "P2", {"delegatedToAgentId": "unrelated", "taskId": "t3"}),
+        ("agent_transaction_settled", "w", {"taskId": "t2", "amount": "5"}),
+    ]) for r in AgentExecutionProjector().project({
+        "messageId": f"d-{i}", "type": etype, "tenantId": "t", "timestamp": f"2026-10-22T10:00:0{i}Z",
+        "properties": {"agentId": agent, **props}}).rows]
+
+    class Analytics:
+        more = False
+
+        async def query_silver_page(self, table, filters, *, limit, cursor=None):
+            found = [r for r in rows if all(r.get(k) == v for k, v in filters.items())]
+            return found, None, self.more and "delegated_to_ref" in filters
+
+    facts, truncated = asyncio.run(load_behavior_facts("t", "w", analytics=Analytics()))
+    [action] = [f for f in facts if f.amount is not None]
+    roles = decompose(action, facts)
+    assert roles["instruction_source"]["value"] == "P2" and roles["initiating_actor"]["value"] == "root"
+    assert truncated is False and "unrelated" not in {f.delegated_to_ref for f in facts}
+
+    capped = Analytics()
+    capped.more = True
+    assert asyncio.run(load_behavior_facts("t", "w", analytics=capped))[1] is True
+
+
 def test_unread_spawn_edges_mark_the_journey_truncated():
     """Codex review on #867: the tenant-wide spawn-edge read was one unpaged
     query capped at 1,000 rows, so an older root's edges could be dropped while
@@ -429,7 +465,7 @@ def test_unread_spawn_edges_mark_the_journey_truncated():
 
     class Paged:
         async def query_silver_page(self, table, filters, *, limit, cursor=None):
-            if "source_event_type" in filters:
+            if filters.get("source_event_type") == "agent_subagent_spawned":
                 edge_reads.append(cursor)
                 return edge_pages[cursor]
             return [], None, False

@@ -43,13 +43,15 @@ from actions.agent_attribution.principal_tie import task_tie, tie_basis
 TIMELINE_CONTRACT_VERSION = "1"
 MAX_AGENTS = 50
 MAX_TASKS = 200
+#: Weakly linked records whose owner is looked up for one personal timeline.
+MAX_RECORD_CHECKS = 500
 
 # Evidence classes that prove a link (mirrors PRINCIPAL_PROOF_EVIDENCE_CLASSES
 # for the classes the correlation join rules emit).
 _PROVEN_CLASSES = frozenset({"DETERMINISTIC_BINDING", "CRYPTOGRAPHICALLY_ATTESTED"})
 _INDEPENDENT_ROLES = frozenset({"system_of_record", "tool_bridge", "authority_issuer", "network_observer"})
 _WALLET_PREFIX = "wallet:"
-_TASK_OBSERVATION_PREFIX = "aether_mcp:task:"
+TASK_OBSERVATION_PREFIX = "aether_mcp:task:"
 
 NEAR_IN_TIME_GAP = "joined only by time: no exact object reference or correlation token links it to the task"
 UNBOUND_AGENT_GAP = "agent has no exact source binding: tasks it reported cannot be attributed to it"
@@ -81,6 +83,9 @@ class TimelineReads(Protocol):
 
     async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
         """The correlation chain for one task (see CorrelationService.chain_for_task)."""
+
+    async def tasks_proving_record(self, tenant_id: str, observation_id: str) -> Optional[set[str]]:
+        """Tasks an exact link ties this record to; None if they cannot all be read."""
 
     async def proven_wallets(self, tenant_id: str, principal_entity_id: str) -> Optional[set[str]]:
         """``wallet:<address>`` refs with an active signature proof for the person; None if unreadable."""
@@ -165,6 +170,7 @@ async def build_agent_timeline(
     if principal_entity_id:
         agents, truncated = await reads.agents_for_principal(tenant_id, principal_entity_id, max_agents)
         timeline.truncated |= truncated
+        agent_ids = {a.get("agent_entity_id") for a in agents}
         if agent_entity_id:
             agents = [a for a in agents if a.get("agent_entity_id") == agent_entity_id]
             if not agents:
@@ -182,9 +188,7 @@ async def build_agent_timeline(
         else:
             wallets = {wallet_ref(w) for w in wallets}
 
-    # A grant made by one of this person's agents hands work on; it does not
-    # name another person.
-    agent_ids = {a.get("agent_entity_id") for a in agents}
+    owned: list[tuple[dict[str, Any], dict[str, Any], Optional[str]]] = []
     for agent in agents[:max_agents]:
         canonical = agent.get("agent_entity_id")
         if not isinstance(canonical, str) or not canonical:
@@ -208,7 +212,10 @@ async def build_agent_timeline(
             if grants is None:
                 timeline.gaps.append({"kind": "agent_grants_unreadable", "agent_entity_id": canonical})
             else:
-                grants = [g for g in grants if g.get("grantor_entity_id") not in agent_ids]
+                # A grant made by one of this person's agents hands work on. That
+                # agent may work for others too, so the person behind it is unknown.
+                grants = [{**g, "grantor_entity_id": None} if g.get("grantor_entity_id") in agent_ids else g
+                          for g in grants]
             verified = agent.get("attribution_class") == "verified"
             ties = [(t, task_tie(t, principal_entity_id, grants, verified=verified)) for t in tasks]
             tasks = [t for t, tie in ties if tie == "mine"]
@@ -223,11 +230,73 @@ async def build_agent_timeline(
                                   "reason": UNBOUND_AGENT_GAP})
             continue
         for task in sorted(tasks, key=lambda t: (str(t.get("issued_at") or ""), str(t.get("task_ref")))):
-            chain = await reads.chain_for_task(tenant_id, str(task["task_ref"]))
-            _append_task_rows(timeline, agent, task, chain, wallets, bases.get(task["task_ref"]))
+            owned.append((agent, task, bases.get(task["task_ref"])))
+
+    shown = {str(task["task_ref"]) for _, task, _ in owned}
+    checked: dict[str, bool] = {}
+    for agent, task, basis in owned:
+        chain = await reads.chain_for_task(tenant_id, str(task["task_ref"]))
+        if principal_entity_id and chain is not None:
+            chain = await _without_others_work(timeline, reads, chain, str(task["task_ref"]), shown, checked)
+        _append_task_rows(timeline, agent, task, chain, wallets, basis)
 
     timeline.rows.sort(key=lambda r: (str(r.get("occurred_at") or ""), r["agent_entity_id"], r["row_id"]))
     return timeline
+
+
+def _task_of(observation_id: Any) -> Optional[str]:
+    """The task a registration record is for."""
+    text = str(observation_id)
+    return text[len(TASK_OBSERVATION_PREFIX):] if text.startswith(TASK_OBSERVATION_PREFIX) else None
+
+
+async def _without_others_work(
+    timeline: AgentTimeline, reads: TimelineReads, chain: dict[str, Any], task_ref: str,
+    shown: set[str], checked: dict[str, bool],
+) -> dict[str, Any]:
+    """The chain without records that belong to a task this person is not shown.
+
+    A chain follows every exact link, so a record two people's tasks both
+    touched leads on to the other person's work. Weak links reach other
+    people's records directly. ``checked`` keeps each record's answer.
+    """
+    nodes = {n["observation_id"]: n for n in chain.get("observations") or []}
+    links = list(chain.get("proven_links") or [])
+    near: dict[str, set[str]] = {}
+    for link in links:
+        near.setdefault(link["from"], set()).add(link["to"])
+        near.setdefault(link["to"], set()).add(link["from"])
+
+    def tasks_of(obs_id: str) -> set[str]:
+        return {ref for ref in (_task_of(o) for o in {obs_id, *near.get(obs_id, ())}) if ref}
+
+    if any((_task_of(o) or task_ref) not in shown for o in {*nodes, *near}):
+        theirs = {o for o in {*nodes, *near} if tasks_of(o) and not tasks_of(o) & shown}
+        # Then keep what is still connected to this task without them.
+        kept, queue = set(), [o for o in nodes if task_ref in tasks_of(o)]
+        while queue:
+            obs_id = queue.pop()
+            if obs_id not in kept and obs_id not in theirs:
+                kept.add(obs_id)
+                queue.extend(near.get(obs_id, ()))
+        nodes = {o: n for o, n in nodes.items() if o in kept}
+        links = [l for l in links if l["from"] in nodes and l["to"] in nodes]
+
+    weak = []
+    for link in chain.get("unproven_links") or []:
+        ends = [end for end in (link["from"], link["to"]) if end not in nodes]
+        if len(ends) == 2:
+            continue
+        for end in ends:
+            if end not in checked:
+                owners = (await reads.tasks_proving_record(timeline.tenant_id, end)
+                          if len(checked) < MAX_RECORD_CHECKS else None)
+                # Whose record it is could not be told: leave it out and say so.
+                timeline.truncated |= owners is None
+                checked[end] = owners is not None and owners <= shown
+        if all(checked[end] for end in ends):
+            weak.append(link)
+    return {**chain, "observations": list(nodes.values()), "proven_links": links, "unproven_links": weak}
 
 
 def _task_bound(task: dict[str, Any], canonical: str, pairs: set[tuple[str, str]]) -> bool:
@@ -317,7 +386,7 @@ def _append_task_rows(
         inside, outside = (link["from"], link["to"]) if link["from"] in nodes else (link["to"], link["from"])
         # Another task's registration is not a record of this one, and on a
         # person's timeline it could name a task that was withheld.
-        if timeline.principal_entity_id and str(outside).startswith(_TASK_OBSERVATION_PREFIX):
+        if timeline.principal_entity_id and str(outside).startswith(TASK_OBSERVATION_PREFIX):
             continue
         # A record already proven in this chain is shown once, as proven.
         if outside in proven_ids:
