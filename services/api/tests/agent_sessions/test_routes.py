@@ -1,0 +1,229 @@
+"""The agent session API: inspect first, then import exactly what was inspected."""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from actions.agent_sessions import routes
+from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
+from shared.auth.auth import Role, TenantContext
+
+from .conftest import encode
+
+MARKER = "zq-secret-7f3a"
+BASE = "/v1/agent-sessions"
+RECENT = datetime.now(timezone.utc) - timedelta(hours=1)
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_in_memory_stores()
+    yield
+    reset_in_memory_stores()
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.state.who = TenantContext("t-1", user_id="p-1", role=Role.EDITOR, permissions=["read", "write"])
+
+    @app.middleware("http")
+    async def _tenant(request: Request, call_next):
+        request.state.tenant = app.state.who
+        return await call_next(request)
+
+    app.include_router(routes.router)
+    return TestClient(app)
+
+
+@pytest.fixture
+def raw(make_record):
+    return lambda *args, **options: encode(make_record(*args, **{"start": RECENT, **options}))
+
+
+def act_as(client, **changes):
+    who = copy.copy(client.app.state.who)
+    for name, value in changes.items():
+        setattr(who, name, value)
+    client.app.state.who = who
+
+
+def rows():
+    return list(_IN_MEMORY_STORES.get("agent_session_records", {}).values())
+
+
+def upload(client, body):
+    digest = client.post(f"{BASE}/inspect", content=body).json()["digest"]
+    return client.post(BASE, params={"confirmed_digest": digest}, content=body)
+
+
+def test_inspecting_stores_nothing(client, raw):
+    body = raw(["ls"])
+    response = client.post(f"{BASE}/inspect", content=body)
+    assert response.status_code == 200
+    seen = response.json()
+    assert seen["record"] == json.loads(body)
+    assert seen["summary"]["tools"] == [{"name": "Bash", "count": 1}]
+    assert seen["would"] == "imported"
+    assert rows() == []
+
+
+def test_an_inspected_file_can_be_imported_read_listed_and_deleted(client, raw):
+    body = raw(["ls"])
+    response = upload(client, body)
+    assert (response.status_code, response.json()["result"]) == (200, "imported")
+    ref = json.loads(body)["session_ref"]
+    assert client.get(f"{BASE}/{ref}").json()["record"] == json.loads(body)
+    listed = client.get(BASE).json()
+    assert [session["summary"]["session_ref"] for session in listed["sessions"]] == [ref]
+    assert client.post(f"{BASE}/inspect", content=body).json()["would"] == "unchanged"
+    assert client.delete(f"{BASE}/{ref}").status_code == 204
+    assert client.get(f"{BASE}/{ref}").status_code == 404
+    assert client.delete(f"{BASE}/{ref}").status_code == 404
+
+
+def test_answers_never_name_the_storage_owner_fields(client, raw):
+    body = raw(["ls"])
+    upload(client, body)
+    found = client.get(f"{BASE}/{json.loads(body)['session_ref']}").json()
+    assert set(found) == {"digest", "imported_at", "replaced_at", "expires_at", "arrivals", "summary", "record"}
+
+
+def test_import_needs_the_digest_of_exactly_this_file(client, raw):
+    body, longer = raw(["ls"]), raw(["ls", "pwd"])
+    digest = client.post(f"{BASE}/inspect", content=body).json()["digest"]
+    assert client.post(BASE, content=body).status_code == 422
+    changed = client.post(BASE, params={"confirmed_digest": digest}, content=longer)
+    assert (changed.status_code, changed.json()["detail"]["code"]) == (409, "digest_changed")
+    assert rows() == []
+
+
+def test_a_file_that_contradicts_the_stored_one_is_a_conflict(client, raw):
+    upload(client, raw(["ls", "pwd"]))
+    other = raw(["ls", "cat"])
+    seen = client.post(f"{BASE}/inspect", content=other).json()
+    assert seen["would"] == "conflict"
+    response = client.post(BASE, params={"confirmed_digest": seen["digest"]}, content=other)
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "conflict")
+
+
+def test_a_refused_file_answers_422_without_repeating_or_logging_its_content(client, raw, caplog):
+    caplog.set_level(logging.DEBUG)
+    record = json.loads(raw(["ls"]))
+    record["events"][1]["tool"] = f"{MARKER} text"
+    for body in (encode(record), encode({**record, "prompt": MARKER}), MARKER.encode()):
+        for path in (f"{BASE}/inspect", f"{BASE}?confirmed_digest={'0' * 64}"):
+            response = client.post(path, content=body)
+            assert response.status_code == 422 and response.json()["detail"]["code"]
+            assert MARKER not in response.text + caplog.text
+    assert response.json()["detail"] == {"code": "not_json", "where": ""}
+
+
+def test_an_oversized_body_is_cut_off_at_the_limit(client):
+    sent = 0
+
+    def endless():
+        nonlocal sent
+        for _ in range(100):
+            sent += 1
+            yield b" " * 1_048_576
+
+    response = client.post(f"{BASE}/inspect", content=endless())
+    assert (response.status_code, response.json()["detail"]["code"]) == (413, "too_large")
+
+
+async def test_reading_stops_as_soon_as_the_limit_is_passed():
+    read = 0
+
+    class Endless:
+        async def stream(self):
+            nonlocal read
+            while True:
+                read += 1
+                yield b" " * 1_048_576
+
+    with pytest.raises(routes.HTTPException) as caught:
+        await routes._read_body(Endless())
+    assert caught.value.status_code == 413 and read == 6
+
+
+@pytest.mark.parametrize("identity", [
+    {"user_id": None},                          # an API key
+    {"credential_class": "service_credential"},
+    {"credential_class": "mcp_oauth"},          # an agent acting for a person
+])
+def test_only_a_signed_in_person_can_import_or_read(client, raw, identity):
+    act_as(client, **identity)
+    ref = "0" * 32
+    for response in (client.post(f"{BASE}/inspect", content=raw(["ls"])),
+                     client.post(BASE, params={"confirmed_digest": "0" * 64}, content=raw(["ls"])),
+                     client.get(BASE), client.get(f"{BASE}/{ref}"), client.delete(f"{BASE}/{ref}")):
+        assert response.status_code == 403
+
+
+def test_permissions_are_enforced(client, raw):
+    act_as(client, permissions=["read"])
+    assert client.get(BASE).status_code == 200
+    assert client.post(f"{BASE}/inspect", content=raw(["ls"])).status_code == 403
+    assert client.delete(f"{BASE}/{'0' * 32}").status_code == 403
+    act_as(client, permissions=[])
+    assert client.get(BASE).status_code == 403
+
+
+def test_another_persons_session_looks_missing(client, raw):
+    body = raw(["ls"])
+    upload(client, body)
+    ref = json.loads(body)["session_ref"]
+    act_as(client, user_id="p-2")
+    assert client.get(f"{BASE}/{ref}").status_code == 404
+    assert client.delete(f"{BASE}/{ref}").status_code == 404
+    assert client.get(BASE).json()["sessions"] == []
+    response = upload(client, body)
+    assert response.status_code == 409 and "p-1" not in response.text
+    assert len(rows()) == 1
+
+
+def test_a_session_on_legal_hold_says_it_cannot_be_deleted(client, raw):
+    import asyncio
+
+    from shared.storage.lifecycle import StorageLifecycle
+
+    body = raw(["ls"])
+    upload(client, body)
+    asyncio.run(StorageLifecycle().place_hold("t-1", reason="inquiry"))
+    response = client.delete(f"{BASE}/{json.loads(body)['session_ref']}")
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "legal_hold")
+
+
+@pytest.mark.parametrize("path", ["?limit=0", "?limit=21", "?cursor=zz", "/not-a-reference"])
+def test_bad_requests_are_refused(client, path):
+    assert client.get(f"{BASE}{path}").status_code == 422
+
+
+def test_import_is_off_by_default(monkeypatch):
+    from config.settings import AgentSessionImportConfig, Settings
+
+    monkeypatch.delenv("AGENT_SESSION_IMPORT_ENABLED", raising=False)
+    assert AgentSessionImportConfig().enabled is False
+    assert "agent_session_import" in Settings.__dataclass_fields__
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_routes_exist_only_when_the_flag_is_on(enabled):
+    import os
+    import subprocess
+    import sys
+
+    from .conftest import ROOT
+
+    code = "import main; print(any(p.startswith('/v1/agent-sessions') for p in main.app.openapi()['paths']))"
+    env = {**os.environ, "AGENT_SESSION_IMPORT_ENABLED": str(enabled).lower()}
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "services" / "api", env=env,
+                          capture_output=True, text=True, timeout=240)
+    assert done.stdout.strip().splitlines()[-1:] == [str(enabled)], done.stderr[-800:]

@@ -268,6 +268,12 @@ AGENT_COMMUNICATION_SPECS: tuple[TableSpec, ...] = (
                          "cited_observation_ids"))),
 )
 
+# Imported agent sessions belong to the person who imported them. The record
+# itself names nobody.
+AGENT_SESSION_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("agent_session_records", ("id",), ("person_id",)),
+)
+
 # Intelligence findings about the subject.
 # Feedback rows carry no key of their own; they hang off a recommendation and
 # the outcome it produced.
@@ -400,6 +406,7 @@ async def erase_component(specs: Iterable[TableSpec], tenant_id: str, refs: Iter
 __all__ = [
     "AUDIT_PSEUDONYM_SPECS",
     "AGENTIC_OBSERVABILITY_SPECS",
+    "AGENT_SESSION_SPECS",
     "AGENT_COMMUNICATION_SPECS",
     "AGENT_CORRELATION_SPECS",
     "EVIDENCE_ANCHOR_SPEC",

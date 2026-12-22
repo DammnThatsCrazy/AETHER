@@ -84,6 +84,7 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   agent_communication_records agent communication observations naming the subject
                            anywhere (sender, recipients, resolution) and their
                            captured bodies (hard delete)
+  agent_session_records    agent sessions the subject imported (hard delete)
   ai_visibility_records    buyer questions mined from a source the subject is named by
                            (``source_ref`` is a subject ref), removed from every
                            question set; answers and scores hold no subject data
@@ -159,6 +160,7 @@ AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
 FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
 AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
+AGENT_SESSION_COMPONENT = "agent_session_records"
 AI_VISIBILITY_COMPONENT = "ai_visibility_records"
 WORK_EVIDENCE_COMPONENT = "work_evidence_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
@@ -2106,6 +2108,13 @@ async def erase_agent_communication_plane(subject: ErasureSubject) -> dict[str, 
         subject, AGENT_COMMUNICATION_COMPONENT, AGENT_COMMUNICATION_SPECS)
 
 
+async def erase_agent_session_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Agent sessions the subject imported."""
+    from governance.consent.domain_erasure import AGENT_SESSION_SPECS
+
+    return await _erase_domain_component(subject, AGENT_SESSION_COMPONENT, AGENT_SESSION_SPECS)
+
+
 async def erase_ai_visibility_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Remove mined buyer questions whose source (a call, a ticket) names the subject.
 
@@ -2401,6 +2410,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
     ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
     ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
+    ("agent_sessions", (AGENT_SESSION_COMPONENT,), erase_agent_session_plane),
     ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
     ("work_evidence", (WORK_EVIDENCE_COMPONENT,), erase_work_evidence_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),

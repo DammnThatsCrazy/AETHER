@@ -1,0 +1,195 @@
+"""Stored agent sessions: one row each, owned by one person, gone after 90 days."""
+from __future__ import annotations
+
+import asyncio
+import copy
+from datetime import timedelta
+
+import pytest
+
+from actions.agent_sessions.contract import parse_record
+from actions.agent_sessions.store import AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother
+from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
+from shared.storage.lifecycle import StorageLifecycle
+
+from .conftest import NOW, encode, stamp
+
+TENANT, PERSON = "t-1", "person-1"
+TABLE = "agent_session_records"
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_in_memory_stores()
+    yield
+    reset_in_memory_stores()
+
+
+@pytest.fixture
+def store():
+    return AgentSessionStore()
+
+
+@pytest.fixture
+def parsed(make_record):
+    return lambda *args, **options: parse_record(encode(make_record(*args, **options)), now=NOW)
+
+
+def rows():
+    return list(_IN_MEMORY_STORES.get(TABLE, {}).values())
+
+
+async def test_an_imported_session_can_be_read_back_whole(store, parsed):
+    record = parsed(["ls", "pytest"], end=True)
+    assert await store.save(TENANT, PERSON, record, now=NOW) == "imported"
+    found = await store.get(TENANT, PERSON, record.session_ref, now=NOW)
+    assert found["record"] == record.as_dict()
+    assert found["imported_at"] == stamp(NOW)
+    assert found["expires_at"] == found["summary"]["expires_at"]
+
+
+async def test_the_same_file_twice_changes_nothing(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    before = copy.deepcopy(rows())
+    assert await store.save(TENANT, PERSON, record, now=NOW + timedelta(hours=1)) == "unchanged"
+    assert rows() == before
+
+
+async def test_a_longer_file_replaces_the_shorter_one(store, parsed):
+    short, long = parsed(["ls"]), parsed(["ls", "pwd"], end=True)
+    later = NOW + timedelta(hours=1)
+    await store.save(TENANT, PERSON, short, now=NOW)
+    assert await store.save(TENANT, PERSON, long, now=later) == "replaced"
+    assert len(rows()) == 1
+    found = await store.get(TENANT, PERSON, long.session_ref, now=later)
+    assert found["record"] == long.as_dict()
+    assert found["imported_at"] == stamp(NOW)
+    # When each event reached Aether, so a later view can show what was known then.
+    assert found["arrivals"] == [
+        {"at": stamp(NOW), "events": len(short.events)}, {"at": stamp(later), "events": len(long.events)}]
+
+
+async def test_an_older_file_never_replaces_a_newer_one(store, parsed):
+    short, long = parsed(["ls"]), parsed(["ls", "pwd"])
+    await store.save(TENANT, PERSON, long, now=NOW)
+    assert await store.save(TENANT, PERSON, short, now=NOW) == "older_than_stored"
+    assert (await store.get(TENANT, PERSON, long.session_ref, now=NOW))["record"] == long.as_dict()
+
+
+async def test_a_file_with_the_same_length_but_other_events_is_refused(store, parsed):
+    first = parsed(["ls", "pwd"])
+    await store.save(TENANT, PERSON, first, now=NOW)
+    for other in (parsed(["ls", "cat"]), parsed(["cat", "pwd", "ls"])):
+        assert other.session_ref == first.session_ref
+        with pytest.raises(RecordConflict):
+            await store.save(TENANT, PERSON, other, now=NOW)
+    assert (await store.get(TENANT, PERSON, first.session_ref, now=NOW))["record"] == first.as_dict()
+
+
+async def test_a_file_that_changes_where_the_session_ran_is_refused(store, make_record):
+    record = make_record()
+    await store.save(TENANT, PERSON, parse_record(encode(record), now=NOW), now=NOW)
+    record["repository"] = "acme/other"
+    with pytest.raises(RecordConflict):
+        await store.save(TENANT, PERSON, parse_record(encode(record), now=NOW), now=NOW)
+
+
+async def test_two_imports_at_once_keep_the_longer_record(store, parsed, monkeypatch):
+    first, longer, longest = parsed(["ls"]), parsed(["ls", "pwd"]), parsed(["ls", "pwd", "cat"])
+    await store.save(TENANT, PERSON, first, now=NOW)
+    read = store._row
+
+    async def slow_read(*args):
+        row = copy.deepcopy(await read(*args))
+        await asyncio.sleep(0)       # both imports read before either writes
+        return row
+
+    monkeypatch.setattr(store, "_row", slow_read)
+    results = await asyncio.gather(store.save(TENANT, PERSON, longest, now=NOW),
+                                   store.save(TENANT, PERSON, longer, now=NOW))
+    assert results == ["replaced", "older_than_stored"]
+    assert (await store.get(TENANT, PERSON, first.session_ref, now=NOW))["record"] == longest.as_dict()
+
+
+async def test_comparing_a_file_writes_nothing(store, parsed):
+    assert await store.compare(TENANT, PERSON, parsed()) == "imported"
+    assert rows() == []
+
+
+async def test_another_person_or_tenant_cannot_read_replace_or_delete_it(store, parsed):
+    short, long = parsed(["ls"]), parsed(["ls", "pwd"])
+    ref = short.session_ref
+    await store.save(TENANT, PERSON, short, now=NOW)
+    for tenant, person in ((TENANT, "person-2"), ("t-2", PERSON)):
+        assert await store.get(tenant, person, ref, now=NOW) is None
+        assert (await store.list_for(tenant, person, now=NOW))["sessions"] == []
+        assert await store.delete(tenant, person, ref) is False
+    with pytest.raises(SessionOwnedByAnother):
+        await store.save(TENANT, "person-2", long, now=NOW)
+    assert await store.save("t-2", PERSON, long, now=NOW) == "imported"   # tenants never meet
+    assert (await store.get(TENANT, PERSON, ref, now=NOW))["record"] == short.as_dict()
+
+
+async def test_sessions_are_listed_newest_import_first_in_pages(store, parsed):
+    refs = []
+    for number in range(5):
+        record = parsed(session_id=f"s-{number}")
+        await store.save(TENANT, PERSON, record, now=NOW + timedelta(minutes=number))
+        refs.append(record.session_ref)
+    seen, cursor = [], None
+    while True:
+        page = await store.list_for(TENANT, PERSON, now=NOW, limit=2, cursor=cursor)
+        assert len(page["sessions"]) <= 2
+        assert all("record" not in session for session in page["sessions"])
+        seen += [session["summary"]["session_ref"] for session in page["sessions"]]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert seen == refs[::-1]
+
+
+async def test_an_expired_record_is_not_returned_even_before_the_purge(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    before, after = record.expires_at - timedelta(seconds=1), record.expires_at
+    assert await store.get(TENANT, PERSON, record.session_ref, now=before) is not None
+    assert await store.get(TENANT, PERSON, record.session_ref, now=after) is None
+    assert (await store.list_for(TENANT, PERSON, now=after))["sessions"] == []
+
+
+async def test_a_late_import_does_not_extend_the_90_days(store, parsed):
+    record = parsed(start=NOW - timedelta(days=89))
+    await store.save(TENANT, PERSON, record, now=NOW)
+    assert await store.purge_expired(now=NOW + timedelta(days=2)) == 1
+    assert rows() == []
+
+
+async def test_the_purge_reads_every_page_and_respects_a_legal_hold(store, parsed, monkeypatch):
+    monkeypatch.setattr("actions.agent_sessions.store._PAGE", 3)
+    for number in range(10):
+        await store.save(TENANT, PERSON if number else "held", parsed(session_id=f"s-{number}"), now=NOW)
+    current = parsed(session_id="current", start=NOW - timedelta(minutes=1))
+    await store.save(TENANT, PERSON, current, now=NOW)
+    await StorageLifecycle().place_hold(TENANT, reason="inquiry", resource_type=TABLE, subject_ref="held")
+    late = current.expires_at - timedelta(seconds=1)
+    assert await store.purge_expired(now=late) == 9
+    assert sorted(row["person_id"] for row in rows()) == ["held", PERSON]
+
+
+async def test_a_session_on_legal_hold_cannot_be_deleted(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    hold = await StorageLifecycle().place_hold(TENANT, reason="inquiry", subject_ref=PERSON)
+    with pytest.raises(RecordOnHold):
+        await store.delete(TENANT, PERSON, record.session_ref)
+    await StorageLifecycle().release_hold(hold["hold_id"])
+    assert await store.delete(TENANT, PERSON, record.session_ref) is True
+    assert rows() == []
+
+
+async def test_the_daily_retention_pass_purges_sessions(store, parsed):
+    from governance.security.retention_worker import agent_session_retention_pass
+
+    await store.save(TENANT, PERSON, parsed(), now=NOW)
+    assert await agent_session_retention_pass(now=NOW + timedelta(days=91)) == 1

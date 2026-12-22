@@ -319,3 +319,15 @@ async def test_agent_communication_observations_and_their_bodies():
     # A cached translation any erased observation used goes too.
     assert [r["translation_id"] for r in rows("agent_communication_translations", t)] == ["tr2"]
     assert len(rows("agent_communication_observations", w.other_tenant)) == 1
+
+
+async def test_a_persons_imported_agent_sessions_are_erased():
+    w = W()
+    await put("agent_session_records", "s1", {"tenant_id": w.tenant, "person_id": w.user})
+    await put("agent_session_records", "s2", {"tenant_id": w.tenant, "person_id": "someone-else"})
+    await put("agent_session_records", "s3", {"tenant_id": w.other_tenant, "person_id": w.user})
+    receipt = (await planes.erase_agent_session_plane(w.subject()))[planes.AGENT_SESSION_COMPONENT]
+    assert receipt.records_impacted == 1
+    assert [r["id"] for r in rows("agent_session_records", w.tenant)] == ["s2"]
+    assert len(rows("agent_session_records", w.other_tenant)) == 1
+    assert ("agent_sessions", (planes.AGENT_SESSION_COMPONENT,), planes.erase_agent_session_plane) in planes.ENTITY_PLANES

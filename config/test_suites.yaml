@@ -847,8 +847,8 @@ suites:
     profiles: [local, ci, release]
     expected_runtime_seconds: 120
     hard_runtime_budget_seconds: 600
-    paths: ["services/api/tests/agent_correlation"]
-    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "--workers", "4"]
+    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_sessions"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_sessions", "--workers", "4"]
     requires:
       python_packages: []
       services: []
@@ -1292,6 +1292,7 @@ suites:
     runner: [
       "python",
       "scripts/run_pytest_files.py",
+      "tests/unit/test_agent_session_recorder.py",
       "tests/unit/test_aws_deployment_runtime.py",
       "tests/unit/test_aws_operational_fail_closed.py",
       "tests/unit/test_cache_layer.py",

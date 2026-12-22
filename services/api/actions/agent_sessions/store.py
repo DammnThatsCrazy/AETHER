@@ -1,0 +1,177 @@
+"""Imported agent sessions, one row each, in ``agent_session_records``.
+
+A session belongs to the person who imported it. Nobody else can read, replace
+or delete it. A later file of the same session replaces the stored one only when
+it continues it: it starts with exactly the stored events.
+
+Rows are deleted 90 days after the session's last event, whenever they were
+imported. Expired rows are never returned, even before the daily purge runs.
+The ``agent_session_records`` DSR component erases a person's rows.
+"""
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+from typing import Any, Literal, Optional
+
+from actions.agent_sessions.contract import SessionRecord, record_digest, summarize
+from repositories.repos import BaseRepository
+
+TABLE = "agent_session_records"
+MAX_LISTED = 20
+_PAGE = 20              # rows can hold thousands of events, so pages stay small
+_ATTEMPTS = 5
+
+SaveResult = Literal["imported", "replaced", "unchanged", "older_than_stored"]
+
+
+class SessionOwnedByAnother(Exception):
+    """Someone else in this tenant already imported this session."""
+
+
+class RecordConflict(Exception):
+    """The file and the stored record disagree about what happened."""
+
+
+class RecordOnHold(Exception):
+    """A legal hold covers this session, so it cannot be deleted."""
+
+
+class AgentSessionRepository(BaseRepository):
+    def __init__(self) -> None:
+        super().__init__(TABLE)
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _row_id(tenant_id: str, session_ref: str) -> str:
+    return hashlib.sha256(f"{tenant_id}\n{session_ref}".encode()).hexdigest()
+
+
+def _expired(row: dict, now: datetime) -> bool:
+    return str(row.get("expires_at") or "") <= _stamp(now)
+
+
+def _compare(row: dict, record: SessionRecord) -> SaveResult:
+    """What saving ``record`` over ``row`` would do. Neither may contradict the other."""
+    if row["digest"] == record_digest(record):
+        return "unchanged"
+    stored, new = row["record"], record.as_dict()
+    changing = {"events", "gaps", "ended", "last_event_at"}
+    if {k: v for k, v in stored.items() if k not in changing} != {k: v for k, v in new.items() if k not in changing}:
+        raise RecordConflict
+    before, after = stored["events"], new["events"]
+    if after[:len(before)] == before:
+        return "replaced"
+    if before[:len(after)] == after:
+        return "older_than_stored"
+    raise RecordConflict
+
+
+async def _held(tenant_id: str, person_id: str) -> bool:
+    from shared.storage.lifecycle import StorageLifecycle
+
+    return await StorageLifecycle().active_hold(tenant_id, TABLE, person_id) is not None
+
+
+class AgentSessionStore:
+    def __init__(self, repo: Optional[BaseRepository] = None) -> None:
+        self.repo = repo or AgentSessionRepository()
+
+    async def _row(self, tenant_id: str, session_ref: str) -> Optional[dict]:
+        row = await self.repo.find_by_id(_row_id(tenant_id, session_ref))
+        return row if row and row.get("tenant_id") == tenant_id else None
+
+    async def _own_row(self, tenant_id: str, person_id: str, session_ref: str) -> Optional[dict]:
+        row = await self._row(tenant_id, session_ref)
+        return row if row and row.get("person_id") == person_id else None
+
+    async def compare(self, tenant_id: str, person_id: str, record: SessionRecord) -> SaveResult:
+        """What ``save`` would do. Writes nothing."""
+        row = await self._row(tenant_id, record.session_ref)
+        if row is None:
+            return "imported"
+        if row.get("person_id") != person_id:
+            raise SessionOwnedByAnother
+        return _compare(row, record)
+
+    async def save(self, tenant_id: str, person_id: str, record: SessionRecord, *, now: datetime) -> SaveResult:
+        row_id = _row_id(tenant_id, record.session_ref)
+        # Written only if nothing changed since the read; otherwise compare again.
+        for _ in range(_ATTEMPTS):
+            row = await self._row(tenant_id, record.session_ref)
+            if row is not None and row.get("person_id") != person_id:
+                raise SessionOwnedByAnother
+            result = _compare(row, record) if row is not None else "imported"
+            if result in ("unchanged", "older_than_stored"):
+                return result
+            arrival = {"at": _stamp(now), "events": len(record.events)}
+            new = {
+                "tenant_id": tenant_id,
+                "person_id": person_id,
+                "session_ref": record.session_ref,
+                "digest": record_digest(record),
+                "imported_at": row["imported_at"] if row else _stamp(now),
+                "replaced_at": _stamp(now) if row else None,
+                "expires_at": _stamp(record.expires_at),
+                "arrivals": [*(row["arrivals"] if row else []), arrival],
+                "summary": summarize(record),
+                "record": record.as_dict(),
+            }
+            if row is None:
+                written = await self.repo.insert_if_absent(row_id, new, tenant_id)
+            else:
+                new["created_at"] = row.get("created_at")
+                written = await self.repo.replace_if_matches(row_id, new, tenant_id, {"digest": row["digest"]})
+            if written:
+                return result
+        raise RecordConflict
+
+    async def get(self, tenant_id: str, person_id: str, session_ref: str, *, now: datetime) -> Optional[dict]:
+        row = await self._own_row(tenant_id, person_id, session_ref)
+        return None if row is None or _expired(row, now) else row
+
+    async def list_for(self, tenant_id: str, person_id: str, *, now: datetime, limit: int = MAX_LISTED,
+                       cursor: Optional[str] = None) -> dict[str, Any]:
+        """The person's sessions, newest import first, without their events."""
+        limit = max(1, min(limit, MAX_LISTED))
+        before = None
+        if cursor is not None:
+            created_at, _, row_id = cursor.partition("~")
+            before = (created_at, row_id)
+        rows = await self.repo.find_page_desc(
+            {"tenant_id": tenant_id, "person_id": person_id}, before=before, limit=limit + 1)
+        page, more = rows[:limit], len(rows) > limit
+        fields = ("digest", "imported_at", "replaced_at", "expires_at", "summary")
+        return {
+            "sessions": [{field: row.get(field) for field in fields} for row in page if not _expired(row, now)],
+            "next_cursor": f"{page[-1]['created_at']}~{page[-1]['id']}" if more else None,
+        }
+
+    async def delete(self, tenant_id: str, person_id: str, session_ref: str) -> bool:
+        row = await self._own_row(tenant_id, person_id, session_ref)
+        if row is None:
+            return False
+        if await _held(tenant_id, person_id):
+            raise RecordOnHold
+        return await self.repo.delete_for_tenant_where(tenant_id, "id", [row["id"]]) > 0
+
+    async def purge_expired(self, *, now: datetime) -> int:
+        """Delete every expired row that no legal hold covers."""
+        # Read every page first, then delete, so deletions never shift the pages.
+        expired: list[tuple[str, str, str]] = []
+        before = None
+        while True:
+            page = await self.repo.find_page_desc(before=before, limit=_PAGE)
+            expired += [(row["tenant_id"], row["person_id"], row["digest"]) for row in page if _expired(row, now)]
+            if len(page) < _PAGE:
+                break
+            before = (page[-1]["created_at"], page[-1]["id"])
+        purged = 0
+        for tenant_id, person_id, digest in expired:
+            if not await _held(tenant_id, person_id):
+                # By digest: a longer file saved since the read is a new record and stays.
+                purged += await self.repo.delete_for_tenant_where(tenant_id, "digest", [digest])
+        return purged

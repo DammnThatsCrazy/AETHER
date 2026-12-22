@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime, timezone
 from typing import Optional
 
 from shared.logger.logger import get_logger, metrics
@@ -47,6 +48,13 @@ async def support_case_retention_pass() -> int:
     return await SupportCaseRepository().purge_expired()
 
 
+async def agent_session_retention_pass(*, now: Optional[datetime] = None) -> int:
+    """Hard-delete imported agent sessions 90 days after their last event."""
+    from actions.agent_sessions.store import AgentSessionStore
+
+    return await AgentSessionStore().purge_expired(now=now or datetime.now(timezone.utc))
+
+
 async def retention_sweep_loop(interval_hours: int = _INTERVAL_HOURS) -> None:
     """Background task: run retention sweep on a daily schedule."""
     logger.info(f"Retention sweep worker started: interval={interval_hours}h")
@@ -62,6 +70,12 @@ async def retention_sweep_loop(interval_hours: int = _INTERVAL_HOURS) -> None:
             logger.info(f"Support case retention complete: purged={purged_cases}")
         except Exception as e:
             logger.error(f"Support case retention failed: {e}")
+            metrics.increment("retention_sweep_loop_error")
+        try:
+            purged_sessions = await agent_session_retention_pass()
+            logger.info(f"Agent session retention complete: purged={purged_sessions}")
+        except Exception as e:
+            logger.error(f"Agent session retention failed: {e}")
             metrics.increment("retention_sweep_loop_error")
         try:
             lifecycle_report = await storage_lifecycle_retention_pass()

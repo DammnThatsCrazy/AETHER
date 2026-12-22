@@ -458,8 +458,29 @@ What this means for the design:
 - Every event is written as it happens, so a cut-off session still yields a
   partial file.
 
-Not tested: hooks in a full session started from the app, subagents, connected
-(MCP) tools, long sessions, and the other agents.
+### Cloud session test, 22 December 2026
+
+One short cloud session on `development` ran with the real recorder and the
+hooks in `.claude/settings.json`. Its record held 27 events and matched the
+session's own transcript step by step.
+
+| Question | Result |
+| --- | --- |
+| Do the repository's hooks run in a cloud session? | Yes |
+| Did every call appear, with failures and repeats? | Yes, including a repeat the test had not asked for |
+| Were a subagent's calls and a connected (MCP) tool recorded? | Yes, tied to that subagent |
+| Did the agent follow the fork instruction? | Yes, once, when the test asked it to |
+| Did the planted marker reach the record? | No |
+
+Events seen: session start, request, call start, finish and failure, subagent
+start and finish. `PermissionRequest`, `PermissionDenied`, `PostCompact` and
+`SessionEnd` did not occur in it.
+
+`request_received` also appears when a subagent reports back, so it does not
+always mean a person typed something.
+
+Not tested: long sessions, compaction in a real session, whether agents report
+forks unprompted, and the other agents.
 
 ### What success means
 

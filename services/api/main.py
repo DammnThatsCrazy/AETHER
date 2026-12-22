@@ -1446,6 +1446,10 @@ def create_app() -> FastAPI:
     else:
         logger.info("Fraud360: disabled (set AETHER_FRAUD360_ENABLED=true to enable)")
 
+    if settings.agent_session_import.enabled:
+        from actions.agent_sessions.routes import router as agent_sessions_router
+        app.include_router(agent_sessions_router)
+
     # Agentic Observability Layer — observation-only; AETHER never executes.
     agentic_flags = settings.agentic_observability
     if agentic_flags.enabled:

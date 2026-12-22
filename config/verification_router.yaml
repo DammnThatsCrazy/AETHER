@@ -147,12 +147,14 @@ checks:
 domains:
   delivery:
     owner: platform
-    paths: [Makefile, scripts/**, config/**, .github/workflows/**, .env*.example]
+    paths: [Makefile, scripts/**, config/**, .claude/settings.json, .github/workflows/**, .env*.example]
     checks: [toolchain, repository_metadata, delivery_metadata]
     path_checks:
       .github/workflows/**: [workflow_authority]
       config/delivery_workflow_authority.yaml: [workflow_authority]
       scripts/release/check_delivery_workflow_authority.py: [workflow_authority]
+      scripts/agent_sessions/**: [root-unit-operations]
+      .claude/settings.json: [root-unit-operations]
       config/release/feature_flags/**: [toolchain, repository_metadata, delivery_metadata, root-baseline-contracts]
     minimum_lane: fast
   backend:
@@ -165,6 +167,9 @@ domains:
       services/api/tests/unit/**: [backend-unit]
       tests/unit/experience360/**: [experience360-journeys]
       services/api/tests/agent_correlation/**: [agent-correlation-journeys]
+      services/api/tests/agent_sessions/**: [agent-correlation-journeys]
+      services/api/actions/agent_sessions/**: [agent-correlation-journeys]
+      services/api/shared/agent_sessions/**: [agent-correlation-journeys, root-unit-operations]
       services/api/identity/identity/**: [backend-identity]
       services/api/ingestion/ingestion/**: [backend-ingestion]
       services/api/intelligence/semantic_intelligence/**: [backend-semantic]
