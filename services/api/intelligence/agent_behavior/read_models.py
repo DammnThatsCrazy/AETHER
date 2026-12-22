@@ -85,15 +85,30 @@ def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str,
     return ref if at_or_before and at_or_before[-1][2] == "granted" else None
 
 
-def _observed_action(f: AgentFact, approval_ref: Optional[str] = None):
+def _cited_grants(actions: Iterable[AgentFact]) -> dict[Any, set[str]]:
+    """The grants cited by any phase of each correlated action."""
+    cited: dict[Any, set[str]] = {}
+    for f in actions:
+        key = _economic_key(f)
+        if key and f.delegation_id:
+            cited.setdefault(key, set()).add(f.delegation_id)
+    return cited
+
+
+def _observed_action(f: AgentFact, approval_ref: Optional[str] = None,
+                     cited: Optional[dict[Any, set[str]]] = None):
     from actions.delegation.authority_boundary import ObservedAction
 
+    # A later phase often omits the citation; the action's other phases supply it
+    # when they agree on one grant.
+    others = (cited or {}).get(_economic_key(f)) or set()
+    grant_ref = f.delegation_id or (next(iter(others)) if len(others) == 1 else None)
     return ObservedAction(
         event_id=f.event_id, actor_ref=f.agent_ref or "", occurred_at=f.occurred_at,
         action=f.action_type or ("purchase" if f.event_type.startswith("agent_transaction_") else f.event_type),
         resource=f.resource_ref, amount=str(f.amount) if f.amount is not None else None,
         merchant=f.attr("merchant", "merchantId"), protocol=f.attr("protocol"), asset=f.currency,
-        human_approval_ref=approval_ref,
+        human_approval_ref=approval_ref, grant_ref=grant_ref,
     )
 
 
@@ -187,7 +202,8 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
         f.event_type.startswith("agent_transaction_") or f.event_type.startswith("agent_execution_"))]
     approvals = _approval_timeline(facts)
     links = WorkLinks(facts)
-    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links)) for f in actions]
+    cited = _cited_grants(actions)
+    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links), cited) for f in actions]
     checks = [check_action(a, grants, _prior_spends(actions, observed, i)).to_dict() | {"event_id": a.event_id}
               for i, a in enumerate(observed)]
     value = attribute(

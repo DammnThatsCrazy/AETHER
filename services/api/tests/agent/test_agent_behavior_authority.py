@@ -13,6 +13,7 @@ from intelligence.agent_behavior.read_models import agent360_behavior
 from intelligence.agent_behavior.responsibility import (
     CIRCUMSTANTIAL_CAP, ROLES, InfluenceEdge, decompose, infer_influence, observed_influence,
 )
+from intelligence.risk360.agent_behavior_signals import signals_from_authority_checks
 
 T = "tenant-auth"
 GRANT = {
@@ -50,6 +51,67 @@ def test_inside_boundary_explains_that_it_is_not_an_authorization_decision():
 def test_outside_boundary_names_the_violation(kwargs, reason):
     r = check_action(act(**kwargs), [GRANT])
     assert r.status == OUTSIDE and reason in r.reasons
+
+
+def _grant(ref, person="person-1", **scope):
+    return {"delegation_id": ref, "grantor_entity_id": person, "grantee_entity_id": "agent-1",
+            "starts_at": "2026-10-01T00:00:00Z", "scope": scope}
+
+
+def test_a_cited_grant_is_the_only_one_considered():
+    grants = [_grant("g1", max_amount="10"), _grant("g2", "person-2", max_amount="100")]
+    r = check_action(act(amount="25", grant_ref="g1"), grants)
+    assert (r.status, r.grant_id, r.reasons) == (OUTSIDE, "g1", ["max_transaction_exceeded"])
+    assert check_action(act(amount="25"), grants).grant_id == "g2"
+
+
+@pytest.mark.parametrize("grants", [[], [_grant("g2")]])
+def test_citing_a_grant_that_is_not_recorded_is_unknown(grants):
+    r = check_action(act(grant_ref="g9"), grants)
+    assert (r.status, r.grant_id, r.reasons) == (UNKNOWN, None, ["cited_grant_not_found"])
+
+
+@pytest.mark.parametrize("scope, missing, reason", [
+    ({"merchant_allowlist": ["shop-1"]}, "merchant", "merchant_not_reported"),
+    ({"protocol_allowlist": ["uniswap"]}, "protocol", "protocol_not_reported"),
+    ({"asset_allowlist": ["USD"]}, "asset", "asset_not_reported"),
+    ({"resources": ["merchant:*"]}, "resource", "resource_not_reported"),
+    ({"max_amount": "10"}, "amount", "amount_not_reported"),
+    ({"daily_limit": "10"}, "amount", "amount_not_reported"),
+    ({"human_approval_threshold": "10"}, "amount", "amount_not_reported"),
+])
+def test_a_limit_without_its_evidence_is_unknown_not_inside(scope, missing, reason):
+    r = check_action(act(**{missing: None}), [_grant("g1", **scope)])
+    assert (r.status, r.reasons) == (UNKNOWN, [reason])
+    assert signals_from_authority_checks(T, "agent-1", [r.to_dict()]) == []
+    # The same value missing under a grant that does not limit it is no problem.
+    assert check_action(act(**{missing: None}), [_grant("g1")]).status == INSIDE
+
+
+def test_a_grant_open_to_any_resource_needs_no_resource():
+    assert check_action(act(resource=None), [_grant("g1", resources=["*"])]).status == INSIDE
+
+
+def test_a_broken_limit_outranks_missing_evidence_and_names_both():
+    r = check_action(act(amount="25", merchant=None), [_grant("g1", max_amount="10", merchant_allowlist=["shop-1"])])
+    assert r.status == OUTSIDE
+    assert r.reasons == ["max_transaction_exceeded", "merchant_not_reported"]
+
+
+def test_uncited_grants_prefer_inside_then_unknown_then_outside():
+    outside, unknown = _grant("g1", max_amount="1"), _grant("g2", merchant_allowlist=["x"], protocol_allowlist=["y"])
+    missing = act(merchant=None)
+    assert check_action(missing, [outside, unknown]).grant_id == "g2"
+    assert check_action(missing, [outside, unknown, _grant("g3")]).grant_id == "g3"
+
+
+def test_the_agent_page_checks_each_action_against_the_grant_it_cites():
+    grants = [_grant("g1", max_amount="3"), _grant("g2", "person-2", max_amount="100")]
+    facts = _facts(_acts(agent="agent-1", delegationId="g1", actionId="buy-1"),
+                   ("agent_transaction_settled", "agent-1", {"amount": "5", "actionId": "buy-1"}))
+    checks = agent360_behavior(facts, "agent-1", grants=grants)["sections"]["authority"]["data"]
+    # The settled phase does not repeat the citation; it is still the same purchase.
+    assert [(chk["status"], chk["grant_id"]) for chk in checks] == [("outside", "g1")] * 2
 
 
 def test_human_approval_and_daily_limit():
