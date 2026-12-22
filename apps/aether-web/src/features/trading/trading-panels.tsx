@@ -58,6 +58,14 @@ function AgentTradingBody({ view }: { view: AgentTradingView }) {
           {view.summary.inconsistent_reviews} decision(s) approved while a gate failed or was stale.
         </p>
       )}
+      {(view.summary.inconsistent_orders ?? 0) > 0 && (
+        <p className="text-xs text-danger" data-testid="agent-trading-unprotected">
+          {view.summary.inconsistent_orders} order(s) reported as needing protection without a broker-held stop.
+        </p>
+      )}
+      {Object.entries(view.summary.order_protection_by_mode ?? {}).map(([mode, counts]) => (
+        <Counts key={`protection-${mode}`} label={`Order protection (${mode})`} counts={counts} />
+      ))}
       <div className="flex flex-wrap gap-1 text-xs">
         {view.desk_roles.map((role) => <Badge key={`role-${role}`} size="sm">{role}</Badge>)}
         {view.strategies.map((s) => <Badge key={`strategy-${s}`} size="sm" variant="info">{s}</Badge>)}

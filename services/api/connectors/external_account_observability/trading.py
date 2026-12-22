@@ -152,6 +152,9 @@ class Gate(_Strict):
     max_age_ms: Optional[int] = Field(default=None, ge=0)
     reason: Optional[str] = Field(default=None, max_length=512)
     evidence_ref: Optional[str] = Field(default=None, max_length=512)
+    # How ``value`` must relate to ``threshold`` for a pass, when both are
+    # decimals: a concentration limit is ``at_most``, a liquidity floor ``at_least``.
+    comparison: Optional[Literal["at_most", "at_least"]] = None
 
 
 class TradingObservation(_Strict):
@@ -286,6 +289,16 @@ def check_details(obs: TradingObservation) -> None:
         if not isinstance(gates, list) or len(gates) > 64:
             raise ValueError("details.gates must be a list of at most 64 gates")
         d["gates"] = [Gate.model_validate(g).model_dump(mode="json", exclude_none=True) for g in gates]
+        if "checklist" in d:
+            _one_of(d, "checklist", CHECKLISTS)
+        if "sizing" in d:
+            _one_of(d, "sizing", ("full", "reduced", "none"))
+        if "size_fraction" in d:
+            d["size_fraction"] = _decimal(d["size_fraction"], "details.size_fraction", signed=False)
+            if Decimal(d["size_fraction"]) > 1:
+                raise ValueError("details.size_fraction must be between 0 and 1")
+            if d.get("sizing") == "full" and Decimal(d["size_fraction"]) < 1:
+                raise ValueError("details.size_fraction below 1 needs sizing reduced")
     elif k == "follow_up":
         _need(d, "review_observation_id", "outcome")
         _money(d, "price_change_pct")
@@ -312,6 +325,8 @@ def check_details(obs: TradingObservation) -> None:
         _one_of(d, "side", ("buy", "sell"))
         _one_of(d, "status", ("pending", "open", "partially_filled", "filled", "cancelled", "expired", "rejected", "replaced"))
         _money(d, "quantity", "limit_price", "stop_price", signed=False)
+        if "protection_required" in d and not isinstance(d["protection_required"], bool):
+            raise ValueError("details.protection_required must be true or false")
         stop = d.get("stop")
         if stop is not None:
             if not isinstance(stop, dict):
@@ -352,37 +367,107 @@ def check_details(obs: TradingObservation) -> None:
 
 # ── Consistency of reported decisions ──────────────────────────────────────
 
+# The review's seven-gate checklist, by gate name. A report that names the
+# checklist must report every gate; Aether checks the report, it never runs
+# a gate. The holder-concentration threshold is whatever the report states.
+SEVEN_GATES = ("authority", "sell_simulation", "liquidity", "concentration",
+               "creator_history", "final_quote", "freshness")
+CHECKLISTS = ("seven_gate",)
+_HISTORY_GATE = "creator_history"
+
+
+def _gate_breaks_its_threshold(gate: dict[str, Any]) -> bool:
+    comparison = gate.get("comparison")
+    if comparison is None or gate.get("value") is None or gate.get("threshold") is None:
+        return False
+    try:
+        value, threshold = Decimal(str(gate["value"])), Decimal(str(gate["threshold"]))
+    except (InvalidOperation, ValueError):
+        return False
+    return value > threshold if comparison == "at_most" else value < threshold
+
 def review_consistency(obs: TradingObservation) -> dict[str, Any]:
     """Check a review's reported decision against the gate outcomes it reports.
 
     Timeouts, errors, stale, unknown and missing gates cannot pass. A gate whose
-    reported age exceeds its own stated ``max_age_ms`` is stale. An approval
-    that reports any non-passing gate is ``inconsistent``. Aether does not run
-    the gates; this only compares what the report says.
+    reported age exceeds its own stated ``max_age_ms`` is stale, and one that
+    reports a pass with a value on the wrong side of its own threshold (per its
+    ``comparison``) is failing. An approval that reports any non-passing gate
+    is ``inconsistent``. With ``checklist: seven_gate`` every one of the seven
+    gates must be reported; one left out counts as missing. The one exception
+    is a missing or unknown creator history: an approval may proceed on it only
+    with explicit reduced sizing (``sizing: reduced``). Aether does not run the
+    gates; this only compares what the report says.
     """
+    if obs.kind == "order":
+        return order_protection(obs)
     if obs.kind != "review":
         return {"status": "not_applicable"}
+    details = obs.details
     reasons: list[str] = []
-    gates = obs.details.get("gates") or []
-    failing = []
+    gates = list(details.get("gates") or [])
+    checklist = details.get("checklist")
+    missing_gates: list[str] = []
+    if checklist == "seven_gate":
+        named = {g["name"] for g in gates}
+        missing_gates = [name for name in SEVEN_GATES if name not in named]
+        gates += [{"name": name, "outcome": "missing"} for name in missing_gates]
+    decision = details["decision"]
+    approving = decision in ("approved", "passed")
+    reduced = details.get("sizing") == "reduced"
+    failing: list[str] = []
+    waived: list[str] = []
     for gate in gates:
         outcome = gate["outcome"]
         if outcome == "pass" and gate.get("max_age_ms") is not None and gate.get("age_ms") is not None \
                 and gate["age_ms"] > gate["max_age_ms"]:
             outcome = "stale"
             reasons.append(f"gate {gate['name']} reported pass but is older than its limit")
-        if outcome != "pass":
-            failing.append(gate["name"])
-    decision = obs.details["decision"]
-    if decision in ("approved", "passed") and failing:
+        if outcome == "pass" and _gate_breaks_its_threshold(gate):
+            outcome = "fail"
+            reasons.append(f"gate {gate['name']} reported pass beyond its own threshold")
+        if outcome == "pass":
+            continue
+        if gate["name"] == _HISTORY_GATE and outcome in ("missing", "unknown") and reduced:
+            waived.append(gate["name"])  # a missing history, sized down explicitly
+            continue
+        failing.append(gate["name"])
+    if approving and failing:
+        if _HISTORY_GATE in failing and not reduced and all(
+                g["outcome"] in ("missing", "unknown") for g in gates if g["name"] == _HISTORY_GATE):
+            reasons.append("approval with a missing creator history needs explicit reduced sizing")
         reasons.append("approval reported with non-passing gates: " + ", ".join(failing))
-    if decision in ("approved", "passed") and not gates:
+    if approving and not gates:
         reasons.append("approval reported without gate results")
-    return {
+    out: dict[str, Any] = {
         "status": "inconsistent" if reasons else "consistent",
         "reasons": reasons,
         "non_passing_gates": failing,
     }
+    if checklist:
+        out["checklist"] = {"name": checklist, "missing_gates": missing_gates,
+                            "reduced_sizing_for": waived, "sizing": details.get("sizing")}
+    return out
+
+
+_PROTECTED_STATUSES = ("open", "partially_filled", "filled")
+
+
+def order_protection(obs: TradingObservation) -> dict[str, Any]:
+    """What protects a reported order: a broker-held stop (with its order id),
+    an intended stop only, or nothing. Observation only: Aether never places
+    or protects an order. An order report that says protection is required
+    (``details.protection_required``) but has no broker-held stop is
+    ``inconsistent``; otherwise the protection is reported, not judged."""
+    stop = obs.details.get("stop") or {}
+    protection = ("broker_held" if stop.get("kind") == "broker_held"
+                  else "intended_only" if stop.get("kind") == "intended" else "none")
+    reasons: list[str] = []
+    if obs.details.get("protection_required") is True and protection != "broker_held" \
+            and obs.details.get("status") in _PROTECTED_STATUSES:
+        reasons.append(f"protection required but the order has {protection.replace('_', ' ')} protection")
+    return {"status": "inconsistent" if reasons else "consistent", "reasons": reasons,
+            "protection": protection}
 
 
 def observed_instant(value: Any) -> Optional[datetime]:

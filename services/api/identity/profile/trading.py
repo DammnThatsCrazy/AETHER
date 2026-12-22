@@ -138,16 +138,26 @@ async def recent_activity(
 
 
 def summarize_activity(items: list[dict[str, Any]]) -> dict[str, Any]:
-    """Counts by kind and by mode (never summed across modes) and inconsistent reviews."""
+    """Counts by kind and by mode (never summed across modes), inconsistent
+    reviews and orders, and how reported orders were protected, by mode."""
     by_kind: dict[str, int] = {}
     by_mode: dict[str, int] = {}
-    inconsistent = 0
+    inconsistent_reviews = inconsistent_orders = 0
+    protection: dict[str, dict[str, int]] = {}
     for item in items:
         by_kind[item["kind"]] = by_kind.get(item["kind"], 0) + 1
         by_mode[item["mode"]] = by_mode.get(item["mode"], 0) + 1
-        if item["consistency"].get("status") == "inconsistent":
-            inconsistent += 1
-    return {"by_kind": by_kind, "by_mode": by_mode, "inconsistent_reviews": inconsistent}
+        consistency = item["consistency"]
+        if consistency.get("status") == "inconsistent":
+            if item["kind"] == "order":
+                inconsistent_orders += 1
+            else:
+                inconsistent_reviews += 1
+        if item["kind"] == "order" and consistency.get("protection"):
+            per_mode = protection.setdefault(item["mode"], {})
+            per_mode[consistency["protection"]] = per_mode.get(consistency["protection"], 0) + 1
+    return {"by_kind": by_kind, "by_mode": by_mode, "inconsistent_reviews": inconsistent_reviews,
+            "inconsistent_orders": inconsistent_orders, "order_protection_by_mode": protection}
 
 
 async def agent_trading(tenant_id: str, agent_id: str) -> dict[str, Any]:

@@ -169,6 +169,79 @@ def test_review_consistency_flags_approvals_over_failing_or_stale_gates():
     assert review_consistency(vetoed)["status"] == "consistent"
 
 
+def _seven(**outcomes):
+    gates = []
+    for name in ("authority", "sell_simulation", "liquidity", "concentration",
+                 "creator_history", "final_quote", "freshness"):
+        if outcomes.get(name) == "omit":
+            continue
+        gates.append({"name": name, "outcome": outcomes.get(name, "pass")})
+    return gates
+
+
+def _review(details):
+    return TradingObservation.model_validate(base("review", policy_id="seven-gate", policy_version="v3",
+                                                  details=details))
+
+
+def test_seven_gate_checklist_counts_a_gate_left_out_as_missing():
+    result = review_consistency(_review({"decision": "approved", "checklist": "seven_gate",
+                                         "gates": _seven(final_quote="omit")}))
+    assert result["status"] == "inconsistent"
+    assert result["checklist"]["missing_gates"] == ["final_quote"]
+    assert result["non_passing_gates"] == ["final_quote"]
+    complete = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "gates": _seven()}))
+    assert complete["status"] == "consistent" and complete["checklist"]["missing_gates"] == []
+
+
+def test_a_missing_creator_history_passes_only_with_explicit_reduced_sizing():
+    full = review_consistency(_review({"decision": "approved", "checklist": "seven_gate",
+                                       "gates": _seven(creator_history="missing"), "sizing": "full"}))
+    assert full["status"] == "inconsistent"
+    assert "approval with a missing creator history needs explicit reduced sizing" in full["reasons"]
+    reduced = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "sizing": "reduced",
+                                          "size_fraction": "0.25", "gates": _seven(creator_history="missing")}))
+    assert reduced["status"] == "consistent"
+    assert reduced["checklist"]["reduced_sizing_for"] == ["creator_history"]
+    # Reduced sizing waives only a missing history, never a failing or timed-out gate.
+    timeout = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "sizing": "reduced",
+                                          "gates": _seven(creator_history="timeout")}))
+    assert timeout["status"] == "inconsistent" and timeout["non_passing_gates"] == ["creator_history"]
+    with pytest.raises(ValueError, match="size_fraction"):
+        _review({"decision": "approved", "sizing": "full", "size_fraction": "0.5", "gates": _seven()})
+    with pytest.raises(ValueError, match="checklist"):
+        _review({"decision": "approved", "checklist": "eight_gate", "gates": _seven()})
+
+
+def test_a_gate_reported_as_passing_beyond_its_own_threshold_fails():
+    gates = _seven()
+    gates[3] = {"name": "concentration", "outcome": "pass", "value": "0.42", "threshold": "0.30",
+                "comparison": "at_most"}
+    gates[2] = {"name": "liquidity", "outcome": "pass", "value": "50000", "threshold": "25000",
+                "comparison": "at_least"}
+    result = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "gates": gates}))
+    assert result["non_passing_gates"] == ["concentration"]
+    assert "gate concentration reported pass beyond its own threshold" in result["reasons"]
+
+
+def test_orders_report_their_protection_and_a_required_stop_must_be_broker_held():
+    from connectors.external_account_observability.trading import order_protection
+
+    def order(**details):
+        d = {"order_id": "o-1", "status": "open", "side": "buy", "quantity": "10", **details}
+        return TradingObservation.model_validate(base("order", market_family="brokerage", details=d,
+                                                      route=[], instrument={"asset_class": "stock", "symbol": "AAPL"}))
+
+    held = order(stop={"kind": "broker_held", "stop_order_id": "s-1", "stop_price": "180"}, protection_required=True)
+    assert review_consistency(held) == {"status": "consistent", "reasons": [], "protection": "broker_held"}
+    intended = order(stop={"kind": "intended", "stop_price": "180"}, protection_required=True)
+    assert order_protection(intended)["status"] == "inconsistent"
+    assert order_protection(order())["protection"] == "none"
+    assert order_protection(order())["status"] == "consistent"  # reported, not judged
+    with pytest.raises(ValueError, match="protection_required"):
+        order(protection_required="yes")
+
+
 # ── Intake ─────────────────────────────────────────────────────────────────
 
 def test_intake_resolves_route_stores_once_and_projects():

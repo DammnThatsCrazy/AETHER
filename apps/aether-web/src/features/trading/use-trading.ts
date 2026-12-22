@@ -58,7 +58,16 @@ const observation = z.object({
   instrument: instrument.nullable().optional(),
   route: z.array(routeStep),
   details: z.record(z.unknown()).optional(),
-  consistency: z.object({ status: z.string() }).passthrough().nullable().optional(),
+  consistency: z.object({
+    status: z.string(),
+    reasons: z.array(z.string()).optional(),
+    protection: z.string().optional(),
+    checklist: z.object({
+      name: z.string(),
+      missing_gates: z.array(z.string()).optional(),
+      reduced_sizing_for: z.array(z.string()).optional(),
+    }).passthrough().optional(),
+  }).passthrough().nullable().optional(),
 }).passthrough();
 export type TradingObservationRow = z.infer<typeof observation>;
 
@@ -84,6 +93,8 @@ export const agentTradingSchema = z.object({
   platforms: z.array(z.object({ platform_id: z.string(), display_name: z.string(), roles: z.array(z.string()) }).passthrough()),
   summary: z.object({
     by_kind: z.record(z.number()), by_mode: z.record(z.number()), inconsistent_reviews: z.number(),
+    inconsistent_orders: z.number().optional(),
+    order_protection_by_mode: z.record(z.record(z.number())).optional(),
   }).passthrough(),
   suppressed: z.number().optional(),
   truncated: z.boolean().optional(),
