@@ -488,7 +488,9 @@ async def _set_agent_stop(
     if not tenant_id:
         return
     repo = get_agent_runtime_repository()
-    if bool((await repo.get_kill_switch(tenant_id))["enabled"]) != enabled:
+    # Its own record, not what a fleet stop makes it read as: a tenant stopped
+    # during a fleet stop must stay stopped when the fleet is released.
+    if bool((await repo.get_own_kill_switch(tenant_id))["enabled"]) != enabled:
         await repo.set_kill_switch(tenant_id, enabled, actor_id, reason, "")
 
 

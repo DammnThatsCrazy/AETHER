@@ -161,3 +161,14 @@ async def test_a_failed_release_leaves_the_switch_up_to_try_again(monkeypatch):
     assert await containment_service.is_paused("agent_runtime", scope="global")
     assert await _release() is not None
     assert await _stopped(tenant_id()) is False
+
+
+async def test_a_tenant_stop_ordered_during_a_fleet_stop_outlives_it():
+    tenant = tenant_id()
+    switch = {"scope": "tenant", "target": tenant, "control": "agent_runtime"}
+    await containment_service.activate(**FLEET, actor_id="operator-1", reason="incident")
+    await containment_service.activate(**switch, actor_id="operator-1", reason="this one too")
+    await _release()
+    assert await _stopped(tenant) is True
+    await _release(**switch)
+    assert await _stopped(tenant) is False

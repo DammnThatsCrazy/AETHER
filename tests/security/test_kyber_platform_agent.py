@@ -178,6 +178,21 @@ async def test_the_owner_can_cut_the_agent_off_at_once(world: World):
 
 
 @pytest.mark.asyncio
+async def test_a_live_key_stays_listed_however_many_came_after_it(world: World):
+    from governance.kyber.agent.contracts import AgentKey
+    from governance.kyber.agent.service import agent_service
+
+    for n in range(201):
+        key = AgentKey(name=f"old {n}", token_hash=f"h{n}", operator_id="op_x", created_by="op_y",
+                       environment="local", created_at=f"2100-01-01T00:00:00.{n:06d}+00:00",
+                       revoked_at="2100-01-02T00:00:00+00:00")
+        await agent_service._keys.insert(key.key_id, key.model_dump())
+    listed = (await world.call("owner", "GET", "/v1/kyber/agent/keys")).json()["data"]
+    ids = [k["key_id"] for k in listed]
+    assert world.key_id in ids and len(ids) == len(set(ids)) == 201
+
+
+@pytest.mark.asyncio
 async def test_nothing_changes_without_an_approval_on_any_route(world: World):
     """Every mutating route in the app, not a sample of them."""
     seen = set()
@@ -248,7 +263,8 @@ async def test_a_tenant_command_runs_once_the_owner_approves_it(world: World):
 
     jobs = get_jobs_service()
     job = await jobs.enqueue(TENANT, "demo_import", {})
-    claimed = await jobs.repo.claim_next("w1")
+    while (claimed := await jobs.repo.claim_next("w1"))["id"] != job["id"]:
+        pass  # another test's job, when the suite shares one process
     await jobs.repo.finish(claimed["id"], worker_id="w1", status="failed", error="boom")
 
     head = {"X-Kyber-Tenant": TENANT}
