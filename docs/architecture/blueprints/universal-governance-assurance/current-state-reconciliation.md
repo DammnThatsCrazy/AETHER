@@ -101,6 +101,7 @@ controls are enforced or verified in any environment.
 | Validator tests in the `root-unit-security` suite | `tests/unit/test_governance_domains.py`, `config/test_suites.yaml` |
 | Catalog controls tagged with domains | `config/control_catalog.yaml` |
 | Legacy evidence paths corrected; `implemented_without_evidence` reported | `scripts/compliance/readiness.py` |
+| Data-boundary fences: category floors checked against the signal-use matrix; compliance posture limited to honest states | `config/governance_domains.yaml` (`data_boundaries`, `compliance_posture`), [data-boundaries.md](data-boundaries.md) |
 
 ## 6. Next reconciliation steps
 
