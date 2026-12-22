@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -39,6 +40,10 @@ def test_five_companies_sixty_agents_and_two_thousand_tasks():
 def test_every_visit_is_identical():
     assert all(city_events(key) == CITY[key] for key in KEYS)
     assert len({e["messageId"] for e in ALL}) == len(ALL)
+
+
+def test_event_ids_are_uuids_as_the_fact_table_stores_them():
+    assert all(str(UUID(e["messageId"])) == e["messageId"] for e in ALL)
 
 
 def test_the_second_week_starts_no_task_and_only_reopens_work():

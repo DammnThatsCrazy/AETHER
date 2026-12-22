@@ -10,11 +10,13 @@ so that whether a result held can be true or false.
 from __future__ import annotations
 
 import random
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 DATA_ORIGIN = "synthetic_city"
+_EVENTS = uuid.UUID("5d0a6d0e-8c0f-4b5e-9d3b-6f3f0a2b7c11")
 WEEK_ONE = datetime(2026, 3, 2, tzinfo=timezone.utc)        # a Monday
 WEEK_TWO = WEEK_ONE + timedelta(days=7)
 END = WEEK_TWO + timedelta(days=7)
@@ -129,7 +131,7 @@ class _Work:
         self.now = at or self.now + timedelta(seconds=after)
         events = self.writer.events
         events.append({
-            "messageId": f"city-{self.writer.company.key}-{len(events) + 1:05d}", "type": kind,
+            "messageId": str(uuid.uuid5(_EVENTS, f"{self.writer.company.key}:{len(events) + 1}")), "type": kind,
             "tenantId": self.writer.company.tenant_id, "timestamp": self.now.isoformat(),
             "properties": {**self.ids, "dataOrigin": DATA_ORIGIN, **props},
         })

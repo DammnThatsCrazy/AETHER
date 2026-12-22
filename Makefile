@@ -25,7 +25,7 @@
         frontend-data-truth-report \
         demo-seed demo-reset demo-status demo-verify dev-demo \
         clean-install-smoke demo-seed-smoke demo-reset-smoke \
-        lifecycle-seed \
+        lifecycle-seed agent-city-seed agent-city-status agent-city-reset \
         design-partner-demo-up design-partner-demo-seed design-partner-demo-check design-partner-demo-down \
         temporal-integrity temporal-contract-parity mutation-gateway-check exploration-readiness \
         production-status release-gate ops-readiness tenant-row-keys graph-platform-owners agent-findings-recheck derivatives-registry-graph help resolved-feature-flags \
@@ -476,6 +476,18 @@ demo-seed: ## Explicitly seed the versioned backend demo dataset
 	cd "$(BACKEND_DIR)" && AETHER_ENV="$${AETHER_ENV:-local}" DATABASE_URL="$(DEMO_DATABASE_URL)" \
 		REDIS_URL="$${REDIS_URL:-}" \
 		$(PYTHON) -m governance.demo_seed.cli seed --tenant "$(DEMO_TENANT_ID)" --namespace "$(DEMO_SEED_NAMESPACE)"
+
+agent-city-seed: ## Seed the five made-up agent city companies (set AGENT_CITY_PASSWORD)
+	cd "$(BACKEND_DIR)" && AETHER_ENV="$${AETHER_ENV:-local}" DATABASE_URL="$(DEMO_DATABASE_URL)" \
+		$(PYTHON) -m governance.demo_seed.cli seed-city
+
+agent-city-status: ## Show which agent city companies are seeded
+	cd "$(BACKEND_DIR)" && AETHER_ENV="$${AETHER_ENV:-local}" DATABASE_URL="$(DEMO_DATABASE_URL)" \
+		$(PYTHON) -m governance.demo_seed.cli city-status
+
+agent-city-reset: ## Remove the agent city (requires AGENT_CITY_RESET_CONFIRMATION="RESET agent-city")
+	cd "$(BACKEND_DIR)" && AETHER_ENV="$${AETHER_ENV:-local}" DATABASE_URL="$(DEMO_DATABASE_URL)" \
+		$(PYTHON) -m governance.demo_seed.cli reset-city --confirm "$(AGENT_CITY_RESET_CONFIRMATION)"
 
 demo-status: ## Show backend demo seed ledger status
 	cd "$(BACKEND_DIR)" && AETHER_ENV="$${AETHER_ENV:-local}" DATABASE_URL="$(DEMO_DATABASE_URL)" \

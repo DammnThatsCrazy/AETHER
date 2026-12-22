@@ -54,6 +54,11 @@ def _parser() -> argparse.ArgumentParser:
                 help='must exactly equal "RESET <tenant> <namespace>"',
             )
 
+    sub.add_parser("seed-city", help="seed the five made-up agent city companies (password: AGENT_CITY_PASSWORD)")
+    sub.add_parser("city-status", help="show which agent city companies are seeded")
+    city = sub.add_parser("reset-city", help="remove the agent city")
+    city.add_argument("--confirm", required=True, help='must exactly equal "RESET agent-city"')
+
     lifecycle = sub.add_parser(
         "seed-lifecycle",
         help="seed end-user lifecycle E2E scenario tenants (A-F)",
@@ -152,7 +157,23 @@ def _print_lifecycle_table(result: dict[str, Any]) -> None:
                 print(f"    · {warning}")
 
 
+async def _run_city(args: argparse.Namespace) -> dict[str, Any]:
+    from .agent_city_seeder import AgentCitySeeder
+
+    environment = os.getenv("AETHER_ENV")
+    if not environment:
+        raise SystemExit(f"{args.command} requires AETHER_ENV; refusing to guess an environment")
+    seeder = AgentCitySeeder(environment=environment)
+    if args.command == "seed-city":
+        return await seeder.seed(os.getenv("AGENT_CITY_PASSWORD", ""))
+    if args.command == "reset-city":
+        return await seeder.reset(args.confirm)
+    return await seeder.status()
+
+
 async def _run(args: argparse.Namespace) -> dict[str, Any]:
+    if args.command in {"seed-city", "city-status", "reset-city"}:
+        return await _run_city(args)
     if args.command == "seed-lifecycle":
         return await _run_seed_lifecycle(args)
     service = DemoSeedService(environment=os.getenv("AETHER_ENV"))
