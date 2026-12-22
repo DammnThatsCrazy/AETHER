@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 to 4 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 waits for the owner's trust check of 30 decisions**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 to 4 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -390,12 +390,12 @@ At the owner's request the next plans were written together:
 | Plan | Builds | Starts after |
 | --- | --- | --- |
 | [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built and accepted 22 December 2026 |
-| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; waits for the owner's trust check |
+| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; the owner compared 30 decisions and found no wrong claim |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
 
-L2 to L6 have no plan yet. They wait for the trust check, which can change them.
+L2 to L6 have no plan yet. The trust check passed and changed none of them.
 
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
