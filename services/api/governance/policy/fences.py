@@ -22,8 +22,9 @@ with ``fence_unavailable``. Model and contract:
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from governance.policy import signal_use_matrix as matrix
 from governance.security.repositories import _ScopedRepo
@@ -57,6 +58,17 @@ ACTION_USES: dict[str, str] = {
 }
 
 
+# Identity signal types the resolver emits that the matrix names differently.
+SIGNAL_TYPE_ALIASES: dict[str, str] = {
+    "email_ownership_verified": "email_hash",
+    "commerce_customer_id": "commerce",
+}
+
+#: Seconds a tenant's raises are cached in-process. Writes through this resolver
+#: invalidate at once; another process sees a raise within this window.
+OVERRIDE_CACHE_TTL_SECONDS = 5.0
+
+
 class FenceError(ValueError):
     """An override request that would lower or misname a fence."""
 
@@ -78,7 +90,11 @@ def stricter(*fences: Optional[str]) -> str:
 
 
 def signal_row(signal_type: str) -> Optional[dict]:
-    return matrix._index().get(signal_type)
+    return matrix._index().get(SIGNAL_TYPE_ALIASES.get(signal_type, signal_type))
+
+
+def signal_category(signal_type: str) -> Optional[str]:
+    return (signal_row(signal_type) or {}).get("data_category")
 
 
 def category_signals(data_category: str) -> list[dict]:
@@ -129,10 +145,27 @@ def _override_id(tenant_id: str, data_category: str, tenant_surface_id: Optional
 class FenceResolver:
     def __init__(self, repo: Optional[TenantFenceOverrideRepository] = None) -> None:
         self._repo = repo or TenantFenceOverrideRepository()
+        self._cache: dict[str, tuple[float, list[dict]]] = {}
+
+    def clear_cache(self, tenant_id: Optional[str] = None) -> None:
+        if tenant_id is None:
+            self._cache.clear()
+        else:
+            self._cache.pop(tenant_id, None)
 
     # -- overrides ---------------------------------------------------------
     async def list_overrides(self, tenant_id: str) -> list[dict]:
         return await self._repo.list_for_tenant(tenant_id, limit=500)
+
+    async def _raises(self, tenant_id: str) -> list[dict]:
+        """The tenant's raises, read once per TTL. Raises if unreadable."""
+        hit = self._cache.get(tenant_id)
+        now = time.monotonic()
+        if hit and hit[0] > now:
+            return hit[1]
+        rows = await self.list_overrides(tenant_id)
+        self._cache[tenant_id] = (now + OVERRIDE_CACHE_TTL_SECONDS, rows)
+        return rows
 
     async def set_override(
         self,
@@ -165,9 +198,11 @@ class FenceResolver:
             "reason": reason,
             "set_at": now_iso(),
         }
-        return await self._repo.insert(
+        saved = await self._repo.insert(
             _override_id(tenant_id, data_category, tenant_surface_id), record
         )
+        self.clear_cache(tenant_id)
+        return saved
 
     async def clear_override(
         self, *, tenant_id: str, data_category: str, tenant_surface_id: Optional[str] = None,
@@ -178,6 +213,7 @@ class FenceResolver:
         deleted = await self._repo.delete_for_tenant_where(
             tenant_id, "id", [_override_id(tenant_id, data_category, tenant_surface_id)]
         )
+        self.clear_cache(tenant_id)
         return deleted > 0
 
     # -- resolution --------------------------------------------------------
@@ -189,12 +225,11 @@ class FenceResolver:
         floor = category_floor(data_category) or "vault"
         if not tenant_id:
             return floor, floor
-        rows = await self._repo.list_for_tenant(
-            tenant_id, limit=50, extra={"data_category": data_category}
-        )
+        rows = await self._raises(tenant_id)
         raised = [
             r.get("fence") for r in rows
-            if r.get("tenant_surface_id") in (None, tenant_surface_id)
+            if r.get("data_category") == data_category
+            and r.get("tenant_surface_id") in (None, tenant_surface_id)
         ]
         return stricter(floor, *raised), floor
 
@@ -230,6 +265,55 @@ class FenceResolver:
         if use not in FENCE_PERMITS[fence]:
             return FenceDecision(False, fence, floor, use, f"fence_blocked:{fence}:{use}")
         return FenceDecision(True, fence, floor, use)
+
+
+    async def raised_block(
+        self,
+        *,
+        tenant_id: Optional[str],
+        use: str,
+        data_category: Optional[str],
+        tenant_surface_id: Optional[str] = None,
+    ) -> Optional[FenceDecision]:
+        """A denial caused by a TENANT RAISE, or None.
+
+        For runtime paths that keep their own floor rules (the identity
+        resolver, the training gate, Profile360 reads): a category the tenant
+        has not raised is left to that path. Once the tenant raises a category,
+        the raised fence is enforced in full. Fails closed when the tenant's
+        raises cannot be read.
+        """
+        if use not in USES:
+            raise FenceError(f"unknown use {use!r}; expected one of {USES}")
+        if not tenant_id or not data_category or category_floor(data_category) is None:
+            return None
+        try:
+            fence, floor = await self.effective_fence(tenant_id, data_category, tenant_surface_id)
+        except Exception:  # noqa: BLE001 - an unreadable override store fails closed
+            floor = category_floor(data_category) or "vault"
+            return FenceDecision(False, "vault", floor, use, "fence_unavailable")
+        if FENCE_RANK[fence] > FENCE_RANK[floor] and use not in FENCE_PERMITS[fence]:
+            return FenceDecision(False, fence, floor, use, f"fence_blocked:{fence}:{use}")
+        return None
+
+    async def raised_blocks(
+        self,
+        *,
+        tenant_id: Optional[str],
+        use: str,
+        data_categories: Iterable[str],
+        tenant_surface_id: Optional[str] = None,
+    ) -> dict[str, FenceDecision]:
+        """``raised_block`` for several categories; only the denied ones are returned."""
+        out: dict[str, FenceDecision] = {}
+        for cat in sorted({c for c in data_categories if c}):
+            verdict = await self.raised_block(
+                tenant_id=tenant_id, use=use, data_category=cat,
+                tenant_surface_id=tenant_surface_id,
+            )
+            if verdict is not None:
+                out[cat] = verdict
+        return out
 
 
 fence_resolver = FenceResolver()

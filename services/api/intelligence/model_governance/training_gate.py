@@ -10,7 +10,10 @@ may enter a training set. A record is *quarantined* (not admitted) when:
     ``economic_observability`` / ``cross_chain_observability``); or
   - the model declares an explicit ``allowed_training_purposes`` scope and the
     record's purpose is outside it; or
-  - it is an identity-derived label (§3.10) with no trainable source purpose.
+  - it is an identity-derived label (§3.10) with no trainable source purpose; or
+  - (``partition`` only) its data category sits behind a fence the tenant raised
+    to exclude model training (``governance.policy.fences``). A tenant's fence
+    store that cannot be read quarantines the whole batch (``fence_unavailable``).
 
 Quarantine is fail-closed: a record with *no* declared source purpose is never
 admitted. Decisions are persisted as durable provenance evidence.
@@ -26,6 +29,44 @@ from intelligence.model_governance.contracts import (
     TrainingDataGateResult,
 )
 from intelligence.model_governance.repositories import TrainingDataDecisionRepository
+
+
+def record_categories(record: dict) -> set[str]:
+    """Data categories a training record draws on, from its declared provenance."""
+    from governance.policy.fences import purpose_category, signal_category
+
+    cats = {c for c in (record.get("data_categories") or []) if c}
+    if record.get("data_category"):
+        cats.add(record["data_category"])
+    for sig in [record.get("signal_type"), *(record.get("signal_types") or [])]:
+        cat = signal_category(sig) if sig else None
+        if cat:
+            cats.add(cat)
+    for p in record.get("source_purposes") or []:
+        cat = purpose_category(p) if p else None
+        if cat:
+            cats.add(cat)
+    return cats
+
+
+async def _fence_reasons(tenant_id: Optional[str], records: Sequence[dict]) -> dict[str, str]:
+    """category -> denial reason for categories the tenant fenced against training.
+
+    ``{"*": "fence_unavailable"}`` when the tenant's fence raises cannot be read.
+    """
+    if not tenant_id:
+        return {}
+    from governance.policy.fences import fence_resolver
+
+    cats: set[str] = set()
+    for rec in records:
+        cats |= record_categories(rec)
+    blocks = await fence_resolver.raised_blocks(
+        tenant_id=tenant_id, use="model_training", data_categories=cats,
+    )
+    if any(v.reason == "fence_unavailable" for v in blocks.values()):
+        return {"*": "fence_unavailable"}
+    return {cat: v.reason for cat, v in blocks.items() if v.reason}
 
 
 class TrainingDataGate:
@@ -51,6 +92,7 @@ class TrainingDataGate:
         tenant_id: Optional[str] = None,
         granted_training_opt_ins: Iterable[str] = (),
         model_allowed_purposes: Optional[Iterable[str]] = None,
+        fence_reasons: Optional[dict[str, str]] = None,
     ) -> TrainingDataDecision:
         opt_ins = set(granted_training_opt_ins or [])
         source_purposes = [p for p in (record.get("source_purposes") or []) if p]
@@ -102,6 +144,14 @@ class TrainingDataGate:
             if not admissible and "identity_label_unconsented" not in reasons:
                 reasons.append("identity_label_unconsented")
 
+        # Tenant data-boundary fences, resolved by ``partition``: category -> reason.
+        if fence_reasons:
+            if "*" in fence_reasons:
+                reasons.append(fence_reasons["*"])
+            for cat in record_categories(record):
+                if cat in fence_reasons:
+                    reasons.append(f"{fence_reasons[cat]}:{cat}")
+
         admitted = not reasons
         return TrainingDataDecision(
             tenant_id=tenant_id,
@@ -125,6 +175,7 @@ class TrainingDataGate:
         persist: bool = True,
     ) -> TrainingDataGateResult:
         result = TrainingDataGateResult(model_id=model_id, tenant_id=tenant_id)
+        fence_reasons = await _fence_reasons(tenant_id, records)
         for rec in records:
             decision = self.evaluate_record(
                 rec,
@@ -132,6 +183,7 @@ class TrainingDataGate:
                 tenant_id=tenant_id,
                 granted_training_opt_ins=granted_training_opt_ins,
                 model_allowed_purposes=model_allowed_purposes,
+                fence_reasons=fence_reasons,
             )
             if decision.admitted:
                 result.admitted.append(decision)

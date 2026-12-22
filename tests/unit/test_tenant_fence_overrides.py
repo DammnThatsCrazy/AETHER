@@ -32,14 +32,14 @@ from shared.auth.auth import Role, TenantContext  # noqa: E402
 from shared.common.common import BadRequestError, ForbiddenError  # noqa: E402
 
 
-
-
 @pytest.fixture(autouse=True)
 def _reset():
     reset_in_memory_stores()
     audit_mod._TENANT_TAIL.clear()
     audit_mod._TENANT_SEQ.clear()
+    fences.fence_resolver.clear_cache()
     yield
+    fences.fence_resolver.clear_cache()
     reset_in_memory_stores()
 
 
@@ -223,3 +223,115 @@ async def test_route_refuses_lowering_and_requires_permission(monkeypatch):
         await routes.raise_fence("credit", routes.FenceOverrideBody(fence="vault"), viewer)
     # Reading fences needs only read.
     assert (await routes.list_fences(viewer))["count"] > 0
+
+
+# --- raised_block: the gate runtime paths use ------------------------------
+
+async def test_raised_block_ignores_unraised_categories():
+    resolver = FenceResolver()
+    assert await resolver.raised_block(
+        tenant_id="t1", use="identity_link", data_category="wallet") is None
+
+
+async def test_raised_block_denies_only_what_the_raise_forbids():
+    resolver = FenceResolver()
+    await resolver.set_override(tenant_id="t1", data_category="pii_hash",
+                                fence="wrought_iron", actor_id="a")
+    assert await resolver.raised_block(
+        tenant_id="t1", use="identity_link", data_category="pii_hash") is None
+    denied = await resolver.raised_block(
+        tenant_id="t1", use="model_training", data_category="pii_hash")
+    assert denied.reason == "fence_blocked:wrought_iron:model_training"
+
+
+async def test_raise_is_seen_at_once_by_the_same_resolver():
+    resolver = FenceResolver()
+    assert await resolver.raised_block(
+        tenant_id="t1", use="view", data_category="credit") is None  # primes cache
+    await resolver.set_override(tenant_id="t1", data_category="credit",
+                                fence="vault", actor_id="a")
+    denied = await resolver.raised_block(tenant_id="t1", use="view", data_category="credit")
+    assert denied.reason == "fence_blocked:vault:view"
+    await resolver.clear_override(tenant_id="t1", data_category="credit")
+    assert await resolver.raised_block(
+        tenant_id="t1", use="view", data_category="credit") is None
+
+
+# --- training data gate ------------------------------------------------------
+
+async def test_training_gate_quarantines_records_of_a_fenced_category():
+    from intelligence.model_governance.training_gate import TrainingDataGate
+
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="pii_hash", fence="wrought_iron", actor_id="a")
+    records = [
+        {"id": "r-email", "source_purposes": ["analytics"], "signal_type": "email_hash"},
+        {"id": "r-plain", "source_purposes": ["analytics"]},
+    ]
+    result = await TrainingDataGate().partition(
+        records, model_id="m-test", tenant_id="t1", model_allowed_purposes=[], persist=False)
+
+    assert [d.record_ref for d in result.admitted] == ["r-plain"]
+    assert result.quarantined[0].quarantine_reasons == [
+        "fence_blocked:wrought_iron:model_training:pii_hash"]
+
+
+async def test_training_gate_fence_is_per_tenant():
+    from intelligence.model_governance.training_gate import TrainingDataGate
+
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="pii_hash", fence="vault", actor_id="a")
+    records = [{"id": "r-email", "source_purposes": ["analytics"], "signal_type": "email_hash"}]
+    result = await TrainingDataGate().partition(
+        records, model_id="m-test", tenant_id="t2", model_allowed_purposes=[], persist=False)
+    assert len(result.admitted) == 1
+
+
+async def test_training_gate_quarantines_everything_when_fences_unreadable(monkeypatch):
+    from intelligence.model_governance.training_gate import TrainingDataGate
+
+    async def _broken(*_a, **_k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(fences.fence_resolver, "list_overrides", _broken)
+    records = [{"id": "r-email", "source_purposes": ["analytics"], "signal_type": "email_hash"}]
+    result = await TrainingDataGate().partition(
+        records, model_id="m-test", tenant_id="t1", model_allowed_purposes=[], persist=False)
+    assert not result.admitted
+    assert "fence_unavailable" in result.quarantined[0].quarantine_reasons
+
+
+# --- Profile360 sections -----------------------------------------------------
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    async def get_metrics(self, *_a, **_k):
+        return self._rows
+
+
+def _aggregator():
+    from identity.profile.intelligence import IntelligenceAggregator
+
+    row = {"tenant_id": "t1", "materialized_at": "2999-01-01T00:00:00+00:00",
+           "dimensions": {"city": "Lisbon", "classification": "primary"}}
+    return IntelligenceAggregator(location_history_repo=_Rows([row]))
+
+
+async def test_profile_location_section_shown_until_tenant_raises_it():
+    agg = _aggregator()
+    shown = await agg.location_history("e1", "t1")
+    assert shown["items"] and not shown["summary"].get("withheld")
+
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="precise_location", fence="vault", actor_id="a")
+    withheld = await agg.location_history("e1", "t1", "30d", 5)
+    assert withheld["items"] == []
+    assert withheld["kind"] == "location_history"
+    assert withheld["summary"] == {
+        "withheld": True, "denied_reason": "fence_blocked:vault:view",
+        "fence": "vault", "data_category": "precise_location"}
+
+    other = await agg.location_history("e1", "t2")
+    assert not other["summary"].get("withheld")

@@ -1356,6 +1356,7 @@ suites:
     runner: [
       "python",
       "scripts/run_pytest_files.py",
+      "tests/unit/test_agent_choice_trust_check.py",
       "tests/unit/test_agent_session_recorder.py",
       "tests/unit/test_aws_deployment_runtime.py",
       "tests/unit/test_aws_operational_fail_closed.py",

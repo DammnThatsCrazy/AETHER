@@ -87,3 +87,25 @@ def _restore_config_settings_module():
         delattr(module, name)
     for name, value in original.items():
         setattr(module, name, value)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tenant_fence_resolver():
+    """Give the shared tenant fence resolver a fresh store for each test.
+
+    ``governance.policy.fences.fence_resolver`` is a process singleton. Its
+    repository keeps the first database pool it sees and the resolver caches
+    each tenant's fence raises. A test that patches ``repositories.repos.get_pool``
+    with a fake pool would otherwise leak that pool, or a raise, into later tests.
+    """
+    module = sys.modules.get("governance.policy.fences")
+    if module is None:
+        yield
+        return
+    resolver = module.fence_resolver
+    original_repo = resolver._repo
+    resolver._repo = module.TenantFenceOverrideRepository()
+    resolver.clear_cache()
+    yield
+    resolver._repo = original_repo
+    resolver.clear_cache()

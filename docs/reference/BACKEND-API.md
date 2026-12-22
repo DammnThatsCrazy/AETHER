@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:243d65e9cd543c40df1042bcaaf76d67ad97b318c04133d38adae7121b34472e"
+  "services/api/governance/": "sha256:0a906853d36db0132e01a811e30ccfded987675ad4f2f0e0933c3d0175c9d0f1"
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
-  "services/api/identity/": "sha256:7bce69e7555b2c52acb1375f20fd09753f7e07147224c7b0bca6845212e9f38c"
+  "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:ada07e5d6e4d04627bbc62709ce475a165acff11fa825559859c4565ae88e127"
+  "services/api/intelligence/": "sha256:5da244d96ccfd4ed21b2f42eef7a538577fcd50864d0da8de80309e2fadc0931"
   "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -944,6 +944,13 @@ fence looser than the floor. Every attempt, allowed or refused, writes a
 tenant's raise. The category returns to its floor, never below. Writes a
 `data_boundary.fence_clear` audit-ledger event. **Response 200**:
 `{ "cleared": <bool>, "floor": <fence> }`.
+
+**Where fences are enforced.** Consent policy decisions that name a fenced use.
+Identity resolution: identifiers in a category raised against `identity_link`
+are never linked. Profile360 sections: withheld with `summary.withheld`. The
+model-training data gate: records in a raised category are quarantined. A
+raise takes effect at once in the API process that set it, and in other
+processes within 5 seconds.
 
 ---
 
