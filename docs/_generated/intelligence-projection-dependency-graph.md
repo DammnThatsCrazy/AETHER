@@ -26,6 +26,7 @@ flowchart LR
   campaign360 -.-> episode360
   campaign360 -.-> outcome360
   campaign360 -.-> population360
+  choice360 --> contract_spine
   cluster360 --> computation_substrate
   cluster360 --> exploration_fabric
   cluster360 -.-> population360

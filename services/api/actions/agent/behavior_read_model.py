@@ -283,6 +283,36 @@ async def resolve_runtime_ref(tenant_id: str, agent_id: str) -> tuple[Optional[s
     return runtime_ref, "tenant_admin_explicit_binding", deployments
 
 
+async def load_decision_detail(
+    tenant_id: str, agent_ref: str, decision_id: str, *,
+    run_id: Optional[str] = None, deployment_id: Optional[str] = None,
+) -> tuple[Optional[dict[str, Any]], bool]:
+    """``(decision detail, source truncated)`` for one decision of a tracked agent.
+
+    None only when every fact was read and none belongs to the decision. When an
+    unread part may hold it, or the runtime binding cannot settle which agent is
+    meant, the detail says ``unknown`` and why."""
+    from actions.agent.agent360_provider import REASON_BEHAVIOR_TRUNCATED
+    from intelligence.agent_behavior.read_models import decision_detail
+
+    def unknown(reason: str) -> dict[str, Any]:
+        return {"state": "unknown", "reason": reason, "decision_id": decision_id, "envelope": None}
+
+    # The id the behavior read was asked with works here too.
+    runtime_ref, basis, bound_deployments = await resolve_runtime_ref(tenant_id, agent_ref)
+    if runtime_ref is None:
+        return unknown(basis), False
+    facts, truncated = await load_behavior_facts(tenant_id, runtime_ref)
+    facts = within_deployments(facts, runtime_ref, bound_deployments)
+    # A historical decision is judged against the grant that applied at the time.
+    grants = await load_grant_history(tenant_id, runtime_ref, agent_ref if bound_deployments else None)
+    detail = decision_detail(facts, decision_id, grants=grants, agent_ref=runtime_ref,
+                             run_id=run_id, deployment_id=deployment_id)
+    if detail is None and truncated:
+        detail = unknown(REASON_BEHAVIOR_TRUNCATED)
+    return detail, truncated
+
+
 async def agent_continuity_reviews(tenant_id: str, agent_ref: str) -> list[dict[str, Any]]:
     """Open and reviewer-decided continuity items touching this agent's source identities."""
     from identity.identity.pending_review import PendingIdentityReviewRepository

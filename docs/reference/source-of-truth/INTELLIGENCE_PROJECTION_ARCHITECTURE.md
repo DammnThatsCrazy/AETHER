@@ -46,17 +46,17 @@ architecture validator hard-fails on anything else.
 
 ## 2. The tetris inventory — what exists today
 
-The technical projection registry currently has **24 projections**: 9 are
-marked `implemented` and 15 are `in_flight`. These are projection-plane
+The technical projection registry currently has **25 projections**: 9 are
+marked `implemented` and 16 are `in_flight`. These are projection-plane
 convergence states, not claims that all product 360 requirements are complete.
 The registry is the authoritative technical inventory and maps each projection
 to its routes, surfaces, services, dependencies, and declared pending
 authorities.
 
 The product 360 contract is a separate catalog in the same registry. It has
-**18 product surfaces** with subject kinds, required and optional domain slots,
+**19 product surfaces** with subject kinds, required and optional domain slots,
 canonical authority references, candidate projection/section bindings,
-policy, freshness, evidence, and lens requirements. As of 2026-10-23, all 18
+policy, freshness, evidence, and lens requirements. As of 2026-12-22, all 19
 are marked `source_aligned`, confirming that the product contract has been
 reconciled with the original full blueprint. This is a catalog-level source
 alignment state; it does not attest that every required slot has a complete
@@ -74,7 +74,7 @@ provider convergence across required slots.
 
 ### Surface capability catalog (21 entries) — `packages/shared/contracts/surface-capability-registry.json`
 
-This exploration/query capability catalog is distinct from the 18 product
+This exploration/query capability catalog is distinct from the 19 product
 360 surfaces: `graph`, `profile360`, `campaign360`, `cluster360`, `geo`,
 `journeys`, `timeline`, `product_intelligence`, `temporal_observatory`,
 `comparison_workbench`, `outcome360`, `economic360`, `connection360`,
@@ -123,7 +123,7 @@ other fifteen remain `in_flight`, including `agent360`, `execution360`, and
 One unformalized spine (`journey_continuity`) remains a declared pending
 authority for `episode360`. `reconciled_control_plane` is now an `in_flight`
 spine with a real registry row, so `connection360`'s hard dependency resolves
-directly and its earlier pending-authority declaration was removed. The 18 product-surface contract rows are
+directly and its earlier pending-authority declaration was removed. The 19 product-surface contract rows are
 source-aligned and still have unbound required subject/slot combinations.
 These are the current follow-up pieces; they are not considered closed by the
 catalog or generic frame route. Earlier vertical slices such as
@@ -156,8 +156,8 @@ binding alone.
 
 The **Intelligence Projection Registry**
 (`packages/shared/contracts/intelligence-projection-registry.json`) is the
-single canonical registry for the 24 technical projections and the separate
-18-surface product catalog. `schemaVersion` /
+single canonical registry for the 25 technical projections and the separate
+19-surface product catalog. `schemaVersion` /
 `contractVersion` are present; vocab arrays (`projectionKinds`,
 `implementationStates`, `graphMutationPolicies`, `sectionStates`,
 `temporalModes`, `migrationModes`, `subjectKinds`) are non-empty unique

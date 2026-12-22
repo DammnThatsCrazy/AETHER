@@ -84,10 +84,10 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:ec7eb704308fd0f47abeaa8ea41358bd1672c47c4247a4bdc9aa235d0ac1f154"
+  "packages/shared/": "sha256:bb4aae2a9f93bc0f7bb5bc79c8acf2163aecb74d741b4b5b9ecbbc97ed36919c"
   "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
-  "services/api/actions/agent/deployment_routes.py": "sha256:e04a572b847f6e1a6722cb0dc95c67a65c5515133f0622718aefb516fbcb753e"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -101,7 +101,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:02b91c45909437ba74236eb54f3f4535c8787b5511ee8cd29bc2942454279e7f"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
@@ -114,11 +114,11 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:24c02343b0716e3b9fb90945456380c2f39207d5201b4c8177ded9d541d1265c"
-  "services/api/middleware/middleware.py": "sha256:3c03c538df57cad05d1c5cf3297115fecfef250b776a6252be5abdf7c5349e10"
+  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
+  "services/api/middleware/middleware.py": "sha256:36e3c56d407ba460eefc9f090fc9d6008b7bff8367ae09e6641bf59fb48143cc"
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
@@ -720,7 +720,7 @@ Both features sit behind `FEATURE_TENANT_SURFACES` and
 
 A **360** is an intelligence projection over canonical Aether truth — it is
 never a competing system of record. The intelligence projection plane owns the
-single canonical registry (24 technical projections, nine of which — `outcome360`,
+single canonical registry (25 technical projections, nine of which — `outcome360`,
 `economic360`, `infrastructure360`, `communication360`, `risk360`, `fraud360`,
 the context-360 time leaf `temporal360`, the context-360 WHO/SET leaf
 `population360` and the context-360 WHERE leaf `geographic360` — are now
@@ -802,9 +802,9 @@ providers are registered at boot — `main.py`'s lifespan calls
 projection surface answers live instead of degrading to `provider_unavailable`
 (a provider is not live until registered at this mount; the enforcement note is
 in the source-of-truth). All 24 providers register, with 9 classified as
-`implemented` and 15 as `in_flight`; registration does not promote status. The
+`implemented` and 16 as `in_flight`; registration does not promote status. The
 tenant-scoped `POST /v1/experience360/frames` route composes the separate
-18-surface product catalog, and `GET /v1/experience360/catalog` reports catalog
+19-surface product catalog, and `GET /v1/experience360/catalog` reports catalog
 and provider-registration state. Policy runs before reads, and missing or
 unsupported slot paths remain unknown/degraded. A frame request may carry
 `validAt` (world time) beside `asOf` / `timeRange` (knowledge time); the runtime
@@ -812,10 +812,10 @@ passes it to every projection request, and Temporal 360 reconstructs the
 subject as it held in the world at that instant. The product catalog is
 crosswalked to the checked-in
 [`AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md`](../reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md),
-which defines the exact 18 backend product surfaces; the supplemental
+which defines the exact 19 backend product surfaces; the supplemental
 architectural blueprint informs shared projection and lens design but does not
 change that catalog's scope. Each catalog entry records its source section,
-required slots, subjects, lenses, owner, and purpose. All 18 entries are now
+required slots, subjects, lenses, owner, and purpose. All 19 entries are now
 marked `source_aligned` for contract metadata and slot IDs. This is contract
 alignment only: it does not prove a complete provider path, evidence coverage,
 policy behavior, freshness, API reachability, or surface-level verification.
@@ -1062,7 +1062,12 @@ apart from the shared event store: one row per session, holding a content-free
 record written on the machine that ran it. The person who imported a session is
 the only one who can read or delete it, and it is deleted 90 days after its last
 event. `intelligence/agent_choice` reads a stored session as one ordered run for
-the `flight_recorder` lens; it writes nothing.
+the `flight_recorder` lens, and explains one decision for Choice 360
+(`choice360`, development only): seven separate facts, who asked, and what is
+not known. A tracked agent's decision comes from the behavior engine and needs
+`agent:manage`; a decision in an imported session is read only by the person who
+imported it, never by a frame or a connected agent. A person the caller may not
+read is withheld before anything is counted. It writes nothing.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with
@@ -1212,7 +1217,7 @@ drove an action. Agent360 converts one complete, continuous two-edge stored
 delegation path into typed edges only when both records and all party identities
 have exact evidence. This describes current observed records; it does not infer
 transitive authority or effective authorization. All these additions are
-partial slot paths and leave the 18-surface buildout incomplete.
+partial slot paths and leave the 19-surface buildout incomplete.
 
 The latest provider slice adds three evidence-bounded paths. Agent360's
 `risk_summary` no longer reads raw `obs_agent_risk_signals`; its canonical
@@ -1396,7 +1401,7 @@ run-linked AgentExecution `triggered_by_event_id` values when the event
 authority reports an available read. Rows returned alongside an unavailable
 or unread source are suppressed. The stored reference does not prove that an
 event caused the workflow run or establish complete trigger coverage. Both are
-partial projection paths; the 18-surface contract remains incomplete.
+partial projection paths; the 19-surface contract remains incomplete.
 
 The latest provider wave binds Identity360 `namespace_map` to an exact
 `source_system_id` lookup in the already loaded provider runtime registry,
@@ -1482,7 +1487,7 @@ provider identities only through exact tenant/provider/account mappings, and
 preserves source evidence and explicit coverage. A provider conversation ID is
 still not canonical Conversation membership, and a provider delegation
 reference is not canonical authority. These paths remain partial and do not
-complete the 18 surfaces.
+complete the 19 surfaces.
 
 The Silver communication writer now atomically records exact provider-thread
 observations alongside qualifying message facts. Communication360 composes only

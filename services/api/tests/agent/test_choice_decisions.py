@@ -1,0 +1,133 @@
+"""A tracked agent's decision in the same shape as a session's. The envelope decides; the reader only maps."""
+from __future__ import annotations
+
+import pytest
+
+from intelligence.agent_behavior.read_models import decision_detail
+from intelligence.agent_choice.decisions import session_decision, tracked_decision
+from intelligence.agent_choice.runs import read_run
+
+from ..agent_sessions.test_runs import end, row, start
+from .test_behavior_attribution import BOT, SAM_GRANT, fact, pats_work, sams_work
+
+
+def considered(event_id, minute, seller):
+    return fact(event_id, "agent_candidate_considered", minute, decision_ref="d-2", candidate_ref=seller)
+
+
+def policy(event_id, minute, verdict, seller=None):
+    target = {"candidate_ref": seller} if seller else {}
+    return fact(event_id, "agent_policy_evaluated", minute, decision_ref="d-2", policy_id="p", policy_decision=verdict, **target)
+
+
+def chosen(minute=8, **extra):
+    return fact("pick", "agent_action_selected", minute, decision_ref="d-2", candidate_ref="a",
+                principal_id="sam", **extra)
+
+
+def explain(facts, decision="d-2", **kwargs):
+    return tracked_decision(decision_detail(facts, decision, agent_ref=BOT, **kwargs), show_people=True)
+
+
+def option(decision, name):
+    return next(item for item in decision["options"] if item["name"] == name)
+
+
+def test_both_readers_return_the_same_fields():
+    run = read_run(row(start(1), end(1, "tool_failed"), start(2, "Read"), end(2, tool="Read")))
+    session = session_decision(run, run["decisions"][0]["decision_ref"])
+    tracked = explain([considered("c-a", 1, "a"), chosen()])
+    assert set(tracked) == set(session)
+    assert set(tracked["facts"]) == set(session["facts"])
+    assert set(tracked["result"]) == set(session["result"])
+    assert (tracked["source"], tracked["decision_ref"]) == ("tracked_agent", "d-2")
+
+
+def test_a_reused_decision_id_lists_the_runs_and_explains_none():
+    decision = explain(sams_work() + pats_work(), "d-1")
+    assert set(decision) == {"decision_ref", "source", "state", "reason", "candidates"}
+    assert decision["state"] == "ambiguous"
+    assert {item["run_id"] for item in decision["candidates"]} == {"run-sam", "run-pat"}
+
+
+def test_a_cut_short_read_is_unknown_and_explains_nothing():
+    detail = {"state": "unknown", "reason": "agent_behavior_source_truncated", "decision_id": "d-9", "envelope": None}
+    assert tracked_decision(detail, show_people=True) == {"decision_ref": "d-9", "source": "tracked_agent", "state": "unknown",
+                                        "reason": "agent_behavior_source_truncated", "candidates": []}
+
+
+def test_an_option_the_policy_blocked_is_available_and_not_permitted():
+    decision = explain([considered("c-a", 1, "a"), considered("c-b", 2, "b"), policy("no-b", 3, "deny", "b"), chosen()])
+    assert decision["facts"]["available"]["options"] == ["a", "b"]
+    assert decision["facts"]["permitted"] == {"state": "partial", "options": [], "evidence": ["no-b"]}
+    assert option(decision, "b")["result"] == "not_permitted"
+
+
+def test_a_check_on_one_option_says_nothing_about_another():
+    both = [considered("c-a", 1, "a"), considered("c-b", 2, "b")]
+    assert explain([*both, policy("ok-a", 3, "allow", "a"), chosen()])["facts"]["permitted"]["options"] == ["a"]
+    assert explain([*both, policy("ok-a", 3, "allow", "a"), chosen()])["free_choice"] == "not_shown"
+    assert explain([*both, policy("ok", 3, "allow"), chosen()])["facts"]["permitted"]["options"] == ["a", "b"]
+
+
+def test_one_eligible_option_is_not_called_a_free_choice():
+    blocked = [considered("c-a", 1, "a"), considered("c-b", 2, "b"), policy("no-b", 3, "deny", "b"), chosen()]
+    assert explain(blocked)["free_choice"] == "not_shown"
+    free = [considered("c-a", 1, "a"), considered("c-b", 2, "b"), policy("ok-a", 3, "allow", "a"),
+            policy("ok-b", 4, "allow", "b"), chosen()]
+    assert explain(free)["free_choice"] == "possible"
+
+
+def test_a_session_never_shows_a_free_choice():
+    run = read_run(row(start(1), end(1, "tool_failed"), start(2, "Read")))
+    assert session_decision(run, run["decisions"][0]["decision_ref"])["free_choice"] == "not_shown"
+
+
+def test_another_persons_task_leaves_the_decision_unchanged():
+    alone = explain(sams_work(), "d-1", grants=[SAM_GRANT], run_id="run-sam")
+    assert explain(sams_work() + pats_work(), "d-1", grants=[SAM_GRANT], run_id="run-sam") == alone
+    assert alone["asked_by"][0] == {"kind": "person", "ref": "sam", "state": "known"}
+
+
+def test_unknown_eligibility_stays_unknown():
+    decision = explain([considered("c-a", 1, "a"), considered("c-b", 2, "b"), chosen()])
+    assert decision["facts"]["permitted"] == {"state": "unknown", "options": [], "evidence": []}
+    assert decision["free_choice"] == "not_shown"
+
+
+def test_a_decision_with_no_person_on_it_says_unknown():
+    decision = explain([considered("c-a", 1, "a")])
+    assert decision["asked_by"] == [{"kind": "person", "ref": None, "state": "unknown"},
+                                    {"kind": "agent", "ref": BOT, "state": "known"}]
+
+
+def test_a_recommendation_is_claimed_and_kept_apart_from_the_selection():
+    decision = explain([considered("c-a", 1, "a"), chosen(attributes={"recommendedBy": "advisor"})])
+    assert decision["facts"]["recommended"] == {"state": "claimed", "options": ["a"], "evidence": ["pick"]}
+    assert explain([considered("c-a", 1, "a"), chosen()])["facts"]["recommended"]["state"] == "not_recorded"
+
+
+def test_selecting_is_not_attempting_and_attempting_is_not_fulfilling():
+    picked = explain([considered("c-a", 1, "a"), chosen()])["facts"]
+    assert (picked["selected"]["state"], picked["attempted"]["state"], picked["fulfilled"]["state"]) == (
+        "observed", "unknown", "unknown")
+    ran = explain([considered("c-a", 1, "a"), chosen(),
+                   fact("x", "agent_execution_succeeded", 9, decision_ref="d-2", status="succeeded")])
+    assert ran["facts"]["attempted"] == {"state": "observed", "options": ["a"], "evidence": ["x"]}
+    assert ran["facts"]["fulfilled"]["state"] == "unknown"
+    assert ran["result"] == {"state": "succeeded", "tests": [], "pull_request": None, "held": "not_recorded"}
+
+
+@pytest.mark.parametrize("event, status, result", [
+    ("agent_execution_failed", "failed", "failed"), (None, None, "unknown")])
+def test_the_result_is_the_envelopes_outcome(event, status, result):
+    ending = [fact("x", event, 9, decision_ref="d-2", status=status)] if event else []
+    assert explain([considered("c-a", 1, "a"), chosen(), *ending])["result"]["state"] == result
+
+
+def test_a_rejected_option_was_passed_over_not_blocked():
+    rejected = fact("r-b", "agent_candidate_rejected", 3, decision_ref="d-2", candidate_ref="b",
+                    attributes={"reason": "too_slow"})
+    decision = explain([considered("c-a", 1, "a"), considered("c-b", 2, "b"), rejected, chosen()])
+    assert option(decision, "b") == {"name": "b", "known": "observed", "result": "passed_over",
+                                            "evidence": ["c-b", "r-b"]}

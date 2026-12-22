@@ -63,6 +63,7 @@ _EXPECTED_IDS = frozenset(
         "memory360",
         "commerce360",
         "workflow360",
+        "choice360",
     }
 )
 
@@ -174,9 +175,9 @@ def _entry(pid: str, **overrides: object) -> dict:
     return base
 
 
-def test_registry_has_24_projections() -> None:
+def test_registry_has_25_projections() -> None:
     projections = _projections()
-    assert len(projections) == 24
+    assert len(projections) == 25
     assert {p["id"] for p in projections} == _EXPECTED_IDS
 
 
