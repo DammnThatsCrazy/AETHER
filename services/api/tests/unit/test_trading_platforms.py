@@ -156,6 +156,11 @@ def test_query_limit_counts_ordinary_queries():
     (_result([_pool_row()], total=5), "result_partial"),
     (_result([{**_pool_row(), "wallet_address": "abc"}]), "result_contains_personal_or_trade_data"),
     ({"state": "QUERY_STATE_COMPLETED", "result": {"rows": "nope"}}, "result_malformed"),
+    # Wrong-typed columns refuse the result instead of escaping as TypeError.
+    (_result([_pool_row(aliases=1)]), "row_invalid:aliases_invalid"),
+    (_result([_pool_row(hostnames=True)]), "row_invalid:hostnames_invalid"),
+    (_result([_pool_row(aliases={"ray": 1})]), "row_invalid:aliases_invalid"),
+    (_result([_pool_row(label={"name": "Raydium"})]), "row_invalid:label_required"),
 ])
 def test_only_complete_valid_results_replace_the_snapshot(bad, reason):
     from connectors.dune_feeder import platform_labels as pl
@@ -558,3 +563,42 @@ def test_revoking_labels_through_the_api_also_stops_the_hourly_refresh(monkeypat
 
     out, feed = _run(scenario())
     assert out["grant"]["state"] == "revoked" and feed["schedule_active"] is False
+
+
+def test_a_wrong_typed_registry_row_is_a_label_error_not_a_crash():
+    from connectors.dune_feeder import platform_labels as pl
+    from graph.web3.trading_platforms import LabelError
+
+    for row in ({"platform_id": "acme", "display_name": "Acme", "category": "dex", "aliases": 7},
+                {"platform_id": "acme", "display_name": "Acme", "category": "dex", "hostnames": 1.5}):
+        with pytest.raises(LabelError):
+            _run(pl.upsert_registry_rows("t-a", [row], "user-1"))
+
+
+def test_a_malformed_dune_row_does_not_abort_the_refresh_run(monkeypatch):
+    # One query's bad column must not stop the other queries or the recorded
+    # run; otherwise the feed stays due and is pulled again on every tick.
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def fetch(query_id, key):
+        return _result([_pool_row(aliases=1)]) if query_id == "1" else _result([_pool_row("orca")])
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["1", "2"], authorize_private_labels=True, hourly=True)
+        run = await pl.refresh("tenant_dune", "t-a", fetch=fetch, api_key="tenant-key")
+        return run, await pl.get_feed("tenant_dune", "t-a")
+
+    run, feed = _run(scenario())
+    assert [q["status"] for q in run["queries"]] == ["refused", "published"]
+    assert feed["last_run"]["run_id"] == run["run_id"]
+
+
+@pytest.mark.parametrize("chain", [{"id": 1}, ["ethereum"], True, "x" * 65])
+def test_a_chain_must_be_a_short_name_or_number(chain):
+    from graph.web3.trading_platforms import LabelError, label_from_row, normalize_chain
+
+    with pytest.raises(LabelError):
+        normalize_chain(chain)
+    with pytest.raises(LabelError):
+        label_from_row(_pool_row(blockchain=chain), "tenant_registry")
+    assert normalize_chain(1) == normalize_chain("ethereum")

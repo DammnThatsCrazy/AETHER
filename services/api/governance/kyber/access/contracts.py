@@ -146,6 +146,11 @@ class WorkforcePrincipal(BaseModel):
     def is_active(self) -> bool:
         return self.employment_status == "active" and self.kyber_enabled
 
+    @property
+    def is_agent(self) -> bool:
+        """True for the platform agent, which is not a person."""
+        return self.metadata.get("kind") == "agent"
+
 
 class WorkforceInvitation(BaseModel):
     """A single-use invitation. The raw token is returned once and never stored."""

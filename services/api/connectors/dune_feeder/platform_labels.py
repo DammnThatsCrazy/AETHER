@@ -37,6 +37,7 @@ from graph.web3.trading_platforms import (
 )
 from repositories.repos import BaseRepository
 from shared.logger.logger import get_logger
+from shared.temporal.instant import assume_utc
 
 logger = get_logger("aether.dune_feeder.platform_labels")
 
@@ -583,7 +584,7 @@ def _is_due(feed: dict[str, Any], now: datetime) -> bool:
     except ValueError:
         return True
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = assume_utc(when)
     return (now - when).total_seconds() >= REFRESH_INTERVAL_SECONDS
 
 

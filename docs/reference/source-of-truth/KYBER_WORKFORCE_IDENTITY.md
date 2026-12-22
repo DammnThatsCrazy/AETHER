@@ -232,7 +232,8 @@ lands in it as `founder_operator`, then invites everyone else.
 Kyber does not own employment; Google Workspace does. `DirectorySyncService`
 reconciles principals against the Admin SDK: a suspended or archived Workspace
 user is suspended in Kyber, and an absent one is put through the full
-offboarding funnel.
+offboarding funnel. The platform agent is skipped: it is not a person and has no
+Workspace account. Its key stops when the owner who connected it does.
 
 **The limitation, stated plainly:** the Admin SDK integration is *optional*.
 It is active only when `KYBER_DIRECTORY_SYNC_ENABLED` is on **and**

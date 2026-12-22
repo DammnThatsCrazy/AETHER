@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:d9675e7a1cba222ce0982ef74c8e5c4297cb4e60f423ebf52259343df06217d0"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:7ad3328f8106299815f3a5b928f7696bea5e886082321d54cefd35522b129fd7"
+  "apps/kyber-web/": "sha256:7eaef4668f6ad719bc972f71114f9c19bf9d2cb389fc2939abd61d01dfcdd4cf"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -152,7 +152,8 @@ read failure is named in the table rather than shown as no checkpoints.
 
 Kyber's Platform agent page (`/platform-agent`) renders `GET /v1/kyber/agent/actions`
 and `/keys` as returned. The agent's own words are labelled as its words, and an
-unknown outcome is shown as unknown, never as done.
+unknown or unconfirmed outcome is shown as that, never as done. What waits for the owner is its
+own read (`?status=pending`), so a long history cannot hide it, and a full page says so.
 
 Settings → AI Agents reads no tenant data. Its harness list, earned status and
 config shapes are the generated agent catalog, built from the live MCP server.
