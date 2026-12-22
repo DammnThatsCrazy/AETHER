@@ -2109,9 +2109,18 @@ async def erase_agent_communication_plane(subject: ErasureSubject) -> dict[str, 
 
 
 async def erase_agent_session_plane(subject: ErasureSubject) -> dict[str, Receipt]:
-    """Agent sessions the subject imported."""
-    from governance.consent.domain_erasure import AGENT_SESSION_SPECS
+    """Agent sessions the subject imported.
 
+    The hashed ID of each stays in ``agent_session_erasures``, with no person or
+    content, so the same file cannot bring the session back. It is written first:
+    an import that overlaps the erasure then meets the block.
+    """
+    from actions.agent_sessions.store import AgentSessionStore
+    from governance.consent.domain_erasure import AGENT_SESSION_SPECS, held_by, tables_of
+
+    if await held_by(subject.tenant_id, tables_of(AGENT_SESSION_SPECS), subject.refs) is None:
+        for ref in sorted(subject.refs):
+            await AgentSessionStore().block_reimport(subject.tenant_id, ref)
     return await _erase_domain_component(subject, AGENT_SESSION_COMPONENT, AGENT_SESSION_SPECS)
 
 

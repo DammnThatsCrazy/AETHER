@@ -3037,6 +3037,25 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # Hashed IDs of agent sessions erased on request, so they cannot be imported again.
+  # Holds no person, repository or content.
+  - resource_type: agent_session_erasures
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: false
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   - resource_type: rights_projection_read_shadow
     authoritative_store: postgres
     metadata_store: postgres

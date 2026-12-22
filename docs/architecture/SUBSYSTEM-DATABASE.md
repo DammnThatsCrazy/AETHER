@@ -667,6 +667,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   person by the `agent_session_records` plane, and are deleted by the daily
   retention worker 90 days after the session's last event. `BaseRepository`
   shape (`short_lived`, hard delete).
+- `20261224_agent_session_erasures` creates `agent_session_erasures` (one hashed
+  ID per agent session erased on request, and no other detail). It only stops the
+  same file from being imported again.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

@@ -184,6 +184,8 @@ describe('Agent sessions page', () => {
     ['unchanged', 'This session is already imported. Importing it again changes nothing.', false],
     ['older_than_stored', 'You already imported a newer file for this session. This one will not replace it.', false],
     ['conflict', 'This session conflicts with one already in Aether, so it cannot be imported.', false],
+    ['import_blocked', 'This session was erased after a privacy request, so it cannot be imported again.', false],
+    ['too_many_sessions', 'You already have 500 saved sessions. Delete one, then choose this file again.', false],
     ['replaced', 'This is a newer file for a session you already imported. It will replace the saved one.', true],
   ])('says when a file is %s', async (outcome, message, importable) => {
     would = outcome;

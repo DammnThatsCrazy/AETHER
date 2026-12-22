@@ -131,3 +131,19 @@ def test_the_summary_counts_a_retry_and_a_switch_separately(make_record):
     summary = summarize(parse_record(encode(record), now=NOW))
     assert summary["after_failure"] == {"same_tool": 1, "other_tool": 1}
     assert summary["forks"] == {"gave_up": 0, "switched": 0}
+
+
+def test_an_older_file_with_a_connected_tool_name_still_imports(make_record):
+    record = make_record(["ls"])
+    for event in record["events"]:
+        if "tool" in event:
+            event["tool"] = "mcp__client-acme__lookup"
+    assert parse_record(encode(record), now=NOW).events[1].tool == "mcp__client-acme__lookup"
+
+
+def test_a_fork_that_considered_an_unlisted_tool_imports(make_record):
+    record = make_record(["ls"])
+    last = record["events"][-1]
+    record["events"].append({"seq": last["seq"] + 1, "at": last["at"], "kind": "fork_reported", "action": "switched",
+                             "reason": "slow", "considered": ["Bash", "other"]})
+    assert parse_record(encode(record), now=NOW).events[-1].considered == ["Bash", "other"]

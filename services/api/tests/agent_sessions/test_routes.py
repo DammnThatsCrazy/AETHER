@@ -215,6 +215,31 @@ def test_import_is_off_by_default(monkeypatch):
     assert "agent_session_import" in Settings.__dataclass_fields__
 
 
+def test_an_erased_session_is_refused_before_and_at_import(client, raw):
+    import asyncio
+
+    from governance.consent import erasure_planes as planes
+
+    body = raw(["ls"])
+    upload(client, body)
+    subject = planes.ErasureSubject(tenant_id="t-1", user_id="p-1")
+    asyncio.run(planes.erase_agent_session_plane(subject))
+    assert client.post(f"{BASE}/inspect", content=body).json()["would"] == "import_blocked"
+    response = upload(client, body)
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "import_blocked")
+    assert rows() == []
+
+
+def test_a_session_past_the_limit_is_refused_before_and_at_import(client, raw, monkeypatch):
+    monkeypatch.setattr("actions.agent_sessions.store.MAX_SESSIONS", 1)
+    upload(client, raw(["ls"]))
+    body = raw(["ls"], session_id="s-2")
+    assert client.post(f"{BASE}/inspect", content=body).json()["would"] == "too_many_sessions"
+    response = upload(client, body)
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "too_many_sessions")
+    assert len(rows()) == 1
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_the_routes_exist_only_when_the_flag_is_on(enabled):
     import os

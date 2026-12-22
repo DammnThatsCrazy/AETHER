@@ -22,7 +22,7 @@ from actions.agent_sessions.contract import (
     MAX_BYTES, RecordRefused, SessionRecord, parse_record, record_digest, summarize,
 )
 from actions.agent_sessions.store import (
-    MAX_LISTED, AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother,
+    MAX_LISTED, AgentSessionStore, ImportBlocked, RecordConflict, RecordOnHold, SessionOwnedByAnother, TooManySessions,
 )
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from shared.auth.auth import signed_in_person
@@ -30,6 +30,13 @@ from shared.auth.auth import signed_in_person
 router = APIRouter(prefix="/v1/agent-sessions", tags=["Agent Sessions"])
 
 _STORED_FIELDS = ("digest", "imported_at", "replaced_at", "expires_at", "arrivals", "summary", "record")
+
+# Why a readable file still cannot be imported. The two conflicts look the same on
+# purpose: which one it is would say that someone else holds this session.
+_REFUSED = {
+    RecordConflict: "conflict", SessionOwnedByAnother: "conflict",
+    ImportBlocked: "import_blocked", TooManySessions: "too_many_sessions",
+}
 
 SessionRef = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
@@ -76,8 +83,8 @@ async def inspect_session(request: Request) -> dict[str, Any]:
     record = await _record(request, datetime.now(timezone.utc))
     try:
         would: str = await AgentSessionStore().compare(tenant_id, person_id, record)
-    except (RecordConflict, SessionOwnedByAnother):
-        would = "conflict"
+    except tuple(_REFUSED) as error:
+        would = _REFUSED[type(error)]
     return {"digest": record_digest(record), "summary": summarize(record), "record": record.as_dict(), "would": would}
 
 
@@ -92,8 +99,8 @@ async def import_session(
         raise _refuse(409, "digest_changed")
     try:
         result = await AgentSessionStore().save(tenant_id, person_id, record, now=now)
-    except (RecordConflict, SessionOwnedByAnother):
-        raise _refuse(409, "conflict") from None
+    except tuple(_REFUSED) as error:
+        raise _refuse(409, _REFUSED[type(error)]) from None
     return {"result": result, "summary": summarize(record)}
 
 

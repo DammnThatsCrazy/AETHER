@@ -19,6 +19,8 @@ const OUTCOMES: Record<Inspection['would'], { readonly text: string; readonly im
   unchanged: { text: 'This session is already imported. Importing it again changes nothing.', importable: false },
   older_than_stored: { text: 'You already imported a newer file for this session. This one will not replace it.', importable: false },
   conflict: { text: 'This session conflicts with one already in Aether, so it cannot be imported.', importable: false },
+  import_blocked: { text: 'This session was erased after a privacy request, so it cannot be imported again.', importable: false },
+  too_many_sessions: { text: 'You already have 500 saved sessions. Delete one, then choose this file again.', importable: false },
 };
 
 const RESULTS = {
@@ -36,6 +38,8 @@ const REFUSALS: Record<string, string> = {
   in_the_future: 'This file has times in the future. Check the clock on the computer that recorded it.',
   digest_changed: 'The file changed after you checked it. Choose it again.',
   conflict: OUTCOMES.conflict.text,
+  import_blocked: OUTCOMES.import_blocked.text,
+  too_many_sessions: OUTCOMES.too_many_sessions.text,
   person_required: 'Sign in as a person to import sessions. API keys cannot.',
   legal_hold: 'This session is on legal hold and cannot be deleted.',
   signed_out: 'You are signed out. Sign in again, then choose the file again.',

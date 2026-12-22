@@ -5510,7 +5510,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 | Route | Permission | What it does |
 | --- | --- | --- |
-| `POST /v1/agent-sessions/inspect` | `write` | Checks the file and returns `digest`, `summary`, the whole `record` and `would`: what importing it would do (`imported`, `replaced`, `unchanged`, `older_than_stored` or `conflict`). Stores nothing |
+| `POST /v1/agent-sessions/inspect` | `write` | Checks the file and returns `digest`, `summary`, the whole `record` and `would`: what importing it would do (`imported`, `replaced`, `unchanged`, `older_than_stored`, `conflict`, `import_blocked` or `too_many_sessions`). Stores nothing |
 | `POST /v1/agent-sessions?confirmed_digest=` | `write` | Imports the file whose `digest` was inspected. Returns `result` and `summary` |
 | `GET /v1/agent-sessions` | `read` | Lists the caller's sessions, newest import first, without events (`limit` at most 20, `cursor`) |
 | `GET /v1/agent-sessions/{session_ref}` | `read` | One session with its `record` and `arrivals` (when each part of the events reached Aether) |
@@ -5523,6 +5523,9 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `gaps` lists what the record is missing. `built_in_tools_not_recorded` is always present: which built-in tools were available is not recorded.
 - When two files of a session hold the same events, the one that knows of more gaps is the newer one. If each knows of a gap the other lacks, the import is a `conflict`.
 - Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
+- A person can import a session again after deleting it. After a privacy erasure they cannot (`409 import_blocked`): `agent_session_erasures` keeps the hashed ID of each erased session, with no person, repository or content.
+- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
+- Recording keeps the name of a connected (MCP) tool only when `vocabulary.json` lists it; any other becomes `other`, because a private tool's name can identify a client. Files made before this rule still import with the names they hold.
 
 ### Agent correlation
 
