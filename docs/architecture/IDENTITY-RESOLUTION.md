@@ -42,7 +42,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:f9d769fc8569386732cbe4a96a8870cebb46c1f8a12b68e15c59d4909e6b6eae"
+  "services/api/identity/identity/": "sha256:4758aebe03386b8bd56c0be23cde7cdffc7a125c3a52a3d5c6325b6d02245917"
   "services/api/identity/profile/aggregator.py": "sha256:b7d6440c17a92ba52a34544131ce939001d8988ebb50bf6e3e2c5092c55c218f"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
@@ -476,6 +476,8 @@ These produce `confidence = 1.0` and trigger immediate merging:
 **Email normalization**: lowercase, trim whitespace, remove dots from Gmail local part (j.doe@gmail.com = jdoe@gmail.com), remove plus aliases (user+tag@domain.com = user@domain.com).
 
 > **Observed vs. verified email.** A merely *observed* `email_hash` (asserted in event traits) is **strong** evidence, not deterministic — it does not prove the subject controls the mailbox, and does not auto-merge in staging/production. Only **verified email ownership** (`email_ownership_verified`, established by the backend verification layer — OTP, scanner-safe magic link, or a server-validated OIDC `email_verified` claim) is deterministic. Verified email still requires identity-linking consent, respects identifier suppression, and opens a conflict rather than merging when candidates carry contradictory deterministic identifiers. A client-supplied `email_verified` flag is never trusted. The identity worker may also add a server-derived observed `email_hash` from a verified email click token (`signed_click`): only with identity-stitching consent, only on the first device that opens that link, and only when the visitor is not already an entity different from the known recipient (a known visitor may pick up a recipient alias that is not yet registered). It is supplied through a private worker-only field that public resolve routes cannot set, and it goes through the same suppression, consent and merge policy as any observed email.
+
+> **Tenant data-boundary fences.** Right after suppression, the resolver drops every identifier whose data category the tenant raised to a fence that forbids identity linking (`electric` or `vault`; see `/v1/policy/fences` and [data boundaries](blueprints/universal-governance-assurance/data-boundaries.md)). A dropped identifier is treated like a suppressed one: it is never matched, linked or merged, so it never reaches the identity graph either. Categories the tenant has not raised keep the rules above. Raises are read per tenant, together with any raise for the event's `context.tenant_surface.id`. If the fence store cannot be read, the resolution is `blocked` with `fence_unavailable` instead of linking.
 
 **Phone normalization**: E.164 format (+1234567890), strip spaces/dashes/parens.
 

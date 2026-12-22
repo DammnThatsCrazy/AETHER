@@ -310,6 +310,38 @@ class _FragmentSplitPlan:
     error: Optional[str] = None
 
 
+
+def _event_tenant_surface_id(event: dict[str, Any]) -> Optional[str]:
+    surface = (event.get("context") or {}).get("tenant_surface") or {}
+    value = surface.get("id") if isinstance(surface, dict) else None
+    return str(value) if value else None
+
+
+async def _fence_blocked_pairs(
+    event: dict[str, Any],
+    tenant_id: str,
+    hashed_signals: list[tuple[IdentitySignalType, str, str]],
+) -> set[tuple[IdentitySignalType, str]]:
+    """(type, hash) pairs whose data category the tenant fenced against linking."""
+    from governance.policy.fences import fence_resolver, signal_category
+
+    by_category: dict[str, list[tuple[IdentitySignalType, str]]] = {}
+    for sig_type, sig_hash, _ in hashed_signals:
+        cat = signal_category(sig_type.value)
+        if cat:
+            by_category.setdefault(cat, []).append((sig_type, sig_hash))
+    if not by_category:
+        return set()
+    blocks = await fence_resolver.raised_blocks(
+        tenant_id=tenant_id,
+        use="identity_link",
+        data_categories=by_category.keys(),
+        tenant_surface_id=_event_tenant_surface_id(event),
+    )
+    if any(v.reason == "fence_unavailable" for v in blocks.values()):
+        raise IdentityError("fence_unavailable")
+    return {pair for cat in blocks for pair in by_category[cat]}
+
 class IdentityResolutionService:
     """
     Orchestrates the full identity resolution pipeline for a single event
@@ -557,6 +589,23 @@ class IdentityResolutionService:
             (t, h) for (t, h, _) in hashed_signals if (t, h) not in filtered_hash_set
         }
         hashed_signals = filtered_signals
+
+        # ── 4c. Tenant data-boundary fences ───────────────────────────────
+        # A category the tenant raised to a fence that forbids identity
+        # linking leaves the linking path exactly like a suppressed identifier.
+        # Unraised categories keep this resolver's own rules. Unreadable fences
+        # fail closed (the resolution is BLOCKED and retried, never linked).
+        fence_pairs = await _fence_blocked_pairs(event, tenant_id, hashed_signals)
+        if fence_pairs:
+            self._metrics.record_blocked("fence")
+            logger.info(
+                "Fence-blocked signals for tenant=%s: %s",
+                tenant_id, sorted({t.value for (t, _) in fence_pairs}),
+            )
+            hashed_signals = [
+                item for item in hashed_signals if (item[0], item[1]) not in fence_pairs
+            ]
+            suppressed_pairs |= fence_pairs
         if suppressed_pairs:
             raw_signals = [
                 sig for sig in raw_signals

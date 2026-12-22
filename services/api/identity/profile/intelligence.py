@@ -16,6 +16,8 @@ in-band for the /web2 endpoint.
 
 from __future__ import annotations
 
+import functools
+
 import asyncio
 from collections import Counter
 from datetime import timedelta
@@ -67,6 +69,35 @@ def _fence_blocked(decision: Any) -> bool:
     """True when a tenant data-boundary fence, not missing consent, denied access."""
     reason = getattr(decision, "denied_reason", None) or ""
     return reason.startswith(("fence_", "signal_use_denied"))
+
+
+def _fenced(data_category: str):
+    """Withhold a Profile360 section the tenant fenced against viewing.
+
+    Applies only tenant raises (``FenceResolver.raised_block``); consent and the
+    category floor keep their own gates. The section keeps its envelope shape,
+    with no items and ``summary.withheld``. An unreadable fence store withholds
+    the section (``fence_unavailable``).
+    """
+    def wrap(fn):
+        @functools.wraps(fn)
+        async def guarded(self, entity_id: str, tenant_id: str, window: str = "30d", *args, **kwargs):
+            from governance.policy.fences import fence_resolver
+
+            verdict = await fence_resolver.raised_block(
+                tenant_id=tenant_id, use="view", data_category=data_category,
+            )
+            if verdict is not None:
+                return _envelope(
+                    entity_id, tenant_id, fn.__name__, window, [],
+                    {"withheld": True, "denied_reason": verdict.reason,
+                     "fence": verdict.fence, "data_category": data_category},
+                    [],
+                )
+            return await fn(self, entity_id, tenant_id, window, *args, **kwargs)
+        guarded.fence_category = data_category  # type: ignore[attr-defined]
+        return guarded
+    return wrap
 
 
 def _envelope(
@@ -218,6 +249,7 @@ class IntelligenceAggregator:
         }
         return _envelope(entity_id, tenant_id, "tier", window, items, summary, ["gold_entity_tiers"])
 
+    @_fenced("onchain")
     async def asset_composition(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """On-chain portfolio composition by asset category."""
         cutoff = _window_cutoff(window)
@@ -247,6 +279,7 @@ class IntelligenceAggregator:
         summary = {"total_value_usd": total_value, "category_count": len(items)}
         return _envelope(entity_id, tenant_id, "asset_composition", window, items, summary, ["gold_asset_composition", "moralis"])
 
+    @_fenced("onchain")
     async def pnl(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """Realized + unrealized PNL and TVL delta."""
         cutoff = _window_cutoff(window)
@@ -269,6 +302,7 @@ class IntelligenceAggregator:
         summary = {"total_realized_pnl": total_realized, "total_unrealized_pnl": total_unrealized}
         return _envelope(entity_id, tenant_id, "pnl", window, items, summary, ["gold_entity_pnl", "silver_web3_events", "coingecko"])
 
+    @_fenced("onchain")
     async def trading_profile(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """On-chain trading behavior: favorite pairs, protocol loyalty, gas strategy."""
         cutoff = _window_cutoff(window)
@@ -293,6 +327,7 @@ class IntelligenceAggregator:
         }
         return _envelope(entity_id, tenant_id, "trading_profile", window, items, summary, ["gold_trading_profile", "silver_web3_events"])
 
+    @_fenced("precise_location")
     async def location_history(self, entity_id: str, tenant_id: str, window: str = "30d", limit: int = 20) -> dict:
         """City-level location history with classification."""
         cutoff = _window_cutoff(window)
@@ -366,6 +401,7 @@ class IntelligenceAggregator:
         summary = {"platform_count": len(items), "platforms": platforms}
         return _envelope(entity_id, tenant_id, "social_intelligence", window, items, summary, ["gold_social_intelligence", "twitter", "farcaster", "lens", "discord", "github"])
 
+    @_fenced("journey")
     async def journey_economics(self, entity_id: str, tenant_id: str, window: str = "30d", limit: int = 20) -> dict:
         """Per-journey ROAS, CPA, LTV, and retarget score."""
         cutoff = _window_cutoff(window)
@@ -391,6 +427,7 @@ class IntelligenceAggregator:
         summary = {"journey_count": len(items), "avg_roas": avg_roas}
         return _envelope(entity_id, tenant_id, "journey_economics", window, items, summary, ["gold_journey_economics", "gold_ad_spend"], limit=limit)
 
+    @_fenced("device")
     async def device_performance(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """Conversion rate and average conversion value per device type."""
         cutoff = _window_cutoff(window)
