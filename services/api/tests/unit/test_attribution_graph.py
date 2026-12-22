@@ -341,6 +341,11 @@ async def test_a_node_budget_smaller_than_an_edge_still_pages_to_completion() ->
 @pytest.mark.parametrize("properties, evidence", [
     ({"evidence_refs": ["obs-1", "obs-2"]}, ["obs-1", "obs-2"]),            # what the writer stores
     ({"evidence_ids": ["old-1"]}, ["old-1"]),                               # edges written earlier
+    ({"evidence_refs": str(["obs-1", "o'2"])}, ["obs-1", "o'2"]),           # Neptune stores every value as text
+    ({"evidence_refs": '["obs-1"]'}, ["obs-1"]),
+    ({"evidence_refs": "[]", "evidence_ids": "None"}, []),
+    ({"evidence_refs": "obs-1"}, ["obs-1"]),
+    ({"evidence_refs": "[broken"}, ["[broken"]),
     ({"evidence_refs": ["obs-1"], "evidence_ids": ["obs-1", "old-1"]}, ["obs-1", "old-1"]),
 ])
 async def test_a_linked_edge_keeps_its_evidence(properties, evidence) -> None:

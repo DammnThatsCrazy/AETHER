@@ -533,7 +533,7 @@ class _Grants:
         if self.fail:
             raise RuntimeError("down")
         return [r for r in self.rows
-                if r["grantee_entity_id"] == grantee and r["tenant_id"] == tenant_id][:200]
+                if r["grantee_entity_id"] == grantee and r["tenant_id"] == tenant_id]
 
 
 def test_adapter_reads_every_grant_made_to_the_agent_or_says_it_could_not() -> None:
@@ -549,9 +549,9 @@ def test_adapter_reads_every_grant_made_to_the_agent_or_says_it_could_not() -> N
     by_admin = {**row("g6", "a1"), "asserted_by_entity_id": "admin-1"}
     assert {g["delegation_id"]: g["made_by_grantor"] for g in read([by_person, by_admin, row("g1", "a1")])} == {
         "g5": True, "g6": False, "g1": False}
-    assert len(read([row(f"g{n}", "a1") for n in range(199)])) == 199
-    # A full page may hide more grants, so the owner is unknown.
-    assert read([row(f"g{n}", "a1") for n in range(200)]) is None
+    # history_for reads every page, so a long history is complete and never "unreadable".
+    for count in (199, 200, 201):
+        assert len(read([row(f"g{n}", "a1") for n in range(count)])) == count
     assert read(rows, fail=True) is None
 
 

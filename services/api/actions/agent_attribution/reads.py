@@ -7,9 +7,6 @@ from typing import Any, Optional
 from actions.agent_attribution.timeline import TASK_OBSERVATION_PREFIX, wallet_ref
 
 BINDING_SCAN_LIMIT = 50
-# ``DelegationRepository.history_for`` returns one page of this size. A full page
-# may hide more grants, so who owns the agent's tasks is unknown.
-GRANT_HISTORY_PAGE = 200
 WALLET_METHOD = "wallet_proof"
 # Anonymous ids recorded on a person's source identities that are checked as
 # wallet-proof subjects. Beyond this, wallet control is unknown; it never guesses.
@@ -157,10 +154,7 @@ class GovernedTimelineReads:
         found: list[dict[str, Any]] = []
         try:
             for ref in sorted(agent_refs):
-                rows = await self._grant_repo().history_for(ref, tenant_id)
-                if len(rows) >= GRANT_HISTORY_PAGE:
-                    return None
-                found.extend(rows)
+                found.extend(await self._grant_repo().history_for(ref, tenant_id))
             return await with_grant_maker(tenant_id, found)
         except Exception:  # noqa: BLE001 - unreadable grants are unknown, not "no grants"
             return None
