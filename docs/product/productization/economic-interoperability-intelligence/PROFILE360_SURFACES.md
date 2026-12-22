@@ -10,7 +10,7 @@ source_files: [packages/shared/profile360-contract.ts, services/api/identity/pro
 canonical_owner: platform@aether
 source_hashes:
   "packages/shared/profile360-contract.ts": "sha256:bad6bde6b18cd49a1ba08093b02ac9d1c97f75dfe30154e82565b71c2ae15033"
-  "services/api/identity/profile/routes.py": "sha256:f6f893b7bc4744bd0bcb4347338ec3100dfe7763ff99c881908cc1e39093ae66"
+  "services/api/identity/profile/routes.py": "sha256:658b562c58efe318af51024b93407ae55d8c587d5994d5ed50f74baea5f25ab9"
 ---
 
 # Profile360 Surfaces

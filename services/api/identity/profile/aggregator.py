@@ -1100,17 +1100,12 @@ class Profile360Aggregator:
         rels: list[dict] = []
         # Single now-anchor so the predicate is identical for in/out and stays
         # in lock-step with /summary's count math.
-        now_iso = utc_now().isoformat()
+        from repositories.repos import delegation_in_force
+
+        now = utc_now()
 
         def _delegation_active(d: dict) -> bool:
-            if d.get("revoked_at"):
-                return False
-            if (d.get("starts_at") or "") > now_iso:
-                return False
-            ends = d.get("ends_at")
-            if ends and ends <= now_iso:
-                return False
-            return True
+            return delegation_in_force(d, now)
 
         # Ownership: agents owned by this entity
         owned = await self._scoped_find_many(
@@ -1312,17 +1307,12 @@ class Profile360Aggregator:
         # is not revoked AND starts_at has passed AND ends_at is unset or in
         # the future. Without the time-window predicate, /summary inflated
         # active_delegations_* by including expired or not-yet-started grants.
-        now_iso = utc_now().isoformat()
+        from repositories.repos import delegation_in_force
+
+        now = utc_now()
 
         def _is_active(d: dict) -> bool:
-            if d.get("revoked_at"):
-                return False
-            if (d.get("starts_at") or "") > now_iso:
-                return False
-            ends = d.get("ends_at")
-            if ends and ends <= now_iso:
-                return False
-            return True
+            return delegation_in_force(d, now)
 
         active_deleg_in = [d for d in deleg_in if _is_active(d)]
         active_deleg_out = [d for d in deleg_out if _is_active(d)]

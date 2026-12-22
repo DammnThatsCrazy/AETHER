@@ -475,6 +475,33 @@ async def test_decision_detail_is_limited_to_the_bound_deployment(stores, monkey
         await read("d-other")
 
 
+@pytest.mark.asyncio
+async def test_a_decision_missing_from_a_cut_short_read_is_unknown_not_absent(stores, monkeypatch):
+    from actions.agent import deployment_routes
+    from shared.common.common import NotFoundError
+
+    truncated = True
+
+    async def load(tenant_id, ref):
+        return [fact("mine", "agent_action_selected", 1, agent=ref, decision_ref="d-1")], truncated
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
+    monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
+    monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+
+    async def read(decision_id):
+        return (await deployment_routes.agent_decision_detail("rt-1", decision_id, None))["data"]
+
+    assert await read("d-older") == {"state": "unknown", "reason": "agent_behavior_source_truncated",
+                                     "decision_id": "d-older", "envelope": None, "source_truncated": True}
+    found = await read("d-1")
+    assert found["state"] == "available" and found["source_truncated"] is True
+    truncated = False
+    assert (await read("d-1"))["source_truncated"] is False
+    with pytest.raises(NotFoundError):
+        await read("d-older")
+
+
 def test_a_decision_row_carries_the_override_and_whether_an_outcome_is_linked():
     facts = [*sams_work(), fact("ov", "agent_human_override_observed", 5, decision_ref="d-1",
                                 attributes={"overriddenBy": "lee", "overrideKind": "corrected_amount"}), *pats_work()]

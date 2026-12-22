@@ -34,6 +34,11 @@ def _section(state: str, data: Any, reason: Optional[str] = None) -> dict[str, A
     return out
 
 
+def _absent(reason: str, state: str) -> str:
+    """Why a section is empty. A cut-short read proves only that nothing was found in it."""
+    return f"{reason}; not every fact was read" if state == "partial" else reason
+
+
 def _ts(value: str) -> Optional[datetime]:
     try:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -221,11 +226,11 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
                            else "reviewer judged the deployments report distinct agents")}
                 for r in (queued_reviews or []) if r.get("status") in {"confirmed", "rejected"}
             ],
-        }) if mine else _section("unavailable", None, "no facts for this agent"),
+        }) if mine else _section("unavailable", None, _absent("no facts for this agent", known)),
         "authority": _section(known if checks else "unavailable", checks,
-                              None if checks else "no value-moving actions observed"),
+                              None if checks else _absent("no value-moving actions observed", known)),
         "value": _section(known if actions else "unavailable", value,
-                          None if actions else "no value-moving actions observed"),
+                          None if actions else _absent("no value-moving actions observed", known)),
         "risk": _section(known, {
             "signals": [sig.model_dump(mode="json") for sig in signals],
             "adversarial": adversarial,
@@ -263,7 +268,7 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
                 "competencies": model["competencies"],
                 "preferences": model["preferences"],
                 "failure_resolution": model["failure_resolution"],
-            }, None if have else "no facts for this agent"),
+            }, None if have else _absent("no facts for this agent", partial)),
             "decisions": _section(partial if decisions else "unavailable", [{
                 "decision_id": d["decision_id"], "status": d["status"],
                 "disposition": d["disposition"]["disposition"],
@@ -272,7 +277,7 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
                 # What a person changed on this decision, and whether a result of
                 # the same work is on record. An unlinked result stays open.
                 "overrides": [o for o in overrides if o["event_id"] in set(d["evidence"])],
-            } for d in decisions], None if decisions else "no decisions reconstructed"),
+            } for d in decisions], None if decisions else _absent("no decisions reconstructed", partial)),
             "journey": _section(partial if have else "unavailable",
                                 agent_journey(facts, agent_ref, handoffs=handoffs) if have else None),
             "influence": _section(partial if have else "unavailable", influence_graph(facts, subject=agent_ref) if have else None),

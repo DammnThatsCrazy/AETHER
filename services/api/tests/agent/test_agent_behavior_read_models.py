@@ -159,6 +159,19 @@ def test_governance_sections_compose_owner_seams():
     assert sec["market"]["data"][0]["target"] == "merchant:shop-1"
 
 
+def test_a_cut_short_read_never_claims_that_something_is_absent():
+    facts = _facts([_extra(1, "agent_authorization_denied", "buyer")])
+    cut = agent360_behavior(facts, "buyer", truncated=True)["sections"]
+    whole = agent360_behavior(facts, "buyer")["sections"]
+    unread = "; not every fact was read"
+    for name, absent in (("authority", "no value-moving actions observed"), ("value", "no value-moving actions observed"),
+                         ("decisions", "no decisions reconstructed")):
+        assert whole[name]["reason"] == absent
+        assert cut[name]["reason"] == absent + unread
+    other = agent360_behavior(facts, "someone-else", truncated=True)["sections"]
+    assert other["behavior"]["reason"] == other["identity"]["reason"] == "no facts for this agent" + unread
+
+
 @pytest.mark.asyncio
 async def test_behavior_route_shows_queued_agent_continuity_reviews(_routes, monkeypatch):
     from actions.agent.deployments import get_deployment_repository
