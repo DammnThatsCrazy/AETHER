@@ -21,6 +21,7 @@ from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
 from workers.base import BaseWorker
+from workers import outbound
 from workers.outbound import UnsafeDestinationError, fetch_public, resolve_public_addresses
 
 logger = logging.getLogger("aether.worker.api_scanner")
@@ -125,7 +126,7 @@ class ApiScannerWorker(BaseWorker):
         successful_probes = 0
         openapi_schema: dict[str, Any] | None = None
 
-        client = httpx.Client(
+        client = outbound.Client(
             base_url=base_url,
             timeout=_PROBE_TIMEOUT,
             headers={"User-Agent": _USER_AGENT},

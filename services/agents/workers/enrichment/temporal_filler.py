@@ -21,6 +21,7 @@ import httpx
 from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
+from workers import outbound
 from workers.base import BaseWorker
 
 logger = logging.getLogger("aether.worker.temporal_filler")
@@ -270,7 +271,7 @@ class TemporalFillerWorker(BaseWorker):
             query_url = entity_id if "." in entity_id else f"{entity_id}.com"
 
             try:
-                with httpx.Client(
+                with outbound.Client(
                     timeout=_HTTP_TIMEOUT,
                     headers={"User-Agent": "Aether-TemporalFiller/1.0"},
                 ) as client:

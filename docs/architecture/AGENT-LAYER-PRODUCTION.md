@@ -55,6 +55,10 @@ celery -A queue.celery_app worker -l info -Q discovery,enrichment,verification,c
 celery -A queue.celery_app beat -l info
 ```
 
+> **Known defect (22 December 2026):** these commands do not start. The `queue/`
+> package has the same name as a Python standard library module that Celery
+> needs, so Celery fails to load. The package must be renamed first.
+
 Hosted workers should run separate queue pools for `discovery`, `enrichment`, `verification`, `commit`, `recovery`, and `default`. Workers must heartbeat through `/v1/agent/controllers/heartbeat` with controller name, worker id, status, queue depth, and non-secret metadata. Catalyst cron/wake scheduling should persist triggers in `catalyst_wake_triggers` and replay missed fires after restart.
 
 ## Graph mutation safety
@@ -66,7 +70,8 @@ Agents must never write canonical graph state directly. They stage mutation prop
 - **Process restart:** objectives, runs, review batches, events, and heartbeats are reloadable from the durable store.
 - **Worker lost/stuck:** queue depth and heartbeat age identify stale controllers; recovery should create a new worker run with the same idempotency key.
 - **Redis unavailable in hosted mode:** startup/request handling fails closed instead of silently switching to in-memory state.
-- **Kill switch engaged:** objective submission and dispatch are blocked until a signed-in admin releases the switch, or a Kyber operator releases a fleet-wide one.
+- **Kill switch engaged:** objective submission and dispatch are blocked until a signed-in admin releases the switch, or a Kyber operator releases a fleet-wide one. Running steps halt before their next outside call and end as `failed`; replay them after the release.
+- **Worker cannot reach the backend:** the step halts, because it cannot confirm that the agent may run. Outside local mode this includes a worker with no `AETHER_BACKEND_URL`. Deploy the backend before the workers: an older backend has no stop check.
 - **Rejected mutation:** mutation remains non-canonical and is auditable in the timeline.
 
 ## Launch checklist

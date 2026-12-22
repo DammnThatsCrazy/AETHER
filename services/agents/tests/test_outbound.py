@@ -15,6 +15,7 @@ import pytest
 from config.settings import TaskPriority, WorkerType
 from models.core import AgentTask
 
+from workers import outbound
 from workers.discovery.api_scanner import ApiScannerWorker
 from workers.discovery.web_crawler import WebCrawlerWorker
 from workers.outbound import (
@@ -232,8 +233,8 @@ def test_competitor_tracker_fetches_validated_address():
         seen.append(request)
         return httpx.Response(200, text="<html><title>A</title></html>")
 
-    real_client = httpx.Client
-    with patch("httpx.Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)):
+    real_client = outbound.Client
+    with patch.object(outbound, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)):
         result = CompetitorTrackerWorker(MagicMock())._execute(
             _task(WorkerType.COMPETITOR_TRACKER, {"domain": "a.example", "watch_pages": ["/"], "track_jobs": False})
         )

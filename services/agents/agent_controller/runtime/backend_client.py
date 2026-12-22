@@ -13,6 +13,9 @@ Fail-safe by design: transient transport errors and 5xx responses are retried
 with backoff, and the client NEVER raises out of ``post_run_status`` — a
 callback failure must not crash a worker mid-task. The return value tells the
 caller whether the backend accepted the update.
+
+``stop_reason`` is the opposite: it asks whether a run must halt, and anything
+but a clear answer raises, so a step never runs on past a stop it cannot see.
 """
 
 from __future__ import annotations
@@ -26,6 +29,11 @@ logger = logging.getLogger("aether.runtime.backend_client")
 
 BACKEND_URL_ENV = "AETHER_BACKEND_URL"
 WORKER_TOKEN_ENV = "AETHER_WORKER_TOKEN"
+
+
+class StopUnconfirmed(RuntimeError):
+    """The backend gave no clear answer on whether the step may run."""
+
 
 _DEFAULT_TIMEOUT_S = float(os.getenv("AETHER_BACKEND_TIMEOUT_S", "10"))
 _DEFAULT_MAX_RETRIES = int(os.getenv("AETHER_BACKEND_MAX_RETRIES", "3"))
@@ -124,6 +132,47 @@ class BackendRunClient:
             run_id, status, tenant_id,
         )
         return False
+
+
+    def stop_reason(self, run_id: str) -> str | None:
+        """Why the step executing this run must halt, or None if it may go on.
+
+        Raises :class:`StopUnconfirmed` when the backend cannot say. Without a
+        backend only local development may run.
+        """
+        if not self.configured:
+            if os.getenv("AETHER_ENV", "local").lower() == "local":
+                return None
+            raise StopUnconfirmed(f"{BACKEND_URL_ENV} is not set, so a stop could not reach this worker")
+        import httpx
+
+        url = f"{self.base_url}/v1/agent/runs/{run_id}/stop-check"
+        problem = ""
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                response = httpx.get(url, headers=self._headers(), timeout=self.timeout_s)
+            except Exception as exc:
+                problem = type(exc).__name__
+            else:
+                problem = f"HTTP {response.status_code}"
+                if response.status_code < 400:
+                    return self._read_stop_answer(response)
+                if response.status_code < 500:
+                    break  # a refusal, not an outage: asking again cannot help
+            if attempt < self.max_retries:
+                time.sleep(_RETRY_BACKOFF_S * attempt)
+        raise StopUnconfirmed(f"Could not confirm that the agent may run: {problem}")
+
+    @staticmethod
+    def _read_stop_answer(response: Any) -> str | None:
+        try:
+            answer = response.json()["data"]
+            stop = answer["stop"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise StopUnconfirmed("Could not confirm that the agent may run: unreadable answer") from exc
+        if stop is False:
+            return None
+        return str(answer.get("reason") or "Stopped")
 
 
 _client: BackendRunClient | None = None
