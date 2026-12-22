@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; session import approved 22 December 2026; the plans for milestones 3 and 4 and repairs 1b to 1d are waiting for the owner's review and none of them is built**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; session import and the five later plans approved 22 December 2026; repair 1b built; milestone 3 is being built**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -131,6 +131,10 @@ people permitted to see it.
 are otherwise independent. In 1d, `contagion` either gains a real consumer or
 is removed; repairing an unused helper is not a goal. In 1b, connect the
 snapshot delete to an operator path or correct the storage policy's claim.
+
+**1b is built.** Its eight checks pass. The snapshot delete is now a route for a
+signed-in admin. The packaged cluster check needed a by-id read added to its
+graph stand-in, which the real graph client already has.
 
 **Exit:** each repair ships a test that fails before the fix and a positive
 control; all 23 checks pass; stored results that change are recomputed (WO-81).
@@ -366,9 +370,9 @@ At the owner's request the next plans were written together:
 
 | Plan | Builds | Starts after |
 | --- | --- | --- |
-| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Its plan is approved |
+| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | In progress |
 | [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Milestone 3 is reviewed |
-| [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Its plan is approved |
+| [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
 
@@ -628,7 +632,6 @@ Needed before milestone 3.
 
 | Decision | Needed before |
 | --- | --- |
-| Review the plans for milestones 3 and 4 and repairs 1b to 1d | Building any of them |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register

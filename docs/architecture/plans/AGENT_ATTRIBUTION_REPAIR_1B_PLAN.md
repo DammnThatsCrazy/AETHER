@@ -120,7 +120,7 @@ The writer stores `evidence_refs`; the reader looks for `evidence_ids`.
 
 ### Task 5: Find every cluster member (G05)
 
-**Files:** Modify `services/api/graph/cluster/routes.py`. Test `services/api/tests/graph/test_cluster_membership_reads.py` (new).
+**Files:** Modify `services/api/graph/cluster/routes.py`. Test `services/api/tests/unit/test_cluster_membership_reads.py` (new).
 
 **Interfaces:** Responses add `partial: bool`.
 
