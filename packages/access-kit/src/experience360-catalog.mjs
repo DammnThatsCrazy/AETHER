@@ -340,4 +340,18 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
       'measured_outcomes',
     ]),
   }),
+  choice360: Object.freeze({
+    subjectKinds: Object.freeze(['decision']),
+    slots: Object.freeze([
+      'request',
+      'available',
+      'permitted',
+      'recommended',
+      'selected',
+      'attempted',
+      'replaced',
+      'fulfilled',
+      'evidence_trace',
+    ]),
+  }),
 });

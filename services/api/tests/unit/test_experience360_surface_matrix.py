@@ -251,8 +251,14 @@ async def test_every_product_surface_and_subject_runs_only_its_declared_provider
 
 
 @pytest.mark.asyncio
-async def test_mounted_frame_route_enforces_tenant_policy_and_composes_every_surface() -> None:
+async def test_mounted_frame_route_enforces_tenant_policy_and_composes_every_surface(monkeypatch) -> None:
     """Exercise the authenticated HTTP boundary for all current surfaces/subjects."""
+    from types import SimpleNamespace
+
+    from config.settings import settings
+
+    # Choice 360 has its own flag, off by default.
+    monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=True))
 
     checked_cases = 0
     for surface_id, surface in PRODUCT_360_SURFACE_DEFINITIONS.items():

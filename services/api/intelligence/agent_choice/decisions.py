@@ -244,11 +244,15 @@ def _seen(claim: Optional[dict[str, Any]]) -> bool:
     return bool(claim) and claim["basis"] not in ABSENT_BASES
 
 
-def _tracked_chain(envelope: dict[str, Any], roles: dict[str, Any]) -> list[dict[str, Any]]:
+def _tracked_chain(envelope: dict[str, Any], roles: dict[str, Any], show_people: bool) -> list[dict[str, Any]]:
     """The person the work was for, then each agent from the top down to the one that decided."""
     person = roles.get("beneficiary_actor")
-    chain = [{"kind": "person", "ref": person["value"], "state": "known"} if _seen(person)
-             else {"kind": "person", "ref": None, "state": "unknown"}]
+    if not _seen(person):
+        chain = [{"kind": "person", "ref": None, "state": "unknown"}]
+    elif show_people:
+        chain = [{"kind": "person", "ref": person["value"], "state": "known"}]
+    else:
+        chain = [{"kind": "person", "ref": None, "state": "withheld"}]
     claims = (roles.get("initiating_actor"), roles.get("instruction_source"), envelope["decision_actor"])
     agents = list(dict.fromkeys(claim["value"] for claim in claims if _seen(claim)))
     if not _seen(envelope["decision_actor"]):
@@ -286,10 +290,11 @@ def _cleared(envelope: dict[str, Any], passed: list[dict[str, Any]]) -> list[str
     return [name for name in envelope["opportunity"]["permitted"] if everything or name in named]
 
 
-def tracked_decision(detail: dict[str, Any]) -> dict[str, Any]:
+def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, Any]:
     """A tracked agent's decision, from ``agent_behavior.read_models.decision_detail``.
 
-    An id used by several runs, or a read that was cut short, explains nothing."""
+    An id used by several runs, or a read that was cut short, explains nothing.
+    Without ``show_people`` the person is withheld before anything is counted."""
     envelope = detail["envelope"]
     if envelope is None:
         return {"decision_ref": detail["decision_id"], "source": "tracked_agent", "state": detail["state"],
@@ -320,7 +325,7 @@ def tracked_decision(detail: dict[str, Any]) -> dict[str, Any]:
         # An execution that succeeded does not say that what was asked for was delivered.
         "fulfilled": _fact("unknown"),
     }
-    asked_by = _tracked_chain(envelope, detail["responsibility"] or {})
+    asked_by = _tracked_chain(envelope, detail["responsibility"] or {}, show_people)
     decision = {
         "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
         "decided_at": envelope["opened_at"], "trigger": envelope["disposition"]["disposition"],

@@ -19,12 +19,17 @@ type or concept while preserving provider provenance and policy state.
 
 ## Product catalog
 
-The complete catalog contains 18 product surfaces. Its machine-readable
+The complete catalog contains 19 product surfaces. Its machine-readable
 contracts and slot-to-provider section mappings are maintained in
 `packages/shared/contracts/intelligence-projection-registry.json` and
 rendered in the generated [Product 360 Surface Catalog](../_generated/360-surface-catalog.md).
-The 18 product surfaces are a separate catalog from the technical projection
+The 19 product surfaces are a separate catalog from the technical projection
 providers that supply their reads.
+
+Choice 360 is the newest surface. It explains one decision of a tracked agent and
+is for development only: `CHOICE360_ENABLED` is off by default and stays off in
+staging and production. When it is off, the catalog leaves it out and its
+frames are not found.
 
 ## Architecture
 
@@ -56,7 +61,7 @@ source-level consent, purpose, and field-redaction decisions; it does not
 replace them.
 
 This is an implementation foundation, not a claim that all surfaces are live.
-The 18 product surfaces are source-aligned to the checked-in backend SSOT and
+The 19 product surfaces are source-aligned to the checked-in backend SSOT and
 remain distinct from the technical projection providers that serve them.
 Provider availability still varies.
 Agent and Execution 360 require explicit slot actor attribution and

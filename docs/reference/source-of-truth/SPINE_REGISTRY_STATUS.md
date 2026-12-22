@@ -81,7 +81,7 @@ capability has actually landed for that row.
 | Measurement / Metrics / Algebra | `measurement_outcome_contract` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |
 | Attribution architecture | `attribution_architecture` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |
 | Lens / Projection Algebra + Exploration Fabric | `exploration_fabric` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |
-| 360 projections | `projection_plane` (`in_flight`, 24 projections) | — (shared D1) | 14 `open` in-registry | PARTIAL |
+| 360 projections | `projection_plane` (`in_flight`, 25 projections) | — (shared D1) | 14 `open` in-registry | PARTIAL |
 | ML / model contracts | `model_governance` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |
 | Universal Provider Runtime | `upr` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |
 | Connector Normalization + SDK & Universal Alignment | `connector_normalization` (`implemented`) | — (shared D1) | 14 `open` in-registry | PARTIAL |

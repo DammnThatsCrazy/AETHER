@@ -46,7 +46,7 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; it adds no environment variable, flag, job or operational procedure.'}
 source_hashes:
   "infra/legacy-staging/bootstrap.sh": "sha256:33e18270618ab4ff6af6836c173d2b116fdcf700230cf040cae5ab06cd4b1e3a"
-  "services/api/actions/agent/deployment_routes.py": "sha256:e04a572b847f6e1a6722cb0dc95c67a65c5515133f0622718aefb516fbcb753e"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -57,13 +57,13 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:02b91c45909437ba74236eb54f3f4535c8787b5511ee8cd29bc2942454279e7f"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
   "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"
+  "services/api/main.py": "sha256:0d71002b2fb00a41a61085320d35ea6460286b48c13a168c9908ebfebcf21663"
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
@@ -707,6 +707,7 @@ FEATURE_TENANT_SURFACES=true   → mounts services/api/tenancy/surfaces router a
 FEATURE_AGENT_COMMUNICATIONS=true → mounts services/api/actions/agent_communication router at /v1/agent-communications (WO-15; on in staging, off in production until the WO-15 staging pass). AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES (default 262144) caps a stored body; a larger one keeps its fingerprint only and is recorded not_captured / outside_capture_coverage. AGENT_COMMUNICATIONS_TRANSLATION_MODEL (default empty: translation off) names the model-registry model used for literal translation; the tenant must be entitled to it and every call reserves and settles against the tenant's model token budget. AGENT_COMMUNICATIONS_RETENTION_PRESET (metadata_only, bodies_7d, bodies_30d default, bodies_90d) sets how long bodies are kept; run POST /v1/agent-communications/retention/apply (admin) per tenant to delete expired bodies and their translations; when the response has complete: false, call it again with the returned cursor until it is complete. Active legal holds on agent_communication_payloads or agent_communication_translations (or tenant-wide holds) keep what they cover; the response counts bodies_held and translations_held and lists the legal_holds, and a held body or translation is deleted by the first sweep after its hold is released (pass translation_cursor back with cursor when a run is incomplete). Alert AgentCommunicationOffRosterContact (info) fires when a structural analysis finds an agent messaging a peer outside its run's declared tree; review the contacts in GET /v1/agent-communications/analysis — nothing is blocked
 FEATURE_TRADING_OBSERVABILITY=true → mounts services/api/connectors/external_account_observability/trading_routes at /v1/observability/external-accounts/trading-observations[/batch|/coverage], /v1/web3/trading-platforms, /v1/web3/classify/trading-platform, /v1/integrations/connectors/dune/platform-feed[/refresh|/schedule|/rollback|/revoke], /v1/profile/{id}/trading-activity, /v1/profile/{id}/agent/trading and the admin registry at /v1/admin/trading-platforms (WO-18; on in staging, off in production). FEATURE_TRADING_PLATFORM_LABELS=true additionally shows platform labels and enables the hourly Dune label refresh in the dune_polling worker; it has no effect while FEATURE_TRADING_OBSERVABILITY is off
 AGENT_SESSION_IMPORT_ENABLED=true → mounts services/api/actions/agent_sessions router at /v1/agent-sessions (signed-in people only; development only, off in staging and production); the daily retention worker deletes each record 90 days after its session's last event
+CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (read only; development only, off in staging and production). When it is off, the catalog leaves the surface out and its frames return 404
 AETHER_PATTERN_DISCOVERY_ENABLED=true → mounts services/api/intelligence/pattern_discovery routers at /v1/intelligence/patterns, /v1/kyber/patterns and the /v1/profile|agent|risk360/.../patterns sections
 PATTERN_DISCOVERY_SCHEDULER_ENABLED=true (default) → the pattern_discovery_sweep worker (materializer role) enqueues one pattern_discovery.run job per tenant every PATTERN_DISCOVERY_INTERVAL_MINUTES; inert while AETHER_PATTERN_DISCOVERY_ENABLED is off
 AETHER_PATTERN_NOTIFICATIONS_ENABLED=true (default) → a run that surfaces high or critical patterns raises one in-app notification per tenant per day (category pattern_discovery)

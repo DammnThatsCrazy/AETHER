@@ -10,6 +10,7 @@ INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION = "1.0.0"
 INTELLIGENCE_PROJECTION_IDS: tuple[str, ...] = (
     "agent360",
     "campaign360",
+    "choice360",
     "cluster360",
     "commerce360",
     "communication360",
@@ -89,6 +90,7 @@ PROJECTION_SUBJECT_KINDS: tuple[str, ...] = (
     "contagion_path",
     "conversation",
     "conversion",
+    "decision",
     "deployment",
     "entity",
     "episode",
@@ -245,6 +247,66 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
             "services": ("services/api/journeys/campaign",),
             "migrationMode": "adapter",
             "migrationBlueprint": "docs/blueprints/campaign360.md"
+        },
+        "deprecatedReason": None,
+        "successorId": None,
+        "pendingAuthority": [],
+        "pendingReference": []
+    },
+    "choice360": {
+        "id": "choice360",
+        "displayName": "Choice 360",
+        "projectionKind": "context_360",
+        "implementationState": "in_flight",
+        "implementationBlueprint": "docs/reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md",
+        "ownsCanonicalTruth": False,
+        "subjectKinds": ("decision",),
+        "canonicalAuthorities": ("identity", "observations"),
+        "hardDependencies": ("contract_spine",),
+        "projectionDependencies": [],
+        "optionalProjectionDependencies": [],
+        "inputRefs": ("EntityRef", "EvidenceRef"),
+        "outputSections": ("decision_attempted", "decision_available", "decision_evidence_trace", "decision_fulfilled", "decision_permitted", "decision_recommended", "decision_replaced", "decision_request", "decision_selected"),
+        "supportedTemporalModes": ("window",),
+        "surfaceIds": ("timeline",),
+        "capabilityKeys": ("choice360.read",),
+        "metricRefs": [],
+        "graphMutationPolicy": "read_only",
+        "requiresEvidence": True,
+        "requiresDimensionState": True,
+        "requiresFreshness": True,
+        "requiresLimitations": True,
+        "tenantScoped": True,
+        "policyScoped": True,
+        "readinessRequirements": {
+            "requiresImplementation": True,
+            "requiresDependencies": True,
+            "requiresTenantEntitlement": True,
+            "requiresProviderReadiness": False,
+            "requiresEvidenceHealth": True
+        },
+        "security": {
+            "tenantScoped": True,
+            "requiresAuthorization": True,
+            "requiresHistoricalConsentEvaluation": True,
+            "exportClass": "governed",
+            "distillationRisk": "moderate"
+        },
+        "costProfile": {
+            "class": "moderate",
+            "supportsAsync": False
+        },
+        "commercialClassification": {
+            "sellableCapability": False,
+            "meterRefs": [],
+            "costClassRefs": []
+        },
+        "legacyBindings": {
+            "routes": ("/v1/choice360/decisions",),
+            "surfaceIds": ("timeline",),
+            "services": ("services/api/intelligence/agent_choice",),
+            "migrationMode": "adapter",
+            "migrationBlueprint": "docs/reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md"
         },
         "deprecatedReason": None,
         "successorId": None,
@@ -1584,6 +1646,7 @@ INTELLIGENCE_PROJECTION_DEFINITIONS: dict[str, dict] = {
 PROJECTION_DEPENDENCY_GRAPH: dict[str, dict] = {
     "agent360": {"required": ("profile360",), "optional": ("economic360", "outcome360")},
     "campaign360": {"required": ("communication360", "economic360", "episode360", "outcome360", "population360"), "optional": ()},
+    "choice360": {"required": (), "optional": ()},
     "cluster360": {"required": ("population360",), "optional": ()},
     "commerce360": {"required": (), "optional": ()},
     "communication360": {"required": ("episode360", "outcome360", "profile360", "relationship360"), "optional": ()},
@@ -1612,6 +1675,7 @@ PROJECTION_DEPENDENCY_GRAPH: dict[str, dict] = {
 PROJECTION_SURFACE_MAP: dict[str, tuple] = {
     "agent360": ("profile360",),
     "campaign360": ("campaign360", "comparison_workbench"),
+    "choice360": ("timeline",),
     "cluster360": ("cluster360", "graph"),
     "commerce360": ("product_intelligence",),
     "communication360": ("profile360", "timeline"),
@@ -1640,6 +1704,7 @@ PROJECTION_SURFACE_MAP: dict[str, tuple] = {
 PROJECTION_CAPABILITY_MAP: dict[str, tuple] = {
     "agent360": ("agent360.explore", "agent360.read"),
     "campaign360": ("campaign360.explore", "campaign360.read"),
+    "choice360": ("choice360.read",),
     "cluster360": ("cluster360.explore", "cluster360.read"),
     "commerce360": ("commerce360.read",),
     "communication360": ("communication360.explore", "communication360.read"),
@@ -1670,6 +1735,7 @@ PRODUCT_360_SURFACE_IDS: tuple[str, ...] = (
     "account360",
     "agent360",
     "campaign360",
+    "choice360",
     "commerce360",
     "communications360",
     "episode360",
@@ -2642,6 +2708,198 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
             "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
         },
         "subjectKinds": ("campaign",)
+    },
+    "choice360": {
+        "backendCapabilities": {
+            "required": ("experience360.evidence.provenance", "experience360.frame.compose", "experience360.freshness.evaluate", "experience360.policy.evaluate", "experience360.tenant_scope.enforce"),
+            "projectionCapabilityKeys": ("choice360.read",),
+            "providerCapabilityStatus": "registry_requirements_not_route_attestation"
+        },
+        "blueprintContract": {
+            "canonicalOwner": "agent_choice_projection",
+            "priority": "P2",
+            "purpose": "Explains one agent decision: who asked, what was available and allowed, what was recommended, chosen, tried and replaced, and what is not known.",
+            "requiredLensIds": ("agentic", "execution", "identity", "policy"),
+            "requiredSlotIds": ("attempted", "available", "evidence_trace", "fulfilled", "permitted", "recommended", "replaced", "request", "selected"),
+            "sourceSection": "11.19",
+            "subjectIdentifiers": ("decision_id",)
+        },
+        "contractStatus": "source_aligned",
+        "description": "One decision of a tracked agent: who asked, what was available and allowed, what was chosen, tried and replaced, and what is not known. Development only.",
+        "displayName": "Choice 360",
+        "domainSlots": [
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The option an execution was reported for.",
+                "disclosedLimitations": ("A successful execution does not say that the request was delivered. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "attempted",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_attempted",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The options the agent reported that it considered or found.",
+                "disclosedLimitations": ("The list is complete only when the agent declared it complete. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "available",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_available",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The options with their results, the path taken, the gaps, and the number of facts that were observed.",
+                "disclosedLimitations": ("A shape of options, retries and switches is computed for the decision, never for a person. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "evidence_trace",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_evidence_trace",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "Whether what was asked for was delivered.",
+                "id": "fulfilled",
+                "partialImplementationReason": "Delivery is not joined to the decision, so whether the request was fulfilled is not known.",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_fulfilled",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The options that a recorded policy or authorization check allowed.",
+                "disclosedLimitations": ("An option that nothing blocked, but that no check covered, is not listed. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "permitted",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_permitted",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The option another party recommended, when the agent reported one.",
+                "disclosedLimitations": ("A recommendation is the agent's claim. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "recommended",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_recommended",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The option that was given up for another one.",
+                "id": "replaced",
+                "partialImplementationReason": "No source records that a tracked agent replaced one option with another.",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_replaced",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("identity", "observations"),
+                "description": "Who the work was for, then each agent from the top down to the one that decided.",
+                "disclosedLimitations": ("The person is the principal the agent declared, not a verified requester. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "request",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_request",)
+                    }
+                ],
+                "requirement": "required"
+            },
+            {
+                "canonicalAuthorityRefs": ("observations",),
+                "description": "The option the agent reported selecting.",
+                "disclosedLimitations": ("Selecting is not attempting. Read from at most 1,000 recent source-reported facts per agent. What an agent did not report, and when Aether learned a fact, stay unknown, so a frame does not answer for an earlier moment. Decisions in imported agent sessions are never included.",),
+                "id": "selected",
+                "projectionBindings": [
+                    {
+                        "projectionId": "choice360",
+                        "role": "primary",
+                        "subjectKinds": ("decision",),
+                        "sectionIds": ("decision_selected",)
+                    }
+                ],
+                "requirement": "required"
+            }
+        ],
+        "freshnessPolicy": {
+            "required": True,
+            "maxAgeSeconds": 86400,
+            "sourceTimestamps": "preserve",
+            "missingTimestamp": "unknown",
+            "onStale": "mark_affected_slots_stale",
+            "requirementStatus": "contract_requirement_not_provider_attestation"
+        },
+        "id": "choice360",
+        "lensContract": {
+            "expectedCount": 4,
+            "lensIds": ("agentic", "execution", "identity", "policy"),
+            "sourceAlignmentStatus": "source_aligned"
+        },
+        "policyBehavior": {
+            "tenantScopeRequired": True,
+            "authorizationBeforeRead": True,
+            "policyEvaluation": "per_projection_before_composition",
+            "historicalConsentEvaluation": "required_when_applicable",
+            "redactionBehavior": "suppress_disallowed_slot_without_inference",
+            "requirementStatus": "contract_requirement_not_provider_attestation"
+        },
+        "projectionBindings": [
+            {
+                "projectionId": "choice360",
+                "role": "primary",
+                "bindingStatus": "catalog_only",
+                "providerImplementationState": "in_flight"
+            }
+        ],
+        "sourceOfTruth": {
+            "canonicalAuthorities": ("identity", "observations"),
+            "ownsCanonicalTruth": False,
+            "prohibitedOwnership": ("economic_facts", "execution_facts", "graph", "identity", "observations", "risk_outputs", "source_provenance")
+        },
+        "subjectKinds": ("decision",)
     },
     "commerce360": {
         "backendCapabilities": {

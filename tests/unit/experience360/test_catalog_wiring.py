@@ -31,6 +31,7 @@ SURFACE_SUBJECTS = {
     "value360": "campaign", "social360": "entity", "campaign360": "campaign", "signals360": "event",
     "account360": "entity", "location360": "entity", "workflow360": "run", "memory360": "entity",
     "commerce360": "product", "support360": "support_case",
+    "choice360": "decision",
 }
 CATALOG_DEFECTS = {
     "projection_section_authority_refs_invalid",

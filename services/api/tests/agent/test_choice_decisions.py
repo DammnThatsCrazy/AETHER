@@ -26,7 +26,7 @@ def chosen(minute=8, **extra):
 
 
 def explain(facts, decision="d-2", **kwargs):
-    return tracked_decision(decision_detail(facts, decision, agent_ref=BOT, **kwargs))
+    return tracked_decision(decision_detail(facts, decision, agent_ref=BOT, **kwargs), show_people=True)
 
 
 def option(decision, name):
@@ -52,7 +52,7 @@ def test_a_reused_decision_id_lists_the_runs_and_explains_none():
 
 def test_a_cut_short_read_is_unknown_and_explains_nothing():
     detail = {"state": "unknown", "reason": "agent_behavior_source_truncated", "decision_id": "d-9", "envelope": None}
-    assert tracked_decision(detail) == {"decision_ref": "d-9", "source": "tracked_agent", "state": "unknown",
+    assert tracked_decision(detail, show_people=True) == {"decision_ref": "d-9", "source": "tracked_agent", "state": "unknown",
                                         "reason": "agent_behavior_source_truncated", "candidates": []}
 
 

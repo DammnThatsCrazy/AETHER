@@ -1622,6 +1622,15 @@ class AgentSessionImportConfig:
 
 
 @dataclass(frozen=True)
+class Choice360Config:
+    """Choice 360: one agent decision explained (``/v1/choice360`` and its product frame).
+
+    Default OFF, and off in staging and production: development only.
+    """
+    enabled: bool = _env_bool("CHOICE360_ENABLED", False)
+
+
+@dataclass(frozen=True)
 class AgenticObservabilityIngestionConfig:
     """Routes agentic observations through the canonical durable ingestion spine
     (typed Bronze + event_outbox → relay → SilverDispatcher → projectors) instead
@@ -2386,6 +2395,7 @@ class Settings:
 
     # Import of content-free agent session files (default OFF)
     agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)
+    choice360: Choice360Config = field(default_factory=Choice360Config)
 
     # Agentic observation ingestion through the canonical durable spine (default OFF)
     agentic_observability_ingestion: AgenticObservabilityIngestionConfig = field(

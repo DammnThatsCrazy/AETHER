@@ -663,13 +663,6 @@ async def agent_spawn_lineage(
     return APIResponse(data=shape).to_dict()
 
 
-async def _behavior_facts(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:
-    """Bounded tenant-scoped Silver facts for one agent and its spawn edges."""
-    from actions.agent.behavior_read_model import load_behavior_facts
-
-    return await load_behavior_facts(tenant_id, agent_ref)
-
-
 async def _agent_source_identity_ids(tenant_id: str, agent_ref: str) -> set[str]:
     from identity.identity.routes import get_identity_resolver
 
@@ -886,27 +879,16 @@ async def agent_decision_detail(
     ``state: ambiguous`` with the runs to choose from; pass ``run``."""
     _require_registry_enabled()
     tenant = _tenant(request)
-    from actions.agent.behavior_read_model import load_grant_history, resolve_runtime_ref, within_deployments
     from actions.agent.agent360_provider import REASON_BEHAVIOR_TRUNCATED
-    from intelligence.agent_behavior.read_models import decision_detail
+    from actions.agent.behavior_read_model import load_decision_detail
 
-    # The id the behavior read was asked with works here too.
-    runtime_ref, basis, bound_deployments = await resolve_runtime_ref(tenant.tenant_id, agent_ref)
-    if runtime_ref is None:
-        return APIResponse(data={"state": basis, "decision_id": decision_id, "envelope": None}).to_dict()
-    canonical_agent_id = agent_ref if bound_deployments else None
-    agent_ref = runtime_ref
-    facts, truncated = await _behavior_facts(tenant.tenant_id, agent_ref)
-    facts = within_deployments(facts, agent_ref, bound_deployments)
-    # A historical decision is judged against the grant that applied at the time.
-    grants = await load_grant_history(tenant.tenant_id, agent_ref, canonical_agent_id)
-    detail = decision_detail(facts, decision_id, grants=grants, agent_ref=agent_ref,
-                             run_id=run, deployment_id=deployment)
-    if detail is None and not truncated:
-        raise NotFoundError("decision not found")
+    detail, truncated = await load_decision_detail(
+        tenant.tenant_id, agent_ref, decision_id, run_id=run, deployment_id=deployment)
     if detail is None:
-        # Not every fact was read, so the decision may be in the unread part.
-        detail = {"state": "unknown", "reason": REASON_BEHAVIOR_TRUNCATED, "decision_id": decision_id, "envelope": None}
+        raise NotFoundError("decision not found")
+    if detail["state"] == "unknown" and detail["reason"] != REASON_BEHAVIOR_TRUNCATED:
+        # The runtime binding does not settle which agent is meant.
+        return APIResponse(data={"state": detail["reason"], "decision_id": decision_id, "envelope": None}).to_dict()
     return APIResponse(data={**detail, "source_truncated": truncated}).to_dict()
 
 

@@ -37,7 +37,7 @@ thread and occur no later than the reply; malformed, mixed-scope, self-referenci
 ambiguous and truncated reads fail closed. Sender identity, actor authority,
 causality, complete response history and freshness remain separate unknowns.
 
-This specification remains the acceptance contract for the complete 18-surface backend buildout. The repository has partial provider paths across required slots, with the remaining limits recorded explicitly; no product surface is complete:
+This specification remains the acceptance contract for the complete 19-surface backend buildout. The repository has partial provider paths across required slots, with the remaining limits recorded explicitly; no product surface is complete:
 
 Review remediation (2026-10-30) joins the authority migrations into one head and
 registers invocation claims/receipts under legal-preservation storage policies.
@@ -2585,6 +2585,59 @@ src/modules/experience360/surfaces/support/__tests__/support.golden.spec.ts
 - Applies policy redaction before returning the frame.
 - Includes evidence refs for every non-empty slot.
 - Golden frame remains stable unless contract changes intentionally.
+
+### 11.19 Choice 360 — `choice`
+
+**Priority:** P2<br>
+**Canonical owner:** `agent_choice_projection`<br>
+**Subjects:** decision_id<br>
+**Required lenses:** agentic, execution, policy, identity<br>
+**Purpose:** Explains one agent decision: who asked, what was available and allowed, what was recommended, chosen, tried and replaced, and what is not known.
+
+The seven facts between `request` and `evidence_trace` are separate. None may
+fill in another: an option that nothing blocked is not a permitted option, a
+retry or a different next attempt is not a replacement, and an execution that
+succeeded is not a fulfilled request. A fact nobody recorded is `unknown`.
+
+The subject id is `agent/decision` or `agent/decision/run`, each part
+percent-encoded. A decision id used by several runs is `unknown` until the run
+is named. The frame reads decisions of tracked agents only, and needs
+`agent:manage`. It never reads an imported agent session: those belong to one
+signed-in person, who reads them at `/v1/choice360/decisions/{decision_ref}`.
+It does not answer for an earlier moment, because an agent's facts do not say
+when Aether learned them. The surface has its own flag, `CHOICE360_ENABLED`, off
+by default and for development only. When it is off, the surface is not listed
+and its frames are not found.
+
+**Required slots:**
+
+- `request`
+- `available`
+- `permitted`
+- `recommended`
+- `selected`
+- `attempted`
+- `replaced`
+- `fulfilled`
+- `evidence_trace`
+
+**Backend files:**
+
+```txt
+services/api/intelligence/agent_choice/decisions.py
+services/api/intelligence/agent_choice/choice360_provider.py
+services/api/intelligence/agent_choice/routes.py
+```
+
+**Hard prohibition:** Do not present a decision as a free choice when fewer than two options were recorded as permitted. Do not name a person the caller may not read, and do not count one before withholding it. Do not store a decision ledger or write from this surface.
+
+**Acceptance tests:**
+
+- Each fact appears in its own slot, and an unrecorded fact is `unknown`.
+- A decision from an imported session is never returned in a frame.
+- A person is withheld from a caller who may not read identities.
+- A cut-short read never reports a decision as absent.
+- Includes evidence refs for every non-empty slot.
 
 ## 12. Data poisoning, source trust, and contagion subsystem
 

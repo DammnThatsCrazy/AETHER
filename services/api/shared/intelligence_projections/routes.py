@@ -1,6 +1,6 @@
 """Tenant-scoped API for composing catalogued product 360 frames.
 
-This route is the single backend entry point for all 18 product surfaces. It
+This route is the single backend entry point for all 19 product surfaces. It
 derives tenant scope from authenticated request state, evaluates policy before
 projection reads, and delegates the frame to the projection plane. Until the
 application installs an alternate policy evaluator, requests use the central
@@ -99,6 +99,13 @@ def _tenant_id_for_read(request: Request) -> str:
     return str(tenant.tenant_id)
 
 
+def _surface_is_off(surface_id: str) -> bool:
+    """A registered surface whose own flag is off is not offered."""
+    from config.settings import settings
+
+    return surface_id == "choice360" and not settings.choice360.enabled
+
+
 def _assert_surface_bindings_are_declared(surface_id: str) -> None:
     """Reject catalog drift where a bound projection is absent from the registry."""
 
@@ -134,7 +141,7 @@ async def post_experience360_frame(
     tenant_id = _tenant_id_for_read(request)
     surface_id = str(body.surfaceId)
     surface = PRODUCT_360_SURFACE_DEFINITIONS.get(surface_id)
-    if not isinstance(surface, dict):
+    if not isinstance(surface, dict) or _surface_is_off(surface_id):
         raise HTTPException(status_code=404, detail="unknown 360 surface")
     supported_subject_kinds = surface.get("subjectKinds", [])
     if supported_subject_kinds and body.subject.kind not in supported_subject_kinds:
@@ -243,7 +250,7 @@ async def get_experience360_catalog(request: Request) -> dict[str, Any]:
                     )
                 },
             }
-            for surface_id in PRODUCT_360_SURFACE_IDS
+            for surface_id in PRODUCT_360_SURFACE_IDS if not _surface_is_off(surface_id)
         ],
     }
 
