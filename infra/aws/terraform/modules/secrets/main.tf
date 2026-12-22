@@ -18,6 +18,14 @@
 #   aether/first-admin-bootstrap-token — one-time staging admin bootstrap token
 #   aether/identity-verification-token-key — wallet proof binding and token HMAC key
 #
+# Optional feature keys (mounted only when the profile lists them in
+# feature_secrets_enabled, after the operator has populated a value):
+#   aether/work-evidence-signing-key — Work Evidence report signing key
+#   aether/serpapi-api-key           — AI visibility SERP source (SerpAPI)
+#   aether/dataforseo-login          — AI visibility Google AI Overview login
+#   aether/dataforseo-password       — AI visibility Google AI Overview password
+#   aether/dune-api-key              — Dune feeds and the platform-label refresh
+#
 # DB credentials: managed by the RDS module via manage_master_user_password.
 # Redis AUTH token: managed by the ElastiCache module. Both ARNs are passed
 # into the ECS module at the root level — neither value touches TF state.
@@ -203,6 +211,23 @@ locals {
     }
     "kyber-google-client-secret" = {
       description = "Google Workspace OAuth client secret for the Kyber workforce identity plane"
+    }
+    # Optional feature keys. The stubs always exist; the ECS module mounts one
+    # only when the profile lists it in feature_secrets_enabled.
+    "work-evidence-signing-key" = {
+      description = "HMAC key that signs Work Evidence report verdicts"
+    }
+    "serpapi-api-key" = {
+      description = "SerpAPI key for the AI visibility SERP source"
+    }
+    "dataforseo-login" = {
+      description = "DataForSEO login for the AI visibility Google AI Overview engine"
+    }
+    "dataforseo-password" = {
+      description = "DataForSEO password for the AI visibility Google AI Overview engine"
+    }
+    "dune-api-key" = {
+      description = "Dune Analytics API key for Dune feeds and the trading platform-label refresh"
     }
   }
 }

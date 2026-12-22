@@ -63,6 +63,20 @@ self_signup_enabled = true
 # before the pilot plan; the plan and apply preflights fail closed otherwise.
 stripe_annual_prices_enabled = true
 
+# Optional feature keys the staging tasks mount (WO-15 Work Evidence signing,
+# AI visibility SERP and AI Overview sources, Dune feeds and the trading
+# platform-label refresh). Like the yearly prices, each aether/<name> secret
+# must be populated through the secure bootstrap and imported by
+# staging-state-reconcile before a plan; the plan preflights fail closed
+# otherwise. Remove a name here to stop mounting it.
+feature_secrets_enabled = [
+  "work-evidence-signing-key",
+  "serpapi-api-key",
+  "dataforseo-login",
+  "dataforseo-password",
+  "dune-api-key",
+]
+
 # staging.olympuslabsml.com is a Route 53 zone (created outside this root,
 # delegated from Squarespace by NS records). Terraform owns its records: the
 # Amplify subdomains, api, and the certificate validation CNAMEs below, which

@@ -19,11 +19,11 @@ canonical_owner: security@aether
 estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
-  "infra/aws/terraform/modules/secrets/main.tf": "sha256:29607ea44951c132385a375626cb9dafd213a9f26fb87ce8d1694b6fd74524da"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:4fe45766d02b96e3ea2b5887f35f1d1d790265f33b0647b38e6904e435cbd4e4"
+  "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
   "infra/aws/terraform/modules/secrets/outputs.tf": "sha256:5c5a051e56e3e00f811c86663f6a2e8a9f8fd34df133723fef76e7ea1338f816"
   "infra/aws/terraform/modules/secrets/rotation.tf": "sha256:c6c06da21c6ccd01468741102529c59a17ffc0e0b9c230df08d49869a3858589"
-  "scripts/bootstrap_aws_secrets.py": "sha256:ae5e53eee269aad3fa855ad2b2494d99738b32532fe6101cf9d2f86134f81d9c"
+  "scripts/bootstrap_aws_secrets.py": "sha256:5b2de4996ccda59fbc90921033829d4432ae37dc59f08d61215be75621e074ee"
   "scripts/generate_secrets.py": "sha256:87ad1b16ee37272dafe3467aa79ac879dc326a1db23af087489148951372cb30"
   "scripts/lib/preflight_env.py": "sha256:e465c85941e68d7e0375827096a51a2783a03e99606d137090a4bec9582fbc94"
   "services/api/identity/identity/hashing.py": "sha256:9e3d2bcced4fa600c259006295afddb39832caeb203321506d3caa5d9e723660"
@@ -68,6 +68,8 @@ the real value comes from the Stripe Dashboard.
 | Grafana admin | `GRAFANA_ADMIN_PASSWORD` | Grafana dashboard | Grafana logins invalidated |
 | Stripe webhook | `STRIPE_WEBHOOK_SECRET` | Stripe webhook verification | Pending webhooks fail signature |
 | Identity verification binding | `IDENTITY_VERIFICATION_TOKEN_KEY` | Verification token digests and encrypted wallet replay subjects | Keep the previous key available to decrypt existing evidence during rotation |
+| Work Evidence signing | `WORK_EVIDENCE_SIGNING_KEY` (+ non-secret `WORK_EVIDENCE_SIGNING_KEY_ID`) | Signed Work Evidence report verdicts | Earlier reports keep their old signature; change the key id with the key so verifiers can tell them apart |
+| Provider API keys | `SERPAPI_API_KEY`, `DATAFORSEO_LOGIN` / `DATAFORSEO_PASSWORD`, `DUNE_API_KEY` | AI visibility sources, Dune feeds and the platform-label refresh | None beyond the provider: rotate at the provider, then write the new value |
 
 AWS ECS provisions `aether/identity-verification-token-key` and injects it into
 API and worker tasks as `IDENTITY_VERIFICATION_TOKEN_KEY`. The companion secret
@@ -77,6 +79,13 @@ when setting up the deployment, then set it to the old value whenever the
 active key is replaced. The AWS bootstrap script seeds both with one generated
 value initially and preserves existing values on a normal rerun. A rotation
 must provide both values explicitly so the old active value remains available.
+The optional feature keys (`aether/work-evidence-signing-key`,
+`aether/serpapi-api-key`, `aether/dataforseo-login`,
+`aether/dataforseo-password`, `aether/dune-api-key`) are mounted only when the
+Terraform profile lists them in `feature_secrets_enabled`; the bootstrap
+generates the Work Evidence key and preserves it on a normal rerun, and the
+provider keys come from a local env file.
+
 The Terraform promotion workflow mounts these keys only when
 `identity_verification_secrets_enabled=true`, and checks both AWSCURRENT
 versions before creating or applying that task revision. On first rollout,
