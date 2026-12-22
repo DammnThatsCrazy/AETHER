@@ -60,6 +60,8 @@ Objectives created before claims existed are still found by scan.
   /v1/kyber/ops/containment/deactivate`: control `agent_runtime`, scope `global`
   (or `tenant` with its id as the target). A tenant cannot lift a fleet-wide
   stop, and sees that it is in place but not who engaged it or why.
+  Any other `agent_runtime` switch, such as one for an environment or a region,
+  is refused, because the agent would keep running under it.
 - **Hosted fail-closed:** a missing/unreachable broker raises
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).
