@@ -5464,6 +5464,25 @@ Discovers patterns nobody defined in advance from raw and semi-structured eviden
 
 Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABLED=true` (default true for local compatibility). Subsystems are separately controlled by `AGENTIC_MCP_OBSERVABILITY_ENABLED`, `AGENTIC_EXTERNAL_ACCOUNTS_ENABLED`, `AGENTIC_COMMUNICATION_OBSERVABILITY_ENABLED`, and `AGENTIC_PROTOCOL_OBSERVABILITY_ENABLED`. Authenticated tenant context is authoritative: request-body `tenant_id`/`tenantId` may not override it, and mismatches return HTTP 403.
 
+### Agent sessions
+
+`AGENT_SESSION_IMPORT_ENABLED` (default false; off in staging and production) mounts `/v1/agent-sessions`. A person imports a file that records what one of their agent sessions did, without prompts, code or file contents. `scripts/agent_sessions/recorder.py` writes the file on the machine that ran the session. Both `POST` routes take the file as the raw request body, at most 5 MB and 20,000 events.
+
+| Route | Permission | What it does |
+| --- | --- | --- |
+| `POST /v1/agent-sessions/inspect` | `write` | Checks the file and returns `digest`, `summary`, the whole `record` and `would`: what importing it would do (`imported`, `replaced`, `unchanged`, `older_than_stored` or `conflict`). Stores nothing |
+| `POST /v1/agent-sessions?confirmed_digest=` | `write` | Imports the file whose `digest` was inspected. Returns `result` and `summary` |
+| `GET /v1/agent-sessions` | `read` | Lists the caller's sessions, newest import first, without events (`limit` at most 20, `cursor`) |
+| `GET /v1/agent-sessions/{session_ref}` | `read` | One session with its `record` and `arrivals` (when each part of the events reached Aether) |
+| `DELETE /v1/agent-sessions/{session_ref}` | `write` | Deletes one session (`204`) |
+
+- Only a signed-in person can call these. API keys, service credentials and connected agents get `403 person_required`. Another person's session looks missing (`404`).
+- The format is `aether.agent_session/1`; its fixed words are in `shared/agent_sessions/vocabulary.json`. An unlisted field, a value outside the lists, a repeated JSON key or an event out of order refuses the whole file with `422` and `{code, where}`. `where` names the field and never repeats its value.
+- A later file replaces the stored one only when it starts with exactly the stored events. An earlier file changes nothing. Files that contradict each other get `409 conflict`; a file other than the inspected one gets `409 digest_changed`.
+- `summary.after_failure` counts whether the same or another tool was used right after a failed call. It does not claim a retry, because arguments are not recorded. `summary.forks` holds the agent's own reports, which are claims.
+- `gaps` lists what the record is missing. `built_in_tools_not_recorded` is always present: which built-in tools were available is not recorded.
+- Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
+
 ### Agent correlation
 
 `AGENT_CORRELATION_ENABLED` (default true) mounts the cross-role agent correlation routes under `/v1/observability/agent/correlation`:

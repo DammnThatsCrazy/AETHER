@@ -1613,6 +1613,15 @@ class AgentCorrelationConfig:
 
 
 @dataclass(frozen=True)
+class AgentSessionImportConfig:
+    """Import of content-free agent session files (``/v1/agent-sessions``).
+
+    Default OFF, and off in staging and production: development only.
+    """
+    enabled: bool = _env_bool("AGENT_SESSION_IMPORT_ENABLED", False)
+
+
+@dataclass(frozen=True)
 class AgenticObservabilityIngestionConfig:
     """Routes agentic observations through the canonical durable ingestion spine
     (typed Bronze + event_outbox → relay → SilverDispatcher → projectors) instead
@@ -2374,6 +2383,9 @@ class Settings:
 
     # Cross-role agent correlation (source roles, join rules, correlation tokens)
     agent_correlation: AgentCorrelationConfig = field(default_factory=AgentCorrelationConfig)
+
+    # Import of content-free agent session files (default OFF)
+    agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)
 
     # Agentic observation ingestion through the canonical durable spine (default OFF)
     agentic_observability_ingestion: AgenticObservabilityIngestionConfig = field(

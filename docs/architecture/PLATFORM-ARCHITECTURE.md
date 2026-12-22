@@ -1039,6 +1039,11 @@ person's timeline holds only tasks tied to that person by a recorded grant;
 others are counted, not shown. Each section cites only proven rows as
 evidence and routes one observed claim to its slot
 (`actions/agent_attribution`).
+Imported agent sessions (`actions/agent_sessions`, development only) are kept
+apart from the shared event store: one row per session, holding a content-free
+record written on the machine that ran it. The person who imported a session is
+the only one who can read or delete it, and it is deleted 90 days after its last
+event.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with

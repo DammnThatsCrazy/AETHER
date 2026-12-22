@@ -87,6 +87,8 @@ runtime:
       #    (attestation-key registration). docs/architecture/AGENT-DETECTION-RELIABILITY.md
       - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
     "off":
+      # Agent session import is development only.
+      - AGENT_SESSION_IMPORT_ENABLED
       - IDENTITY_RESOLUTION_ENABLED
       - IDENTITY_AUTO_MERGE_ENABLED
       - IDENTITY_MANUAL_REVIEW_ENABLED

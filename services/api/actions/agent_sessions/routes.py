@@ -1,0 +1,129 @@
+"""Agent session routes: a person inspects a session file, then imports it.
+
+* ``POST   /v1/agent-sessions/inspect``: check a file and show everything in it.
+  Stores nothing.
+* ``POST   /v1/agent-sessions?confirmed_digest=``: import exactly the file that
+  was inspected.
+* ``GET    /v1/agent-sessions`` and ``.../{session_ref}``: the person's own sessions.
+* ``DELETE /v1/agent-sessions/{session_ref}``: delete one.
+
+Only a signed-in person may call these, never an API key or a connected agent.
+The file is the raw request body. A refusal names the field, never its value.
+Mounted only when ``AGENT_SESSION_IMPORT_ENABLED`` is true.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Annotated, Any, Optional
+
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+
+from actions.agent_sessions.contract import (
+    MAX_BYTES, RecordRefused, SessionRecord, parse_record, record_digest, summarize,
+)
+from actions.agent_sessions.store import (
+    MAX_LISTED, AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother,
+)
+from actions.agentic_observability.foundation import active_tenant_id, require_permission
+
+router = APIRouter(prefix="/v1/agent-sessions", tags=["Agent Sessions"])
+
+_PERSON_CREDENTIALS = ("human_session", "legacy")
+_STORED_FIELDS = ("digest", "imported_at", "replaced_at", "expires_at", "arrivals", "summary", "record")
+
+SessionRef = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+
+
+def _refuse(status: int, code: str, where: str = "") -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "where": where})
+
+
+def _person(request: Request, permission: str) -> tuple[str, str]:
+    """The tenant and the signed-in person making this request."""
+    tenant_id = active_tenant_id(request)
+    require_permission(request, permission)
+    tenant = request.state.tenant
+    if not tenant.user_id or tenant.credential_class not in _PERSON_CREDENTIALS:
+        raise _refuse(403, "person_required")
+    return tenant_id, tenant.user_id
+
+
+async def _read_body(request: Request) -> bytes:
+    """The body, dropped as soon as it passes the limit."""
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_BYTES:
+            raise _refuse(413, "too_large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _record(request: Request, now: datetime) -> SessionRecord:
+    body = await _read_body(request)
+    refused = None
+    try:
+        return parse_record(body, now=now)
+    except RecordRefused as error:
+        refused = _refuse(422, error.code, error.where)
+    raise refused
+
+
+@router.post("/inspect")
+async def inspect_session(request: Request) -> dict[str, Any]:
+    tenant_id, person_id = _person(request, "write")
+    record = await _record(request, datetime.now(timezone.utc))
+    try:
+        would: str = await AgentSessionStore().compare(tenant_id, person_id, record)
+    except (RecordConflict, SessionOwnedByAnother):
+        would = "conflict"
+    return {"digest": record_digest(record), "summary": summarize(record), "record": record.as_dict(), "would": would}
+
+
+@router.post("")
+async def import_session(
+    request: Request, confirmed_digest: Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")],
+) -> dict[str, Any]:
+    tenant_id, person_id = _person(request, "write")
+    now = datetime.now(timezone.utc)
+    record = await _record(request, now)
+    if record_digest(record) != confirmed_digest:
+        raise _refuse(409, "digest_changed")
+    try:
+        result = await AgentSessionStore().save(tenant_id, person_id, record, now=now)
+    except (RecordConflict, SessionOwnedByAnother):
+        raise _refuse(409, "conflict") from None
+    return {"result": result, "summary": summarize(record)}
+
+
+@router.get("")
+async def list_sessions(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=MAX_LISTED)] = MAX_LISTED,
+    cursor: Annotated[Optional[str], Query(pattern=r"^[0-9T:.+Z-]{10,40}~[0-9a-f]{64}$")] = None,
+) -> dict[str, Any]:
+    tenant_id, person_id = _person(request, "read")
+    return await AgentSessionStore().list_for(
+        tenant_id, person_id, now=datetime.now(timezone.utc), limit=limit, cursor=cursor)
+
+
+@router.get("/{session_ref}")
+async def read_session(session_ref: SessionRef, request: Request) -> dict[str, Any]:
+    tenant_id, person_id = _person(request, "read")
+    row = await AgentSessionStore().get(tenant_id, person_id, session_ref, now=datetime.now(timezone.utc))
+    if row is None:
+        raise _refuse(404, "not_found")
+    return {field: row.get(field) for field in _STORED_FIELDS}
+
+
+@router.delete("/{session_ref}", status_code=204)
+async def delete_session(session_ref: SessionRef, request: Request) -> Response:
+    tenant_id, person_id = _person(request, "write")
+    try:
+        deleted = await AgentSessionStore().delete(tenant_id, person_id, session_ref)
+    except RecordOnHold:
+        raise _refuse(409, "legal_hold") from None
+    if not deleted:
+        raise _refuse(404, "not_found")
+    return Response(status_code=204)
