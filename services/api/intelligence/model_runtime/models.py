@@ -50,12 +50,24 @@ class ModelResponse(BaseModel, frozen=True):
     """A provider-normalized model invocation response."""
 
     content: str
+    #: The model the provider says answered, or the requested one when it named none.
     model: str
+    #: The model asked for. Prices and limits are looked up by this name.
+    requested_model: str | None = None
+    #: The provider's own ID for the response.
+    response_id: str | None = None
+    #: Where the request went, without credentials or query.
+    endpoint: str | None = None
     provider: ModelProvider
     usage: TokenUsage
     latency_ms: float
     finish_reason: str | None = None
     raw: dict[str, object] = Field(default_factory=dict)  # provider-raw only
+
+
+def returned_text(value: object) -> str | None:
+    """A name or ID from a provider's reply, or ``None`` when it is not usable text."""
+    return value.strip() or None if isinstance(value, str) else None
 
 
 class ModelInvocationError(Exception):

@@ -9,13 +9,17 @@ tool argument/result content is dropped unless the tenant opts in
 * ``invoke_agent`` / ``create_agent`` spans → the attempt (agent, model, times).
 * ``execute_tool`` spans → actions; the resource is ``aether.resource`` when the
   tenant stamped it, else ``tool:<name>``.
-* Token usage → a ``model`` cost in tokens, graded ``provider_reported``.
+* Token usage → a ``model`` cost in tokens, graded ``provider_reported``. Usage
+  on an agent span summarizes the calls beneath it, so it counts only when none
+  of them reports usage; where the two differ, ``summary_differs`` says so. A
+  span or a response sent twice counts once.
 
 One batch is one attempt: spans from more than one trace, or invoking more
 than one agent, are refused rather than attributed to whichever came first.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Optional
 
@@ -31,6 +35,8 @@ CONTENT = frozenset({
     "gen_ai.completion", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result", "gen_ai.tool.definitions",
 })
 MAX_SPANS = 2000
+_AGENT_OPS = ("invoke_agent", "create_agent")
+_USAGE = ("input_tokens", "output_tokens")
 
 
 def _value(v: Any, depth: int = 0) -> Any:
@@ -74,6 +80,67 @@ def _spans(payload: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
             yield from ss.get("spans") or []
 
 
+def _span_id(span: Mapping[str, Any]) -> str:
+    return str(span.get("spanId") or span.get("span_id") or "")
+
+
+def _once(spans: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Each span once by its ID, keeping the copy that carries the most attributes."""
+    kept: dict[Any, Mapping[str, Any]] = {}
+    for index, span in enumerate(spans):
+        key = _span_id(span) or index
+        if key not in kept or len(span.get("attributes") or ()) > len(kept[key].get("attributes") or ()):
+            kept[key] = span
+    return list(kept.values())
+
+
+@dataclass
+class _Reporter:
+    """One span that carries a model name or token usage."""
+
+    span_id: str
+    summary: bool
+    models: tuple[str, ...]
+    usage: dict[str, Optional[int]]
+    #: The agent spans above it; ``placed`` is false when its place is not known.
+    above: set[str] = field(default_factory=set)
+    placed: bool = True
+
+
+def _place(reporters: list[_Reporter], parents: Mapping[str, str], agents: set[str]) -> None:
+    """Find the agent spans above each reporter from the parent links."""
+    for reporter in reporters:
+        walked, parent = {reporter.span_id}, parents.get(reporter.span_id, "")
+        reporter.placed = bool(parent)
+        while parent and parent not in walked:
+            if parent in agents:
+                reporter.above.add(parent)
+            if parent not in parents:
+                reporter.placed = False  # its parent is outside this batch
+                break
+            walked.add(parent)
+            parent = parents[parent]
+    # A batch is one attempt: a call with no known place belongs to its agent.
+    top = {r.span_id for r in reporters if r.summary and not r.above}
+    for reporter in reporters:
+        if not reporter.summary and not reporter.placed and not reporter.above:
+            reporter.above = set(top)
+
+
+def _count(reporters: list[_Reporter], name: str) -> tuple[Optional[int], list[dict[str, Any]]]:
+    """The tokens of one kind, counted once, and the summaries that disagree."""
+    having = [r for r in reporters if r.usage[name] is not None]
+    covered = {agent for r in having for agent in r.above}
+    counted = [r for r in having if not (r.summary and r.span_id in covered)]
+    differs = []
+    for summary in having:
+        if summary.summary and summary.span_id in covered:
+            calls = sum(r.usage[name] or 0 for r in counted if summary.span_id in r.above)
+            if calls != summary.usage[name]:
+                differs.append({"field": name, "summary": summary.usage[name], "calls": calls})
+    return (sum(r.usage[name] or 0 for r in counted) if counted else None), differs
+
+
 def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> dict[str, Any]:
     spans = list(_spans(payload))
     if not spans:
@@ -84,12 +151,18 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
     if len(traces) > 1:
         # Tool calls and usage cannot be attributed to one attempt across traces: refuse, never guess.
         raise ValueError("one attempt per batch: the spans belong to more than one trace")
+    # Before copies of a span are dropped, so a reused span ID cannot hide a second agent.
+    agents_seen = {str(a.get("gen_ai.agent.id") or a.get("gen_ai.agent.name") or "")
+                   for a in (_attributes(span.get("attributes")) for span in spans)
+                   if a.get("gen_ai.operation.name") in _AGENT_OPS}
+    if len(agents_seen) > 1:
+        raise ValueError("one attempt per batch: the spans invoke more than one agent")
+    spans = _once(spans)
     dropped = 0
     agent: Optional[dict[str, Any]] = None
-    agents_seen: set[str] = set()
     actions: list[dict[str, Any]] = []
-    tokens = {"input": 0, "output": 0}
-    models: set[str] = set()
+    reporters: list[_Reporter] = []
+    responses: dict[str, _Reporter] = {}
     content: list[dict[str, Any]] = []
     for span in spans:
         attrs = _attributes(span.get("attributes"))
@@ -104,17 +177,19 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
             elif key not in ALLOWED and key.startswith("gen_ai."):
                 dropped += 1
         op = kept.get("gen_ai.operation.name")
-        tokens["input"] += int(kept.get("gen_ai.usage.input_tokens") or 0)
-        tokens["output"] += int(kept.get("gen_ai.usage.output_tokens") or 0)
+        usage = {name: None if kept.get(f"gen_ai.usage.{name}") is None else int(kept[f"gen_ai.usage.{name}"])
+                 for name in _USAGE}
         model = kept.get("gen_ai.response.model") or kept.get("gen_ai.request.model")
-        if model:
-            models.add(str(model))
-        if op in ("invoke_agent", "create_agent"):
+        reporter = _Reporter(_span_id(span), op in _AGENT_OPS, (str(model),) if model else (), usage)
+        response_id = None if reporter.summary else kept.get("gen_ai.response.id")
+        first = responses.setdefault(str(response_id), reporter) if response_id else reporter
+        if first is reporter:
+            reporters.append(reporter)
+        else:  # The same response reported by another span: fill in what the first one lacked.
+            first.models = first.models or reporter.models
+            first.usage = {name: usage[name] if have is None else have for name, have in first.usage.items()}
+        if op in _AGENT_OPS and agent is None:
             agent_id = kept.get("gen_ai.agent.id") or kept.get("gen_ai.agent.name")
-            agents_seen.add(str(agent_id or ""))
-            if len(agents_seen) > 1:
-                raise ValueError("one attempt per batch: the spans invoke more than one agent")
-        if op in ("invoke_agent", "create_agent") and agent is None:
             agent = {
                 "agent_ref": f"otel:agent:{agent_id}" if agent_id else None,
                 "agent_name": kept.get("gen_ai.agent.name"),
@@ -134,11 +209,21 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
                             "at": _time(span, "start"), "call_id": kept.get("gen_ai.tool.call.id"),
                             "failed": bool(kept.get("error.type"))})
     actions.sort(key=lambda a: str(a.get("at")))
+    parents = {_span_id(span): str(span.get("parentSpanId") or span.get("parent_span_id") or "") for span in spans}
+    _place(reporters, parents, {r.span_id for r in reporters if r.summary})
     costs = []
-    if tokens["input"] or tokens["output"]:
-        costs.append({"kind": "model", "asset": "TOKENS", "amount": str(tokens["input"] + tokens["output"]),
-                      "input_tokens": tokens["input"], "output_tokens": tokens["output"],
-                      "models": sorted(models), "verification": "provider_reported"})
+    totals = {name: _count(reporters, name) for name in _USAGE}
+    if any(total for total, _ in totals.values()):
+        # An agent span names the model it asked for; its calls name the ones that answered.
+        models = ({m for r in reporters if not r.summary for m in r.models}
+                  or {m for r in reporters for m in r.models})
+        differs = [item for _, found in totals.values() for item in found]
+        costs.append({"kind": "model", "asset": "TOKENS",
+                      "amount": str(sum(total or 0 for total, _ in totals.values())),
+                      # None when no span reported it, which is not zero.
+                      **{name: total for name, (total, _) in totals.items()},
+                      "models": sorted(models), "verification": "provider_reported",
+                      **({"summary_differs": differs} if differs else {})})
     out = {"attempt": {**(agent or {}), "actions": actions} if agent else None,
            "actions": actions, "costs": costs, "dropped_content_attributes": dropped,
            "grade": "provider_reported"}
