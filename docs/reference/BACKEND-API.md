@@ -49,7 +49,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:75c69e8801f72cfa9bacc284cada20b2581dbf1b8cd2069ee7ac847b2e330f0e"
+  "services/api/governance/": "sha256:4acd6e24391ffdfd8996d33ae632a19b277074f4a2665bdd092207d6ff5b0437"
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
   "services/api/identity/": "sha256:fae7c2e02e3e3aaf3805ea391a76c29cefda9666408dd6e7b45cf7ae4995e1ff"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"

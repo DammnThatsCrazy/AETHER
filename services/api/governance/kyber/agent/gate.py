@@ -175,6 +175,8 @@ async def _admit_agent(request: Any, route: str, raw_key: str) -> TenantContext:
         caller.preparing = True
     elif not is_safe_method(method):
         raise approval_required("The owner must approve this change first")
+    elif _reads_raw_evidence(route, method):
+        raise approval_required("The owner must approve reading raw customer data first")
     if not is_safe_method(method) and not caller.preparing and (never_allowed(path) or never_allowed(route)):
         raise ForbiddenError("The agent may never make this change",
                              details={"denial_reason": "capability_missing"})
@@ -186,6 +188,19 @@ async def _admit_agent(request: Any, route: str, raw_key: str) -> TenantContext:
         user_id=key.operator_id, role=Role.ADMIN, permissions=["read", "write", "admin", "billing"],
         credential_class="kyber_agent",
     )
+
+
+def _reads_raw_evidence(route: str, method: str) -> bool:
+    """Whether the route is declared as raw customer data.
+
+    Asked here because a handler may check only that its caller is an operator.
+    """
+    from governance.security.route_registry import classify
+
+    from ..access.disclosure import DisclosureLevel
+
+    declared = getattr(classify(route, method), "minimum_disclosure", None)
+    return declared is not None and DisclosureLevel.parse(declared) >= DisclosureLevel.D5_RAW_EVIDENCE
 
 
 async def _body(request: Any) -> Any:
@@ -213,6 +228,13 @@ async def begin(request: Any) -> None:
         caller.approval = await agent_service.start(caller.approval)
 
 
+def note_command(request: Any, command_status: str) -> None:
+    """Remember where a command ended: a 200 only says it was dispatched."""
+    caller = getattr(request.state, "kyber_agent", None)
+    if isinstance(caller, AgentCaller):
+        caller.command_status = command_status
+
+
 async def finish(request: Any, status_code: Optional[int]) -> None:
     """Record what the approved request came to, in Aether's own words."""
     caller = getattr(request.state, "kyber_agent", None)
@@ -220,10 +242,17 @@ async def finish(request: Any, status_code: Optional[int]) -> None:
         return
     if status_code is None or status_code >= 500:
         status = "unknown"  # it may have happened; never retried on this approval
+    elif status_code >= 400:
+        status = "failed"
+    elif caller.command_status is None:
+        status = "succeeded"
     else:
-        status = "succeeded" if status_code < 400 else "failed"
+        status = {"verified": "succeeded", "failed": "failed"}.get(caller.command_status, "unverified")
+    outcome: dict[str, Any] = {"http_status": status_code}
+    if caller.command_status is not None:
+        outcome["command_status"] = caller.command_status
     try:
-        caller.approval = await agent_service.finish(caller.approval, status, {"http_status": status_code})
+        caller.approval = await agent_service.finish(caller.approval, status, outcome)
     except Exception as exc:  # the response must still reach the caller
         logger.error(f"kyber: agent action outcome not recorded {caller.approval.action_id}: {exc}")
 
@@ -285,5 +314,6 @@ def require_same_command(approval: AgentAction, command: Any) -> None:
 
 __all__ = [
     "AGENT_KEY_HEADER", "APPROVAL_HEADER", "PREAUTH_ROUTES", "PREPARING_ROUTES",
-    "AgentAction", "admit", "begin", "describe_request", "finish", "never_allowed", "require_same_command",
+    "AgentAction", "admit", "begin", "describe_request", "finish", "never_allowed", "note_command",
+    "require_same_command",
 ]

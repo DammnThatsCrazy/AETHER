@@ -27,6 +27,7 @@ const STATUS: Record<string, { label: string; variant: 'default' | 'success' | '
   running: { label: 'Running', variant: 'warning' },
   succeeded: { label: 'Done', variant: 'success' },
   failed: { label: 'Failed', variant: 'danger' },
+  unverified: { label: 'Ran, result not confirmed', variant: 'warning' },
   unknown: { label: 'Outcome unknown, check it', variant: 'danger' },
   rejected: { label: 'Declined', variant: 'default' },
   cancelled: { label: 'Withdrawn', variant: 'default' },

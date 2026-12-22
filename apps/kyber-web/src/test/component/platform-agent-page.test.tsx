@@ -51,9 +51,12 @@ describe('PlatformAgentPage', () => {
     expect(await screen.findByRole('button', { name: 'Confirm it is me' })).toBeInTheDocument();
   });
 
-  it('never draws an unknown outcome as done', async () => {
-    open([action({ status: 'unknown' })]);
-    expect(await screen.findByText('Outcome unknown, check it')).toBeInTheDocument();
+  it.each([
+    ['unknown', 'Outcome unknown, check it'],
+    ['unverified', 'Ran, result not confirmed'],
+  ])('never draws an %s outcome as done', async (status, label) => {
+    open([action({ status })]);
+    expect(await screen.findByText(label)).toBeInTheDocument();
     expect(screen.queryByText('Done')).not.toBeInTheDocument();
   });
 

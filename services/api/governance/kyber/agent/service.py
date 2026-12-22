@@ -282,6 +282,12 @@ class AgentService:
                      tenant_id=(action.request or {}).get("tenant_id"), metadata=outcome)
         return done
 
+    async def confirm(self, action_id: str) -> None:
+        """The command behind an unverified action has since passed its checks."""
+        action = await self.get(action_id)
+        if action.status == "unverified":
+            await self.finish(action, "succeeded", {**action.outcome, "command_status": "verified"})
+
     async def finish_external(self, action_id: str, *, key: AgentKey, status: str, detail: str) -> AgentAction:
         action = self._own(await self.get(action_id), key)
         if action.kind != "external" or action.status != "running":
