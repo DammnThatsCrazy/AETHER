@@ -25,11 +25,12 @@ source_files:
   - scripts/validate_financial_capability_registry.py
 reviewed_source_commits:
   - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:6c373f3b9e63458de921e2748652e4fddcfa133e0d091059f91aa5f456993c63"
-  "config/service_classification.yaml": "sha256:b52a4f9a31990bc06d6d4bd7e3f07b751aa02756c4b2cf567759fae836a46986"
+  "config/route_registry.yaml": "sha256:c140519661df27b85fa70b4fde56dcc661af0b12c8e31cf4b66faee9dd162c3c"
+  "config/service_classification.yaml": "sha256:6eb5ad5e17e78598f9da10eef100c1a53f4b214d98aa16e9f6d433d44b181acd"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"
   "scripts/validate_financial_capability_registry.py": "sha256:fb11972329f20b9e8eea683c83393ae8cc66e3af9a003723da5ac75f85cd2241"

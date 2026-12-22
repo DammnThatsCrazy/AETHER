@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:686cb5372d8ac3ad4f67f920b91539547f274cd619395fa78206aa3565d71ffa"
+  "apps/aether-web/": "sha256:6315f2268048b84750d7585d4b4030336747d549cac66f7a5264b811d8a7ba52"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:ef8220b897153a7b9572855ae0066d7782a319fbd1e31b960f00f0fbe2030c70"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -106,6 +106,11 @@ and rates as returned. The client computes no classification or attribution
 rate, sums no fills or fees,
 and shows platform names only when `trading_platform_labels_enabled` is on.
 Nothing is read while `trading_observability_enabled` is off.
+
+The agent sessions import page (`pages/imports/agent-sessions-page.tsx`) reads
+`/v1/agent-sessions` and shows the server's inspection result, summary, gaps
+and stored sessions as returned; it computes no summary of its own and says
+import is turned off when the server does not mount the routes.
 
 The execution explain page (`features/executions/`) reads
 `/v1/executions/{id}/explain?run=` and shows each value with the grade the
