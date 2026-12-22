@@ -282,3 +282,29 @@ def test_an_unrelated_branch_does_not_change_influence():
 - A person whose agent has more than 200 tasks may still get a partial timeline, marked `truncated`. Reading by person instead of by agent is the wider part of WO-60.
 - An agent can cite the wrong grant, as it can today in behavior facts. The grant must exist, be made to that agent and be active, but Aether cannot prove which person asked.
 - WO-21, WO-60, WO-75, WO-84 and WO-87 stay open for their wider acceptance.
+
+## Decisions made while building
+
+The builder decided these where the plan was silent. The owner can reverse any
+of them.
+
+| # | Decision | Cost if wrong |
+| --- | --- | --- |
+| 1 | The repaired baseline tests are also in the router that picks pull request checks | One short suite runs on more pull requests than needed |
+| 2 | All 40 identity flags in use are required, some not strictly identity | Removing one on purpose needs a test edit |
+| 3 | Backend changes also select four suites that hosted checks had missed | Backend pull requests run about four more suites |
+| 4 | A cited grant counts even when someone else recorded it | Whoever can write grants could place a task on a person's timeline |
+| 5 | A grant with an unreadable time proves nothing | Such tasks are counted, not shown |
+| 6 | A named person counts as someone else only when they have a grant to that agent; an unknown name is unassigned | The count can include a task of a person with no recorded grant |
+| 7 | A personal timeline drops weak links to other tasks | A rare candidate row shows only on the agent's page |
+| 8 | Behavior and lineage need an authorization issued for the behavior slot | A caller using another slot name loses those sections; none was found |
+| 9 | A handoff is matched by parent run, then by task | A link known only across runs reads as unknown |
+| 10 | A different task name does not break a link with one parent on record | A root could come from an unrelated earlier handoff |
+| 11 | Influence keeps what the agent acted on and drops its helpers' other parents | An edge to a shared helper's other parent is missing |
+| 12 | A later phase of an action uses the grant its other phases cite | A phase is judged against a grant its own record does not name |
+| 13 | A daily limit or approval threshold counts as an amount limit; `*` means no resource limit | More or fewer actions read unknown |
+| 14 | A grant from the person's own agent makes the owner of an uncited task unknown | Work passed down by a personal orchestrator is counted, not shown |
+| 15 | A cited grant must have been recorded by the time of the task | A task citing a late grant is counted, not shown |
+| 16 | Shared agent risk data, chain reads by task ID and access to any person's timeline stay under the existing access rules | Someone with read access can still open another person's task by its ID |
+| 17 | Old findings hide task records on every read; nothing is rewritten | The stored copy still holds them, and a reviewer loses some of the person's own evidence |
+| 18 | An unreadable limit reads unknown; a clearly broken limit still reads outside | Badly recorded grants give more unknown results |
