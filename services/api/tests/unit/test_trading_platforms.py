@@ -415,3 +415,48 @@ def test_a_refresh_does_not_undo_a_schedule_stop_made_while_it_ran(monkeypatch):
 
     feed = _run(scenario())
     assert feed["schedule_active"] is False and feed["last_run"]["status"] == "done"
+
+
+def test_a_rollback_made_while_a_refresh_pulls_is_not_undone():
+    import asyncio
+
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=True)
+        await pl.publish("tenant_dune", "t-a", "123", _result([_pool_row()]))             # good
+        await pl.publish("tenant_dune", "t-a", "123", _result([_pool_row("raydium-v2")]))  # bad
+
+        pulled, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_fetch(query_id, key):
+            pulled.set()
+            await release.wait()
+            return _result([_pool_row("orca-whirlpool")])  # a new result, not the one rolled back
+
+        refresh = asyncio.ensure_future(pl.refresh("tenant_dune", "t-a", fetch=slow_fetch, api_key="tenant-key"))
+        await pulled.wait()
+        await pl.set_schedule("tenant_dune", "t-a", active=False)
+        await pl.rollback("tenant_dune", "t-a", "123")
+        release.set()
+        run = await refresh
+        labels, _ = await pl.visible_label_sources("t-a")
+        return run, labels
+
+    run, labels = _run(scenario())
+    assert [r["status"] for r in run["queries"]] == ["superseded"]
+    assert [lbl.platform_id for lbl in labels["tenant_dune"]] == ["raydium-clmm"]
+
+
+def test_a_configured_query_stays_visible_behind_many_removed_ones():
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def scenario():
+        for n in range(1, 102):
+            await pl.publish("tenant_dune", "t-a", str(n), _result([_pool_row(f"pool-{n}")]))
+        await pl.configure_tenant_feed("t-a", ["1"], authorize_private_labels=True, hourly=False)
+        labels, state = await pl.visible_label_sources("t-a")
+        return labels, state
+
+    labels, state = _run(scenario())
+    assert [lbl.platform_id for lbl in labels["tenant_dune"]] == ["pool-1"]

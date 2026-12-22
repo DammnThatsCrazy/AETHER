@@ -413,6 +413,9 @@ async def _project_spine(tenant_id: str, obs: TradingObservation, obs_id: str, r
                 "mode": obs.mode,
                 "operatingMode": obs.operating_mode,
                 "actorKind": obs.actor.kind,
+                # The Silver projector takes the agent from properties (or
+                # validated deployment metadata), not from context.agentId.
+                **({"agentId": agent_id} if agent_id else {}),
                 "ownerKind": obs.owner.kind,
                 "ownerId": obs.owner.id,
                 "portfolioId": obs.portfolio_id,

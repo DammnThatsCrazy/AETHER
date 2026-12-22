@@ -22,6 +22,7 @@ next tick cannot republish the batch.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import uuid
@@ -281,13 +282,33 @@ def validate_result(result: dict[str, Any], source: DuneLabelSource) -> list[Pla
     return labels
 
 
+_UNSET: Any = object()
+
+
+def _snapshot_fence(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """What a fenced publish expects to find still stored: the snapshot it began from.
+
+    A rollback restores another digest and publication time, and any other
+    publish writes new ones, so either makes the fenced write fail.
+    """
+    return {"digest": snapshot.get("digest"), "published_at": snapshot.get("published_at")}
+
+
 async def publish(
     source: DuneLabelSource, tenant_id: str, query_id: str, result: dict[str, Any],
+    *, basis: Any = _UNSET,
 ) -> dict[str, Any]:
-    """Replace one query's snapshot with a complete valid result, else keep the old one."""
+    """Replace one query's snapshot with a complete valid result, else keep the old one.
+
+    ``basis`` is the snapshot as read before a refresh began its (slow) pull,
+    or None when there was none. When given, the write is a compare-and-swap
+    against it: a rollback or another publication in the meantime wins, and
+    this result is dropped as ``superseded`` rather than undoing it.
+    """
     scope = _scope(source, tenant_id)
     sid = _sid("snap", source, scope, query_id)
-    previous = await stores().snapshots.find_by_id(sid)
+    fenced = basis is not _UNSET
+    previous = basis if fenced else await stores().snapshots.find_by_id(sid)
     try:
         labels = validate_result(result, source)
     except PublicationRefused as exc:
@@ -311,7 +332,16 @@ async def publish(
                      if previous else None),
         "digest": digest,
     }
-    if previous is None:
+    if fenced:
+        if previous is None:
+            written = await stores().snapshots.insert_if_absent(sid, record, scope)
+        else:
+            written = await stores().snapshots.replace_if_matches(
+                sid, {**record, "created_at": previous.get("created_at")}, scope, _snapshot_fence(previous))
+        if not written:
+            logger.info("trading label publication superseded", extra={"source": source, "query_id": query_id})
+            return {"query_id": query_id, "status": "superseded", "reason": "snapshot_changed_during_refresh"}
+    elif previous is None:
         await stores().snapshots.insert(sid, record)
     else:
         await stores().snapshots.update(sid, record)
@@ -334,13 +364,17 @@ async def rollback(source: DuneLabelSource, tenant_id: str, query_id: str) -> di
 
 
 async def _source_labels(source: DuneLabelSource, scope: str) -> tuple[list[PlatformLabel], dict[str, Any]]:
-    snaps = await stores().snapshots.find_many(filters={"tenant_id": scope, "source": source}, limit=MAX_TENANT_QUERIES * 10)
     # Only the feed's currently configured queries are visible: a query removed
     # from the feed is no longer refreshed, so its last snapshot must neither
-    # classify routes nor count toward the active-row cap.
+    # classify routes nor count toward the active-row cap. Snapshots are read by
+    # their ids for those queries, not by a capped scan that removed queries'
+    # older snapshots could fill.
     feed = await stores().feeds.find_by_id(_sid(source, scope))
-    configured = set((feed or {}).get("query_ids") or ())
-    snaps = [s for s in snaps if s.get("query_id") in configured]
+    snaps = []
+    for query_id in dict.fromkeys((feed or {}).get("query_ids") or ()):
+        snap = await stores().snapshots.find_by_id(_sid("snap", source, scope, query_id))
+        if snap is not None and snap.get("tenant_id") == scope and snap.get("source") == source:
+            snaps.append(snap)
     total = sum(int(s.get("row_count") or 0) for s in snaps)
     state: dict[str, Any] = {"rows": total, "queries": len(snaps),
                              "published_at": max((s.get("published_at") or "" for s in snaps), default=None) or None}
@@ -494,13 +528,16 @@ async def refresh(source: DuneLabelSource, tenant_id: str, *, fetch=None, api_ke
     fetch = fetch or fetch_latest_result
     results = []
     for query_id in feed["query_ids"]:
+        # Read the snapshot before the pull: publishing is fenced on it, so a
+        # rollback made while this pull is in flight is not undone.
+        basis = copy.deepcopy(await stores().snapshots.find_by_id(_sid("snap", source, _scope(source, tenant_id), query_id)))
         try:
             body = await fetch(query_id, key)
         except Exception as exc:  # noqa: BLE001 — a failed pull keeps the previous snapshot
             results.append({"query_id": query_id, "status": "pull_failed",
                             "reason": type(exc).__name__})
             continue
-        results.append(await publish(source, tenant_id, query_id, body))
+        results.append(await publish(source, tenant_id, query_id, body, basis=basis))
     run = {"source": source, "status": "done", "queries": results, "refreshed_at": _now(),
            "run_id": uuid.uuid4().hex}
     # Record only the run. ``feed`` was read before the (slow) Dune pulls; writing

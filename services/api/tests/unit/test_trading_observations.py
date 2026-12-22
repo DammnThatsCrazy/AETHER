@@ -665,3 +665,13 @@ def test_a_revoked_label_grant_withholds_stored_route_labels_on_read():
     assert "platform" not in step and "tenant_dune" not in step["sources"]
     platforms = {p["platform_id"] for p in _run(agent_trading(T, "sniper-1"))["platforms"]}
     assert "private-pool" not in platforms
+
+
+def test_agent_reports_carry_the_agent_into_the_silver_projection_properties():
+    from connectors.external_account_observability import trading_service as svc
+
+    assert _run(svc.ingest_one(T, base())).status == "accepted"
+    bronze = list(_IN_MEMORY_STORES["bronze_sdk_events"].values())
+    assert len(bronze) == 1
+    # The Silver projector reads properties.agentId; context.agentId alone is not enough.
+    assert bronze[0]["payload"]["properties"]["agentId"] == "sniper-1"

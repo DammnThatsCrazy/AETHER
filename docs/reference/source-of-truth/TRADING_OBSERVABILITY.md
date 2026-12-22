@@ -64,7 +64,9 @@ wallet vertices are each tenant's own copy (`<tenant>:app:<id>`,
 identity includes its outcome, so `yes` and `no` stay distinct), so two tenants reporting
 the same platform both project. An edge whose relationship key the graph
 already holds is not written again, so later reports about the same portfolio
-and partial-write retries add no duplicate edges. If the spine or the graph
+and partial-write retries add no duplicate edges. An agent's report carries
+`agentId` in its spine properties, so the Silver projection attributes it to
+that agent's behavior history. If the spine or the graph
 write fails after the report is stored, sending the same report again finishes
 only the part still pending, after rechecking consent (a revoked receipt
 returns `consent_denied` and leaves the report unpublished); a graph write
@@ -98,7 +100,11 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   schedule stopped; revoking the grant stops label reads
   at once. A grant's `expires_at` must be a timezone-aware instant and is
   compared as one. A refresh records only its run on the feed, so a schedule
-  stop or query change made while it was pulling is kept.
+  stop or query change made while it was pulling is kept. Each publish from a
+  refresh is a compare-and-swap against the snapshot read before its pull: a
+  rollback (or another publish) in the meantime wins and the refresh's result
+  is reported `superseded`. Reads load the configured queries' snapshots by id,
+  so snapshots of removed queries never hide a configured one.
 - Classification is exact. A step resolves to one label (`known`), none
   (`unknown`) or several (`ambiguous`, with candidates). A label identifies a
   platform and creates no trade, integration or ownership claim.
