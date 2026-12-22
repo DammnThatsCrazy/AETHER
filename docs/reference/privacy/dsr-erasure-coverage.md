@@ -9,11 +9,11 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:2dbd60f00fdc6bcffff6e64ba7bf2d3f88b5eeacb8b4e4a3b7f51674443b17a6"
+  "config/storage_policies.yaml": "sha256:11d2630623d200e4d933ab56c95687c902e937706518134c57f8d1b8db7bb402"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:c8132a7085f875e4934c99a643189f99e28ef730a005a9a74aff6bf36c788da0"
-  "services/api/governance/consent/erasure_planes.py": "sha256:b56ebb91619d8877319b9e7bf46e960a18c658a43280ac0707fe7f1734969cd8"
-  "services/api/governance/dsr_propagation/models.py": "sha256:7c8b43e26c6207f757ac9491a926480b2a5943fbca4e695c4e4012840cad7aa5"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:70120911154308e0aeb248f417331bce9702cff80b19ef4c08fbc79b83712237"
+  "services/api/governance/consent/erasure_planes.py": "sha256:9d2d11dc2c8b718bc869dce8dff48da30c852198a85eb835ac1642f3182dd278"
+  "services/api/governance/dsr_propagation/models.py": "sha256:3c686898bb03d7b68e27843fafea4c49b653326d30452cd56afce30b206bb9d7"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
@@ -194,14 +194,12 @@ relay never publishes it. The outbox chain still verifies.
   vertex's personal properties are blanked to null by name. The keys remain.
 - `reward_action_payloads`, ClickHouse Bronze projections, and Data Exchange
   ingress import files are not yet covered.
-- Five stores that can name a subject have storage policies but no subject
-  erasure path yet: `consent_audit_log` (recommendation-execution audit, kept
-  as `preserve`), `identity_decision_evidence` (decision evidence,
-  `tombstone`), `noesis_conversations`, `viewer_temporal_preferences` and
-  `rewards` (no writer found under `services/api`). Their policies say
-  `requires_consent_invalidation: false` because nothing invalidates them today;
-  each is marked `FLAG` in `config/storage_policies.yaml` until its coverage is
-  decided.
+- `rewards` has no writer under `services/api`; `subject_app_state` erases its
+  rows by any exact subject reference, whatever the writer's schema. Noesis
+  conversations created before `principal_id` was recorded are found only when
+  they name the subject exactly or as a whole token. Consent revocation (as
+  opposed to erasure) invalidates none of the five former `FLAG` stores
+  (`requires_consent_invalidation: false`).
 - Time-based retention (the storage lifecycle sweep, not DSR erasure) can be
   checked against the retention authority under `RIGHTS_RETENTION_ROLLOUT`
   (`off` default, staging `shadow`): the decision is recorded beside each
