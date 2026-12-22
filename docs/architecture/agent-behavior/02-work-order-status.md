@@ -51,7 +51,7 @@ Design decisions are in the [ADRs](../decisions/agent-behavior/README.md).
 | WO-123 MCP / CLI / Access Kit | Built: operations declare `required_server_permission`. `agents.behavior` and `agents.decision` require `agent:manage` and are not advertised to read-only delegated OAuth tokens | `packages/access-kit/src/access-operations.mjs`, `agent-behavior-tools.mjs` | `agent-behavior.test.mjs` |
 | WO-124 external behavioral query API | The two routes above | `deployment_routes.py` | read-model test |
 | WO-130 – WO-132 communications, override, coupling | Built (references only, never content) | `read_models.py` | read-model test |
-| WO-140 – WO-144 syndicates, swarm, contagion, demand, market compatibility | Built; syndicates never imply common control | `intelligence/agent_behavior/population.py` | advanced test |
+| WO-140 – WO-144 syndicates, swarm, demand, market compatibility | Built; syndicates never imply common control. WO-142 contagion was removed in repair 1d: nothing used it, and a later or unrelated delegation changed its result | `intelligence/agent_behavior/population.py` | advanced test |
 | WO-150 – WO-151 strategic episodes, negotiation | Built | `population.py` | advanced test |
 | WO-160 – WO-161 discontinuity, adversarial | Built; Risk signals via `agent_behavior_signals.py` | `population.py` | advanced test |
 | WO-170 – WO-175 quality gates | Built | `test_agent_behavior_quality_gates.py` | — |

@@ -109,34 +109,6 @@ def swarm_episodes(facts: Iterable[AgentFact], *, window_seconds: int = 300,
     return out
 
 
-# --- contagion (WO-142) -----------------------------------------------------------------
-
-def contagion(facts: Iterable[AgentFact], behavior: str) -> dict[str, Any]:
-    """Did adoption of ``behavior`` (a tool name) follow instruction edges?
-
-    An adopter whose instructing parent adopted earlier is a ``linked``
-    adoption. The share of linked adoptions is a derived indicator, not proof
-    of transmission."""
-    facts = list(facts)
-    parents = {f.child_agent_ref: f.agent_ref for f in facts
-               if f.event_type == "agent_subagent_spawned" and f.child_agent_ref}
-    parents.update({f.delegated_to_ref: f.agent_ref for f in facts
-                    if f.event_type == "agent_delegated_task" and f.delegated_to_ref})
-    first: dict[str, AgentFact] = {}
-    for f in sorted(facts, key=fact_order):
-        if f.tool_name == behavior and f.agent_ref and f.agent_ref not in first:
-            first[f.agent_ref] = f
-    linked = [a for a, f in first.items() if parents.get(a) in first
-              and first[parents[a]].occurred_at <= f.occurred_at]
-    with_parent = [a for a in first if a in parents]
-    return {
-        "behavior": behavior, "adopters": len(first), "adopters_with_parent": len(with_parent),
-        "linked_adoptions": sorted(linked),
-        "linked_share": round(len(linked) / len(with_parent), 4) if with_parent else None,
-        "basis": c.DERIVED, "note": "temporal ordering along instruction edges; not proof of transmission",
-    }
-
-
 # --- demand graph and market compatibility (WO-143, WO-144) ------------------------------
 
 def demand_graph(facts: Iterable[AgentFact]) -> dict[str, Any]:
