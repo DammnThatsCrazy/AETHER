@@ -193,7 +193,8 @@ async def test_behavior_route_shows_queued_agent_continuity_reviews(_routes, mon
 
 # --- WO-110: behavior sections through the agent360 projection provider -------------
 
-def _projection(tenant=T, subject_kind="agent", subject_id="gsc-buyer", authorized=True, auth_tenant=None):
+def _projection(tenant=T, subject_kind="agent", subject_id="gsc-buyer", authorized=True, auth_tenant=None,
+                slot="agent_behavior"):
     from shared.intelligence_projections import ProjectionContext, ProjectionRequest, ProjectionSubject
     from shared.intelligence_projections.contracts import ProjectionReadAuthorization
 
@@ -201,7 +202,7 @@ def _projection(tenant=T, subject_kind="agent", subject_id="gsc-buyer", authoriz
     req = ProjectionRequest(projectionId="agent360", tenantId=tenant, subject=subject)
     auths = [ProjectionReadAuthorization(
         tenantId=auth_tenant or tenant, sourceSurfaceId="agent360", sourceSubject=subject,
-        sourceSlotId="behavior", consumerProjectionId="agent360", targetProjectionId="agent360",
+        sourceSlotId=slot, consumerProjectionId="agent360", targetProjectionId="agent360",
         capabilityKey="agent_behavior", policyState="allowed")] if authorized else []
     ctx = ProjectionContext(projectionId="agent360", tenantId=tenant, registryState="in_flight",
                             dependencyState=[], warnings=[], experience360ReadAuthorizations=auths)
@@ -225,6 +226,18 @@ class _BehaviorOnlySource:
         if self.fail:
             raise RuntimeError("diagnostic must not leak")
         return Agent360ReadBatch(rows=[self.model] if self.model else [])
+
+
+@pytest.mark.asyncio
+async def test_a_timeline_authorization_does_not_open_the_behavior_sections(_routes):
+    from actions.agent.agent360_provider import BEHAVIOR_SECTIONS, Agent360Provider, RepositoryAgent360Source
+
+    await _persist(_events("GS-C"))
+    provider = Agent360Provider(RepositoryAgent360Source())
+    for slot, opened in (("agent_behavior", True), ("actor_attribution", False)):
+        result = await provider.project(*_projection(slot=slot))
+        states = {s.state for s in result.sections if s.id in BEHAVIOR_SECTIONS}
+        assert (states == {"suppressed"}) is not opened, slot
 
 
 def test_agent360_registry_declares_behavior_sections():

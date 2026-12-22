@@ -307,6 +307,9 @@ def _journey() -> dict:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject}})
             frames[f"{surface}:{subject}"] = _slots(frame)
+        out["narrow_frame"] = _slots(call("POST", "/v1/experience360/frames", {
+            "surfaceId": "agent360", "subject": {"kind": "agent", "id": CLAUDE},
+            "requestedSlotIds": ["actor_attribution"]}))
         out["profile_id"] = profile_id
         out["frames"] = frames
 

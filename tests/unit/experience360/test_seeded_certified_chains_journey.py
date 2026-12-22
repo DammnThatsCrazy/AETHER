@@ -164,6 +164,14 @@ def test_each_agent_frame_carries_only_its_own_timeline(journey, agent):
     assert timeline["proven"] == timeline["evidence"] > 0
 
 
+def test_asking_for_the_timeline_alone_returns_the_same_timeline(journey):
+    full = _slot(journey, f"agent360:{CLAUDE}", "actor_attribution")
+    (narrow,) = journey["narrow_frame"]
+    assert narrow["id"] == "actor_attribution"
+    assert narrow["agentTimeline"] == full["agentTimeline"]
+    assert not [s for s in narrow["sections"] if "behavior" in s]
+
+
 @pytest.mark.parametrize("agent", [CLAUDE, SHOPPER])
 def test_each_agent_frame_reads_behavior_under_its_bound_runtime_ref(journey, agent):
     # Behavior facts are reported under the runtime ref; the canonical agent

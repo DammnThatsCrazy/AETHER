@@ -179,18 +179,43 @@ async def test_journey_dispatch_requires_separate_policy(slot_state, dispatch_st
     ("entity", "allowed", "allowed", False),
 ])
 async def test_agent_behavior_requires_slot_and_agent_manage(kind, slot_state, behavior_state, expected):
+    behavior = await _agent360_behavior_authorizations(["agent_behavior"], kind, slot_state, behavior_state)
+    assert bool(behavior) is expected
+    if expected:
+        [auth] = behavior
+        assert auth.tenantId == "tenant-a" and auth.sourceSubject == ProjectionSubject(kind=kind, id="agent-1")
+        assert auth.targetProjectionId == "agent360" and auth.consumerProjectionId == "agent360"
+        assert auth.policyIds == ["tenant_permission:agent:manage"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slots, behavior_state, expected", [
+    (["actor_attribution"], "allowed", ["actor_attribution"]),
+    (["agent_behavior", "actor_attribution"], "allowed", ["actor_attribution", "agent_behavior"]),
+    (["actor_attribution"], "denied", []),
+    (["identity"], "allowed", []),
+])
+async def test_each_agent_slot_gets_its_own_authorization(slots, behavior_state, expected):
+    # Asking for the timeline alone must not depend on also asking for behavior,
+    # and must not authorize the behavior sections.
+    behavior = await _agent360_behavior_authorizations(slots, "agent", "allowed", behavior_state)
+    assert sorted(auth.sourceSlotId for auth in behavior) == expected
+
+
+async def _agent360_behavior_authorizations(slots, kind, slot_state, behavior_state):
     seen = []
     subject = ProjectionSubject(kind=kind, id="agent-1")
     request = Experience360FrameRequest(surfaceId="agent360", tenantId="tenant-a", subject=subject,
-                                        requestedSlotIds=["agent_behavior"])
+                                        requestedSlotIds=slots)
 
     class Policy:
         async def evaluate(self, frame_request):
             return Experience360PolicyEvaluation(
                 surfaceId="agent360", tenantId="tenant-a", evaluatedAt="2026-11-14T10:00:00Z",
                 frameDisposition=Experience360PolicyDisposition(state="allowed"),
-                slotDispositions={"agent_behavior": Experience360PolicyDisposition(
-                    state=slot_state, policyIds=["slot-policy"], evaluatedAt="2026-11-14T10:00:00Z")},
+                slotDispositions={slot: Experience360PolicyDisposition(
+                    state=slot_state, policyIds=["slot-policy"], evaluatedAt="2026-11-14T10:00:00Z")
+                    for slot in slots},
             )
 
         async def evaluate_agent_behavior_read(self, frame_request):
@@ -212,13 +237,7 @@ async def test_agent_behavior_requires_slot_and_agent_manage(kind, slot_state, b
             )
 
     await build_experience360_frame(request, policy_evaluator=Policy(), projection_runtime=Runtime())
-    behavior = [item for item in seen if item.capabilityKey == "agent_behavior"]
-    assert bool(behavior) is expected
-    if expected:
-        [auth] = behavior
-        assert auth.tenantId == "tenant-a" and auth.sourceSubject == subject
-        assert auth.targetProjectionId == "agent360" and auth.consumerProjectionId == "agent360"
-        assert auth.policyIds == ["tenant_permission:agent:manage"]
+    return [item for item in seen if item.capabilityKey == "agent_behavior"]
 
 
 @pytest.mark.asyncio

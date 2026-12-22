@@ -184,12 +184,13 @@ async def build_experience360_frame(
     risk_dispatch_policy = None
     agent_behavior_policy = None
     agent_behavior_evaluator = getattr(evaluator, "evaluate_agent_behavior_read", None)
-    agent_behavior_slot = {
-        ("agent360", "agent"): "agent_behavior",
-        ("profile360", "entity"): "agent_delegations",
-    }.get((request.surfaceId, request.subject.kind))
-    if (agent_behavior_slot is not None and agent_behavior_slot in readable_slot_ids
-            and callable(agent_behavior_evaluator)):
+    # Agent 360's timeline slot (actor_attribution) needs the same decision as its
+    # behavior slot, so a frame that asks for the timeline alone still gets it.
+    agent_behavior_slots = [slot for slot in {
+        ("agent360", "agent"): ("agent_behavior", "actor_attribution"),
+        ("profile360", "entity"): ("agent_delegations",),
+    }.get((request.surfaceId, request.subject.kind), ()) if slot in readable_slot_ids]
+    if agent_behavior_slots and callable(agent_behavior_evaluator):
         try:
             agent_behavior_policy = Experience360PolicyDisposition.model_validate(
                 await agent_behavior_evaluator(request)
@@ -501,9 +502,7 @@ async def build_experience360_frame(
                         policyIds=list(disposition.policyIds), policyEvaluatedAt=disposition.evaluatedAt,
                     ))
         if (
-            agent_behavior_slot is not None
-            and projection_id == request.surfaceId
-            and agent_behavior_slot in readable_slot_ids
+            projection_id == request.surfaceId
             and agent_behavior_policy is not None
             and agent_behavior_policy.state == "allowed"
             and agent_behavior_policy.policyIds and agent_behavior_policy.evaluatedAt
@@ -511,15 +510,16 @@ async def build_experience360_frame(
             # Behavior reads need an explicit agent_behavior decision
             # (agent:manage) on top of the slot's own authority-domain check:
             # Agent 360's behavior sections, and Profile 360's agents acting
-            # for a person.
-            read_authorizations.append(ProjectionReadAuthorization(
+            # for a person. Each slot gets its own, so the timeline slot never
+            # opens the behavior sections.
+            read_authorizations.extend(ProjectionReadAuthorization(
                 tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
-                sourceSubject=request.subject, sourceSlotId=agent_behavior_slot,
+                sourceSubject=request.subject, sourceSlotId=slot,
                 consumerProjectionId=projection_id, targetProjectionId=projection_id,
                 capabilityKey="agent_behavior", policyState="allowed",
                 policyIds=list(agent_behavior_policy.policyIds),
                 policyEvaluatedAt=agent_behavior_policy.evaluatedAt,
-            ))
+            ) for slot in agent_behavior_slots)
         if (
             agent_communication_policy is not None
             and agent_communication_policy.state == "allowed"

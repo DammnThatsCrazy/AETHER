@@ -670,7 +670,8 @@ def _agent360_attribution(monkeypatch, *, telemetry: bool = True, authorized: bo
         settings.external_agent_telemetry, enabled=telemetry, registry_enabled=telemetry))
     subject = SimpleNamespace(kind="agent", id="claude-src-1")
     auth = SimpleNamespace(capabilityKey="agent_behavior", policyState="allowed", tenantId=T,
-                           targetProjectionId="agent360", sourceSubject=subject)
+                           targetProjectionId="agent360", sourceSubject=subject,
+                           sourceSlotId="actor_attribution")
     request = SimpleNamespace(subject=subject, timeRange=time_range, asOf=None)
     context = SimpleNamespace(experience360ReadAuthorizations=[auth] if authorized else [], asOf=None)
     provider = Agent360Provider(source=object(), attribution_timeline_reads=FakeReads())
