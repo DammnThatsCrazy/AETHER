@@ -216,7 +216,7 @@ The denominator is the 178 data-bearing route patterns above: 86 Aether and
 | Empty-state assertions | 161 / 178 (90.4%) | at least 90% overall |
 | Error/unavailable assertions | 142 / 178 (79.8%) | 100% of critical routes |
 | Populated-state assertions | 74 / 178 (41.6%) | tracked for every route |
-| Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
+| Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
 generic hook state, or a successful build does not count as coverage.
