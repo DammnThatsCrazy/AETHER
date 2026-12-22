@@ -49,6 +49,22 @@ def inference_data_categories(model_id: str) -> Optional[tuple[str, ...]]:
     return tuple(dict.fromkeys(declared))
 
 
+def all_inference_data_categories() -> Optional[tuple[str, ...]]:
+    """Union of every model's declared categories; ``None`` if any is unknown."""
+    try:
+        from common.model_registry import list_models
+        models = list(list_models())
+    except Exception:  # pragma: no cover - registry ships with the repo in prod
+        return None
+    union: dict[str, None] = {}
+    for entry in models:
+        declared = getattr(entry, "inference_data_categories", None)
+        if declared is None:
+            return None
+        union.update(dict.fromkeys(declared))
+    return tuple(union)
+
+
 def consent_policy_version() -> Optional[str]:
     """Return the version of the consent contract used by policy decisions.
 

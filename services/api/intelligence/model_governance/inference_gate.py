@@ -134,9 +134,13 @@ class InferencePolicyGate:
 
 
 async def inference_fence_denials(
-    tenant_id: Optional[str], model_id: str,
+    tenant_id: Optional[str], model_id: Optional[str], *, use: str = "model_inference",
 ) -> tuple[tuple[str, ...], dict[str, str]]:
     """(categories the model reads, {category: reason} for those fenced off).
+
+    ``model_id=None`` means every model (the union of their declarations).
+    ``use`` is ``model_inference`` for serving and ``feature_generation`` for
+    the feature store.
 
     ``{"*": reason}`` when the model's categories are unknown while the tenant
     has raised a fence, or when the tenant's fence store cannot be read.
@@ -145,7 +149,10 @@ async def inference_fence_denials(
         return (), {}
     from governance.policy.fences import fence_resolver
 
-    categories = policy.inference_data_categories(model_id)
+    categories = (
+        policy.inference_data_categories(model_id)
+        if model_id else policy.all_inference_data_categories()
+    )
     if categories is None:
         try:
             raised = await fence_resolver.has_raises(tenant_id)
@@ -156,7 +163,7 @@ async def inference_fence_denials(
         return categories, {}
 
     blocks = await fence_resolver.raised_blocks(
-        tenant_id=tenant_id, use="model_inference", data_categories=categories,
+        tenant_id=tenant_id, use=use, data_categories=categories,
     )
     if any(v.reason == "fence_unavailable" for v in blocks.values()):
         return categories, {"*": "fence_unavailable"}

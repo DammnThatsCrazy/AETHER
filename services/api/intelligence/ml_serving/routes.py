@@ -886,6 +886,31 @@ async def get_features(
     tenant = request.state.tenant
     tenant_id = getattr(tenant, "tenant_id", "unknown")
 
+    # Tenant data-boundary fences on feature generation: the categories of the
+    # requested model's inputs, or of every model's when none is named (the
+    # entity's cached feature set can hold features for any model). Fails
+    # closed when the fence store cannot be read.
+    from intelligence.model_governance.inference_gate import (
+        fence_denial_reason,
+        inference_fence_denials,
+    )
+    fence_model: Optional[str] = None
+    if model_id:
+        try:
+            fence_model, _ = _resolve_canonical(model_id)
+        except BadRequestError:
+            fence_model = model_id  # unknown model: its categories are unknown
+    _categories, feature_fence_denials = await inference_fence_denials(
+        tenant_id, fence_model, use="feature_generation"
+    )
+    if feature_fence_denials:
+        metrics.increment("ml_feature_fence_denied", labels={"model": fence_model or "*"})
+        raise ForbiddenError(
+            fence_denial_reason(feature_fence_denials).replace(
+                "inference_denied:", "features_denied:", 1
+            )
+        )
+
     # Enforce tenant isolation — feature keys are tenant-scoped
     cache_key = CacheKey.custom(f"features:{tenant_id}:{entity_id}")
     cached = await cache.get_json(cache_key)

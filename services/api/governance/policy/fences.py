@@ -32,17 +32,24 @@ from governance.security.contracts import now_iso
 
 FENCE_RANK: dict[str, int] = {"picket": 10, "wrought_iron": 20, "electric": 30, "vault": 40}
 
-USES = ("view", "identity_link", "graph_projection", "model_training", "model_inference")
+USES = (
+    "view", "identity_link", "graph_projection", "model_training",
+    "model_inference", "feature_generation",
+)
 
 # Uses each fence can ever allow. Where the matrix has a flag for the use, it
 # must allow the use too. ``model_inference`` (a model computing a prediction
-# from the category's data) is "touching" the data: an electric fence, which
-# lets the tenant see but not touch, forbids it; wrought iron lets it through
-# because a prediction is a derived output, not the raw data.
+# from the category's data) and ``feature_generation`` (deriving features,
+# memories, context cards or embeddings from it) are "touching" the data: an
+# electric fence, which lets the tenant see but not touch, forbids them;
+# wrought iron lets them through because the result is derived, not the raw
+# data.
 FENCE_PERMITS: dict[str, frozenset[str]] = {
     "vault": frozenset(),
     "electric": frozenset({"view"}),
-    "wrought_iron": frozenset({"view", "identity_link", "graph_projection", "model_inference"}),
+    "wrought_iron": frozenset({
+        "view", "identity_link", "graph_projection", "model_inference", "feature_generation",
+    }),
     "picket": frozenset(USES),
 }
 

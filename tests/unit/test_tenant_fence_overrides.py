@@ -447,3 +447,61 @@ async def test_batch_prediction_refused_when_a_read_category_is_fenced(churn_rea
     with pytest.raises(ForbiddenError) as err:
         await ml_routes.predict_batch(body, request, cache=None, producer=None)
     assert "fence_blocked:vault:model_inference:session" in str(err.value)
+
+
+# --- feature generation: the ML feature store -------------------------------
+
+class _EmptyCache:
+    async def get_json(self, _key):
+        return None
+
+
+def _feature_request(tenant="t1"):
+    return SimpleNamespace(state=SimpleNamespace(tenant=TenantContext(
+        tenant_id=tenant, user_id="u1", role=Role.ADMIN, permissions=[])))
+
+
+@pytest.fixture
+def ml_features(monkeypatch, churn_reads):
+    from intelligence.ml_serving import routes as ml_routes
+    from intelligence.model_governance import policy
+
+    monkeypatch.setattr(ml_routes, "_resolve_canonical", lambda name: (name, False))
+    monkeypatch.setattr(policy, "all_inference_data_categories", lambda: ("account", "session", "wallet"))
+    return ml_routes
+
+
+def test_feature_generation_is_touching_the_data():
+    assert "feature_generation" not in fences.FENCE_PERMITS["electric"]
+    assert "feature_generation" in fences.FENCE_PERMITS["wrought_iron"]
+
+
+async def test_features_served_when_nothing_is_raised(ml_features):
+    out = await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                         model_id="churn_prediction")
+    assert out["data"]["features"] == {}
+
+
+async def test_features_for_a_model_refused_when_a_read_category_is_fenced(ml_features):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="session", fence="electric", actor_id="a")
+    with pytest.raises(ForbiddenError) as err:
+        await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                       model_id="churn_prediction")
+    assert "features_denied:fence_blocked:electric:feature_generation:session" in str(err.value)
+
+
+async def test_features_without_a_model_use_every_models_categories(ml_features):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="wallet", fence="vault", actor_id="a")
+    # churn_prediction does not read wallet data, so its features are served ...
+    out = await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                         model_id="churn_prediction")
+    assert out["data"]["entity_id"] == "e1"
+    # ... but the whole feature set may hold wallet features for another model.
+    with pytest.raises(ForbiddenError) as err:
+        await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache())
+    assert "feature_generation:wallet" in str(err.value)
+    # Another tenant is unaffected.
+    out = await ml_features.get_features("e1", _feature_request("t2"), cache=_EmptyCache())
+    assert out["data"]["tenant_id"] == "t2"
