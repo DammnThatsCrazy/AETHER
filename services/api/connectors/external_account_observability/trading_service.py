@@ -24,6 +24,7 @@ from typing import Any, Optional
 
 from connectors.external_account_observability.trading import (
     TradingObservation,
+    consent_purposes,
     consent_subjects,
     review_consistency,
 )
@@ -174,6 +175,7 @@ def _record(tenant_id: str, obs: TradingObservation, obs_id: str, route: list[di
         "consent_receipts": receipts,
         "digest": obs.digest(),
         "event_name": obs.event_name,
+        "consent_purposes": consent_purposes(obs),
     }
 
 

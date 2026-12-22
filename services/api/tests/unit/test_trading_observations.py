@@ -403,6 +403,31 @@ def test_graph_relationships_carry_no_amounts_and_are_keyed_per_relationship():
 
 # ── Reads ──────────────────────────────────────────────────────────────────
 
+def test_reads_recheck_web3_consent_when_a_brokerage_report_names_a_chain():
+    """Intake needs web3 consent when the route or instrument names a chain, not
+    only for the web3 market family; reads must recheck the same purposes."""
+    from connectors.external_account_observability import trading_service as svc
+    from connectors.external_account_observability.trading import stored_consent_purposes
+    from identity.profile.trading import recent_activity
+
+    obs = base(provider_event_id="tok-1", market_family="brokerage", mode="paper", route=[],
+               instrument={"asset_class": "token", "symbol": "USDC", "chain_id": "solana"})
+    result = _run(svc.ingest_one(T, obs))
+    assert result.status == "accepted", result.reason
+    row = _IN_MEMORY_STORES["trading_observations"][result.observation_id]
+    assert row["consent_purposes"] == ["financial_activity", "web3"]
+    assert _run(recent_activity(T, "user-7"))["state"] == "available"
+    REVOKED.add(("user-7", "web3"))
+    after = _run(recent_activity(T, "user-7"))
+    assert after["state"] == "suppressed" and after["items"] == []
+    # A row stored before purposes were recorded rebuilds the same rule.
+    legacy = {k: v for k, v in row.items() if k != "consent_purposes"}
+    assert stored_consent_purposes(legacy) == ["financial_activity", "web3"]
+    assert stored_consent_purposes({"market_family": "brokerage", "route": [{"key_type": "contract"}]}) == [
+        "financial_activity", "web3"]
+    assert stored_consent_purposes({"market_family": "brokerage", "route": []}) == ["financial_activity"]
+
+
 def test_profile_reads_roles_suppression_and_states():
     from connectors.external_account_observability import trading_service as svc
     from identity.profile.trading import agent_trading, recent_activity

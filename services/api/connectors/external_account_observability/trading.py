@@ -379,13 +379,40 @@ def review_consistency(obs: TradingObservation) -> dict[str, Any]:
     }
 
 
-def consent_subjects(obs: TradingObservation) -> list[tuple[str, list[str]]]:
-    """Humans whose receipts the intake must check, with the purposes needed."""
+def consent_purposes(obs: TradingObservation) -> list[str]:
+    """Consent purposes a human actor or principal must hold for this report.
+
+    Web3 consent is needed when the market family is web3 or the route or the
+    instrument names a chain. Intake checks these purposes and stores them on
+    the row, and reads recheck the stored list, so the two never diverge.
+    """
     purposes = ["financial_activity"]
     if obs.market_family == "web3" or any(s.chain_id for s in obs.route) or (
         obs.instrument is not None and obs.instrument.chain_id
     ):
         purposes.append("web3")
+    return purposes
+
+
+def stored_consent_purposes(row: dict[str, Any]) -> list[str]:
+    """The purposes stored at intake, or the same rule rebuilt from a stored row."""
+    stored = row.get("consent_purposes")
+    if isinstance(stored, list) and stored:
+        return [str(p) for p in stored]
+    purposes = ["financial_activity"]
+    instrument = row.get("instrument") if isinstance(row.get("instrument"), dict) else {}
+    route = row.get("route") if isinstance(row.get("route"), list) else []
+    if row.get("market_family") == "web3" or instrument.get("chain_id") or any(
+        isinstance(step, dict) and (step.get("chain_id") or step.get("key_type") == "contract")
+        for step in route
+    ):
+        purposes.append("web3")
+    return purposes
+
+
+def consent_subjects(obs: TradingObservation) -> list[tuple[str, list[str]]]:
+    """Humans whose receipts the intake must check, with the purposes needed."""
+    purposes = consent_purposes(obs)
     out = []
     for party in (obs.actor, obs.principal):
         if party is not None and party.kind == "human":

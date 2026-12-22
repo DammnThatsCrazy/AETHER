@@ -27,9 +27,12 @@ _DECISION_KINDS = ("review", "intent", "rejection", "strategy", "follow_up", "co
 async def _visible(tenant_id: str, row: dict[str, Any]) -> bool:
     from governance.consent.authority import evaluate_consent
 
-    purposes = ["financial_activity"]
-    if row.get("market_family") == "web3":
-        purposes.append("web3")
+    from connectors.external_account_observability.trading import stored_consent_purposes
+
+    # The same purposes the intake checked (market family, or a chain named by
+    # the route or the instrument), so a revoked web3 receipt hides every report
+    # that needed it.
+    purposes = stored_consent_purposes(row)
     for kind_key, id_key in (("actor_kind", "actor_id"), ("principal_kind", "principal_id")):
         if row.get(kind_key) == "human" and row.get(id_key):
             for purpose in purposes:

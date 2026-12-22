@@ -46,7 +46,10 @@ was stale is stored with `consistency.status: inconsistent`.
 **Consent.** Each human actor or principal needs a `financial_activity`
 receipt, and `web3` too when the market family is web3 or the route or
 instrument names a chain. Agents need none. A revoked receipt refuses new
-reports and suppresses stored ones on read.
+reports and suppresses stored ones on read. The purposes checked at intake are
+stored on the row (`consent_purposes`) and reads recheck exactly those, so a
+revoked web3 receipt also hides a brokerage or prediction-market report that
+named a chain.
 
 **Spine and graph.** An accepted report goes to Bronze and the outbox with
 provider event id `trading:<observation_id>`. Graph edges are excluded from
