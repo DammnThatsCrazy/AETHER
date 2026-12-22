@@ -32,7 +32,7 @@ canonical_owner: backend@aether
 - Commit to `development` only. Do not open a pull request into `main`.
 - Test commands use the API test environment. Run independent files in parallel.
 
-## What counts as proof (needs the owner's review)
+## What counts as proof (reviewed by the owner, 22 December 2026)
 
 A registered task carries `declared_principal_ref`, the person the agent *says*
 it worked for. Nothing checks it. This plan ties a task to a person in two ways
@@ -44,6 +44,15 @@ only:
 2. **Only one person it could be.** The task cites no grant, exactly one person
    had an active grant to this agent at that time, the lineage record for that
    person is `verified`, and the task does not name anyone else.
+
+A cited grant may have been recorded by someone other than the person. The owner
+decided on 22 December 2026 to show such a task and label it, so every row on a
+personal timeline carries `principal_basis`: `cited_grant_made_by_person`,
+`cited_grant_recorded_by_another` or `only_person_with_a_grant`.
+
+A task whose declared person is someone else with a grant to the agent is that
+person's: it is neither shown nor counted. A declared name that matches nobody's
+grant, such as an email, is unassigned.
 
 Everything else is unassigned. Existing tasks of agents shared by several people
 cite no grant, so they leave personal timelines and are counted instead. They

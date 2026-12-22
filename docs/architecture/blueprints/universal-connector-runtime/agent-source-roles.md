@@ -35,10 +35,10 @@ source_hashes:
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
   "services/api/actions/agent_correlation/engine.py": "sha256:325354def07c0fe1c682e945f525d189e464a278fec4c23f9def2d64f365e62e"
   "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
-  "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
+  "services/api/actions/agent_correlation/mcp_server.py": "sha256:ebc984316cd1cca5c21324d154be3889ee90cac4bed455b3ed69e9d4776d8710"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
-  "services/api/actions/agent_correlation/routes.py": "sha256:6c23db73d323dc6a62b07997373f46c9f103de7d4dce3ce8bdaa5e24a83db6fe"
-  "services/api/actions/agent_correlation/service.py": "sha256:3e3c3bf6e8a40ebfd540c5021bf9090035477b972982c43edf7d871e3679e726"
+  "services/api/actions/agent_correlation/routes.py": "sha256:a76f5730acdcdcb380e18cebae5ab88d8ddf703615433e1ddaae4700cdf6cab2"
+  "services/api/actions/agent_correlation/service.py": "sha256:0b671995118d3dad2b0c7e18fd8d6e4bd6320e02abc197f12f579ebd42b51147"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -269,11 +269,11 @@ tenant-scoped through the authenticated tenant context and observation-only.
 
 | Route (`/v1/observability/agent/correlation`) | Purpose |
 |---|---|
-| `POST /tasks` | Register an agent task; returns the token and where to stamp it per system |
+| `POST /tasks` | Register an agent task; returns the token and where to stamp it per system. An optional `delegation_id` names the recorded grant the task runs under |
 | `POST /observations/{provider}/{kind}` | Map one vendor record and correlate it; returns each link decision |
 | `PUT /account-bindings/{family}` | Declare the tenant's account for a provider family (scopes agent-side object IDs) |
 | `GET /tasks/{task_ref}/chain`, `GET /observations/{id}/chain` | The evidence-graded chain: observations in time order, proven links, unproven links, and gaps |
-| `GET /timeline` | The WO-13 person (or agent) timeline built over these chains: proven links, candidates and gaps side by side |
+| `GET /timeline` | The WO-13 person (or agent) timeline built over these chains: proven links, candidates and gaps side by side. A person sees only tasks tied to them by a recorded grant; tasks tied to nobody are counted (`unassigned_tasks`), and an agent sees all its own |
 | `POST /findings`, `GET /findings`, `GET /findings/{finding_id}` | WO-13 suspicious-activity findings for a person: evidence and open competing hypotheses labelled `unusual` or `unexplained`, never a verdict. Agent communication observations (WO-15) are read and returned only to a caller holding `agent_behavior`; for anyone else that source is `not_authorized` and stored ones are removed from the response |
 | `POST /findings/{finding_id}/review` | A named admin reviewer records a conclusion; `malicious` and `benign` need evidence, and observations never change |
 | `GET /catalog` | Mapped providers, kinds, and roles; whether token issuance is available |
