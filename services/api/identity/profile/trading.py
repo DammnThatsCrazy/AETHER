@@ -43,7 +43,9 @@ async def _visible(tenant_id: str, row: dict[str, Any]) -> bool:
     return True
 
 
-def _view(row: dict[str, Any], roles: list[str]) -> dict[str, Any]:
+def _view(row: dict[str, Any], roles: list[str], readable_sources: frozenset[str]) -> dict[str, Any]:
+    from connectors.dune_feeder.platform_labels import redact_route
+
     return {
         "observation_id": row["observation_id"],
         "kind": row["kind"],
@@ -60,7 +62,7 @@ def _view(row: dict[str, Any], roles: list[str]) -> dict[str, Any]:
         "delegation_id": row.get("delegation_id"),
         "portfolio_id": row["portfolio_id"],
         "desk": row.get("desk"),
-        "route": row.get("route") or [],
+        "route": redact_route(row.get("route") or [], readable_sources),
         "instrument": row.get("instrument"),
         "quote_asset": row.get("quote_asset"),
         "strategy_id": row.get("strategy_id"),
@@ -102,6 +104,12 @@ async def recent_activity(
 
     # By the reported instant, not its text: reports carry their own offsets.
     ordered = sorted(merged.values(), key=instant_sort_key, reverse=True)
+    try:
+        from connectors.dune_feeder.platform_labels import readable_label_sources
+
+        readable_sources = await readable_label_sources(tenant_id)
+    except Exception:  # noqa: BLE001 — unknown grants show built-in labels only
+        readable_sources = frozenset({"registry"})
     shown: list[dict[str, Any]] = []
     suppressed = 0
     for row in ordered:
@@ -109,7 +117,7 @@ async def recent_activity(
             suppressed += 1
             continue
         if len(shown) < DISPLAY_LIMIT:
-            shown.append(_view(row, roles_by_id[row["observation_id"]]))
+            shown.append(_view(row, roles_by_id[row["observation_id"]], readable_sources))
         else:
             truncated = True
     if not ordered:

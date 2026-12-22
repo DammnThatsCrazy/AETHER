@@ -85,7 +85,10 @@ def build_trading_mutations(
         edge(EdgeType.PORTFOLIO_ROUTED_VIA, account, vid, route_role=step["role"])
     if obs.instrument is not None:
         inst = obs.instrument
-        key = inst.market_id or (f"{inst.chain_id}:{inst.address}" if inst.address else inst.symbol)
+        # A market's outcomes (yes / no) are different contracts, so the outcome
+        # is part of the identity; otherwise opposing contracts share a vertex.
+        key = ((f"{inst.market_id}:{inst.outcome}" if inst.outcome else inst.market_id) if inst.market_id
+               else (f"{inst.chain_id}:{inst.address}" if inst.address else inst.symbol))
         inst_vid = tenant_vertex_id(tenant_id, f"instrument:{inst.asset_class}:{key}")
         vertices.append(Vertex(vertex_id=inst_vid, vertex_type=VertexType.INSTRUMENT,
                                properties={"asset_class": inst.asset_class}))

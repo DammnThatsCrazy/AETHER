@@ -344,3 +344,24 @@ def test_refresh_uses_only_the_tenant_key_and_keeps_good_labels_on_failure(monke
 
 async def _coro(value):
     return value
+
+
+def test_due_feeds_reaches_every_active_feed_past_recently_refreshed_ones(monkeypatch):
+    from datetime import datetime, timezone
+
+    from connectors.dune_feeder import platform_labels as pl
+
+    monkeypatch.setattr(pl, "FEED_PAGE_SIZE", 2)
+    monkeypatch.setattr(pl, "MAX_DUE_FEEDS_PER_TICK", 2)
+    now = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
+
+    async def scenario():
+        for tenant in ("t-1", "t-2", "t-3"):
+            await pl.configure_tenant_feed(tenant, ["123"], authorize_private_labels=True, hourly=True)
+        for tenant in ("t-1", "t-2"):  # refreshed a minute ago: not due
+            feed = await pl.get_feed("tenant_dune", tenant)
+            await pl.stores().feeds.update(feed["feed_id"], {
+                **feed, "last_run": {"refreshed_at": "2026-12-22T11:59:00+00:00"}})
+        return await pl.due_feeds(now=now)
+
+    assert [f["tenant_id"] for f in _run(scenario())] == ["t-3"]

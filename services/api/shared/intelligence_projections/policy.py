@@ -156,6 +156,21 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Projection sections a delegated MCP OAuth session may not read through a
+# frame. Parity with the direct routes kept off delegated sessions
+# (``_NOT_DELEGATED_CAPABILITIES`` in the middleware): reported trading is
+# consent-gated financial activity, so a frame must not become a side door.
+NOT_DELEGATED_SECTIONS = frozenset({"reported_trading"})
+DELEGATED_CREDENTIAL_CLASSES = frozenset({"mcp_oauth"})
+
+
+def _slot_binds_not_delegated_section(slot: dict[str, Any]) -> bool:
+    for binding in slot.get("projectionBindings") or ():
+        if isinstance(binding, dict) and NOT_DELEGATED_SECTIONS.intersection(binding.get("sectionIds") or ()):
+            return True
+    return False
+
+
 class RequestAccessPolicyEvaluator:
     """Evaluate frame and slot reads using the authenticated request actor."""
 
@@ -342,6 +357,13 @@ class RequestAccessPolicyEvaluator:
             if frame_request.requestedSlotIds is None
             else set(frame_request.requestedSlotIds)
         )
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        delegated = str(getattr(tenant, "credential_class", "") or "") in DELEGATED_CREDENTIAL_CLASSES
+        not_delegated_slots = {
+            slot["id"] for slot in slot_definitions
+            if isinstance(slot, dict) and isinstance(slot.get("id"), str)
+            and _slot_binds_not_delegated_section(slot)
+        }
         domains_by_slot: dict[str, set[str]] = {}
         unresolved_by_slot: set[str] = set()
         for slot in slot_definitions:
@@ -384,6 +406,14 @@ class RequestAccessPolicyEvaluator:
 
         slot_dispositions: dict[str, Experience360PolicyDisposition] = {}
         for slot_id in sorted(requested):
+            if delegated and slot_id in not_delegated_slots:
+                slot_dispositions[slot_id] = Experience360PolicyDisposition(
+                    state="denied",
+                    policyIds=["delegated_credential_restriction"],
+                    reasonCodes=["not_available_to_delegated_sessions"],
+                    evaluatedAt=evaluated_at,
+                )
+                continue
             if slot_id in unresolved_by_slot or slot_id not in domains_by_slot:
                 slot_dispositions[slot_id] = Experience360PolicyDisposition(
                     state="unknown",

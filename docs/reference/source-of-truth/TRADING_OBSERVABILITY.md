@@ -60,7 +60,8 @@ steps only), `PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`. The
 reported portfolio is a `TRADING_ACCOUNT` vertex with id
 `trading_account:reported:<sha24(tenant|portfolio)>`. Platform, instrument and
 wallet vertices are each tenant's own copy (`<tenant>:app:<id>`,
-`<tenant>:instrument:...`, `<tenant>:wallet:...`), so two tenants reporting
+`<tenant>:instrument:...`, `<tenant>:wallet:...`; an outcome contract's
+identity includes its outcome, so `yes` and `no` stay distinct), so two tenants reporting
 the same platform both project. An edge whose relationship key the graph
 already holds is not written again, so later reports about the same portfolio
 and partial-write retries add no duplicate edges. If the spine or the graph
@@ -89,7 +90,9 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   visible: a query removed from the feed stops labelling at once and no
   longer counts toward the cap. A source whose active rows exceed 10,000 is
   withheld.
-- The schedule refreshes hourly; a pull that returns the same labels as the
+- The schedule refreshes hourly; the scheduler pages through every active feed
+  and applies the hourly due check before its per-tick cap of 1,000, so
+  recently refreshed feeds cannot starve the rest; a pull that returns the same labels as the
   current snapshot is `unchanged` and does not replace the previous one, so a
   rollback still restores the last distinct snapshot. A rollback needs the
   schedule stopped; revoking the grant stops label reads
@@ -144,4 +147,13 @@ graph edges at their `entity:human:<ref>` and `agent:<ref>` vertices
 and blocks new projection; edges already written stay until erasure.
 
 The Access Kit names the five reads above (`trading.*`), keeps them off
-delegated OAuth sessions, and names no trading write.
+delegated OAuth sessions, and names no trading write. The same holds for
+frames: the frame policy denies any slot bound to the `reported_trading`
+section (Value 360 `reported_trading`) to an `mcp_oauth` credential before
+the provider runs (`not_available_to_delegated_sessions`).
+
+Route labels are classified at intake but rechecked on read. A step labelled
+from `tenant_dune` or `olympus_dune` whose grant is no longer active is
+reclassified from the sources still readable (else `unknown`) and marked
+`withheld: label_grant_inactive`, so a revoked grant stops showing the private
+name, hostnames and contracts in activity and agent platform summaries.

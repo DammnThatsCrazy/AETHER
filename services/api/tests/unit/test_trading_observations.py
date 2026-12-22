@@ -624,3 +624,44 @@ def test_reports_about_the_same_portfolio_do_not_duplicate_relationship_edges():
     edges, _ = _run(get_graph().get_edges_for_tenant(T))
     keys = [e.properties.get("idempotency_key") for e in edges]
     assert keys and max(Counter(keys).values()) == 1
+
+
+def test_opposing_outcomes_of_one_market_are_different_instruments():
+    from connectors.external_account_observability.trading import TradingObservation
+    from connectors.external_account_observability.trading_graph import build_trading_mutations
+
+    def instrument_vertex(outcome):
+        obs = TradingObservation.model_validate(base(
+            market_family="prediction_market", route=[],
+            instrument={"asset_class": "outcome_contract", "market_id": "market-1", "outcome": outcome}))
+        vertices, _ = build_trading_mutations(T, obs, "oid", [])
+        return next(v.vertex_id for v in vertices if ":instrument:" in v.vertex_id)
+
+    assert instrument_vertex("yes") != instrument_vertex("no")
+
+
+def test_a_revoked_label_grant_withholds_stored_route_labels_on_read():
+    from connectors.dune_feeder import platform_labels as pl
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import agent_trading, recent_activity
+
+    result = {"execution_id": "exec-1", "state": "QUERY_STATE_COMPLETED", "is_execution_finished": True,
+              "result": {"rows": [{"project": "private-pool", "label": "Private pool", "category": "dex",
+                                   "blockchain": "solana", "project_contract_address": SOL_POOL}],
+                         "metadata": {"total_row_count": 1}}}
+
+    def pool_steps():
+        items = _run(recent_activity(T, "user-7"))["items"]
+        return [s for s in items[0]["route"] if s.get("role") == "pool"]
+
+    _run(pl.configure_tenant_feed(T, ["123"], authorize_private_labels=True, hourly=False))
+    _run(pl.publish("tenant_dune", T, "123", result))
+    assert _run(svc.ingest_one(T, base())).status == "accepted"
+    assert pool_steps()[0]["platform"]["platform_id"] == "private-pool"
+
+    _run(pl.set_grant(T, "tenant_dune", state="revoked", rights=["lake", "graph", "insights"], actor_id="u"))
+    step = pool_steps()[0]
+    assert step["status"] == "unknown" and step["withheld"] == "label_grant_inactive"
+    assert "platform" not in step and "tenant_dune" not in step["sources"]
+    platforms = {p["platform_id"] for p in _run(agent_trading(T, "sniper-1"))["platforms"]}
+    assert "private-pool" not in platforms

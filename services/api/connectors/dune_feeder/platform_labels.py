@@ -367,6 +367,56 @@ async def visible_label_sources(tenant_id: str) -> tuple[dict[str, list[Platform
     return out, states
 
 
+async def readable_label_sources(tenant_id: str) -> frozenset[str]:
+    """Label sources this workspace may read now (grants are rechecked)."""
+    readable = {"registry", "tenant_registry"}
+    for source in ("tenant_dune", "olympus_dune"):
+        if grant_allows(await get_grant(tenant_id, source), source, tenant_id)[0]:
+            readable.add(source)
+    return frozenset(readable)
+
+
+def redact_route(route: list[dict[str, Any]], readable: frozenset[str]) -> list[dict[str, Any]]:
+    """A stored route classification limited to label sources readable now.
+
+    Classification is stored at intake, when the label grant held. A label
+    from a source whose grant has since been revoked must not keep showing its
+    private name, hostnames or contracts: such a step is reclassified from the
+    labels still readable (another readable source, else ``unknown``), marked
+    ``withheld`` so the read says why.
+    """
+    out = []
+    for step in route or []:
+        if not isinstance(step, dict):
+            continue
+        sources = [src for src in step.get("sources") or [] if src in readable]
+        status = step.get("status")
+        base = {k: v for k, v in step.items() if k not in {"platform", "candidates", "sources", "status"}}
+        if status == "known":
+            platform = step.get("platform") or {}
+            if platform.get("source") in readable:
+                out.append({**step, "sources": sources})
+                continue
+            out.append({**base, "status": "unknown", "sources": sources, "withheld": "label_grant_inactive"})
+            continue
+        if status == "ambiguous":
+            kept = [c for c in step.get("candidates") or [] if c.get("source") in readable]
+            if len(kept) == len(step.get("candidates") or []):
+                out.append({**step, "sources": sources})
+            elif not kept:
+                out.append({**base, "status": "unknown", "sources": sources, "withheld": "label_grant_inactive"})
+            elif len(kept) == 1:
+                platform = {k: v for k, v in kept[0].items() if k != "sources"}
+                out.append({**base, "status": "known", "platform": platform, "sources": sources,
+                            "withheld": "label_grant_inactive"})
+            else:
+                out.append({**base, "status": "ambiguous", "candidates": kept, "sources": sources,
+                            "withheld": "label_grant_inactive"})
+            continue
+        out.append({**step, "sources": sources})
+    return out
+
+
 async def catalog_for(tenant_id: str) -> tuple[TradingPlatformCatalog, dict[str, dict[str, Any]]]:
     labels, states = await visible_label_sources(tenant_id)
     return TradingPlatformCatalog.for_sources(**labels), states
@@ -442,5 +492,39 @@ async def refresh(source: DuneLabelSource, tenant_id: str, *, fetch=None, api_ke
     return run
 
 
-async def due_feeds() -> list[dict[str, Any]]:
-    return await stores().feeds.find_many(filters={"schedule_active": True}, limit=1000)
+FEED_PAGE_SIZE = 500
+MAX_DUE_FEEDS_PER_TICK = 1000
+REFRESH_INTERVAL_SECONDS = 3600
+
+
+def _is_due(feed: dict[str, Any], now: datetime) -> bool:
+    last = (feed.get("last_run") or {}).get("refreshed_at")
+    if not last:
+        return True
+    try:
+        when = datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return (now - when).total_seconds() >= REFRESH_INTERVAL_SECONDS
+
+
+async def due_feeds(*, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+    """Active feeds whose last refresh is an hour old or more.
+
+    Pages through every active feed and applies the due check before the
+    per-tick cap, so feeds refreshed recently cannot fill the cap and starve
+    the rest: every scheduled feed is reached within a few ticks.
+    """
+    now = now or datetime.now(timezone.utc)
+    due: list[dict[str, Any]] = []
+    offset = 0
+    while len(due) < MAX_DUE_FEEDS_PER_TICK:
+        page = await stores().feeds.find_many(filters={"schedule_active": True}, limit=FEED_PAGE_SIZE,
+                                              offset=offset, sort_by="created_at", sort_order="asc")
+        due.extend(f for f in page if _is_due(f, now))
+        if len(page) < FEED_PAGE_SIZE:
+            break
+        offset += FEED_PAGE_SIZE
+    return due[:MAX_DUE_FEEDS_PER_TICK]
