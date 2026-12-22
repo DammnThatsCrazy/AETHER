@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files: [services/api/value/flow_trace/routes.py, services/api/value/flow_trace/traversal.py]
 source_hashes:
   "services/api/value/flow_trace/routes.py": "sha256:d38f29f75060a2c98b18ec8866d0ebb236ca6357b81bca211e8637f58bb7f0df"
-  "services/api/value/flow_trace/traversal.py": "sha256:3aa8a2f1a95db813ba338dc1c54ba46aac98bddd66ec2e8dd0d66e924b5db025"
+  "services/api/value/flow_trace/traversal.py": "sha256:a0def04a50376d38324038ed61bcc8f7a7203d439a8f5dcc57cd13ee4d324faa"
 ---
 
 # Flow Trace API Reference
@@ -98,7 +98,8 @@ in an envelope):
 ```
 
 `partial` is true when the trace does not cover everything, and
-`partial_reasons` says why: `transfers_per_entity_limit` (more than 200 for one
+`partial_reasons` says why: `hop_limit` (the trace stopped at its hop limit; an
+entity there is never named a source or sink), `transfers_per_entity_limit` (more than 200 for one
 entity and direction), `path_limit` (more than 500 paths), `amount_unreadable`,
 `asset_not_stated` or `transfer_incomplete`. It is `null` on a trace stored
 before this was recorded.

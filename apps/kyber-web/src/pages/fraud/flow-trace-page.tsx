@@ -23,6 +23,7 @@ function asRec(v: unknown): Record<string, unknown> {
 
 /** Why a trace does not cover everything; keys are the API's `partial_reasons`. */
 const PARTIAL_REASONS: Record<string, string> = {
+  hop_limit: 'The trace stopped at its hop limit, and the money may have moved on from there.',
   transfers_per_entity_limit: 'An account has more than 200 transfers, and only 200 were read.',
   path_limit: 'There are more than 500 paths, and only 500 are listed.',
   amount_unreadable: 'At least one amount could not be read, so its total is unknown.',

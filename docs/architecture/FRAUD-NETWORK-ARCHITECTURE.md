@@ -27,7 +27,7 @@ source_hashes:
   "services/api/graph/risk_overlay/": "sha256:80c1285d591d44fbeca5345f68d6806b7976d974d4887564ba8cb853d43446ac"
   "services/api/intelligence/fraud_networks/": "sha256:d5e8c0a0e46b89c971588b052c48eb357e6187f5d10b5863f902b1a5d77a4240"
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/value/flow_trace/": "sha256:b60e1f46a715603b7ca840360ac6cc7fda7a00934434565c331f06d5da936ba3"
+  "services/api/value/flow_trace/": "sha256:13d789699b8fefb6856f44bb1392537466a009c479acec41ed45dd73fd96ac85"
 ---
 
 # Fraud Network Architecture

@@ -102,6 +102,7 @@ class ObservedAction:
     asset: Optional[str] = None
     human_approval_ref: Optional[str] = None
     grant_ref: Optional[str] = None  # the grant the action says it acted under
+    unclear: bool = False  # an earlier spend that may repeat one already counted
 
 
 @dataclass
@@ -205,8 +206,8 @@ def check_action(
     ``prior_actions`` are the actor's earlier observed spends, used only for
     the daily limit; spends Aether did not observe make the daily check a
     lower bound, which the result says. Only spends in the action's own currency
-    add up. One whose currency is not known is never added, but when it could have
-    broken the limit the result is unknown.
+    add up. One whose currency is not known, or that may repeat another report, is
+    never added, but when it could have broken the limit the result is unknown.
     """
     grants = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
     if act.grant_ref:
@@ -216,6 +217,7 @@ def check_action(
                               ["cited_grant_not_found" if act.grant_ref else "no_recorded_grant"], evidence=[act.event_id])
     spent, unsure = Decimal(0), Decimal(0)
     currency, unknown_currency = _currency(act.asset), False
+    causes: set[str] = set()  # why ``unsure`` spends were not added
     key = _spend_order(act)
     if key is not None:
         day = key[0].date()  # UTC calendar day of the normalized instant
@@ -225,11 +227,17 @@ def check_action(
             prior_key = _spend_order(p)
             if prior_key is not None and prior_key[0].date() == day and prior_key < key:
                 amount, theirs = _dec(p.amount) or Decimal(0), _currency(p.asset)
-                if currency and theirs == currency:
+                if currency and theirs and theirs != currency:
+                    continue
+                if p.unclear:
+                    unsure += amount
+                    causes.add("prior_spend_action_unclear")
+                elif currency and theirs:
                     spent += amount
-                elif not (currency and theirs):
+                else:
                     unsure += amount
                     unknown_currency = unknown_currency or theirs is None
+                    causes.add("prior_spend_currency_unknown" if currency else "spend_currency_unknown")
     best: Optional[BoundaryResult] = None
     for grant in sorted(grants, key=lambda g: str(g.get("delegation_id") or "")):
         active = grant_active_at(grant, act.occurred_at)
@@ -246,7 +254,7 @@ def check_action(
         daily = _dec(scope.get("daily_limit"))
         if (daily is not None and amount is not None and unsure and "daily_limit_exceeded" not in reasons
                 and spent + unsure + amount > daily):
-            missing.append("prior_spend_currency_unknown" if currency else "spend_currency_unknown")
+            missing.extend(sorted(causes))
         if active is None:
             missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")
         status = OUTSIDE if reasons else UNKNOWN if missing else INSIDE

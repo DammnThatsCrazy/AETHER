@@ -761,14 +761,18 @@ python -m intelligence.agent_behavior.recompute --tenant <tenant> --apply
 1. Back up `risk_signals`: `--apply` deletes the earlier findings that the
    current check no longer makes.
 2. The first command only counts. `superseded` is the number of earlier findings.
-3. The second runs each agent's normal behavior pass, removes those findings and
-   assesses the agent again. It reports `removed`, `confirmed` and
-   `not_rechecked`.
-4. `not_rechecked` findings stay, with their earlier version, because the read
-   could not reach their events or all of that day's earlier spends. A person has
-   to judge them.
+3. The second judges each earlier finding again, over everything the agent
+   reported. A finding that still holds takes the current version (`confirmed`).
+   One that does not is removed (`removed`). The agent, and the canonical Agent
+   that holds a copy, are then assessed again.
+4. `not_rechecked` findings stay as they are, because the agent has more than
+   20,000 reports, a cited event is no longer stored, or the binding of a copy is
+   gone. A person has to judge them.
+5. If old events have been deleted from the store, earlier spends of the same day
+   may be missing. Compare `removed` with the backup before you delete it.
 
-Earlier assessments stay as history. Both commands are safe to run again.
+Earlier assessments stay as history. The command sends no alert. If it stops
+half-way, run it again.
 Behavior snapshots and Value 360 activity need nothing: snapshots do not hold
 permission results, and Value 360 activity is computed on every read. A fund
 trace stored before transfers were followed by ID shows `partial: null`; run the

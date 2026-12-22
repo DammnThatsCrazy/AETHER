@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/value/flow_trace/": "sha256:b60e1f46a715603b7ca840360ac6cc7fda7a00934434565c331f06d5da936ba3"
+  "services/api/value/flow_trace/": "sha256:13d789699b8fefb6856f44bb1392537466a009c479acec41ed45dd73fd96ac85"
 ---
 
 # Flow of Funds Trace
@@ -96,7 +96,7 @@ with it.
 ### Partial traces
 
 `partial` is true, with `partial_reasons`, when the trace does not cover
-everything: `transfers_per_entity_limit`, `path_limit`, `amount_unreadable`,
+everything: `hop_limit`, `transfers_per_entity_limit`, `path_limit`, `amount_unreadable`,
 `asset_not_stated` or `transfer_incomplete`. A trace stored before this was
 recorded has `partial: null`.
 
@@ -138,7 +138,9 @@ Identification is **flow-amount based**, not degree based:
 An entity that received one asset and sent another is neither source nor sink,
 because the two cannot be compared.
 
-The anchor entity is excluded from source/sink identification.
+The anchor entity is excluded from source/sink identification. So is an entity
+reached at the hop limit: its own transfers were not read, so the money may have
+moved on.
 
 ## Risk360 handoff
 

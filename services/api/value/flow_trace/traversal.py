@@ -158,10 +158,13 @@ class FlowTraceEngine:
         hops = {anchor_entity_id: 0}
         steps: dict[tuple[str, str], list[_Transfer]] = {}
         seen: dict[str, _Transfer] = {}
+        unread: set[str] = set()  # reached at the hop limit; where its money went is not known
         frontier = deque([anchor_entity_id])
         while frontier:
             entity_id = frontier.popleft()
             if hops[entity_id] >= max_hops:
+                unread.add(entity_id)
+                reasons.add("hop_limit")
                 continue
             for side in sides:
                 found = await self._read(tenant_id, entity_id, side, minimum, reasons)
@@ -183,7 +186,7 @@ class FlowTraceEngine:
             if transfer.asset == UNKNOWN:
                 reasons.add("asset_not_stated")
 
-        others = [entity_id for entity_id in hops if entity_id != anchor_entity_id]
+        others = [entity_id for entity_id in hops if entity_id != anchor_entity_id and entity_id not in unread]
         # Source: sends far more than it receives. Sink: receives far more than it sends.
         source_nodes = [e for e in others if _dominates(sent[e], received[e])]
         sink_nodes = [e for e in others if _dominates(received[e], sent[e])]

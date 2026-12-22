@@ -188,6 +188,28 @@ async def load_window_facts(
     return normalize_rows(inside + spawns, tenant_id), False
 
 
+async def load_own_history(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:
+    """Every fact the agent itself reported, and whether all of them were read."""
+    from dependencies.providers import get_cache
+    from intelligence.agent_behavior.facts import normalize_rows
+    from repositories.repos import AnalyticsRepository
+
+    analytics = AnalyticsRepository(get_cache())
+    found: list[dict[str, Any]] = []
+    cursor: Optional[str] = None
+    for _ in range(WINDOW_FACT_MAX_PAGES):
+        rows, cursor, more = await analytics.query_silver_page(
+            SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": agent_ref},
+            limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor,
+        )
+        found.extend(rows)
+        if not more:
+            return normalize_rows(found, tenant_id), True
+        if not cursor:
+            break
+    return normalize_rows(found, tenant_id), False
+
+
 MAX_HANDOFF_JOURNEYS = 5
 
 

@@ -191,3 +191,16 @@ def test_one_transfer_downstream():
     assert nodes["B"].total_received_usd == 10.0
     assert [p.path_nodes for p in result["paths"]] == [["A", "B"]]
     assert result["sink_nodes"] == ["B"]
+
+
+def test_a_trace_that_stops_at_the_hop_limit_says_so_and_names_no_final_recipient():
+    chain = [(f"t{i}", f"n{i}", f"n{i + 1}", "9", "USD") for i in range(12)]
+    result, nodes = _trace(chain, anchor="n0", max_hops=5)
+    assert (result["partial"], result["partial_reasons"]) == (True, ["hop_limit"])
+    assert result["sink_nodes"] == [] and nodes["n5"].is_sink is False
+    assert "mule_chain" not in result["pattern_tags"]
+
+
+def test_a_chain_that_ends_before_the_hop_limit_is_complete():      # control
+    result, _ = _trace([("t1", "A", "B", "9", "USD"), ("t2", "B", "C", "9", "USD")], max_hops=5)
+    assert (result["partial"], result["sink_nodes"]) == (False, ["C"])

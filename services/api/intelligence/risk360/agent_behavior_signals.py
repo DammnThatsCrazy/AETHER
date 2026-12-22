@@ -55,6 +55,19 @@ def evidence_events(signal: dict[str, Any]) -> set[str]:
             if str(ref.get("source") or "").startswith("silver_agent_execution_facts:")}
 
 
+def recheck_signal(signal: RiskSignal, outside: set[str]) -> Optional[RiskSignal]:
+    """An earlier finding as the current check makes it, given the events now
+    ``outside``; ``None`` when none of its events is."""
+    events = evidence_events(signal.model_dump(mode="json"))
+    if not events & outside:
+        return None
+    dropped = {f"silver_agent_execution_facts:{event}" for event in events - outside}
+    return signal.model_copy(update={
+        "detector_version": AUTHORITY_VERSION,
+        "evidence_refs": [ref for ref in signal.evidence_refs if ref.source not in dropped],
+    })
+
+
 def signals_from_authority_checks(tenant_id: str, agent_ref: str,
                                   checks: Iterable[dict[str, Any]]) -> list[RiskSignal]:
     """``outside`` boundary checks are observed against recorded grants."""

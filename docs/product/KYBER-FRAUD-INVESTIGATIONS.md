@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files: [apps/kyber-web/src/pages/fraud/, apps/kyber-web/src/components/fraud/]
 source_hashes:
   "apps/kyber-web/src/components/fraud/": "sha256:6b197df5a1acff31f50bffd80ab7fe63fc9cd3a5ee748566366db344a7c5fbbf"
-  "apps/kyber-web/src/pages/fraud/": "sha256:0a5da1748c2729a17f7255056e6afb73891fe99eadae667d89a7da6cc98ac019"
+  "apps/kyber-web/src/pages/fraud/": "sha256:c18e70e7e7306eaa89bf145a120965d703c6223f6cc58d6246be80f24ad4ac14"
 ---
 
 # Kyber Fraud Investigations Workspace
