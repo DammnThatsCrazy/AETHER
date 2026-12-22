@@ -175,6 +175,11 @@ export function FlowTracePage() {
                       This trace is partial. {partialReasons.map(r => PARTIAL_REASONS[r] ?? r).join(' ')}
                     </p>
                   )}
+                  {!!trace.anchor_entity_id && typeof trace.partial !== 'boolean' && (
+                    <p role="status" className="text-sm text-text-secondary">
+                      This trace was made before transfers were counted by asset, so its totals may mix assets. Run it again.
+                    </p>
+                  )}
                   <FlowTracePaths traceId={traceId} />
                 </div>
               )}

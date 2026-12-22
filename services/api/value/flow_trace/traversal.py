@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from decimal import Context, Decimal, InvalidOperation
 from typing import Any, Optional
 
-from repositories.repos import TransferRepository
+from repositories.repos import AssetRepository, TransferRepository
 from shared.logger.logger import get_logger
 from value.flow_trace.models import (
     UNKNOWN,
@@ -132,8 +132,23 @@ def _ratios(received: _Flow, sent: _Flow) -> Iterable[Decimal]:
 class FlowTraceEngine:
     """BFS-based flow-of-funds traversal over the transfer ledger."""
 
-    def __init__(self, transfer_repo: TransferRepository) -> None:
+    def __init__(self, transfer_repo: TransferRepository, asset_repo: Optional[AssetRepository] = None) -> None:
         self._transfers = transfer_repo
+        self._assets = asset_repo
+
+    async def _resolve(self, tenant_id: str, asset: str, known: dict[str, str]) -> str:
+        """The code of a currency the tenant registered, else the asset's own ID.
+
+        Only an asset registered as a currency counts: anyone can name a token USD."""
+        if self._assets is None or asset == UNKNOWN or asset.isalpha() and len(asset) <= 5:
+            return asset
+        if asset not in known:
+            row = await self._assets.find_by_id(asset) or {}
+            code = str(row.get("symbol") or "").strip().upper()
+            currency = (row.get("tenant_id") == tenant_id and row.get("asset_type") == "fiat"
+                        and not row.get("chain") and len(code) == 3 and code.isalpha() and code.isascii())
+            known[asset] = code if currency else asset
+        return known[asset]
 
     async def trace(
         self,
@@ -158,6 +173,7 @@ class FlowTraceEngine:
         hops = {anchor_entity_id: 0}
         steps: dict[tuple[str, str], list[_Transfer]] = {}
         seen: dict[str, _Transfer] = {}
+        codes: dict[str, str] = {}  # each asset ID already looked up
         unread: set[str] = set()  # reached at the hop limit; where its money went is not known
         frontier = deque([anchor_entity_id])
         while frontier:
@@ -167,7 +183,7 @@ class FlowTraceEngine:
                 reasons.add("hop_limit")
                 continue
             for side in sides:
-                found = await self._read(tenant_id, entity_id, side, minimum, reasons)
+                found = await self._read(tenant_id, entity_id, side, minimum, reasons, codes)
                 steps[(side, entity_id)] = found
                 for transfer in found:
                     seen[transfer.id] = transfer
@@ -269,6 +285,7 @@ class FlowTraceEngine:
         side: str,
         minimum: Optional[Decimal],
         reasons: set[str],
+        codes: dict[str, str],
     ) -> list[_Transfer]:
         """One entity's outgoing (downstream) or incoming (upstream) transfers."""
         own = "from_entity_id" if side == "downstream" else "to_entity_id"
@@ -286,7 +303,8 @@ class FlowTraceEngine:
                 reasons.add("transfer_incomplete")
                 continue
             transfer = _Transfer(
-                str(transfer_id), src, dst, _asset(row.get("asset_id")), _amount(row.get("amount")))
+                str(transfer_id), src, dst, await self._resolve(tenant_id, _asset(row.get("asset_id")), codes),
+                _amount(row.get("amount")))
             # Only a readable USD amount can be compared with a USD minimum.
             if (
                 minimum is not None and transfer.asset == _USD

@@ -217,3 +217,33 @@ def test_the_models_are_those_that_answered():
 
 def test_two_calls_without_a_summary():
     assert _tokens(_call("1", out=10), _call("2", out=20))["amount"] == "30"
+
+
+def test_a_call_reported_again_by_a_wrapper_counts_once():
+    cost = _tokens(_call("outer", out=10, request_model="auto"),
+                   _call("inner", parent="outer", out=10, response_model="model-x"))
+    assert (cost["amount"], cost["models"]) == ("10", ["model-x"])
+    # Also when plain spans stand between them.
+    assert _tokens(_call("outer", out=10), _call("http", op="step", parent="outer"),
+                   _call("inner", parent="http", out=10))["amount"] == "10"
+
+
+def test_a_workflow_summary_and_its_calls_count_once():
+    cost = _tokens(_call("flow", op="invoke_workflow", out=30), _call("1", parent="flow", out=10),
+                   _call("2", parent="flow", out=20))
+    assert cost["amount"] == "30" and "summary_differs" not in cost
+
+
+def test_a_call_beneath_a_workflow_from_another_batch_still_replaces_the_agents_summary():
+    cost = _tokens(_root(out=30), _call("flow", op="invoke_workflow", parent="elsewhere", out=30),
+                   _call("1", parent="flow", out=30))
+    assert cost["amount"] == "30" and "summary_differs" not in cost
+
+
+def test_different_calls_that_are_nested_both_count():                      # control
+    both_answered = _tokens(_call("a", out=10, response_id="X"), _call("b", parent="a", out=20, response_id="Y"))
+    assert both_answered["amount"] == "30"
+    # A tool that calls a model of its own does work the outer call did not report.
+    through_a_tool = _tokens(_call("a", out=10), _call("t", op="execute_tool", parent="a"),
+                             _call("b", parent="t", out=20))
+    assert through_a_tool["amount"] == "30"

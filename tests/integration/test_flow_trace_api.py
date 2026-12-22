@@ -108,6 +108,25 @@ async def test_create_trace_happy_path() -> None:
 
 
 @pytest.mark.asyncio
+async def test_trace_knows_a_registered_dollar_by_its_code() -> None:
+    from repositories.repos import AssetRepository, TransferRepository, reset_in_memory_stores
+    from value.flow_trace import routes
+
+    reset_in_memory_stores()
+    prev = _enable_flag(routes, "flow_trace_enabled", True)
+    await AssetRepository().insert("asset-1", {"tenant_id": "t1", "asset_type": "fiat", "symbol": "USD"})
+    await TransferRepository().insert("tx1", {
+        "from_entity_id": "e1", "to_entity_id": "e2", "asset_id": "asset-1", "amount": "50000", "tenant_id": "t1"})
+    try:
+        body = routes.FlowTraceRequest(tenant_id="t1", anchor_entity_id="e1", direction="downstream", max_hops=3)
+        resp = await routes.create_trace(body, FakeRequest(), graph=FakeGraph(), producer=FakeProducer())
+        paths = await routes.FlowTracePathRepository().find_many(filters={"trace_id": resp["id"]})
+        assert [p["total_amount_usd"] for p in paths] == [50000.0]
+    finally:
+        _restore_flag(routes, "flow_trace_enabled", prev)
+
+
+@pytest.mark.asyncio
 async def test_trace_identifies_sinks() -> None:
     from repositories.repos import reset_in_memory_stores, TransferRepository
     from value.flow_trace import routes

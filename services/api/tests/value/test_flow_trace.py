@@ -204,3 +204,39 @@ def test_a_trace_that_stops_at_the_hop_limit_says_so_and_names_no_final_recipien
 def test_a_chain_that_ends_before_the_hop_limit_is_complete():      # control
     result, _ = _trace([("t1", "A", "B", "9", "USD"), ("t2", "B", "C", "9", "USD")], max_hops=5)
     assert (result["partial"], result["sink_nodes"]) == (False, ["C"])
+
+
+class Assets:
+    def __init__(self, **rows):
+        self.rows, self.reads = rows, []
+
+    async def find_by_id(self, asset_id):
+        self.reads.append(asset_id)
+        return self.rows.get(asset_id)
+
+
+def _dollar(**kw):
+    return {"tenant_id": "demo", "asset_type": "fiat", "symbol": "usd", "chain": None, **kw}
+
+
+def _with_assets(assets, rows, **kwargs):
+    return asyncio.run(FlowTraceEngine(Ledger(rows), assets).trace("demo", "A", **kwargs))
+
+
+def test_a_registered_currency_is_known_by_its_code():
+    assets = Assets(**{"id-1": _dollar()})
+    rows = [("t1", "A", "B", "50000", "id-1"), ("t2", "A", "B", "5", "id-1"), ("t3", "A", "B", "7", "USD")]
+    result = _with_assets(assets, rows)
+    assert {n.entity_id: n.total_received_usd for n in result["nodes"]}["B"] == 50012.0
+    assert sorted(p.total_amount_usd for p in result["paths"]) == [5.0, 7.0, 50000.0]
+    assert assets.reads == ["id-1"]                                         # looked up once, and never for a code
+    assert len(_with_assets(assets, rows, min_amount_usd=10)["paths"]) == 1
+
+
+@pytest.mark.parametrize("row", [
+    _dollar(asset_type="token"), _dollar(chain="solana"), _dollar(tenant_id="other"), _dollar(symbol=""), None])
+def test_only_the_tenants_own_registered_currency_is_a_dollar(row):
+    """Anyone can name a token USD, so only an asset registered as a currency counts."""
+    result = _with_assets(Assets(**{"id-1": row}), [("t1", "A", "B", "9", "id-1")])
+    assert result["paths"][0].total_amount_usd is None
+    assert result["paths"][0].amounts[0].asset_id == "id-1"
