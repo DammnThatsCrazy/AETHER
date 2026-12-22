@@ -556,7 +556,7 @@ Needed before any agent operates Aether or Kyber.
 | A1 | Which agent runs it | `services/agents` plans and dispatches fixed workers; no model call was found there. Coding sessions are separate | One operator agent on the existing agent layer, using the existing model runtime. Coding sessions stay a separate, recorded builder |
 | A2 | Its identity | Kyber recognizes only staff who sign in; agent routes use tenant credentials | Its own short-lived identity with a named responsible person. It never uses a person's login |
 | A3 | What it does alone | Kyber grades actions 0 to 5; no agent has a ceiling | Read and add notes (0, 1) at first. Retries (2) once earned. A person decides 3 and above, and every merge, release, payment and role change |
-| A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back or close a repair. A key could do all four before 22 December 2026 | Still open: a key with the `admin` permission can release the stop. Require a person for that with B1 |
+| A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back, close a repair or release the stop. A key could do all five before 22 December 2026 | Done |
 | A5 | Whose data it sees | Staff with tenant read access can search all tenants without giving a reason | One tenant at a time, masked, with a purpose and an end time. No search across tenants |
 | A6 | Instructions found in data | No rule in this program | Text from tenants, events, tickets and web pages is data. It never widens what the agent may do |
 
@@ -566,7 +566,7 @@ Needed before any agent operates Aether or Kyber.
 
 | # | Decision | Today | Recommendation |
 | --- | --- | --- | --- |
-| B1 | What stop means | The durable stop blocks new work and graph commits for one tenant. A running step checks only its own local setting | One stop for the agent everywhere, checked before every step and tool call |
+| B1 | What stop means | The durable stop blocks new work and graph commits for one tenant. **Defect:** Kyber's fleet-wide stop is saved, but the agent never reads it; Kyber reports it as unconfirmed. A running step checks only its own local setting | One stop for the agent everywhere, checked before every step and tool call |
 | B2 | Spending limit | Hourly and daily caps exist, but no code reports cost to them; an objective has no budget field | A cap per mission and per day. Stop when the cap is reached or the cost is unknown |
 | B3 | Model and fallback | Not chosen for this agent | A fixed model version, changed only after its tests pass. On a fallback it may only read |
 | B4 | What starts work | People, schedules, webhooks and automatic wake-ups are all designed in | People start work. Alerts and schedules may only propose it |

@@ -1,4 +1,4 @@
-"""Only a signed-in person may approve an agent's graph change.
+"""Only a signed-in person may approve an agent's graph change or release its stop.
 
 A credential with no person behind it could otherwise propose a change and
 approve it itself. Uses the real TenantContext, so an admin key is covered too.
@@ -6,12 +6,14 @@ approve it itself. Uses the real TenantContext, so an admin key is covered too.
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
 
 import pytest
 
 from actions.agent import mutation_commit
 from actions.agent.routes import (
+    KillSwitchAction,
     MutationActionRequest,
     ReviewDecision,
     _runtime_repo,
@@ -21,6 +23,7 @@ from actions.agent.routes import (
     reject_review_batch,
     resolve_repair,
     rollback_committed_mutation,
+    toggle_kill_switch,
 )
 from shared.auth.auth import JWTHandler, Role, TenantContext, _build_context_from_key_data
 from shared.common.common import ForbiddenError
@@ -142,3 +145,38 @@ async def test_a_key_may_still_stop_work(review_commit_enabled):
     held, _ = await _batch(tenant)
     assert (await reject_review_batch(rejected, ReviewDecision(), request))["data"]["status"] == "rejected"
     assert (await quarantine_batch(held, MutationActionRequest(), request))["data"]["status"] == "quarantined"
+
+
+def _admin(credential: str, tenant: str) -> TenantContext:
+    """The same credential, holding every permission."""
+    return dataclasses.replace(
+        {**NOT_A_PERSON, **PERSON}[credential](tenant), permissions=[*PERMISSIONS, "admin"])
+
+
+@pytest.mark.parametrize("credential", NOT_A_PERSON)
+async def test_a_key_can_stop_the_agent_but_not_release_it(credential):
+    tenant = tenant_id()
+    request = _request(_admin(credential, tenant))
+    await toggle_kill_switch(KillSwitchAction(action="engage", reason="incident"), request)
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await toggle_kill_switch(KillSwitchAction(action="release"), request)
+    state = await _runtime_repo.get_kill_switch(tenant)
+    assert state["enabled"] is True and state["reason"] == "incident"
+
+
+@pytest.mark.parametrize("credential", PERSON)
+async def test_a_person_releases_the_stop_and_is_named(credential):
+    tenant = tenant_id()
+    request = _request(_admin(credential, tenant))
+    await toggle_kill_switch(KillSwitchAction(action="engage"), request)
+    await toggle_kill_switch(KillSwitchAction(action="release"), request)
+    state = await _runtime_repo.get_kill_switch(tenant)
+    assert state["enabled"] is False and state["updated_by"] == "user-1"
+
+
+async def test_a_person_without_admin_cannot_release_the_stop():
+    tenant = tenant_id()
+    await _runtime_repo.set_kill_switch(tenant, True, "user-1", "incident", "req-1")
+    with pytest.raises(ForbiddenError, match="admin"):
+        await toggle_kill_switch(KillSwitchAction(action="release"), _request(PERSON["session"](tenant)))
+    assert (await _runtime_repo.get_kill_switch(tenant))["enabled"] is True

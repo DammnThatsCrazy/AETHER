@@ -52,7 +52,9 @@ Objectives created before claims existed are still found by scan.
   repository reports a **newly created** run (`record_dispatch` idempotency);
   duplicate dispatch with the same idempotency key never enqueues twice.
   Paused/cancelled/blocked/awaiting-review/failed/completed objectives cannot
-  dispatch; the kill switch blocks all dispatch.
+  dispatch; the kill switch blocks all dispatch. Any admin credential can
+  engage it. Only a signed-in admin can release it, so a stopped agent cannot
+  start itself again.
 - **Hosted fail-closed:** a missing/unreachable broker raises
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).
