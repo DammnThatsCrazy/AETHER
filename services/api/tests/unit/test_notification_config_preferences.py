@@ -40,6 +40,13 @@ def _req():
     return SimpleNamespace(state=SimpleNamespace(tenant=_Tenant()))
 
 
+def _person_req():
+    from shared.auth.auth import Role, TenantContext
+
+    return SimpleNamespace(state=SimpleNamespace(
+        tenant=TenantContext("tenant-a", user_id="p-1", role=Role.EDITOR, permissions=["read"])))
+
+
 PREFERENCE_FIELDS = ("quiet_hours", "timezone", "digest")
 
 
@@ -92,8 +99,9 @@ def test_inbox_route_forwards_include_archived(monkeypatch):
     captured = {}
 
     async def fake_list(tenant_id, *, unread_only=False, include_archived=False,
-                        limit=50, offset=0):
+                        limit=50, offset=0, viewer=None):
         captured["tenant_id"] = tenant_id
+        captured["viewer"] = viewer
         captured["unread_only"] = unread_only
         captured["include_archived"] = include_archived
         captured["limit"] = limit
@@ -103,7 +111,7 @@ def test_inbox_route_forwards_include_archived(monkeypatch):
     monkeypatch.setattr(ni_routes, "_inbox_list", fake_list)
 
     result = _run(ni_routes.list_inbox(
-        request=_req(),
+        request=_person_req(),
         unread=True,
         include_archived=True,
         limit=25,
@@ -111,6 +119,7 @@ def test_inbox_route_forwards_include_archived(monkeypatch):
     ))
     assert captured == {
         "tenant_id": "tenant-a",
+        "viewer": "p-1",
         "unread_only": True,
         "include_archived": True,
         "limit": 25,

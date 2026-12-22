@@ -49,6 +49,8 @@ def _run(coro):
 class _Tenant:
     tenant_id = "tenant-a"
     user_id = "user-1"
+    credential_class = "human_session"
+    role = "editor"
 
     def require_permission(self, permission):  # noqa: ARG002
         return None
