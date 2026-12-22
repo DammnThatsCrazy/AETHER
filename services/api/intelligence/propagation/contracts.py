@@ -21,7 +21,7 @@ from enum import StrEnum
 from typing import Any, Optional
 
 ALGORITHM = "aether.propagation.exposure_adoption"
-ALGORITHM_VERSION = "1.0.0"
+ALGORITHM_VERSION = "1.1.0"
 SCHEMA_VERSION = "propagation.run.v1"
 
 

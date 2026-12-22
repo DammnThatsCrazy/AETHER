@@ -325,3 +325,84 @@ def test_case_sensitive_account_refs_keep_exact_attribution():
     ]
     adoptions, _ = adoptions_from_fill_events(T, events, links)
     assert sorted(a.subject_id for a in adoptions) == ["alice", "carol"]
+
+
+def expose(source: str, target: str, observed: str | None, *, exposure_id: str = "", valid_to: str | None = None) -> ExposureRef:
+    return ExposureRef(
+        exposure_id=exposure_id or f"x:{source}:{target}:{observed}", tenant_id=T, from_subject=source,
+        to_subject=target, channel=ExposureChannel.SOCIAL, predicate="FOLLOWS", observed_at=observed,
+        valid_to=valid_to, evidence_refs=("ev",),
+    )
+
+
+def one_episode(adoptions, exposures, population=(), **kw):
+    result = compute_propagation(query(**kw), adoptions, exposures, population, computed_at=at(0))
+    validate(result.to_dict(), SCHEMA)
+    (episode,) = result.episodes
+    return episode
+
+
+def test_an_unrelated_exposure_leaves_the_radius_unknown():
+    pair = [adopt("u1", 0), adopt("u2", 10)]
+    for exposures in ([], [expose("x", "y", at(0))]):
+        episode = one_episode(pair, exposures, POP)
+        assert episode.metrics.propagation_radius is None
+        assert "no_exposure_evidence" in episode.metrics.unknown_reasons
+        assert episode.classification is EpisodeClassification.INSUFFICIENT_DATA
+
+
+@pytest.mark.parametrize("exposure", [("u1", "u5"), ("x", "u2")])
+def test_an_exposure_that_touches_an_adopter_makes_the_radius_known(exposure):      # control
+    episode = one_episode([adopt("u1", 0), adopt("u2", 10)], [expose(*exposure, at(5))], POP)
+    assert episode.metrics.propagation_radius == 0
+
+
+def test_a_related_exposure_still_gives_a_radius():      # control
+    episode = one_episode([adopt("u1", 0), adopt("u2", 10)], [expose("u1", "u2", at(0))], POP)
+    assert episode.metrics.propagation_radius == 1
+
+
+@pytest.mark.parametrize("minutes, exposed", [(60, 1), (61, 0), (24 * 60, 0)])
+def test_the_baseline_uses_the_exposure_window(minutes, exposed):
+    """An exposure exactly at the edge counts, as an adoption there does."""
+    episode = one_episode([adopt("u1", 0)], [expose("u1", "u5", at(minutes))], POP, exposure_window_seconds=3600)
+    assert episode.baseline.exposed == exposed
+
+
+def test_an_exposure_that_ended_before_the_window_or_has_no_time_is_not_exposed():      # control
+    ended = expose("u1", "u5", at(-50), valid_to=at(-10))
+    assert one_episode([adopt("u1", 0)], [ended, expose("u1", "u6", None)], POP).baseline.exposed == 0
+
+
+def test_an_exposure_without_a_time_is_said_to_be_unknown_in_the_baseline():
+    episode = one_episode([adopt("u1", 0)], [expose("u1", "u5", None)], POP)
+    assert "exposure_time_unknown" in episode.metrics.unknown_reasons
+
+
+def test_the_earliest_exposure_is_chosen_across_time_offsets():
+    # 13:10+01:00 is 12:10 UTC, before 12:20 UTC, but its text sorts after it.
+    earlier = expose("u1", "u2", "2026-11-01T13:10:00+01:00", exposure_id="earlier")
+    later = expose("u1", "u2", "2026-11-01T12:20:00+00:00", exposure_id="later")
+    for exposures in ([earlier, later], [later, earlier]):
+        episode = one_episode([adopt("u1", 0), adopt("u2", 60)], exposures, POP)
+        assert episode.paths[0].hops[0].exposure_id == "earlier"
+
+
+def test_input_order_changes_nothing():
+    adoptions = [adopt("u1", 0), adopt("u2", 10), adopt("u3", 10), adopt("u4", 30)]
+    exposures = [expose("u1", "u2", at(1)), expose("u1", "u3", at(2)), expose("u2", "u4", at(12)),
+                 expose("u3", "u4", at(12)), expose("u1", "u5", at(3)),
+                 # The same ID reported twice with different content.
+                 expose("u3", "u6", at(12), exposure_id="same"), expose("u2", "u6", at(12), exposure_id="same")]
+    one = compute_propagation(query(), adoptions, exposures, POP, computed_at=at(0))
+    two = compute_propagation(query(), adoptions[::-1], exposures[::-1], POP[::-1], computed_at=at(0))
+    assert one.to_dict() == two.to_dict()
+
+
+def test_two_accounts_entering_at_the_same_moment_give_the_same_run_in_any_order():
+    import dataclasses
+
+    one = adopt("u1", 0)
+    two = dataclasses.replace(one, account_ref="0xother", evidence_refs=("hyperliquid:fill:other",))
+    runs = [compute_propagation(query(), order, [], POP, computed_at=at(0)).to_dict() for order in ([one, two], [two, one])]
+    assert runs[0] == runs[1]

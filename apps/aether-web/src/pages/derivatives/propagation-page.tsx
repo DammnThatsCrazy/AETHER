@@ -19,6 +19,7 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
 const STALE_REASONS: Record<string, string> = {
   source_grant_revoked: 'a member revoked access to an account it used',
   linked_population_changed: 'linked accounts changed since it ran',
+  algorithm_changed: 'the calculation was corrected since it ran',
   linked_population_unverifiable: 'linked accounts could not be checked',
 };
 

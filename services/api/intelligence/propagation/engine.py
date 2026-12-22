@@ -18,10 +18,14 @@ its linked population, this builds one :class:`DiffusionEpisode` per
    ``certified_depth`` is the longest prefix the predicate registry allows to
    carry influence.
 4. **Metrics** — reach, exposed vs independent adopters, radius (max observed
-   depth), certified radius, breadth, velocity, median lag, channels. Unknown
+   depth), certified radius, breadth, velocity, median lag, channels. Exposure
+   is known for an episode only when one starts from or reaches an adopter of
+   it, so another group's activity never changes it. Unknown
    stays ``None`` with a reason; measured zero stays zero.
 5. **Baseline** — adoption rate among exposed linked subjects vs unexposed
-   linked subjects in the same tenant, instrument, side, and window.
+   linked subjects in the same tenant, instrument, side, and window. A subject
+   counts as exposed only within the same ``exposure_window_seconds`` that
+   bounds parents.
 6. **Coordination** — lockstep groups (pattern discovery's lockstep semantics:
    many distinct subjects in one short window) and adopter pairs sharing an
    on-chain funding link who entered within the lockstep window.
@@ -41,10 +45,11 @@ import json
 import statistics
 from collections import defaultdict
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from intelligence.propagation.contracts import (
+    ALGORITHM_VERSION,
     AdoptionEvent,
     BaselineComparison,
     ClaimType,
@@ -87,6 +92,11 @@ def _adoption_order(adoption: AdoptionEvent) -> tuple[datetime, str, str]:
     """Chronological order by parsed instant (ISO strings with different
     offsets do not sort chronologically); unparseable instants sort last."""
     return (_parse(adoption.adopted_at) or _FAR_FUTURE, adoption.adopted_at, adoption.subject_id)
+
+
+def _entry_order(adoption: AdoptionEvent) -> tuple[Any, ...]:
+    """Which of one subject's entries is first; a tie never depends on arrival order."""
+    return (_adoption_order(adoption), adoption.side, adoption.venue, adoption.account_ref, adoption.evidence_refs)
 
 
 def _digest(value: Any) -> str:
@@ -163,7 +173,7 @@ def _episode(
     exposures_by_pair: dict[tuple[str, str], list[ExposureRef]],
     exposures_from: dict[str, list[ExposureRef]],
     population: set[str],
-    any_exposure_evidence: bool,
+    in_an_exposure: set[str],
 ) -> DiffusionEpisode:
     adopters = sorted(adopters, key=_adoption_order)
     at = {a.subject_id: _parse(a.adopted_at) for a in adopters}
@@ -189,7 +199,7 @@ def _episode(
                 elif verdict:
                     options.append(exposure)
             if options:
-                options.sort(key=lambda e: (e.observed_at or "", e.exposure_id))
+                options.sort(key=lambda e: (_parse(e.observed_at) or _FAR_FUTURE, e.exposure_id))
                 qualifying.append((cand_at, candidate.subject_id, options[0]))
         if not qualifying:
             continue
@@ -244,9 +254,27 @@ def _episode(
     for _p, exposure, _lag in parent.values():
         channels[exposure.channel.value] += 1
 
-    exposure_known = any_exposure_evidence
+    adopter_ids = {a.subject_id for a in adopters}
+    exposure_known = not adopter_ids.isdisjoint(in_an_exposure)
     if not exposure_known:
         unknown.add("no_exposure_evidence")
+    # ── baseline ─────────────────────────────────────────────────────────
+    universe = set(population) | adopter_ids
+    window_end = _parse(query.window_end)
+    window = timedelta(seconds=query.exposure_window_seconds)
+    exposed_non_adopters: set[str] = set()
+    for adopter in adopters:
+        a_at = at[adopter.subject_id]
+        for exposure in exposures_from.get(adopter.subject_id, ()):
+            target = exposure.to_subject
+            if target in adopter_ids or target not in universe or a_at is None or window_end is None:
+                continue
+            verdict = _exposure_qualifies(exposure, a_at, min(window_end, a_at + window))
+            if verdict is None:
+                unknown.add("exposure_time_unknown")
+            elif verdict:
+                exposed_non_adopters.add(target)
+
     first, last = at[seed.subject_id], at[adopters[-1].subject_id]
     hours = (last - first).total_seconds() / 3600 if first and last else 0
     metrics = EpisodeMetrics(
@@ -263,19 +291,6 @@ def _episode(
         unknown_reasons=tuple(sorted(unknown)),
     )
 
-    # ── baseline ─────────────────────────────────────────────────────────
-    adopter_ids = {a.subject_id for a in adopters}
-    universe = set(population) | adopter_ids
-    window_end = _parse(query.window_end)
-    exposed_non_adopters: set[str] = set()
-    for adopter in adopters:
-        a_at = at[adopter.subject_id]
-        for exposure in exposures_from.get(adopter.subject_id, ()):
-            target = exposure.to_subject
-            if target in adopter_ids or target not in universe or a_at is None or window_end is None:
-                continue
-            if _exposure_qualifies(exposure, a_at, window_end):
-                exposed_non_adopters.add(target)
     exposed = set(parent) | exposed_non_adopters
     unexposed = universe - exposed - {seed.subject_id}
     unexposed_adopters = len(adopters) - 1 - len(parent)
@@ -410,15 +425,13 @@ def compute_propagation(
         if wanted and adoption.instrument_key not in wanted:
             continue
         key = (adoption.subject_id, adoption.instrument_key)
-        if key not in first or (_adoption_order(adoption), adoption.side) < (
-            _adoption_order(first[key]), first[key].side,
-        ):
+        if key not in first or _entry_order(adoption) < _entry_order(first[key]):
             first[key] = adoption
 
     channels = set(query.channels)
     scoped = sorted(
         (e for e in exposures if e.tenant_id == query.tenant_id and e.channel in channels),
-        key=lambda e: e.exposure_id,
+        key=lambda e: (e.exposure_id, _digest(asdict(e))),
     )
     by_pair: dict[tuple[str, str], list[ExposureRef]] = defaultdict(list)
     by_from: dict[str, list[ExposureRef]] = defaultdict(list)
@@ -431,8 +444,9 @@ def compute_propagation(
         groups[(adoption.instrument_key, adoption.side)].append(adoption)
 
     population_set = set(population)
+    in_an_exposure = {subject for pair in by_pair for subject in pair}
     episodes = [
-        _episode(query, instrument, side, members, by_pair, by_from, population_set, bool(scoped))
+        _episode(query, instrument, side, members, by_pair, by_from, population_set, in_an_exposure)
         for (instrument, side), members in sorted(groups.items())
     ]
     input_digest = _digest({
@@ -440,7 +454,7 @@ def compute_propagation(
         "exposures": [asdict(e) for e in scoped],
         "population": sorted(population_set),
     })
-    run_id = "pr_" + _digest([query.tenant_id, asdict(query), input_digest])[:24]
+    run_id = "pr_" + _digest([query.tenant_id, asdict(query), input_digest, ALGORITHM_VERSION])[:24]
     return PropagationRun(
         run_id=run_id,
         tenant_id=query.tenant_id,

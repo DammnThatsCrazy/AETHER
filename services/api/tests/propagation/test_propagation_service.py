@@ -442,3 +442,38 @@ async def test_dydx_default_subaccount_fills_attribute_to_the_linked_address():
     adoptions, reasons = adoptions_from_fill_events(T, bundle.fill_events, bundle.subjects_by_account)
     assert "fill_account_not_linked" not in reasons
     assert [a.subject_id for a in adoptions] == ["u7"]
+
+
+async def _saved_by_an_older_version(store, factory):
+    from repositories.repos import PropagationRunRepository
+
+    service = factory()
+    run = await service.run(query())
+    record = await store.save(run, service.last_inputs, include_live=False)
+    await PropagationRunRepository().delete(run.run_id)
+    old = {**record, "run_id": "pr_old", "run": {**record["run"], "run_id": "pr_old", "algorithm_version": "1.0.0"}}
+    await PropagationRunRepository().insert("pr_old", old)
+    return run
+
+
+async def test_a_run_saved_by_the_old_version_is_out_of_date():
+    store, factory = _store(BoundedLinks(), FakeGrants())
+    run = await _saved_by_an_older_version(store, factory)
+    old = await store.get(T, "pr_old")
+    assert old["stale_reasons"] == ["algorithm_changed"]
+    assert old["run"]["episodes"]                              # still readable, not rewritten
+
+    new = await store.recompute(T, "pr_old")
+    assert (new["run_id"], new["supersedes"]) == (run.run_id, "pr_old")
+    assert (await store.get(T, new["run_id"]))["stale"] is False
+    assert (await store.get(T, "pr_old"))["run"] == old["run"]
+
+
+async def test_each_version_of_the_calculation_has_its_own_run_ids(monkeypatch):
+    """The same inputs under a new version are a new run, or a recompute could never replace the old one."""
+    from intelligence.propagation import engine
+
+    _, factory = _store(BoundedLinks(), FakeGrants())
+    new = await factory().run(query())
+    monkeypatch.setattr(engine, "ALGORITHM_VERSION", "1.0.0", raising=False)
+    assert (await factory().run(query())).run_id != new.run_id
