@@ -100,7 +100,8 @@ function DuneLabelSetup() {
   const [authorize, setAuthorize] = useState(false);
   const feedRecord = (feed.data?.feed ?? null) as Record<string, unknown> | null;
   const grant = (feed.data?.grant ?? null) as Record<string, unknown> | null;
-  const hourly = Boolean(feedRecord?.['hourly']);
+  // The backend stores the persisted state as `schedule_active` (`schedule` is the configured mode).
+  const hourly = Boolean(feedRecord?.['schedule_active']);
   const ids = queries.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean);
 
   const onSave = async () => {

@@ -9,7 +9,7 @@ import {
   Badge, Card, CardContent, CardHeader, CardTitle, ErrorState, LoadingState, TradingActivity, TradingRoute,
   humanizeTradingKind,
 } from '@aether/ui';
-import { useAgentTrading, useTradingActivity, useTradingEnabled, type AgentTradingView } from './use-trading';
+import { instrumentLabel, useAgentTrading, useTradingActivity, useTradingEnabled, type AgentTradingView } from './use-trading';
 
 export function ProfileTradingActivityPanel({ entityId }: { entityId: string }) {
   const enabled = useTradingEnabled();
@@ -25,7 +25,7 @@ export function ProfileTradingActivityPanel({ entityId }: { entityId: string }) 
               <TradingActivity
                 state={query.data.state}
                 reason={query.data.reason ?? null}
-                items={query.data.items}
+                items={query.data.items.map((item) => ({ ...item, instrument: instrumentLabel(item.instrument) }))}
                 suppressed={query.data.suppressed ?? 0}
                 truncated={query.data.truncated ?? false}
               />
@@ -78,7 +78,7 @@ function AgentTradingBody({ view }: { view: AgentTradingView }) {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium capitalize">{humanizeTradingKind(d.kind)}</span>
               <Badge size="sm">{d.mode}</Badge>
-              {d.instrument && <span className="font-mono text-xs">{d.instrument}</span>}
+              {instrumentLabel(d.instrument) && <span className="font-mono text-xs">{instrumentLabel(d.instrument)}</span>}
               {d.consistency?.status === 'inconsistent' && <Badge size="sm" variant="danger">Approved with failing gate</Badge>}
             </div>
             <TradingRoute route={d.route} />

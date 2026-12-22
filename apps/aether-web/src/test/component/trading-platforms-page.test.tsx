@@ -57,11 +57,15 @@ const server = setupServer(
     HttpResponse.json({ feed: null, grant: null, sources: SEARCH.sources })),
   http.put(`${API}/v1/integrations/connectors/dune/platform-feed`, async ({ request }) => {
     calls.push({ path: 'save', body: await request.json() });
-    return HttpResponse.json({ feed: { hourly: true }, grant: { state: 'active' } });
+    return HttpResponse.json({ feed: { schedule: 'hourly', schedule_active: true }, grant: { state: 'active' } });
   }),
   http.post(`${API}/v1/integrations/connectors/dune/platform-feed/refresh`, () => {
     calls.push({ path: 'refresh', body: null });
     return HttpResponse.json({ queries: [] });
+  }),
+  http.post(`${API}/v1/integrations/connectors/dune/platform-feed/schedule`, async ({ request }) => {
+    calls.push({ path: 'schedule', body: await request.json() });
+    return HttpResponse.json({ schedule: 'hourly', schedule_active: false });
   }),
 );
 
@@ -129,5 +133,16 @@ describe('Trading platforms page', () => {
     expect(calls.find((c) => c.path === 'save')?.body).toEqual({
       query_ids: ['1234567', 'https://dune.com/queries/7654321'], authorize_private_labels: true, hourly: true,
     });
+  });
+
+  it('reads the persisted schedule state and stops an active hourly refresh', async () => {
+    server.use(http.get(`${API}/v1/integrations/connectors/dune/platform-feed`, () => HttpResponse.json({
+      feed: { query_ids: ['1234567'], schedule: 'hourly', schedule_active: true },
+      grant: { state: 'active' }, sources: SEARCH.sources,
+    })));
+    renderPage();
+    expect(await screen.findByTestId('dune-feed-summary')).toHaveTextContent('Schedule: hourly');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop hourly refresh' }));
+    await waitFor(() => expect(calls.find((c) => c.path === 'schedule')?.body).toEqual({ active: false }));
   });
 });

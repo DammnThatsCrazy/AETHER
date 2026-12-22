@@ -80,10 +80,7 @@ async def recent_activity(
     truncated = False
     try:
         for role, field in _ROLE_FIELDS.items():
-            rows = await repo().find_many(
-                filters={"tenant_id": tenant_id, field: entity_id},
-                limit=ROLE_SCAN_LIMIT, sort_by="observed_at", sort_order="desc",
-            )
+            rows = await repo().newest_observed(tenant_id, field, entity_id, limit=ROLE_SCAN_LIMIT)
             if len(rows) >= ROLE_SCAN_LIMIT:
                 truncated = True
             for row in rows[:ROLE_SCAN_LIMIT]:

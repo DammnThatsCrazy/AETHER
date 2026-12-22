@@ -172,18 +172,39 @@ def test_only_complete_valid_results_replace_the_snapshot(bad, reason):
     assert [lbl.platform_id for lbl in labels["tenant_dune"]] == ["raydium-clmm"]
 
 
-def test_oversized_source_is_withheld():
+def test_oversized_source_is_withheld(monkeypatch):
     from connectors.dune_feeder import platform_labels as pl
 
+    # Ten configured queries of 1,000 rows each reach the real cap exactly, so
+    # lower it to see the configured rows themselves withheld.
+    monkeypatch.setattr(pl, "MAX_ACTIVE_ROWS_PER_SOURCE", 9_999)
+
     async def scenario():
-        await pl.configure_tenant_feed("t-a", ["1"], authorize_private_labels=True, hourly=False)
-        for q in range(11):
+        queries = [str(q) for q in range(1, 11)]
+        await pl.configure_tenant_feed("t-a", queries, authorize_private_labels=True, hourly=False)
+        for q in queries:
             rows = [{"platform_id": f"p{q}-{i}", "label": "P", "category": "dex"} for i in range(1000)]
-            await pl.publish("tenant_dune", "t-a", str(q), _result(rows))
+            await pl.publish("tenant_dune", "t-a", q, _result(rows))
         return await pl.visible_label_sources("t-a")
 
     labels, states = _run(scenario())
     assert labels["tenant_dune"] == [] and states["tenant_dune"]["state"] == "withheld"
+
+
+def test_a_query_removed_from_the_feed_stops_labelling():
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["1"], authorize_private_labels=True, hourly=False)
+        await pl.publish("tenant_dune", "t-a", "1", _result([_pool_row()]))
+        before, _ = await pl.visible_label_sources("t-a")
+        await pl.configure_tenant_feed("t-a", ["2"], authorize_private_labels=True, hourly=False)
+        after, after_states = await pl.visible_label_sources("t-a")
+        return before, after, after_states
+
+    before, after, after_states = _run(scenario())
+    assert [lbl.platform_id for lbl in before["tenant_dune"]] == ["raydium-clmm"]
+    assert after["tenant_dune"] == [] and after_states["tenant_dune"]["state"] == "empty"
 
 
 def test_rollback_needs_the_schedule_stopped_and_restores_the_prior_snapshot():

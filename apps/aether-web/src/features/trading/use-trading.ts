@@ -21,6 +21,27 @@ const routeStep = z.object({
   sources: z.array(z.string()).optional(),
 }).passthrough();
 
+// The backend sends the reported instrument as an object (see the intake
+// model's Instrument): an asset class plus whichever identifiers were given.
+const instrument = z.object({
+  asset_class: z.string(),
+  symbol: z.string().nullable().optional(),
+  chain_id: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  market_id: z.string().nullable().optional(),
+  outcome: z.string().nullable().optional(),
+}).passthrough();
+export type TradingInstrument = z.infer<typeof instrument>;
+
+/** A short label for a reported instrument: symbol, else market and outcome, else address. */
+export function instrumentLabel(value: TradingInstrument | null | undefined): string | null {
+  if (!value) return null;
+  if (value.symbol) return value.symbol;
+  if (value.market_id) return value.outcome ? `${value.market_id} · ${value.outcome}` : value.market_id;
+  if (value.address) return value.address.length > 14 ? `${value.address.slice(0, 6)}…${value.address.slice(-4)}` : value.address;
+  return null;
+}
+
 const observation = z.object({
   observation_id: z.string(),
   kind: z.string(),
@@ -34,7 +55,7 @@ const observation = z.object({
   principal: party.nullable().optional(),
   delegation_id: z.string().nullable().optional(),
   strategy_id: z.string().nullable().optional(),
-  instrument: z.string().nullable().optional(),
+  instrument: instrument.nullable().optional(),
   route: z.array(routeStep),
   details: z.record(z.unknown()).optional(),
   consistency: z.object({ status: z.string() }).passthrough().nullable().optional(),

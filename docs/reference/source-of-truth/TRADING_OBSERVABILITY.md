@@ -55,7 +55,10 @@ the counted layers, keyed once per relationship and carry no amounts:
 principal) or `DELEGATED_TO` (agent principal), `PORTFOLIO_ROUTED_VIA` (known
 steps only), `PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`. The
 reported portfolio is a `TRADING_ACCOUNT` vertex with id
-`trading_account:reported:<sha24(tenant|portfolio)>`.
+`trading_account:reported:<sha24(tenant|portfolio)>`. If the spine or the graph write
+fails after the report is stored, sending the same report again finishes only
+the part still pending; a graph write reported as `failed` or `partial` stays
+pending.
 
 ## Platform labels
 
@@ -69,7 +72,10 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   `olympus_provider` with `baseline`, `graph` and `insights`.
 - A result is published only when its run completed, was not partial, has 1 to
   1,000 rows and no personal or trade columns. A refused pull keeps the
-  previous snapshot. A source whose active rows exceed 10,000 is withheld.
+  previous snapshot. Only the feed's currently configured queries are
+  visible: a query removed from the feed stops labelling at once and no
+  longer counts toward the cap. A source whose active rows exceed 10,000 is
+  withheld.
 - The schedule refreshes hourly; a rollback restores a query's previous
   snapshot and needs the schedule stopped; revoking the grant stops label reads
   at once.
@@ -88,7 +94,10 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
 
 - `GET /v1/profile/{entity_id}/trading-activity`: up to 50 recent
   observations where the entity is actor, owner or principal (51 scanned per
-  role). State `available`, `empty`, `suppressed` (consent no longer holds) or
+  role, newest by reported `observed_at`, not by arrival, so a late historical
+  report cannot displace newer activity). An instrument comes back as an object
+  (`asset_class` plus `symbol`, `chain_id`, `address`, `market_id`,
+  `outcome`). State `available`, `empty`, `suppressed` (consent no longer holds) or
   `unavailable` (the read failed or the flag is off), never conflated.
 - `GET /v1/profile/{entity_id}/agent/trading`: the agent's decisions (`review`,
   `intent`, `rejection`, `strategy`, `follow_up`, `control`, `seat`),
@@ -100,7 +109,9 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   accepted, duplicates, conflicts, consent denials, invalid, missing actor
   evidence and unknown and ambiguous route steps, each with numerator,
   denominator and rate; newest report and data age; label feed states, label
-  age and failed pulls. Only stats inside the window count.
+  age and failed pulls. Only stats inside the window count. Counters are
+  updated by compare-and-swap, so concurrent intake for one provider and day
+  loses no counts.
 - Value 360 `reported_trading` (optional slot, Economic360 section of the same
   name) for `agent`, `entity` and `profile` subjects: counts by kind and by
   mode and up to 20 reported fills, positions, portfolio snapshots and

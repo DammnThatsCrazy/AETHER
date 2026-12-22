@@ -24,7 +24,7 @@ const OBS = {
   observation_id: 'obs-1', kind: 'decision_approved', observed_at: '2026-12-20T10:00:00Z', provider: 'alpaca_paper',
   market_family: 'brokerage', mode: 'paper', roles: ['actor'],
   actor: { kind: 'agent', id: 'agent-9' }, owner: { kind: 'human', id: 'user-7' },
-  principal: { kind: 'human', id: 'user-7' }, delegation_id: 'del-1', portfolio_id: 'pf-1', instrument: 'AAPL',
+  principal: { kind: 'human', id: 'user-7' }, delegation_id: 'del-1', portfolio_id: 'pf-1', instrument: { asset_class: 'stock', symbol: 'AAPL' },
   route: [{ order: 0, role: 'broker', status: 'known', platform: { platform_id: 'alpaca', display_name: 'Alpaca' } }],
   details: {}, consistency: { status: 'inconsistent', reasons: ['gate_failed'] },
 };
@@ -77,6 +77,7 @@ describe('Trading panels', () => {
     expect(await screen.findByTestId('agent-trading')).toBeInTheDocument();
     expect(screen.getByText('momentum-v2')).toBeInTheDocument();
     expect(screen.getByText(/Acts for: user-7 \(human\)/)).toBeInTheDocument();
+    expect(screen.getByText('AAPL')).toBeInTheDocument();
     expect(screen.getByTestId('agent-trading-inconsistent')).toHaveTextContent('1 decision(s) approved while a gate failed');
   });
 

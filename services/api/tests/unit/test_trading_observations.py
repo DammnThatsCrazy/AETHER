@@ -226,6 +226,128 @@ def test_a_retry_finishes_a_projection_that_failed_after_storage(monkeypatch):
     _run(svc.ingest_one(T, base()))
     assert calls["spine"] == 1 and len(_IN_MEMORY_STORES.get("event_outbox", {})) == 1
 
+def test_a_graph_write_reported_as_failed_stays_pending(monkeypatch):
+    """persist_mutations reports failures in its result rather than raising;
+    a failed or partial graph write must not be recorded as done."""
+    from actions.agentic_observability import foundation
+    from connectors.external_account_observability import trading_service as svc
+
+    real_persist = foundation.persist_mutations
+
+    for status in ("failed", "partial"):
+        async def reporting(mutations, *, tenant_id, trace_id=None, _status=status):
+            return foundation.GraphProjectionResult(
+                graph_mutations_built=len(mutations), graph_mutations_persisted=1,
+                graph_projection_status=_status,
+            )
+
+        monkeypatch.setattr(foundation, "persist_mutations", reporting)
+        first = _run(svc.ingest_one(T, base(provider_event_id=f"evt-{status}")))
+        assert first.status == "accepted" and first.graph_mutations == 0
+        row = _IN_MEMORY_STORES["trading_observations"][first.observation_id]
+        assert row["projection"] == {"spine": True}
+
+        monkeypatch.setattr(foundation, "persist_mutations", real_persist)
+        _run(svc.ingest_one(T, base(provider_event_id=f"evt-{status}")))
+        assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {
+            "spine": True, "graph": True}
+
+
+def test_concurrent_intake_counts_every_outcome(monkeypatch):
+    """Writers that read the same counter row must not overwrite each other."""
+    import asyncio
+
+    from connectors.external_account_observability import trading_service as svc
+
+    repo = svc.TradingIntakeStatsRepository()
+    real_find = repo.find_by_id
+
+    async def yielding_find(record_id):
+        row = await real_find(record_id)
+        await asyncio.sleep(0)  # let the other writers read the same snapshot
+        return row
+
+    monkeypatch.setattr(repo, "find_by_id", yielding_find)
+    monkeypatch.setattr(svc, "_stats", repo)
+    accepted = svc.IntakeResult(status="accepted", route=[])
+
+    async def run():
+        await svc._count_outcome(T, "phantom", accepted)
+        await asyncio.gather(*(svc._count_outcome(T, "phantom", accepted) for _ in range(10)))
+
+    _run(run())
+    rows = [r for r in _IN_MEMORY_STORES["trading_intake_stats"].values()
+            if r.get("tenant_id") == T and r.get("provider") == "phantom"]
+    assert len(rows) == 1
+    assert rows[0]["counts"]["accepted"] == 11 and rows[0]["revision"] == 11
+
+
+def test_newest_observed_orders_by_observation_time_before_the_limit(monkeypatch):
+    """On PostgreSQL find_many cannot sort by observed_at; the dedicated query must."""
+    import json as _json
+
+    from connectors.external_account_observability import trading_service as svc
+
+    captured: dict = {}
+
+    class _Conn:
+        async def fetch(self, sql, *args):
+            captured["sql"], captured["args"] = sql, args
+            return [{"data": _json.dumps({"tenant_id": T, "observation_id": "o-new"})},
+                    {"data": {"tenant_id": "other", "observation_id": "o-leak"}}]
+
+    class _Acquire:
+        async def __aenter__(self):
+            return _Conn()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _Pool:
+        def acquire(self):
+            return _Acquire()
+
+    repository = svc.TradingObservationRepository()
+
+    async def pool():
+        return _Pool()
+
+    async def table():
+        return None
+
+    monkeypatch.setattr(repository, "_ensure_pool", pool)
+    monkeypatch.setattr(repository, "_ensure_table", table)
+    rows = _run(repository.newest_observed(T, "actor_id", "agent-1", limit=51))
+    sql = " ".join(captured["sql"].split())
+    assert "ORDER BY (data->>'observed_at')::timestamptz DESC" in sql and "LIMIT $3" in sql
+    assert "data->>'actor_id' = $2" in sql and captured["args"] == (T, "agent-1", 51)
+    assert [r["observation_id"] for r in rows] == ["o-new"]  # another tenant's row is dropped
+    with pytest.raises(ValueError):
+        _run(repository.newest_observed(T, "data'); DROP TABLE x; --", "v", limit=1))
+
+
+def test_activity_and_coverage_read_by_observation_time(monkeypatch):
+    from config.settings import settings
+    from connectors.external_account_observability import trading_coverage
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile import trading as profile_trading
+
+    calls: list = []
+    real = svc.TradingObservationRepository.newest_observed
+
+    async def spy(self, tenant_id, field, value, *, limit):
+        calls.append((field, limit))
+        return await real(self, tenant_id, field, value, limit=limit)
+
+    monkeypatch.setattr(svc.TradingObservationRepository, "newest_observed", spy)
+    _run(svc.ingest_one(T, base()))
+    if settings.trading_observability.enabled:
+        _run(profile_trading.recent_activity(T, "sniper-1"))
+        assert {f for f, _ in calls} >= {"actor_id", "owner_id", "principal_id"}
+    _run(trading_coverage.coverage(T, days=7))
+    assert ("provider", 1) in calls
+
+
 def test_same_event_id_from_another_tenant_is_independent():
     from connectors.external_account_observability import trading_service as svc
 

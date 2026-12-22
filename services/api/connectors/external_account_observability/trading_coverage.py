@@ -47,8 +47,7 @@ async def coverage(tenant_id: str, *, days: int = 30) -> dict[str, Any]:
     sources = []
     for provider, c in sorted(by_source.items()):
         attempts = sum(c.get(k, 0) for k in ("accepted", "duplicate", "conflict", "consent_denied", "invalid"))
-        latest = await repo().find_many(filters={"tenant_id": tenant_id, "provider": provider},
-                                        limit=1, sort_by="observed_at", sort_order="desc")
+        latest = await repo().newest_observed(tenant_id, "provider", provider, limit=1)
         newest = latest[0]["observed_at"] if latest else None
         steps = c.get("route_steps", 0)
         sources.append({

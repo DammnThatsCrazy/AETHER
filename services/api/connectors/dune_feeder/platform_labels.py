@@ -312,6 +312,12 @@ async def rollback(source: DuneLabelSource, tenant_id: str, query_id: str) -> di
 
 async def _source_labels(source: DuneLabelSource, scope: str) -> tuple[list[PlatformLabel], dict[str, Any]]:
     snaps = await stores().snapshots.find_many(filters={"tenant_id": scope, "source": source}, limit=MAX_TENANT_QUERIES * 10)
+    # Only the feed's currently configured queries are visible: a query removed
+    # from the feed is no longer refreshed, so its last snapshot must neither
+    # classify routes nor count toward the active-row cap.
+    feed = await stores().feeds.find_by_id(_sid(source, scope))
+    configured = set((feed or {}).get("query_ids") or ())
+    snaps = [s for s in snaps if s.get("query_id") in configured]
     total = sum(int(s.get("row_count") or 0) for s in snaps)
     state: dict[str, Any] = {"rows": total, "queries": len(snaps),
                              "published_at": max((s.get("published_at") or "" for s in snaps), default=None) or None}
