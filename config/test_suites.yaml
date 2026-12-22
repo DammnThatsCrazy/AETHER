@@ -540,6 +540,7 @@ suites:
       [
         "services/api/value/value",
         "services/api/tests/valuation",
+        "services/api/tests/value/test_flow_trace.py",
       ]
     runner:
       [
@@ -547,6 +548,7 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/valuation",
+        "services/api/tests/value/test_flow_trace.py",
         "-v",
         "--tb=short",
       ]

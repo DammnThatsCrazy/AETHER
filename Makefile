@@ -28,7 +28,7 @@
         lifecycle-seed \
         design-partner-demo-up design-partner-demo-seed design-partner-demo-check design-partner-demo-down \
         temporal-integrity temporal-contract-parity mutation-gateway-check exploration-readiness \
-        production-status release-gate ops-readiness tenant-row-keys graph-platform-owners derivatives-registry-graph help resolved-feature-flags \
+        production-status release-gate ops-readiness tenant-row-keys graph-platform-owners agent-findings-recheck derivatives-registry-graph help resolved-feature-flags \
         validate-ci-control-toolchain validate-ci-performance-policy validate-ci-execution-contracts validate-execution-plan verification-execution-plan \
         validate-profile-config validate-profile-parity validate-cost-policy validate-cost-policy-terraform validate-delivery-topology \
         validate-route-registry validate-implementation-ledger validate-reference-packs \
@@ -803,6 +803,10 @@ tenant-row-keys: ## Re-run the idempotent tenant row backfill and re-key steps o
 
 graph-platform-owners: ## Relabel Neptune chain, card catalog and derivatives registry vertices to the platform owner (needs NEPTUNE_ENDPOINT; dry run unless APPLY=1)
 	PYTHONPATH=services/api $(GATE_PY) -m graph.platform_vertex_owners $(if $(filter 1,$(APPLY)),--apply,)
+
+agent-findings-recheck: ## Recheck stored agent permission findings with the current check and reassess (needs DATABASE_URL and TENANT; AGENT narrows to one agent; dry run unless APPLY=1)
+	@test -n "$(TENANT)" || { echo "TENANT is required"; exit 2; }
+	PYTHONPATH=services/api $(GATE_PY) -m intelligence.agent_behavior.recompute --tenant "$(TENANT)" $(if $(AGENT),--agent "$(AGENT)",) $(if $(filter 1,$(APPLY)),--apply,)
 
 derivatives-registry-graph: ## Project derivatives venue and market registry rows into the graph as platform vertices (idempotent; needs DATABASE_URL and the graph backend env)
 	PYTHONPATH=services/api $(GATE_PY) -m value.derivatives.registry_graph
