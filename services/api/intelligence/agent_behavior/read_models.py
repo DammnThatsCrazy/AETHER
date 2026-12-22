@@ -165,10 +165,11 @@ def _prior_spends(actions: list[AgentFact], observed: list[Any], index: int) -> 
 
 def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
                 grants: list[dict[str, Any]],
-                queued_reviews: Optional[list[dict[str, Any]]] = None) -> dict[str, dict[str, Any]]:
+                queued_reviews: Optional[list[dict[str, Any]]] = None, *, known: str = "available") -> dict[str, dict[str, Any]]:
     """Identity, authority, Value, Risk, Trust and market sections from their
     owning domains (WO-013, WO-020, WO-092–WO-094, WO-144, WO-161). This module
-    only composes; each owner decides its own meaning."""
+    only composes; each owner decides its own meaning. ``known`` is the state of a
+    section built from these facts: ``partial`` when the read was cut short."""
     from actions.delegation.authority_boundary import check_action
     from identity.identity.agent_identity import (
         agent_continuity, agent_identity, agent_identity_claims, continuity_hypotheses,
@@ -200,7 +201,7 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
                + signals_from_adversarial(tenant, agent_ref, adversarial)) if tenant else []
     claims = [cl for cl in agent_identity_claims(tenant, facts) if cl["identifier_value"] == agent_ref]
     return {
-        "identity": _section("available", {
+        "identity": _section(known, {
             "agent": agent_identity(tenant_id=tenant, agent_ref=agent_ref, facts=facts).to_dict(),
             "continuity": agent_continuity(tenant_id=tenant, agent_ref=agent_ref, facts=facts),
             "resolver_claims": claims,
@@ -221,19 +222,19 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
                 for r in (queued_reviews or []) if r.get("status") in {"confirmed", "rejected"}
             ],
         }) if mine else _section("unavailable", None, "no facts for this agent"),
-        "authority": _section("available" if checks else "unavailable", checks,
+        "authority": _section(known if checks else "unavailable", checks,
                               None if checks else "no value-moving actions observed"),
-        "value": _section("available" if actions else "unavailable", value,
+        "value": _section(known if actions else "unavailable", value,
                           None if actions else "no value-moving actions observed"),
-        "risk": _section("available", {
+        "risk": _section(known, {
             "signals": [sig.model_dump(mode="json") for sig in signals],
             "adversarial": adversarial,
             "note": "Risk signals for the Risk360 pipeline; not findings.",
         }),
-        "trust": _section("available" if mine else "unavailable", {
+        "trust": _section(known if mine else "unavailable", {
             "trust": trust_profile(model, checks), "reputation": reputation_profile(agent_ref, []),
         }),
-        "market": _section("available" if mine else "unavailable", market_compatibility(mine)),
+        "market": _section(known if mine else "unavailable", market_compatibility(mine)),
     }
 
 
@@ -242,11 +243,11 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
                       grants: Iterable[dict[str, Any]] = (),
                       queued_reviews: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     model = build_behavior_model(facts, agent_ref, identity=identity)
-    governance = _governance(facts, agent_ref, model, list(grants), queued_reviews)
+    partial = "partial" if truncated else "available"
+    governance = _governance(facts, agent_ref, model, list(grants), queued_reviews, known=partial)
     decisions = [d for d in project_decisions([f for f in facts if f.agent_ref == agent_ref])["decisions"]
                  if d["decision_actor"].get("value") == agent_ref]
     overrides = human_overrides(facts)
-    partial = "partial" if truncated else "available"
     have = bool(model["evidence"]["facts"])
     return {
         "agent_ref": agent_ref,
@@ -280,7 +281,7 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
             "risk": governance["risk"],
             "trust": governance["trust"],
             "market": governance["market"],
-            "observability": _section("available", {
+            "observability": _section(partial, {
                 **model["observability"], "what_aether_cannot_see": model["what_aether_cannot_see"],
             }),
         },

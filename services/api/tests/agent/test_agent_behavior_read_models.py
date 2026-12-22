@@ -612,3 +612,13 @@ async def test_a_runtime_ref_subject_still_reads_its_own_facts(_routes):
         req, ctx, T, "gsc-buyer", canonical_agent_id="agent-buyer")
     assert source.read_refs == ["gsc-buyer"]
     assert sections[0].content["binding"]["agentRefBasis"] == "source_reported"
+
+
+@pytest.mark.parametrize("truncated, state", [(True, "partial"), (False, "available")])
+def test_every_section_built_from_facts_says_when_they_were_cut_short(truncated, state):
+    facts = _facts([_extra(1, "agent_transaction_initiated", "buyer", amount="120.00", currency="USD",
+                           resourceRef="merchant:shop-1", actionType="purchase", decisionId="dz")])
+    sec = agent360_behavior(facts, "buyer", truncated=truncated)["sections"]
+    built = {k: v["state"] for k, v in sec.items() if v["state"] != "unavailable"}
+    assert {"identity", "authority", "value", "risk", "trust", "market", "observability"} <= set(built)
+    assert set(built.values()) == {state}

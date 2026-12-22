@@ -326,6 +326,7 @@ async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
 
 
 PRINCIPAL_AGENTS_CAP = 25
+GRANT_READ_PAGE = 100
 
 
 async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs: bool = True) -> dict[str, Any]:
@@ -381,15 +382,18 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
 
         grants_repo = DelegationRepository()
     # Ended grants do not list an agent, but they still explain work done under them.
-    history = [g for g in await grants_repo.find_many(
-        filters={"tenant_id": tenant_id, "grantor_entity_id": entity_id}, limit=100)
-        if g.get("tenant_id") == tenant_id]
+    filters = {"tenant_id": tenant_id, "grantor_entity_id": entity_id}
+    batch = recorded = await grants_repo.find_many(filters=filters, limit=GRANT_READ_PAGE)
+    while len(batch) == GRANT_READ_PAGE:
+        batch = await grants_repo.find_many(filters=filters, limit=GRANT_READ_PAGE, offset=len(recorded))
+        recorded = recorded + batch
+    history = [g for g in recorded if g.get("tenant_id") == tenant_id]
     grants = [g for g in history if not g.get("revoked_at")]
     facts: list[Any] = []
-    truncated = False
     seen: set[tuple[Any, ...]] = set()
     runtime_refs: dict[str, list[str]] = {}
     refs = sorted({g["grantee_entity_id"] for g in grants if g.get("grantee_entity_id")})
+    truncated = len(refs) > PRINCIPAL_AGENTS_CAP
     for ref in refs[:PRINCIPAL_AGENTS_CAP]:
         sources = await _roster_sources(tenant_id, ref)
         if sources is None:
@@ -413,6 +417,11 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
     data = profile360_agents(entity_id, facts, history)
     for agent in data["agents"]:
         agent["runtime_refs"] = runtime_refs.get(agent["agent_ref"], [])
+        # An agent whose activity was not read did an unknown amount of work, not none.
+        agent["activity_loaded"] = agent["agent_ref"] in runtime_refs or agent["agent_ref"] not in refs
+        if not agent["activity_loaded"]:
+            agent["decisions"] = agent["usual_disposition"] = None
+    data["agents_total"] = len(data["agents"])
     data["source_truncated"] = truncated
     data["agents_capped_at"] = PRINCIPAL_AGENTS_CAP
     return data

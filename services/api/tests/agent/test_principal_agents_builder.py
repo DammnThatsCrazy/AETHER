@@ -48,3 +48,46 @@ async def test_only_this_tenants_active_grants_link_agents(monkeypatch):
     assert data["identity_merge"] == "not_performed"
     assert data["source_truncated"] is True
     assert data["agents_capped_at"] == behavior_read_model.PRINCIPAL_AGENTS_CAP
+
+
+class PagedGrants:
+    def __init__(self, n, agents):
+        self.rows = [{"delegation_id": f"g{i:03d}", "tenant_id": T, "grantor_entity_id": "person-1",
+                      "grantee_entity_id": f"agent-{i % agents:03d}"} for i in range(n)]
+
+    async def find_many(self, filters, limit, offset=0):
+        return self.rows[offset:offset + limit]
+
+
+async def _build(monkeypatch, n, agents):
+    async def fake_load(tenant_id, ref):
+        return [_fact(1, ref)], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", fake_load)
+    return await behavior_read_model.build_principal_agents(T, "person-1", grants_repo=PagedGrants(n, agents))
+
+
+async def test_the_26th_agent_is_counted_and_its_work_is_unknown_not_zero(monkeypatch):
+    data = await _build(monkeypatch, 26, 26)
+    assert data["agents_total"] == 26 and data["source_truncated"] is True
+    last = data["agents"][-1]
+    assert last["agent_ref"] == "agent-025" and last["activity_loaded"] is False and last["decisions"] is None
+    assert data["agents"][0]["activity_loaded"] is True and data["agents"][0]["decisions"] is not None
+
+
+async def test_exactly_25_agents_is_complete(monkeypatch):
+    data = await _build(monkeypatch, 25, 25)
+    assert data["agents_total"] == 25 and data["source_truncated"] is False
+
+
+async def test_more_than_100_grants_are_read_for_a_person(monkeypatch):
+    # The last agent is named only by the 120th grant.
+    grants = PagedGrants(120, 1)
+    grants.rows[-1]["grantee_entity_id"] = "agent-late"
+
+    async def fake_load(tenant_id, ref):
+        return [], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", fake_load)
+    data = await behavior_read_model.build_principal_agents(T, "person-1", grants_repo=grants)
+    assert [a["agent_ref"] for a in data["agents"]] == ["agent-000", "agent-late"]

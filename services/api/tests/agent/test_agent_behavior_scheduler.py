@@ -160,3 +160,31 @@ def test_batches_rotate_through_every_agent_and_interleave_tenants():
         seen += batch
         after = batch[-1]
     assert sorted(set(seen)) == sorted(pairs)  # every agent visited within ceil(8 / 3) passes
+
+
+@pytest.mark.asyncio
+async def test_a_partial_authority_section_still_reaches_the_risk_job(monkeypatch):
+    from dataclasses import replace
+
+    from actions.agent import behavior_read_model
+    from intelligence.risk360 import signals
+
+    r = AgentExecutionProjector().project({
+        "messageId": "pay-1", "type": "agent_transaction_initiated", "tenantId": T,
+        "timestamp": "2026-11-01T10:00:00Z",
+        "properties": {"agentId": "a1", "amount": "20.00", "currency": "USD", "actionType": "purchase"}})
+    await silver_writer.SilverFactWriter()._persist_generic(r.table, r.rows)
+    load, bundle, seen = behavior_read_model.load_behavior_inputs, signals.signals_from_evidence_bundle, []
+
+    async def cut_short(*args, **kwargs):
+        return replace(await load(*args, **kwargs), truncated=True)
+
+    def capture(evidence, **kwargs):
+        seen.append(evidence.agent_behavior["authority_checks"])
+        return bundle(evidence, **kwargs)
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_inputs", cut_short)
+    monkeypatch.setattr(signals, "signals_from_evidence_bundle", capture)
+    report = await scheduler.run_once(NOW, agents=[(T, "a1")])
+    assert not report.errors
+    assert [len(checks) for checks in seen] == [1]
