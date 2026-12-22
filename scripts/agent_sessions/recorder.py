@@ -53,11 +53,31 @@ class _Command(NamedTuple):
 _DROPPED = {"for", "done", "fi", "}"}                  # words that start no program
 _PREFIXES = {"if", "then", "else", "elif", "while", "until", "do", "{", "!"}
 _UNREADABLE = {"[[", "case", "select", "function"}     # their contents are not commands
-_WRAPPERS = {"env", "eval", "exec", "nice", "nohup", "sudo", "time", "timeout", "xargs"}  # run another program
+_WRAPPERS = {"env", "eval", "exec", "nice", "nohup", "sudo", "time", "xargs"}  # run another program
 _SHELLS = {"bash", "sh", "zsh"}
 # Tools that run another program only after one of these words.
 _RUNNERS = {**dict.fromkeys(("hatch", "pdm", "pipenv", "pipx", "poetry", "uv"), {"run"}),
             **dict.fromkeys(("bun", "npm", "pnpm", "yarn"), {"exec", "dlx", "x"})}
+
+
+_HERE_DOCUMENT = re.compile(r"""<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"$`\\\n]+)"|([A-Za-z0-9_]+))""")
+
+
+def _skip_documents(command: str, index: int, documents: list[re.Match]) -> tuple[int, bool]:
+    """Pass over the text given to commands as input. Returns where it ends, and whether it ran nothing."""
+    plain = True
+    for document in documents:
+        end = document[2] or document[3] or document[4]
+        while True:
+            if index >= len(command):
+                return index, False
+            line, _, _ = command[index:].partition("\n")
+            index += len(line) + 1
+            if (line.lstrip("\t") if document[1] else line) == end:
+                break
+            # Without quotes around its end word, the shell runs commands inside the text.
+            plain = plain and not (document[4] and ("$(" in line or "`" in line))
+    return index, plain
 
 
 def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
@@ -65,6 +85,8 @@ def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
     found: list[tuple[str, str]] = []
     word: Optional[str] = None
     skip_next = False            # the next word is a redirect target
+    documents: list[re.Match] = []   # input text that starts on the next line
+    complete = True
     index, size = 0, len(command)
 
     def close() -> None:
@@ -100,6 +122,12 @@ def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
             if index >= size:
                 return [], False
             index += 1
+        elif document := _HERE_DOCUMENT.match(command, index):
+            if word is not None and word.isdigit():
+                word = None
+            close()
+            documents.append(document)
+            index = document.end()
         elif char == "`" or command[index:index + 2] in ("$(", "<(", ">(", "<<"):
             close()
             return found, False
@@ -119,6 +147,10 @@ def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
                 operator = "|&"
             found.append(("operator", operator))
             index += len(operator)
+            if char == "\n" and documents:
+                index, plain = _skip_documents(command, index, documents)
+                complete = complete and plain
+                documents = []
         elif char == "#" and word is None:
             end = command.find("\n", index)
             index = size if end < 0 else end
@@ -129,7 +161,15 @@ def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
             word = (word or "") + char
             index += 1
     close()
-    return found, True
+    return found, complete and not documents
+
+
+def _after_timeout(call: list[str]) -> Optional[list[str]]:
+    """The command ``timeout`` runs, or None when it cannot be told."""
+    index = 1
+    while index < len(call) and call[index].startswith("-"):
+        index += 2 if call[index] in ("-k", "-s", "--kill-after", "--signal") else 1
+    return call[index + 1:] or None if index < len(call) and re.fullmatch(r"[\d.]+[smhd]?", call[index]) else None
 
 
 def _read_command(command: str) -> _Command:
@@ -147,10 +187,15 @@ def _read_command(command: str) -> _Command:
             current.pop(0)
         if current and current[0] in _UNREADABLE:
             return _Command(calls, joins, False, negated)
+        while current and _program(current[0]) == "timeout":
+            calls.append(current)
+            current = _after_timeout(current) or []
+            complete = complete and bool(current)
         if current and current[0] not in _DROPPED:
             calls.append(current)
             name = _program(current[0])
-            if name in _WRAPPERS or (name in _SHELLS and any(re.fullmatch(r"-\w*c\w*", w) for w in current[1:])) \
+            reads_commands = any(re.fullmatch(r"-\w*c\w*", w) for w in current[1:]) or _HERE_DOCUMENT.search(command)
+            if name in _WRAPPERS or (name in _SHELLS and reads_commands) \
                     or _RUNNERS.get(current[0].rsplit("/", 1)[-1], set()) & set(current[1:]):
                 complete = False
         current = []
@@ -204,19 +249,69 @@ def _test_program(call: list[str]) -> Optional[str]:
     return None
 
 
-def _test_result(read: _Command, payload: dict, succeeded: bool) -> str:
-    """The tests' own result, or ``unknown`` when the shell's result is not theirs."""
+# The line each test runner ends with. It is read to learn the result, never kept.
+_SUMMARIES = {
+    "pytest": re.compile(r"(?:=+ )?(?P<counts>\d+ [a-z]+(?:, \d+ [a-z]+)*) in (?P<seconds>\d+(?:\.\d+)?)s(?: \([\d:]+\))?(?: =+)?"),
+    "vitest": re.compile(r"\s*Tests\s+(?P<counts>\d+ [a-z]+(?: \| \d+ [a-z]+)*) \(\d+\)"),
+    "jest": re.compile(r"Tests:\s+(?P<counts>\d+ [a-z]+(?:, \d+ [a-z]+)*), \d+ total"),
+}
+_RUNS_A_SCRIPT = {"bun", "make", "npm", "pnpm", "yarn"}      # may start any of those runners
+
+
+def _summaries(output: str, seconds: Optional[float]) -> list[tuple[str, str]]:
+    """The runner and result of each summary line, in the order printed."""
+    found = []
+    for line in re.sub(r"\x1b\[[\d;]*m", "", output).splitlines():
+        for runner, pattern in _SUMMARIES.items():
+            match = pattern.fullmatch(line.rstrip())
+            if not match:
+                continue
+            took = match.groupdict().get("seconds")
+            if took and (seconds is None or float(took) > seconds + 1):
+                continue         # longer than the command itself: an earlier run's line
+            counts = re.findall(r"[1-9]\d* (failed|passed)\b", match["counts"])
+            found.append((runner, "failed" if "failed" in counts else "passed" if counts else "unknown"))
+    return found
+
+
+def _printed_results(read: _Command, programs: list[str], payload: dict, output: str) -> list[str]:
+    """Each run's result from the summary it printed, or ``unknown`` unless every run and line pair up."""
+    unknown = ["unknown"] * len(programs)
+    duration = payload.get("duration_ms")
+    found = _summaries(output, duration / 1000 if isinstance(duration, (int, float)) else None)
+    if not read.complete or len(found) != len(programs):
+        return unknown
+    if "&" in read.joins and len({result for _, result in found}) > 1:
+        return unknown           # runs at the same time finish in any order
+    if "&" in read.joins:
+        order = {runner: index for index, runner in enumerate(programs)}
+        found.sort(key=lambda line: order.get(line[0], len(order)))
+    pairs = zip(programs, found)
+    if not all(program == runner or program in _RUNS_A_SCRIPT for program, (runner, _) in pairs):
+        return unknown
+    return [result for _, result in found]
+
+
+def _test_results(read: _Command, programs: list[str], payload: dict, succeeded: bool, output: str) -> list[str]:
+    """One result for each test run, from the shell's result or else the runner's own summary."""
     response = payload.get("tool_response")
     in_background = _dict(payload.get("tool_input")).get("run_in_background") or _dict(response).get("backgroundTaskId")
-    interrupted = payload.get("is_interrupt") or _dict(response).get("interrupted")
+    if in_background or payload.get("is_interrupt") or _dict(response).get("interrupted"):
+        return ["unknown"] * len(programs)
+    result = _shell_result(read, payload, succeeded)
+    return [result] * len(programs) if result != "unknown" else _printed_results(read, programs, payload, output)
+
+
+def _shell_result(read: _Command, payload: dict, succeeded: bool) -> str:
+    """The tests' own result, or ``unknown`` when the shell's result is not theirs."""
     left_early = any(call[0] in ("exit", "return") for call in read.calls)
-    if in_background or interrupted or left_early or not read.complete or read.negated:
+    if left_early or not read.complete or read.negated:
         return "unknown"
     if succeeded:
         return "passed" if set(read.joins) <= {"&&"} else "unknown"
     # Only exit code 1 (101 for cargo) means tests ran and failed. Other codes
     # mean the runner could not start, was misused, or was stopped.
-    codes = ("1", "101") if _program(read.calls[0][0]) == "cargo" else ("1",)
+    codes = ("1", "101") if any(_program(call[0]) == "cargo" for call in read.calls) else ("1",)
     error = str(payload.get("error") or "")
     if re.search(r"No module named '?(pytest|unittest)\b|Missing script", error):
         return "unknown"
@@ -351,6 +446,30 @@ def _repository(cwd: Any) -> Optional[str]:
     return repository_name(result.stdout)
 
 
+_PROCESSES = Path("/proc")       # Linux only; elsewhere every run is taken at its word
+
+
+def _reuses_an_outer_session_id(session_id: str) -> bool:
+    """Whether this agent was started inside another session and took over its ID.
+
+    An agent passes its session ID to what it starts, but does not carry it
+    itself. So the ID ends at the agent that called this hook. Meeting it again
+    further up means the ID belongs to a session around this one.
+    """
+    process, passed_agent = os.getpid(), False
+    try:
+        while process > 1:
+            entry = _PROCESSES / str(process)
+            carries = f"CLAUDE_CODE_SESSION_ID={session_id}".encode() in (entry / "environ").read_bytes().split(b"\0")
+            if carries and passed_agent:
+                return True
+            passed_agent = passed_agent or not carries
+            process = int((entry / "stat").read_text(errors="replace").rpartition(")")[2].split()[1])
+    except (OSError, ValueError, IndexError):
+        pass                     # another user's process, or no process list
+    return False
+
+
 def _open_log(log: _Log, payload: dict, home: Path, now: datetime) -> None:
     folder = _folder(home)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -431,9 +550,10 @@ def _events(payload: dict, log: _Log) -> list[dict]:
                 event["unread"] = True
     elif read is not None and hook.startswith("PostToolUse"):
         succeeded = hook == "PostToolUse"
-        for program in filter(None, map(_test_program, read.calls)):
-            events.append({"kind": "test_result", "program": program,
-                           "result": _test_result(read, payload, succeeded)})
+        output = _output(payload) if succeeded else str(payload.get("error") or "")
+        runs = [program for program in map(_test_program, read.calls) if program]
+        for program, result in zip(runs, _test_results(read, runs, payload, succeeded, output)):
+            events.append({"kind": "test_result", "program": program, "result": result})
         opened = _pull_request(read, _output(payload), log) if succeeded else None
         if opened:
             events.append({"kind": "pull_request", **opened})
@@ -456,6 +576,8 @@ def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
     """Record one hook call. Returns the reply for the agent, if there is one."""
     if os.environ.get("AETHER_SESSION_RECORDING", "").lower() == "off":
         return None
+    if _reuses_an_outer_session_id(payload["session_id"]):
+        return None              # its steps are not the outer session's own
     session_ref = reference(payload["session_id"])
     log = _Log(session_ref, home)
     hook = payload["hook_event_name"]

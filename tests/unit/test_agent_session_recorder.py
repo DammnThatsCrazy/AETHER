@@ -87,7 +87,15 @@ def all_text_under(folder: Path) -> str:
     (f"TOKEN={MARKER} curl https://{MARKER}.test", ["curl"], True),
     ("cd /tmp && npm ci | tail -3; pytest -q", ["cd", "npm", "tail", "pytest"], True),
     (f"./{MARKER}.sh", ["other"], True),
-    (f"cat <<'E'\n{MARKER} rm x\nE", ["cat"], False),
+    (f"cat <<'E'\n{MARKER} rm x\nE", ["cat"], True),
+    ("cat > f <<'E' && ls\nit's $(rm x)\nE\npytest -q | tail -1", ["cat", "ls", "pytest", "tail"], True),
+    ('python3 - <<"E"\nimport os\nE\ngit status', ["python3", "git"], True),
+    ("cat <<-E\n\trm x\n\tE\nls", ["cat", "ls"], True),
+    ("cat <<E\n$(rm x)\nE\nls", ["cat", "ls"], False),
+    ("cat <<A <<B\nrm\nA\nrm\nB\nls", ["cat", "ls"], True),
+    ("cat <<'E'\nrm x", ["cat"], False),
+    ("cat <<< word; ls", ["cat"], False),
+    ("bash <<'E'\nrm x\nE\nls", ["bash", "ls"], False),
     (f"echo '{MARKER}", [], False),
     (f"bash -c 'git push {MARKER}'", ["bash"], False),
     (f"git log $({MARKER})", ["git"], False),
@@ -104,7 +112,10 @@ def all_text_under(folder: Path) -> str:
     ("for f in git rm; do cat $f; done", ["cat"], True),
     ("if grep -q x y; then ls; fi", ["grep", "ls"], True),
     ("(cd x && ls)", ["cd", "ls"], True),
-    ("timeout 60 pytest", ["timeout"], False),
+    ("timeout 60 pytest", ["timeout", "pytest"], True),
+    ("timeout -k 5 --signal=INT 1.5m python -m pytest", ["timeout", "python"], True),
+    ("timeout $LIMIT pytest", ["timeout"], False),
+    ("timeout 60 bash -c 'rm x'", ["timeout", "bash"], False),
     ("[[ -f x && git ]]", [], False),
     ("", [], True),
 ])
@@ -271,6 +282,8 @@ def test_subagents_keep_only_built_in_type_names(session):
     ("pytest -q &", "PostToolUse", "unknown"),
     ("cd app && pytest -q", "PostToolUseFailure", "unknown"),
     ("exit 0 && pytest -q", "PostToolUse", "unknown"),
+    ("timeout 60 pytest -q", "PostToolUse", "passed"),
+    ("timeout 60 pytest -q", "PostToolUseFailure", "failed"),
     ("pytest -n 4", "PostToolUse", "passed"),
 ])
 def test_a_test_result_is_claimed_only_when_the_shell_result_is_the_tests(session, command, event, result):
@@ -294,6 +307,48 @@ def test_an_interrupted_test_run_has_no_known_result(session):
     base = {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "pytest -q"}}
     session.send("PreToolUse", **base)
     session.send("PostToolUse", tool_response={"stdout": "", "interrupted": True}, **base)
+    assert session.only("test_result")[0]["result"] == "unknown"
+
+
+PASSED, FAILED = "3 passed in 0.01s", "=== 1 failed, 2 passed, 1 warning in 0.01s ==="
+VITEST = " Test Files  1 passed (1)\n      Tests  28 passed (28)\n"
+
+
+@pytest.mark.parametrize("command, stdout, results", [
+    ("pytest -q | tail -1", PASSED, ["passed"]),
+    ("pytest -q 2>&1 | tail -3; git status", f"x\n{FAILED}\nM a.py", ["failed"]),
+    ("pytest -q | grep passed", "\x1b[32m\x1b[1m3 passed\x1b[0m\x1b[32m in 0.01s\x1b[0m", ["passed"]),
+    ("pytest a | tail -1; pytest b | tail -1", f"{PASSED}\n{FAILED}", ["passed", "failed"]),
+    ("(pytest a | tail -1) & (pytest b | tail -1) & wait", f"{PASSED}\n{PASSED}", ["passed", "passed"]),
+    ("npx vitest run | tail", VITEST, ["passed"]),
+    ("npx vitest run | tail", " Tests  1 failed | 27 passed (28)", ["failed"]),
+    ("npm test | tail", "Tests:       1 failed, 2 passed, 3 total", ["failed"]),
+    ("npm test; pytest -q | tail -1", f"{VITEST}{FAILED}", ["passed", "failed"]),
+    # Which run printed which line is not certain, so nothing is claimed.
+    ("(pytest a | tail -1) & (pytest b | tail -1) & wait", f"{PASSED}\n{FAILED}", ["unknown", "unknown"]),
+    ("pytest a | tail -1; pytest b | tail -1", PASSED, ["unknown", "unknown"]),
+    ("for f in a b; do pytest $f | tail -1; done", f"{PASSED}\n{PASSED}", ["unknown"]),
+    ("pytest -q | tail -1", VITEST, ["unknown"]),
+    ("cargo test | tail -1", PASSED, ["unknown"]),
+    # The line says no test passed or failed, or did not come from this run.
+    ("pytest -q | tail -1", "1 error in 0.01s", ["unknown"]),
+    ("pytest -q | tail -1", "no tests ran in 0.01s", ["unknown"]),
+    ("pytest -q | tail -1", "2 skipped in 0.01s", ["unknown"]),
+    ("pytest -q; tail -1 old.log", "3 passed in 900.10s (0:15:00)", ["unknown"]),
+    ("pytest -q | tail -1", "I expect 3 passed in 0.01s", ["unknown"]),
+])
+def test_a_shortened_run_is_judged_by_the_runners_own_summary(session, command, stdout, results):
+    session.shell(command, stdout=stdout)
+    assert [event["result"] for event in session.only("test_result")] == results
+
+
+def test_a_failing_command_is_judged_by_the_summary_it_printed(session):
+    session.shell("cd app && pytest -q", event="PostToolUseFailure", error=f"Exit code 1\n{FAILED}")
+    assert session.only("test_result")[0]["result"] == "failed"
+
+
+def test_a_background_run_is_not_judged_by_what_it_printed_so_far(session):
+    session.shell("pytest -q | tail -1", stdout=PASSED, run_in_background=True)
     assert session.only("test_result")[0]["result"] == "unknown"
 
 
@@ -441,6 +496,48 @@ def test_a_problem_with_git_loses_the_repository_name_not_the_session(rec, tmp_p
     session.shell("ls")
     assert session.record()["repository"] is None
     assert session.kinds() == ["session_started", "tool_started", "tool_finished"]
+
+
+def processes(folder, *session_ids):
+    """A made-up /proc: this process first, then each parent, with the session ID each one carries."""
+    pids = [os.getpid(), *range(900001, 900001 + len(session_ids))]
+    for index, carried in enumerate(session_ids):
+        entry = folder / str(pids[index])
+        entry.mkdir(parents=True)
+        parent = pids[index + 1] if index + 1 < len(session_ids) else 1
+        (entry / "stat").write_text(f"{pids[index]} (odd ) name) S {parent} 1 1")
+        (entry / "environ").write_bytes(f"A=1\0CLAUDE_CODE_SESSION_ID={carried}\0".encode() if carried else b"A=1\0")
+    return folder
+
+
+@pytest.mark.parametrize("carried, recorded", [
+    ((SESSION, SESSION, None, None), True),                       # an ordinary session
+    ((SESSION, SESSION, "outer", "outer", None), True),           # started by another session, with its own ID
+    ((SESSION, SESSION, None, SESSION, SESSION, None), False),    # started inside a session whose ID it reuses
+])
+def test_a_run_that_reuses_the_id_of_the_session_around_it_is_not_recorded(rec, tmp_path, monkeypatch, carried, recorded):
+    monkeypatch.delenv("AETHER_SESSION_RECORDING", raising=False)
+    monkeypatch.setattr(rec, "_PROCESSES", processes(tmp_path / "proc", *carried))
+    session = Session(rec, tmp_path)
+    assert (tmp_path / ".aether").exists() is recorded
+    assert bool(session.replies[0]) is recorded
+
+
+def test_steps_of_a_run_that_reuses_the_id_stay_out_of_the_sessions_record(rec, session, tmp_path, monkeypatch):
+    session.shell("ls")
+    before = session.record()
+    with monkeypatch.context() as nested:
+        nested.setattr(rec, "_PROCESSES", processes(tmp_path / "proc", SESSION, None, SESSION, None))
+        session.shell("rm x", "t2")
+        session.send("SessionEnd")
+    assert session.record() == before
+    session.shell("git status", "t3")
+    assert len(session.record()["events"]) == len(before["events"]) + 2
+
+
+def test_without_a_process_list_the_session_is_still_recorded(rec, tmp_path, monkeypatch):
+    monkeypatch.setattr(rec, "_PROCESSES", tmp_path / "missing")
+    assert Session(rec, tmp_path).kinds() == ["session_started"]
 
 
 def test_logs_older_than_90_days_are_removed_at_session_start(rec, tmp_path):
