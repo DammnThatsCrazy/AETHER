@@ -61,8 +61,38 @@ def decision_attribution(envelope: dict[str, Any], facts: Iterable[AgentFact]) -
 
 # --- influence graph (WO-091) ---------------------------------------------------------------
 
-def influence_graph(facts: Iterable[AgentFact], inferred: Iterable[InfluenceEdge] = ()) -> dict[str, Any]:
+def _reach(start: str, step: dict[str, set[str]]) -> set[str]:
+    found, queue = {start}, [start]
+    while queue:
+        for nxt in step.get(queue.pop(), ()):
+            if nxt not in found:
+                found.add(nxt)
+                queue.append(nxt)
+    return found
+
+
+def _around(subject: str, edges: list[InfluenceEdge]) -> list[InfluenceEdge]:
+    """Edges about ``subject``: the chain of parents above it, its helpers below,
+    and whatever acted on any of those or that it acted on itself. Its parents'
+    other children, and other parents of its helpers, are someone else's work."""
+    down: dict[str, set[str]] = {}
+    up: dict[str, set[str]] = {}
+    for e in edges:
+        if e.relation == "instructed":
+            down.setdefault(e.source, set()).add(e.target)
+            up.setdefault(e.target, set()).add(e.source)
+    below, above = _reach(subject, down), _reach(subject, up)
+    return [e for e in edges if (
+        {e.source, e.target} <= below or {e.source, e.target} <= above if e.relation == "instructed"
+        else e.target in below or e.source == subject)]
+
+
+def influence_graph(facts: Iterable[AgentFact], inferred: Iterable[InfluenceEdge] = (), *,
+                    subject: Optional[str] = None) -> dict[str, Any]:
+    """The influence edges in ``facts``; with ``subject``, only those about that agent."""
     edges = observed_influence(facts) + list(inferred)
+    if subject is not None:
+        edges = _around(subject, edges)
     nodes = sorted({e.source for e in edges} | {e.target for e in edges})
     adj: dict[str, set[str]] = {}
     for e in edges:

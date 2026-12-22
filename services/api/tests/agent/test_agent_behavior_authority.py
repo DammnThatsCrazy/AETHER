@@ -1,11 +1,15 @@
 """Authority boundaries, responsibility roles and influence semantics (WO-020–WO-023)."""
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from actions.delegation.authority_boundary import INSIDE, OUTSIDE, UNKNOWN, ObservedAction, check_action
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+from intelligence.agent_behavior.dynamics import influence_graph
 from intelligence.agent_behavior.facts import normalize_rows
+from intelligence.agent_behavior.read_models import agent360_behavior
 from intelligence.agent_behavior.responsibility import (
     CIRCUMSTANTIAL_CAP, ROLES, InfluenceEdge, decompose, infer_influence, observed_influence,
 )
@@ -93,6 +97,82 @@ def test_roles_are_independent_and_never_copied():
     assert roles["funding_actor"]["epistemic_status"] == "unavailable"
     assert roles["beneficiary_actor"]["value"] is None and roles["beneficiary_actor"]["basis"] == "unknown"
     assert roles["influencing_actor"]["value"] in {"orch", "advisor"}
+
+
+def _delegates(parent, task=None, child="w", **extra):
+    return ("agent_delegated_task", parent, {"delegatedToAgentId": child, **({"taskId": task} if task else {}), **extra})
+
+
+def _acts(task=None, agent="w", **extra):
+    return ("agent_transaction_initiated", agent, {"amount": "5", **({"taskId": task} if task else {}), **extra})
+
+
+def _instructed(action, facts):
+    role = decompose(action, facts)["instruction_source"]
+    return role["value"], role["basis"]
+
+
+def test_each_task_names_its_own_parent_in_any_order():
+    facts = _facts(_delegates("P1", "t1"), _delegates("P2", "t2"), _acts("t1"), _acts("t2"))
+    for order in permutations(facts):
+        assert _instructed(facts[2], order) == ("P1", "observed")
+        assert _instructed(facts[3], order) == ("P2", "observed")
+
+
+def test_a_later_assignment_does_not_change_an_earlier_action():
+    facts = _facts(_delegates("P1"), _acts(), _delegates("P2"))
+    assert _instructed(facts[1], facts[::-1]) == ("P1", "observed")
+
+
+def test_two_possible_parents_are_unknown():
+    facts = _facts(_delegates("P1"), _delegates("P2"), _acts())
+    assert _instructed(facts[2], facts) == (None, "unknown")
+    assert decompose(facts[2], facts)["initiating_actor"]["basis"] == "unknown"
+
+
+def test_a_handoff_for_another_task_does_not_name_the_parent():
+    facts = _facts(_delegates("P1", "t1"), _acts("t2"))
+    assert _instructed(facts[1], facts) == (None, "unknown")
+
+
+def test_the_parent_run_decides_when_two_parents_reuse_a_task_name():
+    facts = _facts(_delegates("P1", "t1", runId="r1"), _delegates("P2", "t1", runId="r2"),
+                   _acts("t1", runId="r3", parentRunId="r2"), _acts("t1", runId="r4"))
+    assert _instructed(facts[2], facts) == ("P2", "observed")
+    assert _instructed(facts[3], facts) == (None, "unknown")
+
+
+def test_the_chain_above_follows_the_same_task():
+    facts = _facts(_delegates("R1", "t1", child="mid"), _delegates("R2", "t2", child="mid"),
+                   _delegates("mid", "t2"), _acts("t2"))
+    assert decompose(facts[3], facts)["initiating_actor"]["value"] == "R2"
+    # Two people's agents above, and nothing says which: no guess at the top.
+    facts = _facts(_delegates("R1", child="mid"), _delegates("R2", child="mid"), _delegates("mid", "t2"), _acts("t2"))
+    assert _instructed(facts[3], facts) == ("mid", "observed")
+    assert decompose(facts[3], facts)["initiating_actor"]["basis"] == "unknown"
+
+
+def test_a_step_handed_down_under_its_own_name_keeps_its_root():
+    facts = _facts(_delegates("root", "t1", child="mid"), _delegates("mid", "t1-step"), _acts("t1-step"))
+    assert decompose(facts[2], facts)["initiating_actor"]["value"] == "root"
+
+
+def test_influence_shows_only_what_reaches_this_agent():
+    mine = [_delegates("top", child="parent"), _delegates("parent", child="a"), _delegates("a", child="helper"),
+            ("agent_policy_evaluated", "a", {"policyId": "spend", "decision": "deny"})]
+    unrelated = [_delegates("parent", child="sibling"), _delegates("stranger", child="other"),
+                 _delegates("stranger", child="helper"),
+                 ("agent_policy_evaluated", "other", {"policyId": "secret", "decision": "deny"})]
+    graph = influence_graph(_facts(*mine), subject="a")
+    assert graph["nodes"] == ["a", "helper", "parent", "policy:spend", "top"]
+    both = influence_graph(_facts(*mine, *unrelated), subject="a")
+    assert both == graph
+
+
+def test_the_agent_page_scopes_its_influence_section():
+    facts = _facts(_acts(agent="a"), _delegates("stranger", child="other"))
+    data = agent360_behavior(facts, "a")["sections"]["influence"]["data"]
+    assert data["nodes"] == [] and data["edges"] == []
 
 
 def test_grant_backed_authorization_and_ambiguity():

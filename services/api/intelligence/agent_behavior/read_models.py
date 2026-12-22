@@ -274,7 +274,7 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
             } for d in decisions], None if decisions else "no decisions reconstructed"),
             "journey": _section(partial if have else "unavailable",
                                 agent_journey(facts, agent_ref, handoffs=handoffs) if have else None),
-            "influence": _section(partial if have else "unavailable", influence_graph(facts) if have else None),
+            "influence": _section(partial if have else "unavailable", influence_graph(facts, subject=agent_ref) if have else None),
             "authority": governance["authority"],
             "value": governance["value"],
             "risk": governance["risk"],
