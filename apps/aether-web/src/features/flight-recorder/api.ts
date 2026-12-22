@@ -39,6 +39,7 @@ const runSchema = z.object({
     lane: z.string(),
     trigger: z.enum(['switched', 'gave_up', 'failed', 'not_permitted']),
     next_seq: z.number().nullable(),
+    no_next: z.enum(['stopped', 'new_request']).nullable(),
   })),
   gaps: z.array(z.object({
     kind: z.string(), count: z.number(), from_seq: z.number().nullable(), to_seq: z.number().nullable(),

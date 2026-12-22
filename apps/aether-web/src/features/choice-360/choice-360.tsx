@@ -174,7 +174,7 @@ function ThenAndNow({ address, asOf, now }: { readonly address: DecisionAddress;
   if (!answer) return error ? cannotLoad(refetch) : <LoadingState lines={2} />;
   const when = `At ${formatDateTime(asOf, time)}, Aether`;
   if (answer === 'gone' || answer.decision.state !== 'available') {
-    return <p role="status" className="text-text-primary">{when} did not know of this decision yet.</p>;
+    return <p role="status" className="text-text-primary">Aether has no record of this decision at {formatDateTime(asOf, time)}.</p>;
   }
   const rows = differences(answer.decision, now);
   if (!rows.length) return <p role="status" className="text-text-primary">{when} knew the same about this decision as it does now.</p>;

@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:2921ca41e2e54ddd78d46eb352c05df3a66dc4716df5c5d45bffd9730d554bdd"
+  "services/api/actions/": "sha256:bf0dbbe6e6fcead59e037dfae0d369cd3486ef2345e72d8438adb1d4116bbff0"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:aa922896827d9c9502252a49d8e58c8e0dbec036640906a7cdfe87ec97f35896"
+  "services/api/intelligence/": "sha256:5da244d96ccfd4ed21b2f42eef7a538577fcd50864d0da8de80309e2fadc0931"
   "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -5593,7 +5593,11 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 - `facts` holds seven separate facts: `available`, `permitted`, `recommended`, `selected`, `attempted`, `replaced` and `fulfilled`. Each has a `state`, its `options` and its `evidence`. None fills in another.
 - In an imported session, what the agent chose is its next call before it ends its turn; after that, `selected` is `not_recorded`. A repeat (`path[].repeat`, `fingerprint.retries`) is a call that used the same option after the earlier one had ended. It does not show that the work was the same. `scripts/agent_sessions/trust_check.py` prints decisions beside their raw events, for a person to compare.
-- `asked_by` runs from the person to the agent that decided. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
+- What an agent does after its turn ended, or after a new request, answers nothing from before: in the session run, `decisions[].no_next` says why there is no next step (`stopped` or `new_request`).
+- A report never says what the agent switched to. An option has `replaced_by` only when the agent's next call used a tool that the report names. `replaced` names no option when the switch may already have happened before the report. A considered tool is `not_attempted` only when no step of that agent can be missing; otherwise it is `unknown`.
+- A stated reason is `contradicted` only when nothing recorded before the report, by any agent of the session, could be what it meant and no steps were lost. Otherwise it is `unproven`.
+- A tracked agent's run belongs to the option that it names. One that names none belongs to the chosen option only when just one was chosen; otherwise the gap `executed_option_not_recorded` says so. A completed decision is not evidence that its option ran.
+- `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
 
@@ -5602,8 +5606,8 @@ Three alerts appear in the in-app inbox (`category: agent-choice`). They report 
 | Alert | When | Who sees it |
 | --- | --- | --- |
 | Accepted work reopened | The newest review of a work-evidence case before its case tool reopened it was an acceptance, and the reopening is at most 7 days old. Reviews and events may arrive in either order | The workspace |
-| Outside recorded permission | The agent behavior job finds a value-moving action of the last 7 days that is `outside` the grant recorded for it. `unknown` never alerts. Needs `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED` | The workspace |
-| Same switch again | A person's imported sessions report the same switch (same first tool, same second tool) at least 3 times within 7 days. A switch whose first tool is unclear is not counted, and one already named by an alert is not counted again | Only the person who imported the sessions |
+| Outside recorded permission | The agent behavior job finds a value-moving action of the last 7 days that is `outside` the grant recorded for it. `unknown` never alerts, nor does an attempt that failed. All reports of one action count once. Needs `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED` | The workspace |
+| Same switch again | A person's imported sessions report the same switch (same first tool, same second tool) at least 3 times within 7 days. Only a switch whose report names both tools is counted, and one already named by an alert is not counted again | Only the person who imported the sessions |
 
 An alert appears once, even after it is read or archived. An alert drawn from a session is deleted with that session, whether the person deletes it, it expires, the person leaves the organization or a privacy erasure removes it. If an alert cannot be written, the import, case write or job still succeeds.
 

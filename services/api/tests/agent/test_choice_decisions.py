@@ -131,3 +131,73 @@ def test_a_rejected_option_was_passed_over_not_blocked():
     decision = explain([considered("c-a", 1, "a"), considered("c-b", 2, "b"), rejected, chosen()])
     assert option(decision, "b") == {"name": "b", "known": "observed", "result": "passed_over",
                                             "evidence": ["c-b", "r-b"]}
+
+
+def picked(event_id, minute, seller, **extra):
+    return fact(event_id, "agent_action_selected", minute, decision_ref="d-2", candidate_ref=seller, **extra)
+
+
+def ran(event_id, minute, seller=None, status="succeeded"):
+    target = {"candidate_ref": seller} if seller else {}
+    return fact(event_id, f"agent_execution_{status}", minute, decision_ref="d-2", status=status, **target)
+
+
+BOTH = [considered("c-a", 1, "a"), considered("c-b", 2, "b")]
+
+
+def results(decision):
+    return {item["name"]: item["result"] for item in decision["options"]}
+
+
+def gap_kinds(decision):
+    return [gap["kind"] for gap in decision["gaps"]]
+
+
+def test_a_failure_stays_with_the_option_that_failed():
+    decision = explain([*BOTH, picked("p-a", 4, "a"), ran("x-a", 5, "a", "failed"), picked("p-b", 8, "b")])
+    assert results(decision) == {"a": "failed", "b": "unknown"}
+    assert decision["facts"]["selected"]["options"] == ["a", "b"]
+    assert decision["facts"]["attempted"] == {"state": "observed", "options": ["a"], "evidence": ["x-a"]}
+    assert (decision["path"], decision["result"]["state"]) == (
+        [{"option": "a", "state": "failed", "seq": None, "repeat": False}], "unknown")
+    both = explain([*BOTH, picked("p-a", 4, "a"), ran("x-a", 5, "a", "failed"), picked("p-b", 8, "b"), ran("x-b", 9, "b")])
+    assert results(both) == {"a": "failed", "b": "succeeded"}
+    assert (both["facts"]["attempted"]["options"], both["result"]["state"]) == (["a", "b"], "succeeded")
+
+
+def test_running_another_option_is_not_running_the_chosen_one():
+    decision = explain([*BOTH, picked("p-a", 4, "a"), ran("x-b", 5, "b")])
+    assert results(decision) == {"a": "unknown", "b": "succeeded"}
+    assert decision["facts"]["attempted"]["options"] == ["b"] and decision["result"]["state"] == "unknown"
+
+
+def test_a_run_that_names_no_option_belongs_to_none_when_two_were_chosen():
+    decision = explain([*BOTH, picked("p-a", 4, "a"), picked("p-b", 5, "b"), ran("x", 6, status="failed")])
+    assert results(decision) == {"a": "unknown", "b": "unknown"}
+    assert decision["facts"]["attempted"] == {"state": "unknown", "options": [], "evidence": ["x"]}
+    assert "executed_option_not_recorded" in gap_kinds(decision)
+
+
+def test_a_completed_decision_that_nothing_carried_out_has_no_result():
+    done = fact("done", "agent_decision_completed", 9, decision_ref="d-2", status="succeeded")
+    decision = explain([*BOTH, picked("p-a", 4, "a"), done])
+    assert results(decision) == {"a": "unknown", "b": "not_chosen"} and decision["result"]["state"] == "unknown"
+
+
+def test_a_check_on_an_option_that_is_not_listed_permits_no_other():
+    decision = explain([*BOTH, policy("ok-c", 3, "allow", "c"), picked("p-a", 4, "a")])
+    assert decision["facts"]["permitted"]["options"] == [] and decision["free_choice"] == "not_shown"
+
+
+def test_several_possible_parents_leave_a_gap_in_the_chain():
+    def handoff(event_id, parent, child=BOT, **extra):
+        return fact(event_id, "agent_delegated_task", 0, agent=parent, run=f"run-{parent}", delegated_to_ref=child, **extra)
+
+    unclear = {"kind": "agent", "ref": None, "state": "unknown"}
+    decision = explain([handoff("h1", "boss-1"), handoff("h2", "boss-2"), considered("c-a", 1, "a"), chosen()])
+    assert decision["asked_by"] == [{"kind": "person", "ref": "sam", "state": "known"}, unclear,
+                                    {"kind": "child_agent", "ref": BOT, "state": "known"}]
+    above = explain([handoff("h1", "top-1", "boss"), handoff("h2", "top-2", "boss"), handoff("h3", "boss"),
+                     considered("c-a", 1, "a"), chosen()])
+    assert above["asked_by"][1:] == [unclear, {"kind": "child_agent", "ref": "boss", "state": "known"},
+                                     {"kind": "child_agent", "ref": BOT, "state": "known"}]

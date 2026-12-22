@@ -3,9 +3,11 @@
 * ``work_reopened``: work evidence says a reviewer accepted a case and its case
   tool later reopened it.
 * ``outside_permission``: an agent's action broke the permission recorded for it.
-  A check that could not tell (``unknown``) never alerts.
+  A check that could not tell (``unknown``) never alerts, and neither does an
+  attempt that failed. All reports of one action count as one action.
 * ``repeated_switch``: one person's sessions say, at least three times within
-  seven days, that the agent left one tool for the same other tool.
+  seven days, that the agent left one tool for the same other tool. Only switches
+  whose report names both tools count.
 
 An alert reports; it blocks nothing. Each names its evidence and what nobody
 knows. The first two are shared by the workspace, like the records they come from.
@@ -54,8 +56,10 @@ _BROKEN = {
 }
 
 
-def _alert(kind: str, evidence: list[str], what: str, link: str, about: Iterable[str] = ()) -> dict[str, Any]:
-    key = hashlib.sha256("\n".join(evidence).encode()).hexdigest()[:32]
+def _alert(kind: str, evidence: list[str], what: str, link: str, about: Iterable[str] = (),
+           *, once_for: Optional[str] = None) -> dict[str, Any]:
+    """``once_for`` names what one alert is about, when its evidence can still grow."""
+    key = hashlib.sha256((once_for or "\n".join(evidence)).encode()).hexdigest()[:32]
     return {"kind": kind, "dedupe_key": f"{CATEGORY}:{kind}:{key}", "evidence": evidence, "unknown": UNKNOWNS[kind],
             "title": TITLES[kind], "body": f"{what} {UNKNOWNS[kind]}", "link": link, "about": sorted(set(about))}
 
@@ -79,22 +83,38 @@ def _reopened(case_id: str, verdicts: list[dict], events: list[dict], since: dat
                        key=lambda v: (instant_key(v["at"]), v["verdict_id"]))
         found.append(_alert("work_reopened", [accepted["verdict_id"], event["event_id"]],
                             f"Case {case_id} was accepted and then reopened.",
-                            f"/work-evidence?case={quote(case_id, safe='')}"))
+                            f"/work-evidence?case={quote(case_id, safe='')}", once_for=event["event_id"]))
     return found
 
 
 def _outside(agent_ref: str, checks: list[dict], facts: list[Any], seen: set[str],
              since: datetime) -> list[dict[str, Any]]:
     """One alert for all of an agent's recent actions outside its permission that no alert names yet."""
+    from intelligence.agent_behavior.work_scope import economic_key
     from shared.temporal.instant import coerce_utc_lenient
 
     by_event = {fact.event_id: fact for fact in facts}
-    new = []
+    phases: dict[Any, list[Any]] = {}       # every report of one action
+    for fact in facts:
+        phases.setdefault(economic_key(fact) or fact.event_id, []).append(fact)
+
+    def acted(reports: list[Any]) -> bool:
+        ends = [report.event_type for report in reports]
+        return any(end.endswith(("_succeeded", "_settled")) for end in ends) or not any(
+            end.endswith(("_failed", "_aborted")) for end in ends)
+
+    latest_of: dict[Any, tuple[Any, dict, Any]] = {}
     for check in checks:
         fact = by_event.get(check["event_id"])
         at = coerce_utc_lenient(fact.occurred_at) if fact else None
-        if check["status"] == "outside" and check["event_id"] not in seen and at is not None and at >= since:
-            new.append((at, check, fact))
+        if check["status"] != "outside" or at is None or at < since:
+            continue
+        action = economic_key(fact) or fact.event_id
+        reports = phases[action]
+        if acted(reports) and not any(report.event_id in seen for report in reports):
+            latest_of[action] = max((at, check, fact), latest_of.get(action, (at, check, fact)),
+                                    key=lambda item: (item[0], item[1]["event_id"]))
+    new = list(latest_of.values())
     if not new:
         return []
     new.sort(key=lambda item: (item[0], item[1]["event_id"]))
@@ -181,10 +201,11 @@ async def _named_already(tenant_id: str, recipient_id: Optional[str] = None) -> 
 
 
 @_best_effort("work_reopened")
-async def alert_reopened_work(tenant_id: str, case_id: str, *, verdicts: list[dict], events: list[dict]) -> None:
-    now = datetime.now(timezone.utc)
-    await _write(tenant_id, choice_alerts(
-        case={"case_id": case_id, "verdicts": verdicts, "events": events}, now=now))
+async def alert_reopened_work(tenant_id: str, case_id: str, *, verdicts: Any, events: Any) -> None:
+    """``verdicts`` and ``events`` are the case's repositories, read here so that a failed read stays here."""
+    case = {"case_id": case_id, "verdicts": await verdicts.list_all(tenant_id, case_id=case_id),
+            "events": await events.list_all(tenant_id, case_id=case_id)}
+    await _write(tenant_id, choice_alerts(case=case, now=datetime.now(timezone.utc)))
 
 
 @_best_effort("outside_permission")
@@ -201,17 +222,18 @@ def _reports_a_switch(record: dict[str, Any]) -> bool:
 
 
 def _switches_in(row: dict[str, Any]) -> list[dict[str, Any]]:
-    """The switches a session reports, where the record shows both tools."""
+    """The switches a session reports, where the report names both tools."""
     from intelligence.agent_choice.decisions import session_decision
     from intelligence.agent_choice.runs import read_run
 
     run, made = read_run(row), []
     for report in run["reports"]:
         decision = session_decision(run, report["decision_ref"]) if report["action"] == "switched" else None
-        if decision and decision["facts"]["replaced"]["options"]:
+        left = next((o for o in decision["options"] if "replaced_by" in o), None) if decision else None
+        if left:
             made.append({"ref": decision["decision_ref"], "session": row["session_ref"],
                          "at": datetime.fromisoformat(decision["decided_at"].replace("Z", "+00:00")),
-                         "from": decision["facts"]["replaced"]["options"][0], "to": decision["path"][-1]["option"]})
+                         "from": left["name"], "to": left["replaced_by"]})
     return made
 
 

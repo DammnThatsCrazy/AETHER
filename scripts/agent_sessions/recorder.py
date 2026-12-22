@@ -665,7 +665,8 @@ def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
         return {"systemMessage": NOTICE, **_reply(hook, (
             "This session's steps are recorded for Aether, without prompts, code or file contents. When you switch "
             f"tools or give up on one, run `{COMMAND} fork --session {session_ref} --action switched|gave_up "
-            f"--reason {'|'.join(VOCABULARY['fork_reasons'])} --considered ToolA,ToolB`. When the person signs off, "
+            f"--reason {'|'.join(VOCABULARY['fork_reasons'])} --considered ToolA,ToolB`, naming "
+            "the tool you leave and the one you switch to. When the person signs off, "
             f"offer them the file from `{COMMAND} export --session {session_ref}`."
         ))}
     if not log.exists():

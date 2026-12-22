@@ -34,4 +34,10 @@ describe('NotificationCenterPage', () => {
     expect(screen.getByText('A long body')).toHaveClass('line-clamp-2');
     expect(screen.getByRole('link', { name: /Open/ })).toHaveAttribute('href', '/choice360/abc-7');
   });
+
+  it('opens the decision in this window, where the person is signed in', () => {
+    render(<MemoryRouter><ToastProvider><NotificationCenterPage /></ToastProvider></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Open the decision' })).not.toHaveAttribute('target');
+    expect(screen.getByText(/Not known: why\./)).toHaveClass('text-text-secondary');
+  });
 });

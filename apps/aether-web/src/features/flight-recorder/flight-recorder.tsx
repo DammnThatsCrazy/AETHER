@@ -124,6 +124,12 @@ interface SelectedProps {
   readonly onSelect: (steps: readonly Step[]) => void;
 }
 
+const NO_NEXT = {
+  none: 'No later tool use by this agent is recorded.',
+  stopped: 'This agent stopped before it used another tool.',
+  new_request: 'A new request came in, so what this agent used next is not shown as its answer to this step.',
+} as const;
+
 function Selected({ steps, bySeq, onSelect }: SelectedProps) {
   const time = useTimeContext();
   const only = steps.length === 1 ? steps[0]! : null;
@@ -144,7 +150,7 @@ function Selected({ steps, bySeq, onSelect }: SelectedProps) {
           {only.decision && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {only.lane === 'unknown' ? 'What came next is unknown, because it is not known which agent this was.'
-                : next ? <>What this agent used next: {link(next)}</> : 'No later tool use by this agent is recorded.'}
+                : next ? <>What this agent used next: {link(next)}</> : NO_NEXT[only.decision.no_next ?? 'none']}
             </div>
           )}
         </>

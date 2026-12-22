@@ -312,9 +312,13 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
     model = build_behavior_model(facts, actor) if actor else None
     action_fact = next((f for f in reversed(facts) if f.event_id in set(env["evidence"])
                         and (f.amount is not None or f.event_type == "agent_action_selected")), None)
+    of_decision = set(env["evidence"])
     return {
         "state": "available",
         "envelope": env,
+        # What each fact names, so that a run or a check is never credited to another option.
+        "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
+                          for f in facts if f.event_id in of_decision},
         "attribution": decision_attribution(env, facts),
         "responsibility": decompose(action_fact, facts, grants=grants) if action_fact else None,
         "counterfactual": counterfactual_without_constraint(env, facts, model["preferences"] if model else []),

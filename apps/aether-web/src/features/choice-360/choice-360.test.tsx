@@ -58,7 +58,7 @@ const run = {
   started_at: '2026-12-22T09:00:00.000Z', last_event_at: '2026-12-22T09:10:00.000Z', ended: false,
   lanes: [{ lane: 'main', label: 'Main agent' }],
   marks: [{ seq: 3, at: '2026-12-22T09:03:20.000Z', lane: 'main', kind: 'fork_reported', basis: 'claimed', call_ref: null, label: 'switched, slow', end_seq: null, state: null }],
-  attempts: [], decisions: [{ decision_ref: REF, seq: 3, lane: 'main', trigger: 'switched', next_seq: null }], gaps: [],
+  attempts: [], decisions: [{ decision_ref: REF, seq: 3, lane: 'main', trigger: 'switched', next_seq: null, no_next: null }], gaps: [],
   knowledge: { as_of: null, arrivals: [{ at: FIRST, events: 1 }], known_events: 1, total_events: 1 },
 };
 const server = setupServer(
@@ -89,7 +89,7 @@ describe('Choice360', () => {
   it('opens on the whole timeline with nothing singled out', async () => {
     const timeline = await open();
     expect(timeline).toHaveAccessibleName(
-      'Decision over time, in order: asked, Bash failed, Bash failed again, WebFetch finished, result: WebFetch finished, pytest passed',
+      'Decision over time, in order: asked, Bash failed, Bash failed (the same option), WebFetch finished, result: WebFetch finished, pytest passed',
     );
     expect([...timeline.querySelectorAll('[data-option]')].map(lane => lane.getAttribute('data-option'))).toEqual(['Bash', 'WebFetch', 'Grep']);
     expect(timeline.querySelectorAll('[data-try]')).toHaveLength(3);
@@ -162,7 +162,7 @@ describe('Choice360', () => {
     expect(factOf('Available')).toHaveTextContent(/Bash; WebFetch.*Partly recorded/);
     expect(factOf('Allowed')).toHaveTextContent(/Bash; WebFetch.*Partly recorded/);
     expect(factOf('Recommended')).toHaveTextContent('Not recorded');
-    expect(factOf('Chosen')).toHaveTextContent(/WebFetch.*Recorded/);
+    expect(factOf('Chosen')).toHaveTextContent(/WebFetch.*Recorded as its next call/);
     expect(factOf('Tried')).toHaveTextContent(/Bash; WebFetch.*Recorded/);
     expect(factOf('Replaced')).toHaveTextContent(/Bash.*Claimed by the agent/);
     expect(factOf('Request fulfilled')).toHaveTextContent('Not recorded');
@@ -171,6 +171,22 @@ describe('Choice360', () => {
   it('says so when the same option was tried again and nothing was replaced', async () => {
     await open({ facts: { ...DECISION.facts, replaced: fact('observed', [], [1, 2]) } });
     expect(factOf('Replaced')).toHaveTextContent('Nothing. The next call used the same option.');
+  });
+
+  it('says so when the agent did not name what it switched to', async () => {
+    const [bash, ...others] = DECISION.options;
+    await open({ options: [{ ...bash, replaced_by: undefined }, ...others] });
+    expect(factOf('Replaced')).toHaveTextContent('Claimed by the agent, which did not say what it switched to');
+  });
+
+  it('keeps an unnamed parent agent and every chosen option of a tracked agent', async () => {
+    await open({ source: 'tracked_agent', facts: { ...DECISION.facts, selected: fact('observed', ['Bash', 'WebFetch']) }, asked_by: [
+      { kind: 'person', ref: 'sam', state: 'known' }, { kind: 'agent', ref: null, state: 'unknown' }, { kind: 'child_agent', ref: 'bot', state: 'known' },
+    ], gaps: [{ kind: 'executed_option_not_recorded', count: 1, from_seq: null, to_seq: null }] });
+    expect(screen.getByText(/sam → Agent not recorded → bot/)).toBeInTheDocument();
+    expect(factOf('Chosen')).toHaveTextContent(/^ChosenBash; WebFetchRecorded$/);
+    expect(screen.getByText('WebFetch finished, pytest passed')).toBeInTheDocument();
+    expect(screen.getByText('Something ran, but which option it was is not recorded.')).toBeInTheDocument();
   });
 
   it('labels a claimed option and an unproven reason in words', async () => {
@@ -213,7 +229,7 @@ describe('Choice360', () => {
     const table = await screen.findByRole('table', { name: 'Then and now' });
     const rows = within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
     expect(rows).toEqual([
-      ['Chosen', 'Not recorded', 'WebFetch. Recorded'],
+      ['Chosen', 'Not recorded', 'WebFetch. Recorded as its next call'],
       ['Result', 'Finished, pytest passed', 'WebFetch finished, pytest passed'],
       ['Evidence', '1 of 9 things observed', '2 of 9 things observed'],
     ]);
@@ -224,7 +240,7 @@ describe('Choice360', () => {
     then = null;
     await open();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Compare with what Aether knew' }), 'Before the first import');
-    expect(await screen.findByText(/did not know of this decision yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Aether has no record of this decision at /)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^Decision over time/ })).toBeInTheDocument();
   });
 

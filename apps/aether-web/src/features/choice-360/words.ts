@@ -11,7 +11,7 @@ const KNOWN: Record<string, string> = {
 };
 const RESULTS: Record<string, string> = {
   finished: 'Finished', succeeded: 'Finished', failed: 'Failed', not_permitted: 'Not permitted', no_result: 'No result recorded',
-  not_attempted: 'Not tried', tried_earlier: 'Tried earlier', passed_over: 'Passed over', not_chosen: 'Not chosen',
+  not_attempted: 'Not tried', tried_earlier: 'Tried earlier', tried_later: 'Tried later', passed_over: 'Passed over', not_chosen: 'Not chosen',
   unknown: 'Unknown', not_recorded: 'Not recorded',
 };
 const TRIGGERS: Record<string, string> = {
@@ -34,6 +34,7 @@ const TRACKED_GAPS: Record<string, string> = {
   objective_not_recorded: 'What the agent was trying to do is not recorded.',
   selected_action_not_recorded: 'Which option the agent chose is not recorded.',
   execution_not_recorded: 'Whether the agent carried it out is not recorded.',
+  executed_option_not_recorded: 'Something ran, but which option it was is not recorded.',
   outcome_not_recorded: 'The outcome is not recorded.',
   candidate_set_not_recorded: 'The agent did not say that its list of options is complete.',
 };
@@ -59,6 +60,10 @@ export function askedBy(decision: ExplainedDecision): string {
 
 export function factWords(decision: ExplainedDecision, name: FactName): { readonly options: string; readonly state: string } {
   const { options, state } = decision.facts[name];
+  if (name === 'selected' && options.length && decision.source === 'session') return { options: options.join('; '), state: 'Recorded as its next call' };
+  if (name === 'replaced' && options.length && !decision.options.some(option => option.replaced_by)) {
+    return { options: options.join('; '), state: `${known(state)}, which did not say what it switched to` };
+  }
   if (options.length) return { options: options.join('; '), state: known(state) };
   if (name === 'replaced' && state === 'observed') return { options: 'Nothing. The next call used the same option.', state: known(state) };
   if (name === 'replaced' && state === 'claimed') return { options: 'Not said which', state: known(state) };
@@ -74,7 +79,7 @@ export const choiceWords = (decision: ExplainedDecision) => (decision.free_choic
   ? 'More than one option was recorded as allowed, so the agent may have had a choice.'
   : 'The record does not show that the agent had a free choice.');
 
-const lastTried = (decision: ExplainedDecision) => decision.facts.selected.options[0];
+const lastTried = (decision: ExplainedDecision) => decision.facts.selected.options.at(-1);
 
 export function resultWords(decision: ExplainedDecision): string {
   const { state, tests, pull_request: pullRequest } = decision.result;
@@ -98,7 +103,7 @@ export function gapWords(decision: ExplainedDecision): readonly string[] {
 }
 
 export function timelineWords(decision: ExplainedDecision): string {
-  const steps = decision.path.map(step => `${step.option} ${outcome(step.state).toLowerCase()}${step.repeat ? ' again' : ''}`);
+  const steps = decision.path.map(step => `${step.option} ${outcome(step.state).toLowerCase()}${step.repeat ? ' (the same option)' : ''}`);
   return ['Decision over time, in order: asked', ...steps, `result: ${resultWords(decision)}`].join(', ');
 }
 

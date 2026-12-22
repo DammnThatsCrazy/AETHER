@@ -10,6 +10,9 @@ events, even where the recording computer's clock moved back.
 * A decision is a reported switch or giving up, a failed call or a refusal, with
   the next call *the same agent* made. Its reference is the position of the event
   that opened it, so a longer file of the same session never changes it.
+* An agent answers a failure only while it is still at work on it. ``no_next``
+  says why a decision has no next step: the agent ``stopped``, or a
+  ``new_request`` came in, which is what its next step answers.
 * A report keeps the agent's reason and the tools it says it considered.
 * What only the agent said is ``claimed``; everything else is ``observed``.
 * A refusal is ``not_permitted``. The file cannot say who or what refused.
@@ -42,6 +45,11 @@ def _stamp(moment: datetime) -> str:
 
 def _gap(kind: str, count: int = 1, start: Optional[int] = None, end: Optional[int] = None) -> dict[str, Any]:
     return {"kind": kind, "count": count, "from_seq": start, "to_seq": end}
+
+
+def unclear(call: dict[str, Any]) -> bool:
+    """A command whose programs were not all read: it may have run anything."""
+    return call["tool"] == "Bash" and (call["unread"] or not call["programs"])
 
 
 def _label(event: dict[str, Any]) -> str:
@@ -77,6 +85,8 @@ class _Reader:
         self._refused: set[str] = set()                     # calls that already opened a decision
         self._waiting: dict[str, list[dict]] = {}           # lane -> decisions with no next step yet
         self._answered: dict[str, list[dict]] = {}          # lane -> decisions its latest call answered
+        self._stopped: dict[str, tuple[int, str]] = {}      # lane -> where its work last broke off, and why
+        self._idle: set[str] = set()                        # lanes that stopped and made no call since
 
     def read(self, event: dict[str, Any]) -> None:
         kind, seq = event["kind"], event["seq"]
@@ -96,10 +106,13 @@ class _Reader:
             decision = self._report(event, lane, certain=reporter is not None or set(self.lanes) <= {MAIN})
             self.reports.append({"seq": seq, "decision_ref": decision["decision_ref"], "action": event["action"],
                                  "reason": event["reason"], "considered": list(event["considered"])})
-        elif kind == "turn_finished":
-            # The main agent stopped. What it does after the next request answers that request.
-            self._waiting.pop(MAIN, None)
-            self._answered.pop(MAIN, None)
+        elif kind in ("turn_finished", "session_ended"):
+            self._stop(MAIN, seq, "stopped")
+        elif kind == "request_received":
+            self._stop(MAIN, seq, "new_request")        # an interrupted turn records no end
+            self._idle.discard(MAIN)
+        elif kind == "subagent_finished":
+            self._stop(lane, seq, "stopped")
         if kind.startswith("permission_") and mark["call_ref"] is None:
             self.gaps.append(_gap("permission_without_call", 1, seq, seq))
 
@@ -147,8 +160,9 @@ class _Reader:
 
     def _reporting_call(self) -> Optional[dict]:
         """The running command that made a report, when only one agent could have made it."""
-        running = [attempt for attempt, _ in self._open.values()
-                   if attempt["state"] == "no_result" and any(p.startswith("python") for p in attempt["programs"])]
+        # A command that was not read whole could be the one that reports.
+        running = [attempt for attempt, _ in self._open.values() if attempt["state"] == "no_result"
+                   and (unclear(attempt) or any(p.startswith("python") for p in attempt["programs"]))]
         return running[-1] if len({attempt["lane"] for attempt in running}) == 1 else None
 
     # ── Calls ────────────────────────────────────────────────────────────────
@@ -156,13 +170,14 @@ class _Reader:
     def _start(self, event: dict[str, Any], mark: dict[str, Any]) -> None:
         attempt = {
             "call_ref": event.get("call_ref"), "lane": mark["lane"], "tool": event["tool"],
-            "programs": list(event.get("programs") or ()), "start_seq": event["seq"], "end_seq": None,
+            "programs": list(event.get("programs") or ()), "unread": bool(event.get("unread")), "start_seq": event["seq"], "end_seq": None,
             "state": "no_result", "duration_ms": None,
         }
         mark["state"] = "no_result"
         self.attempts.append(attempt)
         if attempt["call_ref"]:
             self._open[attempt["call_ref"]] = (attempt, mark)
+        self._idle.discard(mark["lane"])
         answered = self._waiting.pop(mark["lane"], [])
         for decision in answered:
             decision["next_seq"] = event["seq"]
@@ -179,17 +194,31 @@ class _Reader:
             attempt.update(end_seq=event["seq"], state=state, duration_ms=event.get("duration_ms"))
             start.update(end_seq=event["seq"], state=state)
         if state != "finished" and (ref is None or ref not in self._refused):
-            self._decide(event["seq"], mark["lane"], state)
+            self._decide(event["seq"], mark["lane"], state, no_next=self._broken_off(mark["lane"], opened))
             if ref and state == "not_permitted":
                 self._refused.add(ref)
 
     # ── Decisions ────────────────────────────────────────────────────────────
 
-    def _decide(self, seq: int, lane: str, trigger: str, *, waits: bool = True) -> dict[str, Any]:
+    def _stop(self, lane: str, seq: int, why: str) -> None:
+        """An agent's work broke off here. What it does later answers something else."""
+        for decision in self._waiting.pop(lane, []):
+            decision["no_next"] = why
+        self._answered.pop(lane, None)
+        self._stopped[lane] = (seq, why)
+        self._idle.add(lane)
+
+    def _broken_off(self, lane: str, opened: Optional[tuple[dict, dict]]) -> Optional[str]:
+        """Why a call that ended only now has no next step: the work it was part of was already over."""
+        seq, why = self._stopped.get(lane, (0, ""))
+        return why if lane in self._idle or (opened and opened[0]["start_seq"] < seq) else None
+
+    def _decide(self, seq: int, lane: str, trigger: str, *, waits: bool = True,
+                no_next: Optional[str] = None) -> dict[str, Any]:
         decision = {"decision_ref": f"{self.session_ref}-{seq}", "seq": seq, "lane": lane, "trigger": trigger,
-                    "next_seq": None}
+                    "next_seq": None, "no_next": no_next}
         self.decisions.append(decision)
-        if waits:
+        if waits and not no_next:
             self._waiting.setdefault(lane, []).append(decision)
         return decision
 
