@@ -290,6 +290,23 @@ describe('FlightRecorder', () => {
     expect(shown).not.toHaveTextContent('Main agent');
   });
 
+  it('tells a screen reader how to use the ruler and when a step opens', async () => {
+    const ruler = await open();
+    expect(ruler).toHaveAccessibleDescription('Use the arrow keys to move between marks and Enter to open one.');
+    const news = screen.getByRole('status', { name: 'Opened step' });
+    expect(news).toBeEmptyDOMElement();
+    await userEvent.click(drawn(ruler)[1]!);
+    expect(news).toHaveTextContent('Step 2 is open. Its details are after the ruler.');
+  });
+
+  it('keeps the keyboard in the panel when a step is opened from it', async () => {
+    const ruler = await open();
+    await userEvent.click(drawn(ruler).find(item => item.querySelector('[data-decision]'))!);
+    const panel = screen.getByRole('region', { name: 'Selected step' });
+    await userEvent.click(within(panel).getByRole('button', { name: /^Step/ }));
+    expect(screen.getByRole('region', { name: 'Selected step' })).toHaveFocus();
+  });
+
   it('asks for a session when the address names none', () => {
     render(<MemoryRouter><FlightRecorder sessionRef={null} /></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Choose a session' })).toHaveAttribute('href', '/imports/agent-sessions');

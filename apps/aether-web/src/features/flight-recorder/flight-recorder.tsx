@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button, Card, CardContent, EmptyState, ErrorState, LoadingState, Select, formatDateTime, formatInstant, useTimeContext,
@@ -110,6 +110,10 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
           <section aria-label="Run over time" className="min-w-0">
             <TimeRuler run={run} read={read} selected={selected} onSelect={select} />
           </section>
+          <p role="status" aria-label="Opened step" className="sr-only">
+            {selected.length === 1 ? `Step ${selected[0]!.seq} is open. Its details are after the ruler.`
+              : selected.length > 1 ? `${selected.length} steps are open. They are listed after the ruler.` : ''}
+          </p>
           {selected.length > 0 && <Selected steps={selected} bySeq={read.bySeq} onSelect={select} />}
           <section>
             <h2 className="mb-1 text-sm font-medium text-text-primary">Not recorded</h2>
@@ -137,11 +141,13 @@ function Selected({ steps, bySeq, onSelect }: SelectedProps) {
   const time = useTimeContext();
   const only = steps.length === 1 ? steps[0]! : null;
   const next = only?.decision?.next_seq != null ? bySeq.get(only.decision.next_seq) : undefined;
+  const panel = useRef<HTMLElement>(null);
   const link = (step: Step) => (
-    <Button variant="secondary" size="sm" onClick={() => onSelect([step])}>Step {step.seq}: {step.detail || step.what}</Button>
+    // The button goes away with the step it was on, so the panel takes the keyboard.
+    <Button variant="secondary" size="sm" onClick={() => { onSelect([step]); panel.current?.focus(); }}>Step {step.seq}: {step.detail || step.what}</Button>
   );
   return (
-    <section aria-label="Selected step" className="rounded border border-border-default bg-surface-raised p-3 text-xs text-text-primary">
+    <section ref={panel} tabIndex={-1} aria-label="Selected step" className="rounded border border-border-default bg-surface-raised p-3 text-xs text-text-primary">
       {only ? (
         <>
           <h2 className="text-sm font-medium">Step {only.seq}: {only.what}</h2>

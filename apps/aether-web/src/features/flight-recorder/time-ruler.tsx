@@ -67,6 +67,7 @@ interface TimeRulerProps {
 export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const time = useTimeContext();
   const hatch = useId();
+  const help = useId();
   const { steps } = read;
   const whole = useMemo(() => {
     const last = Math.max(...run.marks.slice(-1).map(mark => read.times.get(mark.seq)!));
@@ -183,7 +184,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
       {/* The drawing takes its width from the page, so it must not widen the page. */}
       <div className="max-h-[32rem] overflow-y-auto rounded [contain:inline-size] border border-border-default bg-surface-raised">
         <div ref={ref}>
-          <svg width={width} height={height + 8} role="group" aria-label={`Time ruler, ${range}`} className="block">
+          <svg width={width} height={height + 8} role="group" aria-label={`Time ruler, ${range}`} aria-describedby={help} className="block">
             <defs>
               <pattern id={hatch} width={5} height={5} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <path d="M0 0V5" stroke={WARNING} strokeWidth={2} />
@@ -260,6 +261,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
           {"The computer's clock moved back during this run. In the hatched part, steps are in order but their distances are not real."}
         </p>
       )}
+      <p id={help} className="sr-only">Use the arrow keys to move between marks and Enter to open one.</p>
       <p className="min-h-8 text-xs text-text-primary" aria-hidden>
         {pointed ? nameOf(pointed) : 'Point at a mark to read it. With the keyboard, use the arrow keys, then Enter to open.'}
       </p>

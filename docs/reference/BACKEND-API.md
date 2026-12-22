@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:38d0cfac5e693e44d7315e0769dc5405dd37e50651e960804964f0aa1b6b7d52"
+  "services/api/actions/": "sha256:cecbd6536ee2addbbf270e82cfaa27dad4e37149b8fdd573df597963e14c9b2c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:ab7d5fedc32a9544dc010c283cf7b249d43f9126b38872a348c6e4352971a135"
@@ -5525,7 +5525,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - When two files of a session hold the same events, the one that knows of more gaps is the newer one. If each knows of a gap the other lacks, the import is a `conflict`.
 - Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
 - A person can import a session again after deleting it. After a privacy erasure they cannot (`409 import_blocked`): `agent_session_erasures` keeps the hashed ID of each erased session, with no person, repository or content.
-- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
+- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Expired sessions do not count. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
 - Recording keeps the name of a connected (MCP) tool only when `vocabulary.json` lists it; any other becomes `other`, because a private tool's name can identify a client. Files made before this rule still import with the names they hold.
 
 ### Agent correlation
