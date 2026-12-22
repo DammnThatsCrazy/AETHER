@@ -22,7 +22,7 @@ const chooseSession = <Link to="/imports/agent-sessions" className="text-sm text
 /** One imported agent session over time. */
 export function FlightRecorder({ sessionRef, onOpenDecision }: FlightRecorderProps) {
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4">
+    <div className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-4 sm:p-4">
       <header>
         <h1 className="text-lg font-semibold text-text-primary">Flight Recorder</h1>
         <p className="text-sm text-text-secondary">What an agent did, step by step, from a session file that you imported.</p>
@@ -62,7 +62,7 @@ function Recorder({ sessionRef, onOpenDecision }: { readonly sessionRef: string 
   const options = moments(arrivals);
   return (
     <>
-      {options.length > 0 && <Select label="Show what Aether knew" options={options} value={asOf} onChange={setAsOf} />}
+      {options.length > 0 && <div><Select label="Show what Aether knew" options={options} value={asOf} onChange={setAsOf} /></div>}
       {run && error && <p role="alert" className="text-sm text-text-primary">This session could not be checked again. What you see may be out of date.</p>}
       {run ? <RunView key={asOf} run={run} onOpenDecision={onOpenDecision} />
         : error ? <ErrorState title="The session could not be loaded" message="Try again in a moment." onRetry={refetch} />
@@ -85,7 +85,7 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
 
   return (
     <>
-      <Card><CardContent className="flex flex-col gap-1 p-4 text-sm">
+      <Card><CardContent className="flex flex-col gap-1 text-sm">
         <p className="font-medium text-text-primary">
           {run.repository ?? 'Repository not recorded'}, {PRODUCTS[run.agent_product] ?? run.agent_product}
         </p>
@@ -106,7 +106,7 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
       </CardContent></Card>
       {read.steps.length > 0 && (
         <>
-          <section aria-label="Run over time">
+          <section aria-label="Run over time" className="min-w-0">
             <TimeRuler run={run} read={read} selected={selected} onSelect={select} />
           </section>
           {selected.length > 0 && <Selected steps={selected} bySeq={read.bySeq} onSelect={select} />}
@@ -116,7 +116,7 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
               {listGaps(run.gaps).map(gap => <li key={gap.kind}>{gap.text}</li>)}
             </ul>
           </section>
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-1 text-sm font-medium text-text-primary">Every step</h2>
             <RunTable steps={read.steps} selected={selected} onSelect={select} />
           </section>

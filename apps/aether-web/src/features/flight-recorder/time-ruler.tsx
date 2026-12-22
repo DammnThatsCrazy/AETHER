@@ -75,7 +75,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const [zoom, setZoom] = useState<Span | null>(null);
   const span = zoom ?? whole;
   const { ref, width } = useWidth();
-  const [reading, setReading] = useState<Item | null>(null);
+  const [reading, setReading] = useState<number | null>(null);
   const [at, setAt] = useState(steps[0]!.seq);          // the step the keyboard is on
   const moveFocus = useRef(false);
 
@@ -85,7 +85,9 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const rows = useMemo(() => new Map(run.lanes.map((lane, index) => [lane.lane, index])), [run]);
   const height = run.lanes.length * ROW;
   const yOf = (lane: string) => (rows.get(lane) ?? 0) * ROW + LINE;
-  const onSeq = items.find(item => item.steps.some(step => step.seq === at)) ?? items[0];
+  const holding = (seq: number | null) => items.find(item => item.steps.some(step => step.seq === seq));
+  const onSeq = holding(at) ?? items[0];
+  const pointed = holding(reading);
   const chosen = new Set(selected.map(step => step.seq));
 
   useEffect(() => {
@@ -159,12 +161,12 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
       failed ? `${failed} failed or not permitted` : '', decisions ? `${decisions} decisions` : '',
     ].filter(Boolean).join(', ');
   };
-  const shown = (instant: number) => formatDateTime(Math.min(Math.max(instant, steps[0]!.t), whole.to), time);
-  const range = `${shown(span.from)} to ${shown(span.to)}`;
   const startOf = steps[0]!.t;
+  const shown = (instant: number) => formatDateTime(Math.min(Math.max(instant, startOf), read.times.get(run.marks.at(-1)!.seq)!), time);
+  const range = `${shown(span.from)} to ${shown(span.to)}`;
 
   return (
-    <div>
+    <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" onClick={() => scale(0.5)} disabled={span.to - span.from <= SMALLEST_SPAN * 2}>Zoom in</Button>
         <Button variant="secondary" size="sm" onClick={() => scale(2)} disabled={!zoom}>Zoom out</Button>
@@ -173,7 +175,8 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
         <Button variant="secondary" size="sm" onClick={() => setZoom(null)} disabled={!zoom}>Whole run</Button>
         <span className="text-xs text-text-secondary" role="status">{range}</span>
       </div>
-      <div className="max-h-[32rem] overflow-y-auto rounded border border-border-default bg-surface-raised">
+      {/* The drawing takes its width from the page, so it must not widen the page. */}
+      <div className="max-h-[32rem] overflow-y-auto rounded [contain:inline-size] border border-border-default bg-surface-raised">
         <div ref={ref}>
           <svg width={width} height={height + 8} role="group" aria-label={`Time ruler, ${range}`} className="block">
             <defs>
@@ -224,8 +227,8 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
                   className="group cursor-pointer focus:outline-none"
                   onClick={() => open(item)}
                   onKeyDown={event => onKeyDown(event, item)}
-                  onFocus={() => { setAt(first.seq); setReading(item); }}
-                  onPointerEnter={() => setReading(item)}
+                  onFocus={() => { setAt(first.seq); setReading(first.seq); }}
+                  onPointerEnter={() => setReading(first.seq)}
                 >
                   <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={HIT} rx={4} strokeWidth={2} fill={isChosen ? 'var(--color-surface-overlay)' : 'transparent'} stroke={isChosen ? INK : 'none'} />
                   <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={HIT} rx={4} strokeWidth={2} fill="none" stroke="var(--color-text-primary)" className="opacity-0 group-focus-visible:opacity-100" />
@@ -242,13 +245,13 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
           </svg>
         </div>
       </div>
-      <svg width={width} height={18} aria-hidden className="block max-w-full">
+      <div className="overflow-hidden [contain:inline-size]"><svg width={width} height={18} aria-hidden className="block">
         {ticks(startOf, span, width).map(tick => (
           <text key={tick.label} x={tick.x} y={13} fontSize={11} textAnchor="middle" fill={INK}>{tick.label}</text>
         ))}
-      </svg>
+      </svg></div>
       <p className="min-h-8 text-xs text-text-primary" aria-hidden>
-        {reading ? nameOf(reading) : 'Point at a mark to read it. With the keyboard, use the arrow keys, then Enter to open.'}
+        {pointed ? nameOf(pointed) : 'Point at a mark to read it. With the keyboard, use the arrow keys, then Enter to open.'}
       </p>
       <ul aria-label="What the marks mean" className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
         {LEGEND.map(([look, text]) => (

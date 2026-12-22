@@ -158,6 +158,7 @@ export interface Span { readonly from: number; readonly to: number }
 export const SMALLEST_SPAN = 100;
 export const MOST_DRAWN = 400;
 const CLOSEST = 28;
+const EDGE = 15;
 
 /** The span with some room on both sides, so no mark sits on the edge. */
 export function padded(from: number, to: number): Span {
@@ -191,7 +192,8 @@ export function layOut(steps: readonly Step[], span: Span, width: number): reado
       return groups.map(group => ({
         steps: group.steps,
         lane: group.steps[0]!.lane,
-        x: group.start,          // where its first step is, so items never overlap
+        // Where its first step is, so items never overlap. Kept whole at both edges.
+        x: Math.min(Math.max(group.start, EDGE), width - EDGE),
       }));
     }
   }

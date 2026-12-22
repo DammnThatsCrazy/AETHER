@@ -167,6 +167,7 @@ describe('FlightRecorder', () => {
     expect(names(ruler)[0]).toMatch(/^20 steps, /);
     await userEvent.click(drawn(ruler)[0]!);
     expect(drawn(ruler)).toHaveLength(20);
+    expect(screen.queryByText(/^20 steps, /)).toBeNull();      // the reading line follows the new view
     await userEvent.click(screen.getByRole('button', { name: 'Whole run' }));
     expect(drawn(ruler)).toHaveLength(2);
   });
