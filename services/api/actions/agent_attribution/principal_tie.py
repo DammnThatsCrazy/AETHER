@@ -8,9 +8,11 @@ declaration, so it can never put a task on someone's timeline. Two things can:
 * it cites none, this person is the only one whose grant to this agent was
   active then, and their lineage link to the agent is verified.
 
-Anything that points at another person, even an unproven declaration, is
-``someone_elses``: it is withheld and not counted, because the count itself
-would reveal that person's activity. The rest is ``unassigned``.
+Anything that points at another person with a grant to this agent, even an
+unproven declaration, is ``someone_elses``: it is withheld and not counted,
+because the count itself would reveal that person's activity. The rest is
+``unassigned``, including a task that names someone no grant matches: an agent
+may name its own person by an email or nickname Aether cannot resolve.
 """
 
 from __future__ import annotations
@@ -31,6 +33,19 @@ def _active(grant: dict[str, Any], issued_at: Any) -> Optional[bool]:
     return grant_active_at(grant, issued_at)
 
 
+def tie_basis(task: dict[str, Any], grants: list[dict[str, Any]]) -> str:
+    """What ties a ``mine`` task to its person, for display beside it.
+
+    Anyone who can write grants can name any grantor, so a grant the person did
+    not make themselves is accepted but labelled.
+    """
+    cited = task.get("delegation_id")
+    if not cited:
+        return "only_person_with_a_grant"
+    made = any(g.get("delegation_id") == cited and g.get("made_by_grantor") is True for g in grants)
+    return "cited_grant_made_by_person" if made else "cited_grant_recorded_by_another"
+
+
 def task_tie(task: dict[str, Any], principal_entity_id: str, grants: Optional[list[dict[str, Any]]],
              *, verified: bool) -> Tie:
     """Tie one task to ``principal_entity_id``.
@@ -41,9 +56,10 @@ def task_tie(task: dict[str, Any], principal_entity_id: str, grants: Optional[li
     """
     declared = task.get("declared_principal_ref")
     names_another = bool(declared) and declared != principal_entity_id
-    unproven: Tie = "someone_elses" if names_another else "unassigned"
     if grants is None:
-        return unproven
+        return "someone_elses" if names_another else "unassigned"
+    known_other = names_another and any(g.get("grantor_entity_id") == declared for g in grants)
+    unproven: Tie = "someone_elses" if known_other else "unassigned"
 
     issued_at, cited = task.get("issued_at"), task.get("delegation_id")
     if cited:

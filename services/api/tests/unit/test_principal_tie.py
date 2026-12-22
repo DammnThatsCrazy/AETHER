@@ -44,6 +44,9 @@ def tie(grants, *, verified=True, **task):
     ([G_A, grant("g-b", "B", ends_at="soon")], {}, "unassigned"),
     ([G_B], {}, "someone_elses"),
     ([], {}, "unassigned"),
+    # A name no grant matches is not known to be anyone's, so it is counted.
+    ([G_A], {"declared_principal_ref": "alice@example.com"}, "unassigned"),
+    ([G_A, grant("g-b", "B", ends_at=BEFORE)], {"declared_principal_ref": "B"}, "someone_elses"),
     # Grants that could not be read say nothing about the owner.
     (None, {"declared_principal_ref": "A"}, "unassigned"),
     (None, {"delegation_id": "g-a"}, "unassigned"),

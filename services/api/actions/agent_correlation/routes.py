@@ -56,6 +56,8 @@ class RegisterTaskRequest(BaseModel):
     agent_platform: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
     agent_ref: Optional[str] = Field(default=None, max_length=128)
     principal_ref: Optional[str] = Field(default=None, max_length=256)
+    #: The grant this task runs under; checked against the record on every read.
+    delegation_id: Optional[str] = Field(default=None, max_length=256)
     description: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -93,6 +95,7 @@ async def register_task(req: RegisterTaskRequest, request: Request) -> dict[str,
             agent_platform=req.agent_platform,
             agent_ref=req.agent_ref,
             principal_ref=req.principal_ref,
+            delegation_id=req.delegation_id,
             description=req.description,
         )
     except CorrelationUnavailable as exc:

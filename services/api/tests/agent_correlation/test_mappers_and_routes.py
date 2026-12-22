@@ -169,6 +169,14 @@ def test_routes_reject_bad_records_and_execution(client) -> None:
     assert client.post(f"{base}/tasks", json={"agent_platform": "Not Valid"}).status_code == 422
 
 
+def test_task_route_stores_the_cited_grant(client) -> None:
+    url = f"{correlation_routes.PREFIX}/tasks"
+    task = client.post(url, json={"agent_platform": "xai_grok", "delegation_id": "grant-1"}).json()
+    chain = client.get(f"{url}/{task['task_ref']}/chain").json()
+    assert chain["task"]["delegation_id"] == "grant-1"
+    assert client.post(url, json={"agent_platform": "xai_grok", "delegation_id": "x" * 257}).status_code == 422
+
+
 def test_mcp_route_handles_batches_and_notifications(client) -> None:
     url = f"{correlation_routes.PREFIX}/mcp"
     assert client.post(url, json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202

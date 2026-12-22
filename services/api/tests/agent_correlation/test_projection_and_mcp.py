@@ -140,3 +140,18 @@ async def test_get_task_chain_tool(service, tenant_id) -> None:
     chain = reply["result"]["structuredContent"]
     assert chain["task"]["task_ref"] == task["task_ref"]
     assert any("system-of-record" in g for g in chain["gaps"])
+
+
+@pytest.mark.asyncio
+async def test_a_task_can_cite_the_grant_it_runs_under(service, tenant_id) -> None:
+    async def register(**extra) -> dict:
+        reply = await handle_jsonrpc(service, tenant_id, {
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "aether_register_task", "arguments": {"agent_platform": "xai_grok", **extra}},
+        })
+        assert reply["result"]["isError"] is False
+        return await service.tasks.get(tenant_id, reply["result"]["structuredContent"]["task_ref"])
+
+    # Stored as cited; it is checked against the recorded grant on every read.
+    assert (await register(delegation_id="grant-1"))["delegation_id"] == "grant-1"
+    assert (await register())["delegation_id"] is None

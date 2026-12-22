@@ -108,6 +108,9 @@ def test_the_person_timeline_shows_all_three_chains_centred_on_the_person(journe
         assert effects[provider]["agent_entity_id"] == SHOPPER
     tasks = {row["agent_entity_id"] for row in timeline["rows"] if row["kind"] == "task"}
     assert tasks == {CLAUDE, SHOPPER}
+    # The tenant's server recorded these grants for the person, and it shows.
+    assert {row["principal_basis"] for row in timeline["rows"]} == {"cited_grant_recorded_by_another"}
+    assert timeline["unassigned_tasks"] == 0
 
 
 def test_rejected_verdicts_and_duplicates_never_appear_as_rows(journey):

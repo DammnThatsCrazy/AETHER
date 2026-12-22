@@ -174,6 +174,18 @@ def authority_from_delegation(tenant_id: str, row: dict[str, Any],
     )
 
 
+async def with_grant_maker(tenant_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Grant rows with ``made_by_grantor``: the rule that makes a lineage link ``verified``."""
+    if not rows:
+        return []
+    identities = await _authenticated_user_identities(tenant_id)
+    out = []
+    for row in rows:
+        record = authority_from_delegation(tenant_id, row, identities)
+        out.append({**row, "made_by_grantor": record is not None and record.verified})
+    return out
+
+
 async def _stored_bindings(tenant_id: str) -> list[PrincipalBinding]:
     from .repository import PrincipalBindingRepository
 

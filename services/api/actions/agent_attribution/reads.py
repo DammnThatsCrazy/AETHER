@@ -7,6 +7,9 @@ from typing import Any, Optional
 from actions.agent_attribution.timeline import wallet_ref
 
 BINDING_SCAN_LIMIT = 50
+# ``DelegationRepository.history_for`` returns one page of this size. A full page
+# may hide more grants, so who owns the agent's tasks is unknown.
+GRANT_HISTORY_PAGE = 200
 WALLET_METHOD = "wallet_proof"
 # Anonymous ids recorded on a person's source identities that are checked as
 # wallet-proof subjects. Beyond this, wallet control is unknown; it never guesses.
@@ -32,6 +35,7 @@ class GovernedTimelineReads:
         links: Any = None,
         identity: Any = None,
         evidence: Any = None,
+        grants: Any = None,
     ) -> None:
         self._lineage = lineage
         self._bindings = bindings
@@ -40,6 +44,7 @@ class GovernedTimelineReads:
         self._links = links
         self._identity = identity
         self._evidence = evidence
+        self._grants = grants
 
     async def _lineage_repo(self) -> Any:
         if self._lineage is None:
@@ -90,6 +95,13 @@ class GovernedTimelineReads:
             self._evidence = VerificationEvidenceRepository()
         return self._evidence
 
+    def _grant_repo(self) -> Any:
+        if self._grants is None:
+            from repositories.repos import DelegationRepository
+
+            self._grants = DelegationRepository()
+        return self._grants
+
     async def agents_for_principal(
         self, tenant_id: str, principal_entity_id: str, limit: int
     ) -> tuple[list[dict[str, Any]], bool]:
@@ -138,6 +150,20 @@ class GovernedTimelineReads:
             truncated = True
             found = sorted(found, key=lambda t: str(t.get("issued_at") or ""), reverse=True)[:limit]
         return found, truncated
+
+    async def grants_for_agent(self, tenant_id: str, agent_refs: set[str]) -> Optional[list[dict[str, Any]]]:
+        from actions.agent_lineage.service import with_grant_maker
+
+        found: list[dict[str, Any]] = []
+        try:
+            for ref in sorted(agent_refs):
+                rows = await self._grant_repo().history_for(ref, tenant_id)
+                if len(rows) >= GRANT_HISTORY_PAGE:
+                    return None
+                found.extend(rows)
+            return await with_grant_maker(tenant_id, found)
+        except Exception:  # noqa: BLE001 - unreadable grants are unknown, not "no grants"
+            return None
 
     async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
         try:
