@@ -2509,6 +2509,19 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md",
+      "title": "Session Import — Milestone 2 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-2-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
       "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
       "slug": "plans/ai-visibility-phases",

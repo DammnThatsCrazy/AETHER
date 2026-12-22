@@ -360,7 +360,8 @@ not reused.
 with something to try or screenshots: the privacy leak fixed, session import,
 Flight Recorder, Choice 360. L2 follows once the trust check passes.
 Each milestone has its own build plan, written after the one before it is
-reviewed. The first is [`AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md).
+reviewed. The first is [`AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md);
+the second is [`AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md).
 
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
@@ -505,7 +506,7 @@ Each step is a gate for the next:
 
 | Decision | Needed before |
 | --- | --- |
-| Review the milestone 1 result | Milestone 2, session import |
+| Review the session import plan and its five decisions | Building milestone 2 |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register
