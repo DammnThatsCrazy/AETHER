@@ -335,3 +335,18 @@ async def test_a_node_budget_smaller_than_an_edge_still_pages_to_completion() ->
         assert page["truncation_reason"] == "max_nodes"
         token = page["continuation_token"]
     assert sorted(seen) == sorted(e["id"] for e in full["edges"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("properties, evidence", [
+    ({"evidence_refs": ["obs-1", "obs-2"]}, ["obs-1", "obs-2"]),            # what the writer stores
+    ({"evidence_ids": ["old-1"]}, ["old-1"]),                               # edges written earlier
+    ({"evidence_refs": ["obs-1"], "evidence_ids": ["obs-1", "old-1"]}, ["obs-1", "old-1"]),
+])
+async def test_a_linked_edge_keeps_its_evidence(properties, evidence) -> None:
+    graph = FakeGraph(VERTICES, EDGES)
+    [edge] = [e for e in graph.edges if e.edge_type == "CORRELATED_ACROSS_SOURCES"]
+    edge.properties.update(properties)
+    out = await _graph(_reader(graph))
+    [shown] = [e for e in out["edges"] if e["type"] == "CORRELATED_ACROSS_SOURCES"]
+    assert shown["evidence"] == evidence
