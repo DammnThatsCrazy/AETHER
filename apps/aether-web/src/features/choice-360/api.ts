@@ -28,7 +28,12 @@ const explainedSchema = z.object({
   reason: z.object({
     category: z.string(), verdict: z.enum(['supported', 'contradicted', 'unproven']), evidence: refs,
   }).nullable(),
-  result: z.object({ state: z.string(), tests: z.array(z.string()), pull_request: z.string().nullable(), held: z.string() }),
+  result: z.object({ state: z.string(), tests: z.array(z.string()), pull_request: z.string().nullable(), held: z.string(),
+    later: z.array(z.object({
+      outcome: z.enum(['accepted', 'refunded', 'reopened']), at: z.string(), amount: z.string().nullable(), currency: z.string().nullable(), evidence: refs,
+    })),
+  }),
+  permission: z.object({ status: z.enum(['inside', 'outside', 'unknown']), reasons: z.array(z.string()), evidence: refs }).nullable(),
   gaps: z.array(z.object({
     kind: z.string(), count: z.number(), from_seq: z.number().nullable(), to_seq: z.number().nullable(),
   })),

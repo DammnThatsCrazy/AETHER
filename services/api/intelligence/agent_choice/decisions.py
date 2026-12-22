@@ -285,7 +285,9 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
             "tests": made_by_next("test_result"),
             "pull_request": next(iter(made_by_next("pull_request")[-1:]), None),
             "held": "not_recorded",
+            "later": [],
         },
+        "permission": None,                 # a session file holds no grant to check against
         "gaps": [gap for gap in run["gaps"] if gap["kind"] in _ALWAYS_RELEVANT or (
             gap["from_seq"] is not None and gap["from_seq"] <= finish and (gap["to_seq"] or gap["from_seq"]) >= begin)],
         "evidence_count": _evidence_count(facts, asked_by),
@@ -387,7 +389,10 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
     ran = [run for run in runs if run["option"]]
     results = {run["option"]: run["state"] for run in ran}              # the latest report of each option
     # The outcome is of the decision. It is the chosen option's only when nothing else ran.
-    if ran and len(ran) == len(runs) and set(results) == {pick} and _seen(outcome):
+    # What people did later is not how the work ended.
+    later = detail["later"]
+    afterwards = {ref for item in later for ref in item["evidence"]}
+    if ran and len(ran) == len(runs) and set(results) == {pick} and _seen(outcome) and not afterwards & set(outcome["evidence"]):
         results[pick] = str(outcome["value"])
     result = results.get(pick, "unknown") if pick else "unknown"
 
@@ -399,6 +404,8 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
             if item[key] for ref in item[key]["evidence"]]
     advice = [ref for factor in detail["attribution"]["factors"] if factor["factor"] == "recommendation"
               for ref in factor["evidence"]]
+    switches = [item for item in detail["switches"]
+                if item["from"] != item["to"] and {item["from"], item["to"]} <= set(opportunity["available"])]
     facts = {
         "available": _fact({"complete": "observed", "partial": "partial"}.get(opportunity["completeness"], "unknown"),
                            list(opportunity["available"]), seen),
@@ -408,10 +415,16 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
                     if selection else _fact("unknown"),
         "attempted": _fact("observed", list(results), [run["evidence"] for run in ran]) if ran
                      else _fact("unknown", [], [run["evidence"] for run in runs]),
-        "replaced": _fact("not_recorded"),
+        "replaced": _fact("claimed", list(dict.fromkeys(item["from"] for item in switches)),
+                          [item["evidence"] for item in switches]) if switches else _fact("not_recorded"),
         # An execution that succeeded does not say that what was asked for was delivered.
         "fulfilled": _fact("unknown"),
     }
+    options = _tracked_options(envelope, picks, results)
+    replaced_by = {item["from"]: item["to"] for item in switches}
+    for item in options:
+        if item["name"] in replaced_by:
+            item["replaced_by"] = replaced_by[item["name"]]
     asked_by = _tracked_chain(envelope, detail["responsibility"] or {}, show_people)
     decision = {
         "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
@@ -419,10 +432,12 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         "asked_by": asked_by,
         "facts": facts,
         "free_choice": "possible" if len(cleared) > 1 and opportunity["preference_inference"] == "allowed" else "not_shown",
-        "options": _tracked_options(envelope, picks, results),
+        "options": options,
         "path": [{"option": name, "state": state, "seq": None, "repeat": False} for name, state in results.items()],
-        "reason": None,
-        "result": {"state": result, "tests": [], "pull_request": None, "held": "not_recorded"},
+        "reason": detail["stated_reason"],
+        "result": {"state": result, "tests": [], "pull_request": None, "later": later,
+                   "held": "reopened" if any(item["outcome"] == "reopened" for item in later) else "not_recorded"},
+        "permission": detail["permission"],
         "gaps": [{"kind": f"{name}_not_recorded", "count": 1, "from_seq": None, "to_seq": None}
                  for name in [*envelope["missing"], *(["executed_option"] if len(ran) < len(runs) else [])]],
         "evidence_count": _evidence_count(facts, asked_by),

@@ -1,6 +1,8 @@
 """A tracked agent's decision in the same shape as a session's. The envelope decides; the reader only maps."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from intelligence.agent_behavior.read_models import decision_detail
@@ -115,7 +117,7 @@ def test_selecting_is_not_attempting_and_attempting_is_not_fulfilling():
                    fact("x", "agent_execution_succeeded", 9, decision_ref="d-2", status="succeeded")])
     assert ran["facts"]["attempted"] == {"state": "observed", "options": ["a"], "evidence": ["x"]}
     assert ran["facts"]["fulfilled"]["state"] == "unknown"
-    assert ran["result"] == {"state": "succeeded", "tests": [], "pull_request": None, "held": "not_recorded"}
+    assert ran["result"] == {"state": "succeeded", "tests": [], "pull_request": None, "held": "not_recorded", "later": []}
 
 
 @pytest.mark.parametrize("event, status, result", [
@@ -201,3 +203,78 @@ def test_several_possible_parents_leave_a_gap_in_the_chain():
                      considered("c-a", 1, "a"), chosen()])
     assert above["asked_by"][1:] == [unclear, {"kind": "child_agent", "ref": "boss", "state": "known"},
                                      {"kind": "child_agent", "ref": BOT, "state": "known"}]
+
+
+# --- what the agent said, what it was allowed, and what happened later ---
+
+def complete(*extra):
+    return [fact("open", "agent_decision_started", 0, decision_ref="d-2"), *extra,
+            fact("shut", "agent_decision_completed", 9, decision_ref="d-2", attributes={"candidateSetComplete": True})]
+
+
+def says(reason):
+    return picked("p-a", 5, "a", attributes={"selectionReason": reason})
+
+
+def test_a_claim_of_the_cheapest_is_contradicted_only_when_a_complete_list_held_one_option():
+    alone = explain(complete(considered("c-a", 1, "a"), says("cheapest")))
+    assert alone["reason"] == {"category": "cheapest", "verdict": "contradicted", "evidence": ["c-a", "p-a", "shut"]}
+    assert explain(complete(*BOTH, says("cheapest")))["reason"]["verdict"] == "unproven"
+    assert explain([considered("c-a", 1, "a"), says("cheapest")])["reason"]["verdict"] == "unproven"
+
+
+def test_free_text_in_a_reason_is_never_repeated():
+    reason = explain(complete(considered("c-a", 1, "a"), says("Pat asked me at 5 Elm Street")))["reason"]
+    assert reason == {"category": "other", "verdict": "unproven", "evidence": ["p-a"]}
+    assert explain(complete(considered("c-a", 1, "a"), picked("p-a", 5, "a")))["reason"] is None
+
+
+def spend(event_id, minute, amount="40", **extra):
+    return fact(event_id, "agent_transaction_settled", minute, decision_ref="d-2", candidate_ref="a", status="succeeded",
+                action_type="purchase", action_ref=event_id, amount=Decimal(amount), currency="USD", delegation_id="g", **extra)
+
+
+def grant(**extra):
+    return {"delegation_id": "g", "grantee_entity_id": BOT, "scope": {"actions": ["purchase"], "max_amount": "50"},
+            "starts_at": "2020-01-01T00:00:00Z", **extra}
+
+
+def test_permission_comes_from_the_recorded_grant_and_the_worst_answer_wins():
+    facts = [considered("c-a", 1, "a"), chosen(2), spend("s-1", 3), spend("s-2", 5, "60")]
+    assert explain(facts[:3], grants=[grant()])["permission"] == {"status": "inside", "reasons": [], "evidence": ["s-1"]}
+    assert explain(facts, grants=[grant()])["permission"] == {
+        "status": "outside", "reasons": ["max_transaction_exceeded"], "evidence": ["s-2"]}
+    revoked = explain(facts[:3], grants=[grant(revoked_at="2020-01-02T00:00:00Z")])["permission"]
+    assert (revoked["status"], revoked["reasons"]) == ("outside", ["grant_not_active_at_action_time"])
+    assert explain(facts[:3])["permission"]["status"] == "unknown"
+
+
+def test_without_a_payment_there_is_no_permission_answer_and_other_decisions_do_not_count():
+    other = fact("s-9", "agent_transaction_settled", 4, decision_ref="d-3", status="succeeded", action_ref="x",
+                 action_type="purchase", amount=Decimal("900"), currency="USD", delegation_id="g")
+    assert explain([considered("c-a", 1, "a"), chosen(), other], grants=[grant()])["permission"] is None
+
+
+def test_what_people_did_later_never_replaces_the_result():
+    def later(event_id, minute, outcome, **extra):
+        return fact(event_id, "agent_outcome_recorded", minute, decision_ref="d-2", outcome=outcome, **extra)
+
+    done = [considered("c-a", 1, "a"), picked("p-a", 2, "a"), ran("x-a", 3, "a")]
+    accepted = explain([*done, later("l-1", 10, "accepted")])["result"]
+    assert (accepted["state"], accepted["held"]) == ("succeeded", "not_recorded")
+    result = explain([*done, later("l-1", 10, "accepted"), later("l-2", 20, "refunded", amount=Decimal("20.00"), currency="USD"),
+                      later("l-3", 30, "reopened")])["result"]
+    assert (result["state"], result["held"]) == ("succeeded", "reopened")
+    assert [(item["outcome"], item["amount"], item["currency"], item["evidence"]) for item in result["later"]] == [
+        ("accepted", None, None, ["l-1"]), ("refunded", "20.00", "USD", ["l-2"]), ("reopened", None, None, ["l-3"])]
+
+
+def test_a_reported_switch_between_listed_options_names_both():
+    def switched(before, after):
+        return fact("sw", "agent_tool_switched", 6, decision_ref="d-2", previous_tool_name=before, tool_name=after)
+
+    work = [*BOTH, picked("p-a", 4, "a"), ran("x-a", 5, "a", "failed"), picked("p-b", 7, "b"), ran("x-b", 8, "b")]
+    decision = explain([*work, switched("a", "b")])
+    assert decision["facts"]["replaced"] == {"state": "claimed", "options": ["a"], "evidence": ["sw"]}
+    assert option(decision, "a")["replaced_by"] == "b" and "replaced_by" not in option(decision, "b")
+    assert explain([*work, switched("elsewhere", "b")])["facts"]["replaced"]["state"] == "not_recorded"
