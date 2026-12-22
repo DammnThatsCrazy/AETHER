@@ -110,7 +110,7 @@ The strictest rule wins, in this order:
    `collaborative` (from `rights-vocabulary.json`). It controls what Olympus may
    learn from a tenant.
 4. **Tenant fence override:** a tenant may raise a fence for a category or a
-   surface. It may never lower one.
+   surface (`PUT /v1/policy/fences/{category}`). It may never lower one.
 5. **Surface-pair policy:** passage between surfaces, blocked by default.
 
 Feature flags and entitlements never appear in this list. They cannot open a
@@ -120,15 +120,17 @@ fence (INV-POLICY-PRECEDENCE).
 
 | Piece | Status |
 | --- | --- |
-| Per-signal purpose, linking, graph, training, and profile rules | **Enforced** by `governance/policy/engine.py` through the signal-use matrix. Each decision is allow, deny, or redact, with an audit-ledger receipt. |
-| Category floors cannot be loosened by accident | **Enforced in CI**: `governance_domains` check (this change) |
+| Per-signal consent purposes | **Enforced** by `governance/policy/engine.py`. Each decision is allow, deny, or redact, with an audit-ledger receipt. |
+| Per-signal use flags (view, link, graph, train) and the effective fence | **Enforced in the engine** for every decision that names a fenced use: the actions `render_profile360`, `link_identity`, `project_graph`, `train_model`, or an explicit `use=`. Before this change the matrix's use flags had no runtime reader. **Gap:** most call sites pass only a purpose and an action such as `collect_event`, so they are not fenced yet. Wiring them is PC-05. |
+| Purpose-only decisions | Fenced when the purpose maps to exactly one data category (`credit`, `location`, `personalization`, …). Broad purposes such as `analytics` are never mapped, so raising one category cannot take down every analytics decision. |
+| Category floors cannot be loosened by accident | **Enforced in CI**: `governance_domains` check |
+| **Tenant fence override** | **Built.** `PUT/DELETE /v1/policy/fences/{category}` (`consent:manage`), per category or per `tenant_surface_id`. Raise-only, tenant-isolated, audited, and fails closed (`fence_unavailable`) if overrides cannot be read. Live today on the Profile360 credit surface: raising `credit` to vault withholds it even when consent is granted. |
 | Cross-surface passage | **Enforced** behind `FEATURE_TENANT_SURFACES`: `tenancy/surfaces/identity_gate.py` |
 | Tenant rights profiles | **Defined and resolver-tested**: `connectors/integrations/data_rights/models.py` |
 | Operator access and exports | **Enforced**: break-glass, Kyber operator gate, export governance |
-| Tenant fence override (raise a fence for one category or surface) | **Not built.** Planned in PC-04 and PC-05. |
 | Different visibility per viewer (redacted, aggregated, or existence-only views) | **Not built.** Planned in PC-07 and PC-15. |
 | Purpose that survives into derived intelligence, exports, and training | **Partial.** Planned in PC-07. |
-| Tenant-facing "your fences" page | **Not built.** Planned in PC-15. |
+| Tenant-facing "your fences" page | **API built** (`GET /v1/policy/fences`). **No UI yet** (PC-15). |
 
 ## How this reduces onboarding and sales friction
 

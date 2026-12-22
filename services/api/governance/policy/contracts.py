@@ -53,4 +53,10 @@ class ConsentPolicyDecision(BaseModel):
     allowed: bool
     denied_reason: Optional[str] = None
     redacted_fields: list[str] = Field(default_factory=list)
+    # Data-boundary fence evaluation (governance/policy/fences.py). None when
+    # the decision names no fenced use or no fenced data category.
+    use: Optional[str] = None
+    tenant_surface_id: Optional[str] = None
+    fence: Optional[str] = None
+    fence_floor: Optional[str] = None
     created_at: str = Field(default_factory=now_iso)
