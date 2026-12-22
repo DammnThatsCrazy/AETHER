@@ -93,7 +93,6 @@ services/api/tests/data_exchange/test_saved_mappings.py
 services/api/tests/data_exchange/test_storage_migration.py
 services/api/tests/data_exchange/test_transfers.py
 services/api/tests/data_quality/test_data_quality.py
-services/api/tests/demo_seed/test_lifecycle_scenarios.py
 services/api/tests/e2e/test_agent_web3_attribution_flow.py
 services/api/tests/e2e/test_b2b_account_flow.py
 services/api/tests/e2e/test_campaign_registry_e2e.py

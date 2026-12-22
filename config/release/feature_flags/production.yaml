@@ -90,6 +90,7 @@ runtime:
       # Agent session import is development only.
       - AGENT_SESSION_IMPORT_ENABLED
       - CHOICE360_ENABLED
+      - AGENT_CITY_ENABLED
       - IDENTITY_RESOLUTION_ENABLED
       - IDENTITY_AUTO_MERGE_ENABLED
       - IDENTITY_MANUAL_REVIEW_ENABLED
