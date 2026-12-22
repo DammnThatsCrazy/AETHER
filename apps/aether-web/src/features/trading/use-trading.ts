@@ -189,7 +189,7 @@ const reconciledOrder = z.object({
   side: z.string().nullable().optional(),
   status: z.string().nullable().optional(),
   quantity: z.string().nullable().optional(),
-  filled_quantity: z.string(),
+  filled_quantity: z.string().nullable(),
   fills: z.number(),
   fees: z.record(z.string()),
   protection: z.object({ kind: z.string(), stop_order_id: z.string().nullable().optional(), required: z.boolean() }),
@@ -208,6 +208,7 @@ const reconciliationSchema = z.object({
   orphan_fills: z.number().optional(),
   fills_without_order_id_by_mode: z.record(z.number()).optional(),
   fees_by_mode: z.record(z.record(z.string())).optional(),
+  fees_incomplete_modes: z.array(z.string()).optional(),
   suppressed: z.number().optional(),
   truncated: z.boolean().optional(),
 }).passthrough();

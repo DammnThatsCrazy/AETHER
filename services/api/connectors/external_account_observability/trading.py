@@ -78,6 +78,13 @@ DECIMAL_MAX_DIGITS = 40
 DECIMAL_MAX_EXPONENT = 40
 
 
+def within_amount_bounds(dec: Decimal) -> bool:
+    """True for a finite decimal intake would accept as an amount."""
+    return dec.is_zero() or (len(dec.as_tuple().digits) <= DECIMAL_MAX_DIGITS
+                             and dec.adjusted() <= DECIMAL_MAX_EXPONENT
+                             and dec.as_tuple().exponent >= -DECIMAL_MAX_EXPONENT)
+
+
 def _decimal(value: Any, field: str, *, signed: bool = True) -> Optional[str]:
     if value is None:
         return None
@@ -89,9 +96,7 @@ def _decimal(value: Any, field: str, *, signed: bool = True) -> Optional[str]:
         raise ValueError(f"{field} must be a decimal string") from exc
     if not dec.is_finite():
         raise ValueError(f"{field} must be finite")
-    if not dec.is_zero() and (len(dec.as_tuple().digits) > DECIMAL_MAX_DIGITS
-                              or dec.adjusted() > DECIMAL_MAX_EXPONENT
-                              or dec.as_tuple().exponent < -DECIMAL_MAX_EXPONENT):
+    if not within_amount_bounds(dec):
         raise ValueError(f"{field} must have at most {DECIMAL_MAX_DIGITS} significant digits "
                          f"and lie between 1E-{DECIMAL_MAX_EXPONENT} and 1E+{DECIMAL_MAX_EXPONENT}")
     if not signed and dec < 0:
@@ -321,7 +326,9 @@ def check_details(obs: TradingObservation) -> None:
             _one_of(d, "checklist", CHECKLISTS)
         if "sizing" in d:
             _one_of(d, "sizing", ("full", "reduced", "none"))
-        if "size_fraction" in d:
+        if d.get("size_fraction") is None:
+            d.pop("size_fraction", None)  # null is an omitted optional fraction
+        else:
             d["size_fraction"] = _decimal(d["size_fraction"], "details.size_fraction", signed=False)
             if Decimal(d["size_fraction"]) > 1:
                 raise ValueError("details.size_fraction must be between 0 and 1")

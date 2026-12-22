@@ -50,7 +50,7 @@ report `authority`, `sell_simulation`, `liquidity`, `concentration`,
 errors, stale, unknown and missing gates never pass. A missing or unknown
 creator history is the one exception: an approval may stand on it only with
 explicit reduced sizing (`sizing: "reduced"`, optional `size_fraction` between
-0 and 1; `full` with a fraction below 1 is invalid), recorded in
+0 and 1, null meaning omitted; `full` with a fraction below 1 is invalid), recorded in
 `reduced_sizing_for`. A gate that reports a pass with a `value` on the wrong
 side of its own `threshold`, per its `comparison` (`at_most`, such as a
 holder-concentration limit, or `at_least`, such as a liquidity floor), counts
@@ -170,7 +170,10 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   (instants with a timezone, both exclusive) and portfolio. Per order, keyed by
   provider, portfolio, order id and mode with the newest report winning:
   quantity, filled quantity from the fills in the same mode naming it, fees by
-  asset from those fills (summed exactly), the protective stop
+  asset from those fills (summed exactly; an amount stored before intake bounded
+  amounts makes the order's `filled_quantity` null with issue
+  `amounts_indeterminate` and lists its mode in `fees_incomplete_modes`, never a
+  silent zero), the protective stop
   and its order id (always a string), and named issues (`overfilled`,
   `status_says_filled_but_fills_short`, `fills_complete_but_status_open`,
   `fills_in_another_mode`, `protection_missing`). A fill naming the order in

@@ -120,6 +120,22 @@ describe('Trading panels', () => {
     expect(screen.queryByTestId('trading-reconciliation-table')).not.toBeInTheDocument();
   });
 
+  it('shows indeterminate amounts and incomplete fee totals instead of zero', async () => {
+    server.use(http.get(`${API}/v1/profile/:id/trading-reconciliation`, () => HttpResponse.json({ data: {
+      state: 'available', window: { from_exclusive: null, to_exclusive: null, portfolio_id: null },
+      orders: [{
+        provider: 'alpaca', portfolio_id: 'pf-1', order_id: 'o-i', mode: 'live', status: 'filled', quantity: '1',
+        filled_quantity: null, fills: 1, fees: {}, last_reported_at: '2026-12-20T09:00:00Z',
+        protection: { kind: 'broker_held', stop_order_id: '123', required: false }, issues: ['amounts_indeterminate'],
+      }],
+      issues: { amounts_indeterminate: 1 }, fees_by_mode: {}, fees_incomplete_modes: ['live'], suppressed: 0,
+    } })));
+    render(<MemoryRouter><ProfileTradingReconciliationPanel entityId="user-7" /></MemoryRouter>);
+    expect(await screen.findByText('Indeterminate / 1')).toBeInTheDocument();
+    expect(screen.getByText(/Fee totals are incomplete for live/)).toBeInTheDocument();
+    expect(screen.getByText(/\(123\)/)).toBeInTheDocument();
+  });
+
   it('opens the Trading & DeFi tab from a ?tab=trading link', () => {
     expect(resolveProfileTab('trading')).toBe('defi');
   });

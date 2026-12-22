@@ -43,7 +43,7 @@ function ReconciliationBody({ view }: { view: TradingReconciliationView }) {
               <td className="py-1 font-mono">{order.order_id}{order.instrument ? ` · ${instrumentLabel(order.instrument)}` : ''}</td>
               <td><Badge size="sm">{order.mode}</Badge></td>
               <td>{order.status ?? '—'}</td>
-              <td>{order.filled_quantity} / {order.quantity ?? '—'}</td>
+              <td>{order.filled_quantity ?? 'Indeterminate'} / {order.quantity ?? '—'}</td>
               <td>{Object.entries(order.fees).map(([asset, v]) => `${v} ${asset}`).join(', ') || '—'}</td>
               <td>
                 {PROTECTION_TEXT[order.protection.kind] ?? order.protection.kind}
@@ -61,6 +61,11 @@ function ReconciliationBody({ view }: { view: TradingReconciliationView }) {
       )}
       {(view.orphan_fills ?? 0) > 0 && (
         <p className="text-xs text-danger">{view.orphan_fills} fill(s) name an order no report described.</p>
+      )}
+      {(view.fees_incomplete_modes ?? []).length > 0 && (
+        <p className="text-xs text-danger">
+          Fee totals are incomplete for {view.fees_incomplete_modes!.join(', ')}: an amount exceeds the supported precision.
+        </p>
       )}
       <p className="text-xs text-text-muted">
         As reported; not independently verified. Modes are never summed together.

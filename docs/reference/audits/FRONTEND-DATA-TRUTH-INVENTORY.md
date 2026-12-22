@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:dba52c313768bebbcdb844931493d572478e90f23c7e2f6227495237ba82834d"
+  "apps/aether-web/": "sha256:ea592be8bc8338b0d3d34b1d4b4eb04bdd2474ec0473336853d2b2b65f0c0971"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:7ad3328f8106299815f3a5b928f7696bea5e886082321d54cefd35522b129fd7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -102,7 +102,8 @@ platforms page read `/v1/profile/{id}/trading-activity`,
 and the trading coverage endpoint, and show the server's observations,
 consistency results (order protection, checklist gates, reduced sizing),
 reconciled orders and issues, states (`empty`, `suppressed`, `unavailable`)
-and rates as returned. The client computes no classification or attribution
+and rates as returned. An indeterminate filled quantity is shown as
+"Indeterminate" and incomplete fee totals are named, never filled in. The client computes no classification or attribution
 rate, sums no fills or fees,
 and shows platform names only when `trading_platform_labels_enabled` is on.
 Nothing is read while `trading_observability_enabled` is off.

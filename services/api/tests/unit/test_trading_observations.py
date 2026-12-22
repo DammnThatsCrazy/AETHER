@@ -973,3 +973,37 @@ def test_a_decimal_beyond_the_supported_precision_is_invalid():
                for i, q in enumerate([too_many_digits, tiny, huge, "1" * 40])]
     out = _run(svc.ingest_batch(T, reports))
     assert out["counts"] == {"invalid": 3, "accepted": 1}
+
+
+def test_a_null_size_fraction_is_treated_as_omitted():
+    from connectors.external_account_observability import trading_service as svc
+
+    gate = {"name": "g1", "outcome": "pass"}
+    review = base("review", provider_event_id="rv-null", policy_id="seven-gate", policy_version="v3",
+                  details={"decision": "approved",
+                                                                  "gates": [gate], "sizing": "full",
+                                                                  "size_fraction": None})
+    out = _run(svc.ingest_batch(T, [review, base(provider_event_id="after-null")]))
+    assert out["counts"] == {"accepted": 2}
+
+
+def test_reconciliation_marks_amounts_stored_beyond_the_bound_indeterminate():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    _run(svc.ingest_batch(T, [
+        _broker("order", "oi", "2026-12-20T09:00:00Z", {"order_id": "o-i", "status": "filled", "side": "buy",
+                                                         "quantity": "1"}),
+        _broker("fill", "fi", "2026-12-20T09:01:00Z", {"order_id": "o-i", "quantity": "1", "price": "1",
+                                                        "fee": "1"}),
+    ]))
+    # A row stored before intake bounded amounts.
+    long_amount = "1.00000000000000000000000000000000000000001"
+    for row in _IN_MEMORY_STORES["trading_observations"].values():
+        if row["kind"] == "fill":
+            row["details"] = {**row["details"], "quantity": long_amount, "fee": long_amount}
+    view = _run(reconcile_orders(T, "user-7"))
+    order = view["orders"][0]
+    assert order["filled_quantity"] is None and order["fees"] == {}
+    assert order["issues"] == ["amounts_indeterminate"]
+    assert view["fees_incomplete_modes"] == ["live"] and view["fees_by_mode"] == {}

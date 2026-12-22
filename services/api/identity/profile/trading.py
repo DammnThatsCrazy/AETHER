@@ -209,15 +209,7 @@ def _dec(value: Any) -> Optional[Any]:
         number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
-    if not number.is_finite():
-        return None
-    from connectors.external_account_observability.trading import DECIMAL_MAX_DIGITS, DECIMAL_MAX_EXPONENT
-
-    if not number.is_zero() and (len(number.as_tuple().digits) > DECIMAL_MAX_DIGITS
-                                 or number.adjusted() > DECIMAL_MAX_EXPONENT
-                                 or number.as_tuple().exponent < -DECIMAL_MAX_EXPONENT):
-        return None  # a row stored before intake bounded amounts; never rounded into a total
-    return number
+    return number if number.is_finite() else None
 
 
 async def reconcile_orders(
@@ -243,11 +235,17 @@ async def reconcile_orders(
     from decimal import Context, Decimal, Inexact
 
     from config.settings import settings
-    from connectors.external_account_observability.trading import instant_sort_key, observed_instant
+    from connectors.external_account_observability.trading import (
+        instant_sort_key,
+        observed_instant,
+        within_amount_bounds,
+    )
     from connectors.external_account_observability.trading_service import repo
 
     # Intake bounds amounts to 40 digits within 1E-40..1E+40, so a total over
-    # the scanned rows needs fewer than 100 digits; Inexact traps if not.
+    # the scanned rows needs fewer than 100 digits; Inexact traps if not. A row
+    # stored before the bound makes its order's amounts indeterminate rather
+    # than rounded or dropped to zero.
     exact = Context(prec=100, traps=[Inexact])
     epoch = datetime.min.replace(tzinfo=timezone.utc)
 
@@ -304,6 +302,7 @@ async def reconcile_orders(
     fees_by_mode: dict[str, dict[str, Any]] = {}
     matched: set[str] = set()
     fee_counted: set[str] = set()
+    fees_incomplete: set[str] = set()
     for (k, mode), order in orders.items():
         details = order.get("details") or {}
         named = fills.get(k, [])
@@ -312,19 +311,31 @@ async def reconcile_orders(
         # cross-mode reference: reported as an issue, never counted here.
         elsewhere = [f for f in named if f["mode"] != mode and (k, f["mode"]) not in orders]
         matched.update(f["observation_id"] for f in own + elsewhere)
-        filled = Decimal(0)
-        for f in own:
-            filled = exact.add(filled, _dec((f.get("details") or {}).get("quantity")) or Decimal(0))
         quantity = _dec(details.get("quantity"))
+        indeterminate = quantity is not None and not within_amount_bounds(quantity)
+        filled: Optional[Decimal] = Decimal(0)
+        for f in own:
+            q = _dec((f.get("details") or {}).get("quantity"))
+            if q is not None and not within_amount_bounds(q):
+                indeterminate = True
+            elif q is not None and filled is not None:
+                filled = exact.add(filled, q)
+        if indeterminate:
+            filled = None
         status = details.get("status")
         stop = details.get("stop") or {}
         found_issues: list[str] = []
-        if quantity is not None and filled > quantity:
+        if indeterminate:
+            found_issues.append("amounts_indeterminate")
+        if quantity is None or filled is None:
+            pass  # nothing to compare, or an amount beyond the bound
+        elif filled > quantity:
             found_issues.append("overfilled")
-        if quantity is not None and status == "filled" and filled < quantity:
-            found_issues.append("status_says_filled_but_fills_short")
-        if quantity is not None and quantity > 0 and status in _OPEN_STATUSES and filled >= quantity:
-            found_issues.append("fills_complete_but_status_open")
+        if quantity is not None and filled is not None:
+            if status == "filled" and filled < quantity:
+                found_issues.append("status_says_filled_but_fills_short")
+            if quantity > 0 and status in _OPEN_STATUSES and filled >= quantity:
+                found_issues.append("fills_complete_but_status_open")
         if elsewhere:
             found_issues.append("fills_in_another_mode")
         if details.get("protection_required") is True and stop.get("kind") != "broker_held" \
@@ -337,6 +348,11 @@ async def reconcile_orders(
             if fee is None:
                 continue
             asset = str(fd.get("fee_asset") or f.get("quote_asset") or "unknown")
+            if not within_amount_bounds(fee):
+                if "amounts_indeterminate" not in found_issues:
+                    found_issues.append("amounts_indeterminate")
+                fees_incomplete.add(f["mode"])
+                continue
             if f["mode"] == mode:
                 fees[asset] = exact.add(fees.get(asset, Decimal(0)), fee)
             if f["observation_id"] in fee_counted:
@@ -350,7 +366,7 @@ async def reconcile_orders(
             "provider": k[0], "portfolio_id": k[1], "order_id": k[2], "mode": mode,
             "instrument": order.get("instrument"), "side": details.get("side"), "status": status,
             "quantity": str(quantity) if quantity is not None else None,
-            "filled_quantity": str(filled), "fills": len(own),
+            "filled_quantity": str(filled) if filled is not None else None, "fills": len(own),
             "fees": {asset: str(v) for asset, v in sorted(fees.items())},
             "protection": {"kind": stop.get("kind") or "none",
                            "stop_order_id": str(stop["stop_order_id"]) if stop.get("stop_order_id") is not None
@@ -379,6 +395,7 @@ async def reconcile_orders(
         "orphan_fills": orphan_fills,
         "fills_without_order_id_by_mode": onchain,
         "fees_by_mode": {m: {a: str(v) for a, v in sorted(f.items())} for m, f in sorted(fees_by_mode.items())},
+        "fees_incomplete_modes": sorted(fees_incomplete),
         "suppressed": suppressed,
         "truncated": truncated,
         "limits": {"scanned_per_role": RECONCILE_SCAN_LIMIT, "orders": RECONCILE_ORDER_LIMIT},

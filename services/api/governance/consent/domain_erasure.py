@@ -77,15 +77,19 @@ def _contains(value: Any, refs: frozenset[str]) -> bool:
     return value is not None and str(value) in refs
 
 
-# Characters that continue an identifier: a ref must not touch one on either side.
+# Characters that continue an identifier: a ref must not touch one before it.
+# After it, separator punctuation (``.:@/-``) ends the mention unless more of
+# an identifier follows, so "user-7." and "user-7:" name the subject while
+# "user-77", "user-7.5" and "user-7:x" do not.
 _ID_CHAR = r"[A-Za-z0-9_.:@/-]"
+_ID_TAIL = r"[.:@/-]*[A-Za-z0-9_]"
 
 
 def _mention_pattern(refs: frozenset[str]) -> Optional[re.Pattern[str]]:
     if not refs:
         return None
     alternatives = "|".join(re.escape(r) for r in sorted(refs, key=len, reverse=True))
-    return re.compile(rf"(?<!{_ID_CHAR})(?:{alternatives})(?!{_ID_CHAR})")
+    return re.compile(rf"(?<!{_ID_CHAR})(?:{alternatives})(?!{_ID_TAIL})")
 
 
 def _mentions(value: Any, pattern: re.Pattern[str]) -> bool:

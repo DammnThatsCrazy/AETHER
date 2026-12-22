@@ -120,3 +120,19 @@ async def test_a_new_noesis_conversation_records_who_started_it() -> None:
                                model_dump=lambda **_: {"answer": "hello"})
     cid = await store.record_turn(request, response, T, principal_id="user-7")
     assert (await BaseRepository("noesis_conversations").find_by_id(cid))["principal_id"] == "user-7"
+
+
+@pytest.mark.asyncio
+async def test_a_mention_followed_by_punctuation_is_the_subject() -> None:
+    for cid, text in [("c-dot", "Show user-7."), ("c-colon", "user-7: what happened?"),
+                      ("c-comma", "user-7, then ent-7!")]:
+        await _put("noesis_conversations", cid, {"conversation_id": cid, "principal_id": "op-1",
+                                                 "messages": _turn(text)})
+    for cid, text in [("c-longer", "user-7.5 and user-7:x"), ("c-prefixed", "tenant:user-7 or a/ent-7")]:
+        await _put("noesis_conversations", cid, {"conversation_id": cid, "principal_id": "op-1",
+                                                 "messages": _turn(text)})
+
+    await planes.erase_subject_app_state_plane(SUBJECT)
+
+    mine = {"c-dot", "c-colon", "c-comma", "c-longer", "c-prefixed"}
+    assert await _ids("noesis_conversations") & mine == {"c-longer", "c-prefixed"}
