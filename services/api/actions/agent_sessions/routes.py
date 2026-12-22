@@ -25,10 +25,10 @@ from actions.agent_sessions.store import (
     MAX_LISTED, AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother,
 )
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from shared.auth.auth import signed_in_person
 
 router = APIRouter(prefix="/v1/agent-sessions", tags=["Agent Sessions"])
 
-_PERSON_CREDENTIALS = ("human_session", "legacy")
 _STORED_FIELDS = ("digest", "imported_at", "replaced_at", "expires_at", "arrivals", "summary", "record")
 
 SessionRef = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -42,10 +42,10 @@ def _person(request: Request, permission: str) -> tuple[str, str]:
     """The tenant and the signed-in person making this request."""
     tenant_id = active_tenant_id(request)
     require_permission(request, permission)
-    tenant = request.state.tenant
-    if not tenant.user_id or tenant.credential_class not in _PERSON_CREDENTIALS:
+    person_id = signed_in_person(request.state.tenant)
+    if person_id is None:
         raise _refuse(403, "person_required")
-    return tenant_id, tenant.user_id
+    return tenant_id, person_id
 
 
 async def _read_body(request: Request) -> bytes:

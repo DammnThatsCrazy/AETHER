@@ -52,7 +52,14 @@ Objectives created before claims existed are still found by scan.
   repository reports a **newly created** run (`record_dispatch` idempotency);
   duplicate dispatch with the same idempotency key never enqueues twice.
   Paused/cancelled/blocked/awaiting-review/failed/completed objectives cannot
-  dispatch; the kill switch blocks all dispatch.
+  dispatch; the kill switch blocks all dispatch. Any admin credential can
+  engage it. Only a signed-in admin can release it, so a stopped agent cannot
+  start itself again. Kyber's `activate_kill_switch` command stops one tenant, or
+  every tenant when none is named. A Kyber operator with
+  `kyber.command.kill_switch` releases either one with `POST
+  /v1/kyber/ops/containment/deactivate`: control `agent_runtime`, scope `global`
+  (or `tenant` with its id as the target). A tenant cannot lift a fleet-wide
+  stop, and sees that it is in place but not who engaged it or why.
 - **Hosted fail-closed:** a missing/unreachable broker raises
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).
@@ -73,6 +80,11 @@ Objectives created before claims existed are still found by scan.
 
 - Commit runs **only after an explicit operator approval** of a review batch;
   there is no path from staged → committed that skips approval.
+- Approving, re-approving, rolling back and closing a repair need a signed-in
+  person as well as `agent:approve`. An API key (an admin key too), a service
+  credential, a service token or a connected agent is refused, so an agent
+  cannot approve its own work. The person may be the one who submitted the
+  objective. Rejecting and quarantining need only the permission.
 - Each approved mutation is validated (`GraphWriteValidator`, mutation-class
   checks, staged-action-specific edge idempotency keys) and — when CIS is
   enabled — evaluated by the CIS mutation gateway; quarantine-band mutations

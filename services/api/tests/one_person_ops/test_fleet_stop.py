@@ -1,0 +1,163 @@
+"""Kyber's fleet-wide stop halts the agent for every tenant, and only that stop does."""
+
+from __future__ import annotations
+
+import pytest
+
+from actions.agent.routes import (
+    KillSwitchAction,
+    ObjectiveSubmission,
+    _runtime_repo,
+    agent_status,
+    controller_health,
+    submit_objective,
+    toggle_kill_switch,
+)
+from governance.kyber.ops import dispatch, verification
+from governance.kyber.ops.containment import containment_service
+from governance.kyber.ops.contracts import CommandRequest
+from governance.kyber.ops.registry import COMMAND_REGISTRY
+from shared.common.common import BadRequestError, ConflictError
+
+from .conftest import FakeRequest, tenant_id
+
+pytestmark = pytest.mark.asyncio
+
+SPEC = COMMAND_REGISTRY["activate_kill_switch"]
+FLEET = {"scope": "global", "target": None, "control": "agent_runtime"}
+
+
+@pytest.fixture(autouse=True)
+async def released_afterwards():
+    """The fleet stop is process-wide, so it must never outlive a test here."""
+    yield
+    await containment_service.deactivate(**FLEET, actor_id="operator-1", reason="test over")
+    await _runtime_repo.set_kill_switch("*", False, "operator-1", "test over", "")
+    dispatch.reset_handler_instances()
+
+
+def _command(*tenants: str, **metadata) -> CommandRequest:
+    return CommandRequest(
+        command_type="activate_kill_switch", requested_by="operator-1",
+        reason="agent loop at Acme", action_class=5, idempotency_key=tenant_id(),
+        tenant_ids=list(tenants), metadata=metadata,
+    )
+
+
+async def _stopped(tenant: str) -> bool:
+    return (await _runtime_repo.get_kill_switch(tenant))["enabled"]
+
+
+async def _release(**switch):
+    return await containment_service.deactivate(
+        **{**FLEET, **switch}, actor_id="operator-2", reason="recovered")
+
+
+async def test_the_fleet_command_stops_every_tenant():
+    execution = await dispatch.execute(_command(), SPEC)
+    assert execution.error is None
+    for tenant in (tenant_id(), tenant_id()):
+        with pytest.raises(ConflictError):
+            await submit_objective(ObjectiveSubmission(goal="Blocked"), FakeRequest(tenant))
+
+
+async def test_the_fleet_command_is_confirmed_by_what_a_tenant_reads():
+    command = _command()
+    execution = await dispatch.execute(command, SPEC)
+    context = verification.VerificationContext(command=command, spec=SPEC, execution=execution)
+    for check in (verification.kill_switch_engaged, verification.containment_switch_active):
+        result = await check(context)
+        assert result.outcome == verification.PASSED, result
+
+
+async def test_releasing_the_fleet_switch_starts_every_tenant_again():
+    await dispatch.execute(_command(), SPEC)
+    assert await _release() is not None
+    assert await _stopped(tenant_id()) is False
+
+
+async def test_the_switch_on_the_containment_page_stops_the_fleet_too():
+    await containment_service.activate(**FLEET, actor_id="operator-1", reason="incident")
+    assert await _stopped(tenant_id()) is True
+
+
+async def test_a_tenants_own_stop_outlives_the_fleet_release():
+    tenant = tenant_id()
+    await toggle_kill_switch(KillSwitchAction(action="engage", reason="ours"), FakeRequest(tenant))
+    await dispatch.execute(_command(), SPEC)
+    await _release()
+    state = await _runtime_repo.get_kill_switch(tenant)
+    assert state["enabled"] is True and state["reason"] == "ours"
+
+
+async def test_a_tenant_cannot_release_the_fleet_stop_and_is_told_so():
+    await dispatch.execute(_command(), SPEC)
+    tenant = tenant_id()
+    result = await toggle_kill_switch(KillSwitchAction(action="release"), FakeRequest(tenant))
+    assert result["data"]["kill_switch"] is True
+    assert result["data"]["state"]["scope"] == "fleet"
+    assert await _stopped(tenant) is True
+
+
+async def test_a_tenant_sees_the_fleet_stop_but_not_who_or_why():
+    await dispatch.execute(_command(), SPEC)
+    request = FakeRequest(tenant_id())
+    for response in (await controller_health(request), await agent_status(request)):
+        assert "operator-1" not in str(response) and "Acme" not in str(response)
+    state = (await controller_health(request))["data"]["kill_switch"]
+    assert state["enabled"] is True and state["scope"] == "fleet" and "every tenant" in state["reason"]
+
+
+async def test_stopping_one_tenant_leaves_the_others_running():
+    stopped, running = tenant_id(), tenant_id()
+    command = _command(stopped)
+    execution = await dispatch.execute(command, SPEC)
+    assert await _stopped(stopped) is True
+    assert await _stopped(running) is False
+    assert not await containment_service.active_switches(scope="global", control="agent_runtime")
+    result = await verification.containment_switch_active(
+        verification.VerificationContext(command=command, spec=SPEC, execution=execution))
+    assert result.outcome == verification.PASSED
+    assert await _release(scope="tenant", target=stopped) is not None
+    assert await _stopped(stopped) is False
+
+
+async def test_a_stop_naming_several_tenants_is_refused_rather_than_partly_done():
+    first, second = tenant_id(), tenant_id()
+    execution = await dispatch.execute(_command(first, second), SPEC)
+    assert "one tenant" in (execution.error or "")
+    assert await _stopped(first) is False
+
+
+async def test_metadata_cannot_rename_the_switch_away_from_the_stop():
+    await dispatch.execute(_command(containment_control="something_else"), SPEC)
+    assert await _release() is not None
+    assert await _stopped(tenant_id()) is False
+
+
+async def test_a_fleet_switch_that_names_a_target_is_refused():
+    with pytest.raises(BadRequestError):
+        await containment_service.activate(
+            **{**FLEET, "target": "tenant-x"}, actor_id="operator-1", reason="incident")
+
+
+async def test_pausing_something_else_does_not_stop_the_agent():
+    switch = {"scope": "global", "target": None, "control": "automation"}
+    await containment_service.activate(**switch, actor_id="operator-1", reason="incident")
+    assert await _stopped(tenant_id()) is False
+    await containment_service.deactivate(**switch, actor_id="operator-1")
+
+
+async def test_a_failed_release_leaves_the_switch_up_to_try_again(monkeypatch):
+    await dispatch.execute(_command(), SPEC)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("store down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(_runtime_repo), "set_kill_switch", broken)
+        with pytest.raises(RuntimeError):
+            await _release()
+    assert await containment_service.is_paused("agent_runtime", scope="global")
+    assert await _release() is not None
+    assert await _stopped(tenant_id()) is False

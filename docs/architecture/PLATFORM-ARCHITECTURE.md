@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:e863b0a4ded0a7253df84c60423a273a1590f717252edd933cd9ffd5de926f7f"
-  "scripts/generate_feature_surface_manifest.py": "sha256:2127a9fa15ed398bfe8cffeca3c16c1f452ee93134c6dd8d3f19971a42d70f11"
+  "packages/shared/": "sha256:39539800111dfe3de14b3eeaa35c2f6d98bdac5d594bcc2352b10a0afcd53971"
+  "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
   "services/api/actions/agent/agent360_provider.py": "sha256:f3e61f327b34febe8f5ce6ce62fd8d8a5dfc4441ca44a1f4ffad22bc40d572bc"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -1610,6 +1610,8 @@ redirect landing (it completes the tenant's own venue link and renders no tenant
 data) are exempt, and so is `/derivatives/propagation`: its runs live in the
 saved propagation run store, not the tenant graph, and no tenant-mirror reader
 exists for that store (the same class as `/compare`).
+`/imports/agent-sessions` is exempt because the API returns imported sessions only
+to the signed-in person who imported them.
 
 Twelve surfaces read relational stores or one entity's neighbourhood rather than a
 tenant-wide vertex scan: `/relationships`, `/syndicates`, `/journeys`, `/episodes`,

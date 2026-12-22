@@ -40,8 +40,10 @@ import inspect
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from actions.agent.runtime_repository import FLEET_TENANT
 from shared.logger.logger import get_logger
 
+from .containment import AGENT_CONTROL
 from .contracts import CommandExecution, CommandRequest, CommandSpec, now_iso
 
 logger = get_logger("aether.kyber.ops.dispatch")
@@ -258,7 +260,7 @@ _CONTAINMENT_CONTROLS: dict[str, str] = {
     "environment": "deployments",
     # A kill switch stops the agent runtime; it is not safe mode, which is a
     # broader and separately-named set of controls in containment.py.
-    "global": "agent_runtime",
+    "global": AGENT_CONTROL,
 }
 
 
@@ -274,6 +276,11 @@ def containment_target(
     scope = spec.containment_scope
     if scope is None:
         return None
+    if spec.command_type == "activate_kill_switch":
+        # The switch must say what was stopped. Recording one tenant's stop as
+        # global would report the whole fleet as down, and take it down.
+        tenant = _tenant(command)
+        return ("tenant" if tenant else "global"), tenant or None, AGENT_CONTROL
 
     control = str(command.metadata.get("containment_control") or "").strip()
     if not control:
@@ -304,12 +311,6 @@ _JOB_TYPES: dict[str, str] = {
     "rollback_model": "model.rollback",
     "rollback_release": "release.rollback",
 }
-
-#: Sentinel tenant for a fleet-wide kill switch. ``set_kill_switch`` keys its
-#: control record by tenant; a global switch has no tenant, and inventing a real
-#: one would engage the switch for a customer who was never named.
-FLEET_TENANT = "*"
-
 
 @dataclass
 class HandlerCall:
@@ -415,6 +416,11 @@ def build_call(command: CommandRequest, spec: CommandSpec) -> HandlerCall:
         )
 
     if command_type == "activate_kill_switch":
+        if len(command.tenant_ids) > 1:
+            raise CommandDispatchError(
+                "activate_kill_switch stops one tenant, or every tenant when none "
+                "is named; naming several would stop only the first"
+            )
         return HandlerCall(
             handler=spec.handler,
             args=(

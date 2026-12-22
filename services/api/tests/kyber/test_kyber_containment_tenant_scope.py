@@ -200,6 +200,7 @@ def _post(
     scope: str,
     target: Optional[str],
     tenant_header: str = TENANT_A,
+    control: str = CONTROL,
 ):
     headers = {
         "Origin": "http://localhost:3000",
@@ -213,7 +214,7 @@ def _post(
         json={
             "scope": scope,
             "target": target,
-            "control": CONTROL,
+            "control": control,
             "reason": _REASON,
         },
         headers=headers,
@@ -310,5 +311,19 @@ async def test_tenant_scope_dependency_is_required() -> None:
     )
     # No tenant header -> no requested tenant -> the evaluator denies
     # ``scope_missing``.
+    assert resp.status_code == 403, resp.text
+    assert _denial_reason(resp) == "scope_missing"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [ACTIVATE, DEACTIVATE])
+async def test_one_tenants_agent_stop_needs_kill_switch(path: str) -> None:
+    """The agent stop is gated by ``kill_switch`` at every reach.
+
+    A switch on ``agent_runtime`` really stops the agent, so a pause holder must
+    not be able to release a stop that took the class-5 capability to engage.
+    """
+    await _seed_operator(capabilities=_PAUSE_HOLDER)
+    resp = _post(_client(), path, scope="tenant", target=TENANT_A, control="agent_runtime")
     assert resp.status_code == 403, resp.text
     assert _denial_reason(resp) == "scope_missing"

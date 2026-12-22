@@ -226,18 +226,33 @@ const taskSchema = z.object({
   error: z.string().optional().nullable(),
 }).passthrough();
 
-/** /v1/agent/health — additive runtime keys; every field optional + passthrough so the
- *  backend can grow the payload without breaking Kyber. */
+/** /v1/agent/health — every field optional + passthrough so the backend can grow the
+ *  payload without breaking Kyber. The server nests the stop and the counts; the
+ *  transform gives the page the flat values it shows. */
 const agentOpsHealthSchema = z.object({
   status: z.string().optional(),
-  kill_switch: z.boolean().optional(),
+  kill_switch: z.union([z.boolean(), z.object({ enabled: z.boolean() }).passthrough()]).optional(),
+  runs: z.object({
+    running: z.number().optional(),
+    failed: z.number().optional(),
+    stuck: z.number().optional(),
+  }).passthrough().optional(),
+  workers: z.object({ count: z.number().optional(), stale: z.number().optional() }).passthrough().optional(),
   queue_depth: z.number().optional(),
   worker_count: z.number().optional(),
   stale_workers: z.number().optional(),
   active_runs: z.number().optional(),
   failed_runs: z.number().optional(),
   stuck_runs: z.number().optional(),
-}).passthrough();
+}).passthrough().transform(health => ({
+  ...health,
+  kill_switch: typeof health.kill_switch === 'object' ? health.kill_switch.enabled : health.kill_switch,
+  worker_count: health.worker_count ?? health.workers?.count,
+  stale_workers: health.stale_workers ?? health.workers?.stale,
+  active_runs: health.active_runs ?? health.runs?.running,
+  failed_runs: health.failed_runs ?? health.runs?.failed,
+  stuck_runs: health.stuck_runs ?? health.runs?.stuck,
+}));
 
 /** /v1/agent/runs — durable worker run records (snake_case per agent routes). */
 const agentRunSchema = z.object({
