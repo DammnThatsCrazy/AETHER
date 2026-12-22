@@ -38,6 +38,7 @@ services:
   agent_communication: {class: experimental, stage: intake, reason: "WO-15 observation-only agent-to-agent communication capture, crosswalk resolution and audited payload access (FEATURE_AGENT_COMMUNICATIONS)"}
   agent_correlation: {class: experimental, stage: intake, reason: "observation-only cross-role agent correlation routes, MCP tools, and evidence-graded graph links"}
   agent_attribution: {class: experimental, stage: intelligence, reason: "read-only person-centred agent timeline: proven links, candidates and gaps across agents (WO-13)"}
+  agent_sessions: {class: experimental, stage: intake, reason: "content-free records of agent sessions, imported by the person who ran them and deleted after 90 days (AGENT_SESSION_IMPORT_ENABLED)"}
   origin: {class: experimental, stage: intelligence, reason: "observation-only origin attribution: origin records, per-call receipts, graded origin chains and coverage (Workstream B)"}
   agent_comm_observability: {class: experimental, stage: intake, reason: "observation-only agent communication routes"}
   agent_marketplace: {class: experimental, stage: intake, reason: "provider-neutral, observation-only agent marketplace catalog and run lineage"}

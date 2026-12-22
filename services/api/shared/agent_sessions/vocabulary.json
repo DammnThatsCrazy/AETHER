@@ -7,6 +7,13 @@
     "considered": 10,
     "retention_days": 90
   },
+  "patterns": {
+    "mcp_tool": "mcp__[A-Za-z0-9_-]{1,60}__[A-Za-z0-9_-]{1,60}",
+    "model": "[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]{0,99}",
+    "reference": "[0-9a-f]{32}",
+    "repository": "[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}",
+    "tool": "[A-Za-z][A-Za-z0-9_.:-]{0,127}"
+  },
   "agent_products": ["claude_code"],
   "environments": ["cloud", "local"],
   "event_kinds": [

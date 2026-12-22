@@ -34,10 +34,8 @@ VOCABULARY = json.loads(
 PROGRAMS = frozenset(VOCABULARY["programs"])
 COMMAND = "python3 scripts/agent_sessions/recorder.py"
 
-_REFERENCE = re.compile(r"[0-9a-f]{32}")
-_TOOL = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}")
-_MCP_TOOL = re.compile(r"mcp__[A-Za-z0-9_-]{1,60}__[A-Za-z0-9_-]{1,60}")
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}")
+_REFERENCE, _TOOL, _MCP_TOOL, _MODEL, _REPOSITORY_NAME = (
+    re.compile(VOCABULARY["patterns"][name]) for name in ("reference", "tool", "mcp_tool", "model", "repository"))
 _VERSION = re.compile(r"claude-code_(\d+)-(\d+)-(\d+)")
 _REPOSITORY = re.compile(r"(?:https?://|ssh://|git@)[^/:]+(?::\d+)?[/:](?:.*/)?([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?")
 
@@ -327,7 +325,7 @@ class _Log:
 def repository_name(url: str) -> Optional[str]:
     """``owner/name`` from a remote address, or None for a local path."""
     match = _REPOSITORY.fullmatch(url.strip())
-    return match[1] if match else None
+    return match[1] if match and _REPOSITORY_NAME.fullmatch(match[1]) else None
 
 
 def _repository(cwd: Any) -> Optional[str]:
