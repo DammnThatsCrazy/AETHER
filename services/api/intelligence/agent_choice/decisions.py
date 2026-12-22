@@ -8,12 +8,15 @@ for another.
   list every tool the agent could see.
 * A tool the agent only says it considered is ``claimed``, never available.
 * A different tool after a failure is the next attempt. Only the agent's own
-  report makes it a replacement, and then it is a claim.
-* A stated reason is ``contradicted`` only when nothing in that agent's run
-  before the report could be what it meant.
+  report makes it a replacement, and then it is a claim. A report does not say
+  what the agent switched to, so ``replaced_by`` is given only when the next call
+  is one of the tools that the report names.
+* A stated reason is ``contradicted`` only when nothing recorded before the
+  report, by any agent of the session, could be what it meant.
 
 ``tracked_decision`` maps the behavior engine's decision envelope into the same
-shape and recomputes nothing the envelope decided.
+shape and recomputes nothing the envelope decided. A run belongs to the option that
+it names, and never to another.
 
 ``evidence`` lists event numbers of a session, or event ids of a tracked agent.
 """
@@ -22,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from intelligence.agent_behavior.contracts import ABSENT_BASES, OBSERVED
-from intelligence.agent_choice.runs import MAIN, UNKNOWN
+from intelligence.agent_choice.runs import MAIN, UNKNOWN, unclear
 
 FACTS = ("available", "permitted", "recommended", "selected", "attempted", "replaced", "fulfilled")
 FINGERPRINT_VERSION = 1
@@ -30,6 +33,13 @@ FINGERPRINT_VERSION = 1
 _EXPECTED = len(FACTS) + 2
 #: Reasons a session file can check, as the state of a call.
 _CHECKABLE = ("failed", "not_permitted")
+#: Gaps in which any step may have been lost.
+_LOST_STEPS = frozenset({"recorder_error", "events_not_exported", "permission_without_call", "gaps_at_that_time_not_kept"})
+#: Where the main agent's work on a request breaks off. A helper's ends when the helper does.
+_BREAKS = ("turn_finished", "session_ended", "request_received")
+#: Why the agent above a tracked agent is not named, when there may be none.
+_NOBODY_ABOVE = frozenset({"no delegation or spawn into this agent observed", "no lineage observed above this agent",
+                           "action fact carries no agent reference"})
 #: Gaps with no place in the run that still limit what any decision shows.
 _ALWAYS_RELEVANT = frozenset({"built_in_tools_not_recorded", "acceptance_not_recorded", "reopening_not_recorded",
                               "recorder_error", "gaps_at_that_time_not_kept"})
@@ -44,9 +54,14 @@ def _name(attempt: dict[str, Any]) -> str:
     return attempt["tool"] + (f": {programs}" if programs else "")
 
 
+def _nameless(call: dict[str, Any]) -> bool:
+    """A private tool is recorded only as ``other``."""
+    return call["tool"] == "other" or call["tool"].startswith("mcp__") and call["tool"].endswith("__other")
+
+
 def _same(one: dict[str, Any], other: dict[str, Any]) -> bool:
-    """Whether two calls used the same option. A command whose program was not read matches nothing."""
-    return _name(one) == _name(other) and (one["tool"] != "Bash" or bool(one["programs"]))
+    """Whether two calls used the same option. One that was not read, or recorded without its name, matches nothing."""
+    return _name(one) == _name(other) and not any(unclear(call) or _nameless(call) for call in (one, other))
 
 
 def _uses(attempt: dict[str, Any]) -> set[str]:
@@ -65,6 +80,10 @@ def _open_at(attempt: dict[str, Any], seq: int) -> bool:
     return attempt["end_seq"] is None or attempt["end_seq"] > seq
 
 
+def _steps_lost(run: dict[str, Any]) -> bool:
+    return any(gap["kind"] in _LOST_STEPS for gap in run["gaps"])
+
+
 def _verdict(run: dict[str, Any], lane: str, report: dict[str, Any]) -> tuple[str, list[int]]:
     """Whether the record bears out a stated reason, and the events that say so."""
     reason, seq = report["reason"], report["seq"]
@@ -78,11 +97,13 @@ def _verdict(run: dict[str, Any], lane: str, report: dict[str, Any]) -> tuple[st
                     and m["call_ref"] and m["call_ref"] == last["call_ref"] and m["label"].endswith(" failed")]
     if reason == "failed" and failed_tests:
         return "supported", [last["start_seq"], *failed_tests, seq]
-    # Another call may be what the agent meant: one that did not simply finish, or whose end is not recorded.
-    if any(_open_at(call, seq) or call["state"] != "finished" for call in calls):
-        return "unproven", [seq]
-    if reason == "failed" and any(m["kind"] == "test_result" and m["seq"] < seq and m["lane"] in (lane, UNKNOWN)
-                                  and not m["label"].endswith(" passed") for m in run["marks"]):
+    # Something else may be what the agent meant, also in a helper's work: a step that did not simply finish,
+    # a call that had not ended, or one that was not recorded.
+    others = [a for a in run["attempts"] if a["lane"] != lane and a["start_seq"] < seq]
+    before = [m for m in run["marks"] if m["seq"] < seq]
+    if (_steps_lost(run) or any(_open_at(call, seq) for call in [*calls, *others])
+            or any(m["state"] in _CHECKABLE or m["kind"].startswith("permission_") for m in before)
+            or reason == "failed" and any(m["kind"] == "test_result" and not m["label"].endswith(" passed") for m in before)):
         return "unproven", [seq]
     return "contradicted", [last["start_seq"], last["end_seq"], seq]
 
@@ -99,22 +120,29 @@ def _asked_by(run: dict[str, Any], lane: str) -> list[dict[str, Any]]:
     return chain
 
 
-def _ended_before(one: dict[str, Any], other: dict[str, Any]) -> bool:
-    """Calls that ran at the same time are not tries of one another."""
-    return one["end_seq"] is not None and one["end_seq"] < other["start_seq"]
+def _breaks(run: dict[str, Any], lane: str) -> list[int]:
+    kinds = _BREAKS if lane == MAIN else ("subagent_finished",)
+    return [m["seq"] for m in run["marks"] if m["lane"] == lane and m["kind"] in kinds]
 
 
-def _path(calls: list[dict[str, Any]], first: Optional[dict[str, Any]], following: Optional[dict[str, Any]]) -> list[dict]:
+def _led_to(one: dict[str, Any], other: dict[str, Any], breaks: list[int]) -> bool:
+    """Calls that ran at the same time, or for different requests, are not tries of one another."""
+    return (one["end_seq"] is not None and one["end_seq"] < other["start_seq"]
+            and not any(one["start_seq"] < seq < other["start_seq"] for seq in breaks))
+
+
+def _path(calls: list[dict[str, Any]], first: Optional[dict[str, Any]], following: Optional[dict[str, Any]],
+          breaks: list[int]) -> list[dict]:
     """What the agent tried, in order: the option before, every try of the first option, and what came next."""
     tried: list[dict[str, Any]] = []
     if first is not None:
         index = calls.index(first)
         begin = index
-        while begin and _same(calls[begin - 1], first) and _ended_before(calls[begin - 1], calls[begin]):
+        while begin and _same(calls[begin - 1], first) and _led_to(calls[begin - 1], calls[begin], breaks):
             begin -= 1
         # The option before matters only when the agent then went back to it.
         if (begin and following is not None and _same(calls[begin - 1], following)
-                and _ended_before(calls[begin - 1], calls[begin])):
+                and _led_to(calls[begin - 1], calls[begin], breaks)):
             begin -= 1
         tried = calls[begin:index + 1]
     if following is not None:
@@ -142,7 +170,9 @@ def fingerprint(decision: dict[str, Any]) -> dict[str, int]:
     }
 
 
-def _replaced(first: Optional[dict], following: Optional[dict], report: Optional[dict]) -> dict[str, Any]:
+def _replaced(first: Optional[dict], following: Optional[dict], report: Optional[dict],
+              same_work: list[dict[str, Any]]) -> dict[str, Any]:
+    """``same_work``: this agent's calls before the report, since its work last broke off."""
     if following is None:
         return _fact("not_recorded")
     if first is None:       # it says that it switched, but not from what
@@ -154,26 +184,36 @@ def _replaced(first: Optional[dict], following: Optional[dict], report: Optional
     if _same(first, following):
         return _fact("unknown", [], [*seqs, report["seq"]])
     # A report that names only other tools does not say that this one was replaced.
-    named = not report["considered"] or bool(_uses(first) & set(report["considered"]))
+    # Nor does one made after it had already used two of the tools it names: it may have switched to this one.
+    # That doubt is gone when this one had just failed and the next call is another that it names.
+    others = set(report["considered"]) - _uses(first)
+    clear = first["state"] in _CHECKABLE and bool(_uses(following) & others)
+    named = (not report["considered"] or bool(_uses(first) & set(report["considered"]))) and not (
+        others and not clear and any(call is not first and (unclear(call) or _uses(call) & others) for call in same_work))
     return _fact("claimed", [_name(first)] if named else [], [*seqs, report["seq"]])
 
 
-def _options(tried: list[dict[str, Any]], earlier: list[dict[str, Any]], replaced: dict[str, Any],
-             report: Optional[dict[str, Any]]) -> list[dict]:
+def _options(tried: list[dict[str, Any]], calls: list[dict[str, Any]], replaced: dict[str, Any],
+             report: Optional[dict[str, Any]], *, all_known: bool) -> list[dict]:
+    """What the agent used, then what it says it considered. ``all_known``: no step of this agent can be missing."""
     options: dict[str, dict[str, Any]] = {}
     for call in tried:
         name = _name(call)
         seen = options.setdefault(name, {"name": name, "known": "observed", "result": "", "evidence": []})
         seen["result"] = call["state"]                      # the latest try
         seen["evidence"] = [*seen["evidence"], call["start_seq"]]
-    for name in replaced["options"]:
-        options[name]["replaced_by"] = _name(tried[-1])
+    if report and tried and _uses(tried[-1]) & set(report["considered"]):
+        for name in replaced["options"]:
+            options[name]["replaced_by"] = _name(tried[-1])
     used = set().union(*(_uses(call) for call in tried))
     for name in report["considered"] if report else ():
         if name not in used:
-            before = [call["start_seq"] for call in earlier if name in _uses(call)][-1:]
-            options.setdefault(name, {"name": name, "known": "claimed", "evidence": [*before, report["seq"]],
-                                      "result": "tried_earlier" if before else "not_attempted"})
+            uses = [call["start_seq"] for call in calls if name in _uses(call)]
+            before, after = [seq for seq in uses if seq < report["seq"]][-1:], [seq for seq in uses if seq > report["seq"]][:1]
+            result = ("tried_earlier" if before else "tried_later" if after else
+                      "not_attempted" if all_known and not any(unclear(call) or _nameless(call) for call in calls) else "unknown")
+            options.setdefault(name, {"name": name, "known": "claimed", "evidence": sorted([*(before or after), report["seq"]]),
+                                      "result": result})
     return list(options.values())
 
 
@@ -201,8 +241,10 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         names = list(dict.fromkeys(_name(call) for call in chosen))
         return _fact(state, names, [call["start_seq"] for call in chosen]) if chosen else _fact(missing)
 
+    work_began = max([at for at in _breaks(run, lane) if at < seq], default=0)
+    same_work = [call for call in _calls_before(run, lane, report["seq"] if report else seq) if call["start_seq"] > work_began]
     ran = [call for call in tried if call["state"] in ("finished", "failed")]
-    replaced = _replaced(first, following, report) if lane != UNKNOWN else _fact("unknown")
+    replaced = _replaced(first, following, report, same_work) if lane != UNKNOWN else _fact("unknown")
     facts = {
         "available": of(tried, "partial"),
         "permitted": of(ran, "partial"),
@@ -221,6 +263,10 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         ref = following["call_ref"] if following else None
         return [m["label"] for m in run["marks"] if m["kind"] == kind and ref and m["call_ref"] == ref]
 
+    # The command that makes a report is not a use of anything.
+    theirs = [] if lane == UNKNOWN else [
+        *_calls_before(run, lane, report["seq"] if report else seq),
+        *(a for a in calls if a["start_seq"] > (report["seq"] if report else seq))]
     begin = min([seq, *(call["start_seq"] for call in tried)])
     finish = max([seq, *(call["end_seq"] or call["start_seq"] for call in tried)])
     asked_by = _asked_by(run, lane)
@@ -230,8 +276,9 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         "asked_by": asked_by,
         "facts": facts,
         "free_choice": "not_shown",         # the file does not list every tool the agent could see
-        "options": _options(tried, _calls_before(run, lane, seq), replaced, report),
-        "path": _path(calls, first, following),
+        "options": _options(tried, theirs, replaced, report,
+                            all_known=lane != UNKNOWN and not _steps_lost(run)),
+        "path": _path(calls, first, following, _breaks(run, lane)),
         "reason": reason,
         "result": {
             "state": following["state"] if following else missing,
@@ -261,41 +308,61 @@ def _tracked_chain(envelope: dict[str, Any], roles: dict[str, Any], show_people:
         chain = [{"kind": "person", "ref": person["value"], "state": "known"}]
     else:
         chain = [{"kind": "person", "ref": None, "state": "withheld"}]
+    above = (roles.get("instruction_source"), roles.get("initiating_actor"))
+    if any(claim and not _seen(claim) and claim.get("reason") not in _NOBODY_ABOVE for claim in above):
+        chain.append({"kind": "agent", "ref": None, "state": "unknown"})        # somebody, but not known who
     claims = (roles.get("initiating_actor"), roles.get("instruction_source"), envelope["decision_actor"])
     agents = list(dict.fromkeys(claim["value"] for claim in claims if _seen(claim)))
     if not _seen(envelope["decision_actor"]):
         return [*chain, {"kind": "agent", "ref": None, "state": "unknown"}]
-    return chain + [{"kind": "child_agent" if n else "agent", "ref": ref, "state": "known"} for n, ref in enumerate(agents)]
+    return chain + [{"kind": "child_agent" if n else "agent", "ref": ref, "state": "known"}
+                    for n, ref in enumerate(agents, len(chain) - 1)]
 
 
-def _tracked_options(envelope: dict[str, Any], pick: Optional[str], result: str) -> list[dict[str, Any]]:
+def _tracked_runs(envelope: dict[str, Any], picks: list[str], named: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each execution with the option it ran: the one it names, or the only one chosen. Otherwise None."""
+    execution, listed = envelope["execution"], envelope["opportunity"]["available"]
+    runs = []
+    for item, ref in zip(execution["value"] or (), execution["evidence"]) if _seen(execution) else ():
+        name = named[ref]
+        option = name["object"] if name["object"] in listed or name["object"] in picks else name["candidate"]
+        ended = item["type"].endswith(("_succeeded", "_settled", "_failed", "_aborted"))
+        runs.append({"option": option or (picks[0] if len(picks) == 1 else None), "evidence": ref,
+                     "state": str(item["status"] or "unknown") if ended else "unknown"})
+    return runs
+
+
+def _tracked_options(envelope: dict[str, Any], picks: list[str], results: dict[str, str]) -> list[dict[str, Any]]:
     blocked = envelope["opportunity"]["blocked"]
     options = []
     for item in envelope["candidates"]["candidates"]:
         name = item["candidate"]
         claims = [item[key] for key in ("considered", "rejected", "selected", "discovered_by") if item[key]]
         stopped = [*blocked.get(name, ()), *blocked.get("*", ())]
-        if name == pick:
-            outcome = result
+        if name in results:
+            outcome = results[name]
+        elif name in picks:
+            outcome = "unknown"         # chosen, and nothing says that it ran
         elif stopped:
             outcome = "not_permitted"
         elif item["rejected"]:
             outcome = "passed_over"
         else:
-            outcome = "not_chosen" if pick else "unknown"
+            outcome = "not_chosen" if picks else "unknown"
         evidence = [ref for claim in claims for ref in claim["evidence"]] + stopped
         options.append({"name": name, "known": "observed", "result": outcome, "evidence": sorted(set(evidence))})
-    if pick and pick not in [option["name"] for option in options]:
-        options.append({"name": pick, "known": "observed", "result": result,
-                        "evidence": list(envelope["selected_action"]["evidence"])})
+    for name in dict.fromkeys([*picks, *results]):
+        if name not in [option["name"] for option in options]:
+            options.append({"name": name, "known": "observed", "result": results.get(name, "unknown"),
+                            "evidence": list(envelope["selected_action" if name in picks else "execution"]["evidence"])})
     return options
 
 
-def _cleared(envelope: dict[str, Any], passed: list[dict[str, Any]]) -> list[str]:
-    """Options a recorded check allowed: by name, or all that nothing blocked when the check named no option."""
-    named = {check["applies_to"] for check in passed}
-    everything = bool(named - set(envelope["opportunity"]["available"]))
-    return [name for name in envelope["opportunity"]["permitted"] if everything or name in named]
+def _cleared(envelope: dict[str, Any], passed: list[str], named: dict[str, dict[str, Any]]) -> list[str]:
+    """Options a recorded check allowed: by name, or all that nothing blocked when a check named no option."""
+    listed = envelope["opportunity"]["available"]
+    about = [named[ref]["object"] if named[ref]["object"] in listed else named[ref]["candidate"] for ref in passed]
+    return [name for name in envelope["opportunity"]["permitted"] if None in about or name in about]
 
 
 def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, Any]:
@@ -307,17 +374,27 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
     if envelope is None:
         return {"decision_ref": detail["decision_id"], "source": "tracked_agent", "state": detail["state"],
                 "reason": detail.get("reason"), "candidates": detail.get("candidates", [])}
-    opportunity, selected, execution, outcome = (
-        envelope[key] for key in ("opportunity", "selected_action", "execution", "outcome"))
+    opportunity, selected, outcome = (envelope[key] for key in ("opportunity", "selected_action", "outcome"))
     selection = selected["value"] if _seen(selected) else None
     pick = (selection["candidate"] or selection["action"]) if selection else None
     picked = [pick] if pick else []
-    result = str(outcome["value"]) if _seen(outcome) else "unknown"
+    named = detail["named_options"]
+    order = {ref: n for n, ref in enumerate(envelope["evidence"])}
+    chosen = sorted((order[item["selected"]["evidence"][0]], item["candidate"])
+                    for item in envelope["candidates"]["candidates"] if item["selected"])
+    picks = [name for _, name in chosen if name != pick] + picked       # the last one chosen comes last
+    runs = _tracked_runs(envelope, picks, named)
+    ran = [run for run in runs if run["option"]]
+    results = {run["option"]: run["state"] for run in ran}              # the latest report of each option
+    # The outcome is of the decision. It is the chosen option's only when nothing else ran.
+    if ran and len(ran) == len(runs) and set(results) == {pick} and _seen(outcome):
+        results[pick] = str(outcome["value"])
+    result = results.get(pick, "unknown") if pick else "unknown"
 
     # The envelope's "permitted" is what nothing blocked. Without a recorded check that is not a permission.
     recorded = [item for item in envelope["constraints"] if item["basis"] == OBSERVED]
     checks = [ref for item in recorded for ref in item["evidence"]]
-    cleared = _cleared(envelope, [item for item in recorded if item["status"] == "satisfied"])
+    cleared = _cleared(envelope, [ref for item in recorded if item["status"] == "satisfied" for ref in item["evidence"]], named)
     seen = [ref for item in envelope["candidates"]["candidates"] for key in ("considered", "discovered_by")
             if item[key] for ref in item[key]["evidence"]]
     advice = [ref for factor in detail["attribution"]["factors"] if factor["factor"] == "recommendation"
@@ -327,8 +404,10 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
                            list(opportunity["available"]), seen),
         "permitted": _fact("partial", cleared, checks) if checks else _fact("unknown"),
         "recommended": _fact("claimed", picked, advice) if advice else _fact("not_recorded"),
-        "selected": _fact("observed", picked, list(selected["evidence"])) if selection else _fact("unknown"),
-        "attempted": _fact("observed", picked, list(execution["evidence"])) if _seen(execution) else _fact("unknown"),
+        "selected": _fact("observed", picks, [*selected["evidence"], *(envelope["evidence"][n] for n, _ in chosen)])
+                    if selection else _fact("unknown"),
+        "attempted": _fact("observed", list(results), [run["evidence"] for run in ran]) if ran
+                     else _fact("unknown", [], [run["evidence"] for run in runs]),
         "replaced": _fact("not_recorded"),
         # An execution that succeeded does not say that what was asked for was delivered.
         "fulfilled": _fact("unknown"),
@@ -340,12 +419,12 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         "asked_by": asked_by,
         "facts": facts,
         "free_choice": "possible" if len(cleared) > 1 and opportunity["preference_inference"] == "allowed" else "not_shown",
-        "options": _tracked_options(envelope, pick, result),
-        "path": [{"option": pick, "state": result, "seq": None, "repeat": False}] if pick and _seen(execution) else [],
+        "options": _tracked_options(envelope, picks, results),
+        "path": [{"option": name, "state": state, "seq": None, "repeat": False} for name, state in results.items()],
         "reason": None,
         "result": {"state": result, "tests": [], "pull_request": None, "held": "not_recorded"},
         "gaps": [{"kind": f"{name}_not_recorded", "count": 1, "from_seq": None, "to_seq": None}
-                 for name in envelope["missing"]],
+                 for name in [*envelope["missing"], *(["executed_option"] if len(ran) < len(runs) else [])]],
         "evidence_count": _evidence_count(facts, asked_by),
     }
     return {**decision, "fingerprint": fingerprint(decision)}

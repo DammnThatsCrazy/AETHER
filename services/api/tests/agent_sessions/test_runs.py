@@ -67,7 +67,7 @@ def test_two_helpers_at_once_each_have_their_own_lane_and_next_step():
         start(3, agent_ref=SECOND), start(4, agent_ref=HELPER)))
     assert [lane["label"] for lane in run["lanes"]] == ["Main agent", "Helper 1", "Helper 2"]
     assert run["decisions"] == [
-        {"decision_ref": f"{REF}-4", "seq": 4, "lane": HELPER, "trigger": "failed", "next_seq": 6}]
+        {"decision_ref": f"{REF}-4", "seq": 4, "lane": HELPER, "trigger": "failed", "next_seq": 6, "no_next": None}]
 
 
 def test_attempts_say_how_each_call_ended():
@@ -77,7 +77,7 @@ def test_attempts_say_how_each_call_ended():
     assert [(a["start_seq"], a["end_seq"], a["state"]) for a in run["attempts"]] == [
         (2, 3, "finished"), (4, 5, "failed"), (6, 7, "not_permitted"), (8, None, "no_result")]
     assert run["attempts"][0] == {
-        "call_ref": call(1), "lane": "main", "tool": "Bash", "programs": ["git", "pytest"],
+        "call_ref": call(1), "lane": "main", "tool": "Bash", "programs": ["git", "pytest"], "unread": False,
         "start_seq": 2, "end_seq": 3, "state": "finished", "duration_ms": 5}
 
 
@@ -86,7 +86,7 @@ def test_a_failed_call_is_a_decision_with_the_same_agents_next_call():
         {"kind": "request_received"}, start(1), end(1, "tool_failed"),
         start(2, agent_ref=HELPER), end(2, agent_ref=HELPER), start(3)))
     assert run["decisions"][0] == {"decision_ref": f"{REF}-4", "seq": 4, "lane": "main",
-                                   "trigger": "failed", "next_seq": 7}   # 5 and 6 are a helper's
+                                   "trigger": "failed", "next_seq": 7, "no_next": None}   # 5 and 6 are a helper's
 
 
 def test_a_failed_call_then_a_reported_switch_is_one_decision():
@@ -95,7 +95,7 @@ def test_a_failed_call_then_a_reported_switch_is_one_decision():
         start(1), end(1, "tool_failed"), start(2, programs=["python3"]), fork, end(2), start(3, "WebFetch")))
     # The command that made the report is not the next step.
     assert run["decisions"] == [
-        {"decision_ref": f"{REF}-3", "seq": 3, "lane": "main", "trigger": "switched", "next_seq": 7}]
+        {"decision_ref": f"{REF}-3", "seq": 3, "lane": "main", "trigger": "switched", "next_seq": 7, "no_next": None}]
     mark = run["marks"][4]
     assert (mark["kind"], mark["basis"], mark["label"]) == ("fork_reported", "claimed", "switched, slow; considered Bash, curl")
 
@@ -104,7 +104,7 @@ def test_a_reported_switch_on_its_own_is_a_decision_in_the_lane_that_reported_it
     fork = {"kind": "fork_reported", "action": "gave_up", "reason": "cost", "considered": []}
     run = read_run(row(start(1, programs=["python3"], agent_ref=HELPER), fork, end(1, agent_ref=HELPER), start(2)))
     assert run["decisions"] == [
-        {"decision_ref": f"{REF}-3", "seq": 3, "lane": HELPER, "trigger": "gave_up", "next_seq": None}]
+        {"decision_ref": f"{REF}-3", "seq": 3, "lane": HELPER, "trigger": "gave_up", "next_seq": None, "no_next": None}]
 
 
 def test_a_report_that_two_agents_could_have_made_says_so():
@@ -120,7 +120,7 @@ def test_a_refusal_is_not_permitted_and_names_no_person():
     denied = {"kind": "permission_denied", "tool": "Bash", "call_ref": call(1)}
     run = read_run(row(start(1), denied, end(1, "tool_failed"), start(2)))
     assert run["decisions"] == [
-        {"decision_ref": f"{REF}-3", "seq": 3, "lane": "main", "trigger": "not_permitted", "next_seq": 5}]
+        {"decision_ref": f"{REF}-3", "seq": 3, "lane": "main", "trigger": "not_permitted", "next_seq": 5, "no_next": None}]
     assert run["attempts"][0]["state"] == run["marks"][1]["state"] == "not_permitted"
 
 
@@ -246,3 +246,31 @@ def test_helpers_that_only_finished_share_one_lane_and_a_named_gap():
     assert [lane["label"] for lane in run["lanes"]] == ["Main agent", "Helpers with no recorded start", "Helper 1"]
     assert gaps(run, "helper_start_not_recorded") == [
         {"kind": "helper_start_not_recorded", "count": 2, "from_seq": None, "to_seq": None}]
+
+
+def test_a_run_says_why_a_decision_has_no_next_step():
+    def why(*events, **kwargs):
+        [found] = [d for d in read_run(row(*events, **kwargs))["decisions"] if d["seq"] == 3]
+        return found["next_seq"], found["no_next"]
+
+    failed, turn_over, request = [start(1), end(1, "tool_failed")], {"kind": "turn_finished"}, {"kind": "request_received"}
+    assert why(*failed) == (None, None)
+    assert why(*failed, turn_over, request, start(2, "Read")) == (None, "stopped")
+    assert why(*failed, request, start(2, "Read")) == (None, "new_request")         # interrupted: no end of turn
+    helper = [start(1, agent_ref=HELPER), end(1, "tool_failed", agent_ref=HELPER)]
+    over = {"kind": "subagent_finished", "agent_ref": HELPER, "agent_type": "Explore"}
+    assert why(*helper, over, start(2, "Read", agent_ref=HELPER)) == (None, "stopped")
+    assert why(*helper, turn_over, start(2, "Read", agent_ref=HELPER)) == (5, None)
+
+
+def test_a_call_that_fails_after_its_turn_ended_is_not_answered_by_the_next_request():
+    run = read_run(row(start(1), {"kind": "turn_finished"}, end(1, "tool_failed"), {"kind": "request_received"}, start(2)))
+    assert (run["decisions"][0]["next_seq"], run["decisions"][0]["no_next"]) == (None, "stopped")
+    run = read_run(row(start(1), {"kind": "request_received"}, end(1, "tool_failed"), start(2)))
+    assert (run["decisions"][0]["next_seq"], run["decisions"][0]["no_next"]) == (None, "new_request")
+
+
+def test_a_report_is_nobodys_when_another_agent_runs_a_command_that_was_not_read():
+    run = read_run(row(start(1, programs=[]), start(2, programs=["python3"], agent_ref=HELPER),
+                       {"kind": "fork_reported", "action": "switched", "reason": "failed", "considered": []}))
+    assert run["decisions"][0]["lane"] == "unknown"

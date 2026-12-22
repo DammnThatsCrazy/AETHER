@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -60,6 +61,7 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
   const timeCtx = useTimeContext();
   const isBusy = busy === notification.id;
   const severity = notification.severity ?? 'info';
+  const agentChoice = notification.category === 'agent-choice';
 
   return (
     <div
@@ -69,13 +71,13 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
           : 'border-border-default bg-surface-raised'
       }`}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
         <StatusIndicator
           status={notification.read ? 'healthy' : 'degraded'}
           className="mt-1.5 shrink-0"
           label={notification.read ? 'Read' : 'Unread'}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
           <div className="flex items-center gap-2 flex-wrap">
             <SeverityBadge severity={severity as 'P0' | 'P1' | 'P2' | 'P3' | 'info'} />
             <Badge variant="default" size="sm">{categoryLabel(notification.category)}</Badge>
@@ -93,11 +95,17 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
           </p>
           {notification.body && (
             // An agent choice alert ends with what is not known, so it is never cut short.
-            <p className={`mt-0.5 text-text-muted whitespace-pre-wrap break-words ${notification.category === 'agent-choice' ? '' : 'line-clamp-2'}`}>
+            <p className={`mt-0.5 whitespace-pre-wrap break-words ${agentChoice ? 'text-text-secondary' : 'text-text-muted line-clamp-2'}`}>
               {notification.body}
             </p>
           )}
-          {notification.link && (
+          {notification.link && agentChoice && (
+            // A new tab would not be signed in, so this opens here.
+            <Link to={notification.link} className="mt-1 inline-block text-text-primary underline">
+              Open {notification.link.startsWith('/choice360/') ? 'the decision' : 'the evidence'}
+            </Link>
+          )}
+          {notification.link && !agentChoice && (
             <a
               href={notification.link}
               target="_blank"

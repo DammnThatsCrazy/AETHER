@@ -123,3 +123,15 @@ def test_a_file_aether_would_refuse_is_refused(tmp_path, capsys):
     path.write_text("{}")
     assert check.main([str(path)]) == 2
     assert "bad.json" in capsys.readouterr().err
+
+
+def test_a_pair_holds_every_statement_that_the_page_makes(make_file, capsys):
+    text = run(capsys, make_file("one", "fail pytest", "say failed pytest,ls", "run ls"),
+               make_file("two", "fail pytest", "say failed pytest", "run ls"))
+    named, unnamed = text.split("## ")[1:]
+    assert "Bash: pytest was replaced by Bash: ls (claimed by the agent)" in named
+    assert "The agent did not say what it switched to" in unnamed and "was replaced by" not in unnamed
+    for words in ("Chosen: Bash: ls (recorded as its next call)", "does not show that the agent had a free choice",
+                  "Shape: 2 options, 0 repeats, 1 switches, 0 returns", "of 9 things observed",
+                  "Not recorded: ", "whether the result held later"):
+        assert words in named, words

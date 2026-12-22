@@ -170,8 +170,7 @@ class WorkEvidenceService:
         """Reviews and events arrive in any order, so either may complete the picture."""
         from intelligence.agent_choice.alerts import alert_reopened_work
 
-        await alert_reopened_work(tenant_id, case_id, verdicts=await self.verdicts.list_all(tenant_id, case_id=case_id),
-                                  events=await self.events.list_all(tenant_id, case_id=case_id))
+        await alert_reopened_work(tenant_id, case_id, verdicts=self.verdicts, events=self.events)
 
     # ------------------------------------------------------------ grants, attempts, verdicts, costs
 

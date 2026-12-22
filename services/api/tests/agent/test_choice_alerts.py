@@ -95,7 +95,7 @@ def session(number, when, switches=1, *, tools=("pytest", "ls"), considered=None
     for n in range(switches):
         call(f"{number:016x}{n:015x}a", tools[0], first)
         add("fork_reported", action="switched", reason="failed" if first == "failed" else "other",
-            considered=[tools[0]] if considered is None else considered)
+            considered=list(tools) if considered is None else considered)
         call(f"{number:016x}{n:015x}b", tools[1], "finished")
     for n in range(extra):
         call(f"{number:016x}{n:015x}c", tools[1], "finished")
@@ -160,6 +160,7 @@ async def test_other_pairs_and_unclear_switches_are_not_counted(client, upload):
     upload(session(2, NOW - timedelta(days=1)))
     upload(session(3, NOW - timedelta(hours=2), tools=("ls", "pytest")))         # the other way round
     upload(session(4, NOW - timedelta(hours=1), considered=["git"]))      # it names another tool
+    upload(session(5, NOW - timedelta(hours=1), considered=["pytest", "git"]))      # its next call is not one it named
     assert inbox_of(client) == []
 
 
@@ -204,6 +205,25 @@ async def test_an_alert_goes_when_its_session_goes(client, upload):
     assert "Bash: git" in left["body"]
     await AgentSessionStore().purge_expired(now=NOW + timedelta(days=91))
     assert inbox_of(client) == []
+
+
+async def test_an_alert_written_while_its_session_is_deleted_goes_too(client, upload, monkeypatch):
+    from actions.agent_sessions import store as sessions
+
+    upload(session(1, NOW - timedelta(hours=1), switches=3))
+    [alert] = inbox_of(client)
+    whole, writes = sessions._forget_alerts, []
+
+    async def then_an_import_finishes(tenant_id, person_id, *refs):
+        await whole(tenant_id, person_id, *refs)
+        if not writes:
+            writes.append(await inbox.create_alert_once(
+                T, alert_key="late", category="agent-choice", severity="info", title="Late", body="b", link="/x",
+                evidence=["r"], unknown="u", recipient_id="p-1", about=[f"{1:032x}"]))
+
+    monkeypatch.setattr(sessions, "_forget_alerts", then_an_import_finishes)
+    assert client.delete(f"/v1/agent-sessions/{1:032x}").status_code == 204
+    assert writes and inbox_of(client) == []
 
 
 @pytest.mark.parametrize("how", ["erased", "left the workspace"])
@@ -262,6 +282,26 @@ async def test_reopening_an_accepted_case_alerts_once(client, verdict_first):
     assert inbox_of(client, "p-2") == [alert]                  # shared work, so a shared alert
     await service.record_events(T, "case_1", [{"event_id": "e2", "kind": "reopened", "at": stamp(NOW - timedelta(days=1))}])
     assert len(inbox_of(client)) == 2
+
+
+async def test_one_reopening_alerts_once_when_an_older_acceptance_arrives_later(client):
+    service = await work()
+    await service.record_verdict(T, {"attempt_id": "att_1", "verdict_id": "v2", "verdict": "accepted", "source": "case_tool",
+                                     "reviewer_ref": "user:r", "at": stamp(NOW - timedelta(days=3))})
+    assert len(inbox_of(client)) == 1
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_failed_read_for_an_alert_does_not_fail_the_case_write(client, monkeypatch, on):
+    service = await work()
+    monkeypatch.setattr(settings, "choice360", dataclasses.replace(settings.choice360, enabled=on))
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("verdicts down")
+
+    monkeypatch.setattr(service.verdicts, "list_all", broken)
+    event = {"event_id": "e9", "kind": "reopened", "at": stamp(NOW), "source": "case_tool"}
+    assert await service.record_events(T, "case_1", [event]) == {"added": 1, "duplicate": 0}
 
 
 async def test_reopening_work_that_was_not_accepted_does_not_alert(client):
@@ -341,6 +381,29 @@ async def test_a_failed_alert_does_not_fail_the_pass(run_pass, monkeypatch):
 
     monkeypatch.setattr(inbox, "create_alert_once", broken)
     await run_pass(spends("500.00"))
+
+
+def phases(*kinds, first=0):
+    """One purchase over the limit, as the reports of its phases."""
+    events = [{"messageId": f"p-{first + n}", "type": f"agent_transaction_{kind}", "tenantId": T,
+               "timestamp": stamp(NOW - timedelta(hours=2) + timedelta(minutes=first + n)),
+               "properties": {"agentId": "buyer", "amount": "500.00", "currency": "USD", "actionType": "purchase",
+                              "actionId": "act-1", "decisionId": "d1"}} for n, kind in enumerate(kinds)]
+    return normalize_rows([row for event in events for row in AgentExecutionProjector().project(event).rows], T)
+
+
+async def test_one_purchase_is_one_action_however_many_reports_it_has(client, run_pass):
+    await run_pass(phases("initiated", "authorized"))
+    [alert] = inbox_of(client)
+    assert "1 action " in alert["body"]
+    await run_pass(phases("initiated", "authorized", "settled"))
+    assert len(inbox_of(client)) == 1
+
+
+async def test_an_attempt_that_failed_is_not_an_act(client, run_pass):
+    await run_pass(phases("failed"))
+    await run_pass(phases("initiated", "failed"))
+    assert inbox_of(client) == []
 
 
 # ── All three ───────────────────────────────────────────────────────────────

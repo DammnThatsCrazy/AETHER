@@ -230,7 +230,9 @@ class AgentSessionStore:
         if await _held(tenant_id, person_id):
             raise RecordOnHold
         await _forget_alerts(tenant_id, person_id, {session_ref})
-        return await self.repo.delete_for_tenant_where(tenant_id, "id", [row["id"]]) > 0
+        deleted = await self.repo.delete_for_tenant_where(tenant_id, "id", [row["id"]]) > 0
+        await _forget_alerts(tenant_id, person_id, {session_ref})       # one that an import wrote meanwhile
+        return deleted
 
     async def _ids_of(self, tenant_id: str, person_id: str) -> list[str]:
         found: list[str] = []
@@ -249,7 +251,9 @@ class AgentSessionStore:
         if not ids or await _held(tenant_id, person_id):
             return 0
         await _forget_alerts(tenant_id, person_id)
-        return await self.repo.delete_for_tenant_where(tenant_id, "id", ids)
+        deleted = await self.repo.delete_for_tenant_where(tenant_id, "id", ids)
+        await _forget_alerts(tenant_id, person_id)                      # any that an import wrote meanwhile
+        return deleted
 
     async def block_reimport(self, tenant_id: str, person_id: str) -> None:
         """Before an erasure: stop this person's saved sessions from being imported again."""

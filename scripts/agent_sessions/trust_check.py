@@ -9,6 +9,9 @@ The kinds most likely to be wrong come first. ``--seen`` takes any text that nam
 decisions already checked, such as an earlier answer. ``--examples`` adds made-up
 sessions, labelled, for kinds that the real ones do not hold.
 
+Each pair holds every statement that the page makes about a decision. Decisions of
+tracked agents are not covered: they have no session file to compare with.
+
 It reads the files with the same code as Aether. It stores and sends nothing.
 """
 from __future__ import annotations
@@ -37,6 +40,14 @@ _TRIGGERS = {"switched": "The agent said that it switched", "gave_up": "The agen
              "failed": "A tool call failed", "not_permitted": "A tool call was not permitted"}
 _VERDICTS = {"supported": "The record supports this.", "contradicted": "The record contradicts this.",
              "unproven": "Unproven: the record does not show whether this is true."}
+
+
+_RESULTS = {"no_result": "no result recorded", "not_attempted": "not tried", "unknown": "unknown whether it was tried"}
+_GAPS = {
+    "built_in_tools_not_recorded": "which built-in tools were available",
+    "acceptance_not_recorded": "whether anyone accepted the work",
+    "reopening_not_recorded": "whether the work was reopened",
+}
 
 
 def _words(value: str) -> str:
@@ -98,17 +109,36 @@ def _says(decision: dict[str, Any]) -> list[str]:
             options = "nothing, the next call used the same option"
         elif name == "replaced" and not options and fact["state"] == "claimed":
             options = "it did not say which"
+        elif name == "selected" and options:
+            lines.append(f"Chosen: {options} (recorded as its next call)")
+            continue
         lines.append(f"{_FACTS[name]}: " + (f"{options} ({_KNOWN[fact['state']]})" if options else _KNOWN[fact["state"]]))
+    for option in decision["options"]:
+        if "replaced_by" in option:
+            lines.append(f"{option['name']} was replaced by {option['replaced_by']} (claimed by the agent)")
+    if decision["facts"]["replaced"]["options"] and not any("replaced_by" in option for option in decision["options"]):
+        lines.append("The agent did not say what it switched to")
     steps = [f"{step['option']} {_words(step['state'])} (event {step['seq']})" for step in decision["path"]]
     lines.append("In order: " + ("; then ".join(steps) or "nothing recorded"))
+    repeats = [str(step["seq"]) for step in decision["path"] if step["repeat"]]
+    if repeats:
+        lines.append("Used the same option as the call before it: event " + ", ".join(repeats))
     considered = [o for o in decision["options"] if o["known"] == "claimed"]
     if considered:
         lines.append("The agent says it also considered: "
-                     + ", ".join(f"{o['name']} ({_words(o['result'])})" for o in considered))
+                     + ", ".join(f"{o['name']} ({_RESULTS.get(o['result'], _words(o['result']))})" for o in considered))
     reason, result = decision["reason"], decision["result"]
     lines.append(f"The agent said: {_words(reason['category'])}. {_VERDICTS[reason['verdict']]}" if reason
                  else "The agent gave no reason.")
     lines.append("Result: " + ", ".join(filter(None, [_words(result["state"]), *result["tests"], result["pull_request"]])))
+    shape, count = decision["fingerprint"], decision["evidence_count"]
+    lines.append("The record does not show that the agent had a free choice" if decision["free_choice"] == "not_shown"
+                 else "The agent may have had a choice")
+    lines.append(f"Shape: {shape['options']} options, {shape['retries']} repeats, {shape['switches']} switches, "
+                 f"{shape['reversals']} returns. {count['present']} of {count['expected']} things observed")
+    missing = [_GAPS.get(gap["kind"], _words(gap["kind"]) + (f" ({gap['count']})" if gap["count"] > 1 else ""))
+               for gap in decision["gaps"]]
+    lines.append("Not recorded: " + "; ".join([*dict.fromkeys(missing), "whether the result held later"]))
     return lines
 
 
