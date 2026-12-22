@@ -99,16 +99,22 @@ def _asked_by(run: dict[str, Any], lane: str) -> list[dict[str, Any]]:
     return chain
 
 
+def _ended_before(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Calls that ran at the same time are not tries of one another."""
+    return one["end_seq"] is not None and one["end_seq"] < other["start_seq"]
+
+
 def _path(calls: list[dict[str, Any]], first: Optional[dict[str, Any]], following: Optional[dict[str, Any]]) -> list[dict]:
     """What the agent tried, in order: the option before, every try of the first option, and what came next."""
     tried: list[dict[str, Any]] = []
     if first is not None:
         index = calls.index(first)
         begin = index
-        while begin and _same(calls[begin - 1], first):
+        while begin and _same(calls[begin - 1], first) and _ended_before(calls[begin - 1], calls[begin]):
             begin -= 1
         # The option before matters only when the agent then went back to it.
-        if begin and following is not None and _same(calls[begin - 1], following):
+        if (begin and following is not None and _same(calls[begin - 1], following)
+                and _ended_before(calls[begin - 1], calls[begin])):
             begin -= 1
         tried = calls[begin:index + 1]
     if following is not None:
@@ -147,7 +153,9 @@ def _replaced(first: Optional[dict], following: Optional[dict], report: Optional
         return _fact("observed", [], seqs) if _same(first, following) else _fact("unknown")
     if _same(first, following):
         return _fact("unknown", [], [*seqs, report["seq"]])
-    return _fact("claimed", [_name(first)], [*seqs, report["seq"]])
+    # A report that names only other tools does not say that this one was replaced.
+    named = not report["considered"] or bool(_uses(first) & set(report["considered"]))
+    return _fact("claimed", [_name(first)] if named else [], [*seqs, report["seq"]])
 
 
 def _options(tried: list[dict[str, Any]], earlier: list[dict[str, Any]], replaced: dict[str, Any],

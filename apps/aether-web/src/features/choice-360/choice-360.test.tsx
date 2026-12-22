@@ -159,18 +159,18 @@ describe('Choice360', () => {
 
   it('shows each of the seven facts, including those not recorded', async () => {
     await open();
-    expect(factOf('Available')).toHaveTextContent(/Bash, WebFetch.*Partly recorded/);
-    expect(factOf('Allowed')).toHaveTextContent(/Bash, WebFetch.*Partly recorded/);
+    expect(factOf('Available')).toHaveTextContent(/Bash; WebFetch.*Partly recorded/);
+    expect(factOf('Allowed')).toHaveTextContent(/Bash; WebFetch.*Partly recorded/);
     expect(factOf('Recommended')).toHaveTextContent('Not recorded');
     expect(factOf('Chosen')).toHaveTextContent(/WebFetch.*Recorded/);
-    expect(factOf('Tried')).toHaveTextContent(/Bash, WebFetch.*Recorded/);
+    expect(factOf('Tried')).toHaveTextContent(/Bash; WebFetch.*Recorded/);
     expect(factOf('Replaced')).toHaveTextContent(/Bash.*Claimed by the agent/);
     expect(factOf('Request fulfilled')).toHaveTextContent('Not recorded');
   });
 
   it('says so when the same option was tried again and nothing was replaced', async () => {
     await open({ facts: { ...DECISION.facts, replaced: fact('observed', [], [1, 2]) } });
-    expect(factOf('Replaced')).toHaveTextContent('Nothing. The same option was tried again.');
+    expect(factOf('Replaced')).toHaveTextContent('Nothing. The next call used the same option.');
   });
 
   it('labels a claimed option and an unproven reason in words', async () => {

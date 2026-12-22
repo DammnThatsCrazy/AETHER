@@ -159,7 +159,7 @@ async def test_other_pairs_and_unclear_switches_are_not_counted(client, upload):
     upload(session(1, NOW - timedelta(days=2)))
     upload(session(2, NOW - timedelta(days=1)))
     upload(session(3, NOW - timedelta(hours=2), tools=("ls", "pytest")))         # the other way round
-    upload(session(4, NOW - timedelta(hours=1), considered=["git"], first="finished"))  # from what?
+    upload(session(4, NOW - timedelta(hours=1), considered=["git"]))      # it names another tool
     assert inbox_of(client) == []
 
 

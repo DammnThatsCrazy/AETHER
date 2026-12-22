@@ -59,8 +59,8 @@ export function askedBy(decision: ExplainedDecision): string {
 
 export function factWords(decision: ExplainedDecision, name: FactName): { readonly options: string; readonly state: string } {
   const { options, state } = decision.facts[name];
-  if (options.length) return { options: options.join(', '), state: known(state) };
-  if (name === 'replaced' && state === 'observed') return { options: 'Nothing. The same option was tried again.', state: known(state) };
+  if (options.length) return { options: options.join('; '), state: known(state) };
+  if (name === 'replaced' && state === 'observed') return { options: 'Nothing. The next call used the same option.', state: known(state) };
   if (name === 'replaced' && state === 'claimed') return { options: 'Not said which', state: known(state) };
   return { options: '', state: known(state) };
 }
@@ -86,7 +86,7 @@ export const evidenceWords = ({ evidence_count: count }: ExplainedDecision) => `
 
 export function shapeWords({ fingerprint: shape }: ExplainedDecision): string {
   return [
-    plural(shape.options, 'option', 'options'), plural(shape.retries, 'retry', 'retries'),
+    plural(shape.options, 'option', 'options'), plural(shape.retries, 'repeat', 'repeats'),
     plural(shape.switches, 'switch', 'switches'), plural(shape.reversals, 'return to an earlier option', 'returns to an earlier option'),
   ].join(', ');
 }
@@ -108,7 +108,7 @@ function changing(decision: ExplainedDecision): readonly (readonly [string, stri
     ['What happened', headline(decision)],
     ['Asked by', askedBy(decision)],
     ...factRows(decision).map(({ name, options, state }) => [name, [options, state].filter(Boolean).join('. ')] as const),
-    ['Options', decision.options.map(option => `${option.name}: ${outcome(option.result).toLowerCase()}`).join(', ') || 'None recorded'],
+    ['Options', decision.options.map(option => `${option.name}: ${outcome(option.result).toLowerCase()}`).join('; ') || 'None recorded'],
     ['Reason', reasonWords(decision)],
     ['Result', resultWords(decision)],
     ['Not recorded', gapWords(decision).join(' ')],

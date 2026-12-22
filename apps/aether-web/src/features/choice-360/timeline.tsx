@@ -62,7 +62,7 @@ export function Timeline({ decision }: { readonly decision: ExplainedDecision })
 const BAR = 6;
 const TALLEST = 5;
 
-/** The decision's shape: options, retries, switches and returns, as four small bars. */
+/** The decision's shape: options, repeats, switches and returns, as four small bars. */
 export function Fingerprint({ decision }: { readonly decision: ExplainedDecision }) {
   const { options, retries, switches, reversals } = decision.fingerprint;
   return (
