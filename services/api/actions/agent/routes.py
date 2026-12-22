@@ -42,7 +42,7 @@ from actions.agent.worker_bridge import BridgeUnavailableError
 def _queue_for_controller(name: str) -> str:
     """Map a controller to the Celery queue it is routed to.
 
-    Mirrors ``services/agents/queue/celery_app.py`` task_routes: the named
+    Mirrors ``services/agents/task_queue/celery_app.py`` task_routes: the named
     controller queues route 1:1, everything else falls to ``default``.
     """
     return name if name in QUEUES else "default"

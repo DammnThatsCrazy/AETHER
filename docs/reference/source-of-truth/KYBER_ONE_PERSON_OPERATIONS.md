@@ -66,7 +66,9 @@ Objectives created before claims existed are still found by scan.
 - Workers report back over HTTP with a **worker service credential**
   (`agent:run_update` permission, mirroring the `agent:heartbeat` precedent):
   `POST /v1/agent/runs/{run_id}/status` (`running|completed|failed|retry`)
-  with sanitized output/error. Operator tokens cannot spoof worker updates.
+  with sanitized output/error. Operator tokens cannot spoof worker updates. A
+  key with only that permission reaches this route and the stop check below,
+  for its own tenant's runs, and is refused everywhere else.
 - **A stop reaches running steps.** Before each step and each outside call the
   worker asks `GET /v1/agent/runs/{run_id}/stop-check` (same permission). On a
   stop it halts, and the run ends as `failed` with no retry; an operator replays

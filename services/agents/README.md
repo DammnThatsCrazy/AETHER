@@ -234,7 +234,7 @@ services/agents/
 │   └── policy.py                          # Policy guardrails for controllers
 ├── feedback/
 │   └── learning.py                        # Feedback loop (preserved)
-├── queue/
+├── task_queue/
 │   ├── celery_app.py                      # Celery factory (preserved)
 │   ├── tasks.py                           # Celery task definitions (preserved)
 │   └── routing.py                         # Controller-aware queue routing

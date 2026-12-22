@@ -15,7 +15,7 @@ fallbacks:
     readiness_effect: blocking
     implementation_paths:
       - services/agents/agent_controller/controller.py
-      - services/agents/queue/celery_app.py
+      - services/agents/task_queue/celery_app.py
       - packages/sdk/server/src/index.ts
   - fallback_id: in_memory_cache
     owner: platform

@@ -235,6 +235,15 @@ _SELF_SECURITY_ROUTES = frozenset({
     ("DELETE", "/v1/me/sessions/{session_id}"),
     ("POST", "/v1/me/sessions/revoke-others"),
 })
+# The agent worker's own routes. Its key sits on every worker machine, so a key
+# holding only ``agent:run_update`` reaches these and nothing else: it needs no
+# ``write`` here, and it cannot read tenant data elsewhere. The handlers check
+# the permission and that the run belongs to the key's tenant.
+_AGENT_WORKER_PERMISSION = "agent:run_update"
+_AGENT_WORKER_ROUTES = frozenset({
+    ("GET", "/v1/agent/runs/{run_id}/stop-check"),
+    ("POST", "/v1/agent/runs/{run_id}/status"),
+})
 _UNMETERED_ACCESS_CAPABILITIES = frozenset({"billing.usage.summary.read"})
 _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
 # A delegated MCP token is accepted only for these named read routes. The
@@ -1577,6 +1586,14 @@ def _is_publishable_manifest_read(request, path: str, credential_class: str) -> 
     )
 
 
+def _is_worker_only_key(context: Any) -> bool:
+    """Whether this credential was issued to an agent worker and nothing more."""
+    return (
+        set(getattr(context, "permissions", None) or ()) == {_AGENT_WORKER_PERMISSION}
+        and getattr(context, "role", None) != Role.ADMIN
+    )
+
+
 def _evaluate_route_policy(
     request: Request, path: str, context, *, platform_operator: bool = False
 ) -> Optional[AetherError]:
@@ -1596,6 +1613,10 @@ def _evaluate_route_policy(
             return None
         from governance.security.route_registry import classify
         from shared.common.common import ForbiddenError
+
+        worker_route = (getattr(request, "method", "GET").upper(), path) in _AGENT_WORKER_ROUTES
+        if not worker_route and _is_worker_only_key(context):
+            return ForbiddenError("ROUTE_POLICY_AGENT_WORKER_SCOPE")
 
         pol = classify(path, getattr(request, "method", None))
         if pol is None:
@@ -1729,7 +1750,9 @@ def _evaluate_route_policy(
             return ForbiddenError("ROUTE_POLICY_TENANT_MISMATCH")
 
         method = getattr(request, "method", "GET").upper()
-        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if worker_route and context.has_permission(_AGENT_WORKER_PERMISSION):
+            pass
+        elif method in {"POST", "PUT", "PATCH", "DELETE"}:
             if (method, path) in _READ_SEMANTIC_POST_ROUTES:
                 permission = "read"
             elif (

@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:f408a774116d7e77657ad12e5653de1208978f6330172c676a16ee6f2e766850"
+  "CHANGELOG.md": "sha256:7e176ca123cc9a792c9cf1b9d175aa6c364a4ae0c3d3f5e29d75773ce5f40b4b"
 ---
 # Changelog
 
@@ -231,7 +231,7 @@ externally. The first public pre-release is `0.1.0-alpha.0` above.
   dispatch, review-batch approve/reject, timeline/events, heartbeat/status,
   and tenant-scoped kill-switch — with a consistent envelope, RBAC/tenant
   checks, idempotency keys, and secret redaction.
-- **Hardened queue/worker** (`services/agents/queue/*`) — explicit routing for
+- **Hardened queue/worker** (`services/agents/task_queue/*`) — explicit routing for
   discovery/enrichment/verification/commit/recovery, idempotency headers,
   and safer Celery defaults.
 - **Kyber wiring** — env-driven REST base URL and control-plane hooks in

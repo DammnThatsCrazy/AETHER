@@ -13,8 +13,8 @@ from __future__ import annotations
 import heapq
 import logging
 from collections import deque
-from queue.celery_app import is_celery_available
-from queue.tasks import (
+from task_queue.celery_app import is_celery_available
+from task_queue.tasks import (
     register_worker_for_tasks,
     submit_celery_task,
 )
