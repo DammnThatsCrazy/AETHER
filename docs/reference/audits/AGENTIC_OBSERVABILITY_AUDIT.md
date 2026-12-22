@@ -35,7 +35,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
-  "services/api/actions/agent/": "sha256:db737fe3c90ef1e3b064947f1a8c6aae32881bd4ab9b576799079d6b222d64ef"
+  "services/api/actions/agent/": "sha256:7155113ed4437033e7bc0ce8758e64d3f519d6a222620a79f311114cf90bf767"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -664,7 +664,7 @@ historical replay, or additional authority scopes.
 | `services/api/ingestion/ingestion/lifecycle_worker.py` | Only closed-registry server-authoritative x402 topics project agent PaymentIntent/SettlementEvent records to existing graph vertices and registered edges; SDK terminal claims remain excluded. |
 | `services/api/actions/agent/lifecycle_mapper.py` | Routes agent events to repositories and graph. Observational. |
 | `services/api/actions/agent/worker_bridge.py` (2026-07-10) | Publishes internal objective-step envelopes to AETHER's own Agent Layer Celery broker by task name. Internal work dispatch only — no external execution, no payments, no trades. Hosted modes fail closed when the broker is unreachable. |
-| `services/api/actions/agent/worker_routes.py` (2026-07-10) | Worker status callbacks and the stop check workers ask before each outside call (`agent:run_update` service credential). Records run state and, while the agent is stopped, ends the run and refuses its result; executes nothing. |
+| `services/api/actions/agent/worker_routes.py` (2026-07-10) | Worker status callbacks and the stop check workers ask before each outside call (a signed pass per run, or an `agent:run_update` key). Records run state and, while the agent is stopped, ends the run and refuses its result; executes nothing. |
 | `services/api/actions/agent/mutation_commit.py` (2026-07-10) | Commits staged graph mutations ONLY after a signed-in person approves the review batch (keys and service credentials are refused since 2026-12-22); GraphWriteValidator + CIS quarantine gate every write. Mutates AETHER's internal graph, never external systems. |
 | `services/api/actions/agent/briefings.py`, `services/api/actions/agent/ops_alerts.py` (2026-07-10) | Durable operator briefings and compressed ops alerts generated from internal runtime state. Read/aggregate only. |
 | `services/agents/workers/discovery/` | Web crawling, chain monitoring, social listening. All observational. |
